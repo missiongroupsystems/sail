@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight, Pause, Percent, ReceiptText, Utensils } from "lucide-react";
-import { ActionDock, ALLERGY_NOTE_CLASS, Button, cx, GroupHeader, Icon, LineRow, mentionsAllergy, SeatStrip, taxRows, TotalsBlock, type TaxRow, type TotalsRow, useLocale } from "@sail/ui";
+import { ActionDock, ALLERGY_NOTE_CLASS, Button, cx, GroupHeader, Icon, LineRow, mentionsAllergy, SeatStrip, taxRows, TotalsBlock, type TaxRow, type TotalsRow, useLocale, modifierLabel } from "@sail/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GuestRound, ManualRule, OrderSnapshot, PrintJob, SnapshotLine } from "../api/types";
 import type { OrderActions } from "../hooks/useOrderActions";
@@ -144,7 +144,7 @@ export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, 
       key={l.id}
       quantity={l.quantity}
       name={l.name}
-      modifiers={l.modifiers.map((m) => (m.quantity > 1 ? `${m.name} ×${m.quantity}` : m.name))}
+      modifiers={l.modifiers.map(modifierLabel)}
       notes={l.notes}
       seat={station.seats_enabled ? l.seat_no : null}
       amountCents={l.optimistic ? null : l.amounts.base}

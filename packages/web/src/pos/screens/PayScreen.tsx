@@ -1,6 +1,6 @@
 "use client";
 
-import { AmountPad, Badge, Button, formatBpsText, Money, Skeleton, TenderGrid, TextField, useLocale } from "@sail/ui";
+import { AmountPad, Badge, Button, formatBpsText, Money, Skeleton, TenderGrid, TextField, useLocale, modifierLabel } from "@sail/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { ApiError, idempotencyKey, toApiError } from "@/lib/api";
@@ -446,7 +446,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                       {l.name}
                       {shareText(a.share) ? <span className="text-ink-2 tabular"> · {shareText(a.share)}</span> : null}
                     </span>
-                    {l.modifiers.length ? <span className="block truncate text-[13px] text-ink-2">{l.modifiers.map((m) => (m.quantity > 1 ? `${m.name} ×${m.quantity}` : m.name)).join(", ")}</span> : null}
+                    {l.modifiers.length ? <span className="block truncate text-[13px] text-ink-2">{l.modifiers.map(modifierLabel).join(", ")}</span> : null}
                   </span>
                   <Money cents={a.base} size="body" className="text-[15px] text-ink" />
                 </div>

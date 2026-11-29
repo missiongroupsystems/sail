@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Money, QuantityStepper, ReasonPicker, Sheet, sortTaxes } from "@sail/ui";
+import { Button, Money, QuantityStepper, ReasonPicker, Sheet, sortTaxes, modifierLabel } from "@sail/ui";
 import { Fragment, useEffect, useState } from "react";
 import type { OrderSnapshot, SnapshotLine } from "../api/types";
 import { updateLine } from "../api/register";
@@ -226,7 +226,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
               <h3 className="mb-1 text-[16px] font-medium text-ink">Choices</h3>
               <ul className="text-body text-ink-2">
                 {line.modifiers.map((m) => (
-                  <li key={m.modifier_id}>· {m.quantity > 1 ? `${m.name} ×${m.quantity}` : m.name}</li>
+                  <li key={m.modifier_id}>· {modifierLabel(m)}</li>
                 ))}
               </ul>
             </section>

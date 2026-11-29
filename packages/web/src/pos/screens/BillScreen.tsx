@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, Button, Checkbox, Money, SegmentedControl, Sheet, Skeleton, taxRows, type BillCardLine, type BillCardRow, useLocale } from "@sail/ui";
+import { Badge, Button, Checkbox, Money, SegmentedControl, Sheet, Skeleton, taxRows, type BillCardLine, type BillCardRow, useLocale, modifierLabel } from "@sail/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import type { CheckSnapshot, OrderSnapshot, SnapshotLine } from "../api/types";
@@ -224,7 +224,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
         id: a.line_id,
         name: line!.quantity > 1 ? `${line!.quantity} × ${line!.name}` : line!.name,
         share: shareText(a.share) || null,
-        detail: line!.modifiers.length ? line!.modifiers.map((m) => (m.quantity > 1 ? `${m.name} ×${m.quantity}` : m.name)).join(", ") : null,
+        detail: line!.modifiers.length ? line!.modifiers.map(modifierLabel).join(", ") : null,
         // The line's share of its menu price, as the receipt prints it; discounts, fees and tax are the rows below.
         amountCents: a.base,
         isSelected: selectedLine === a.line_id,
