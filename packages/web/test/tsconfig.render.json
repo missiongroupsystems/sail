@@ -1,0 +1,23 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": [
+        "../src/*"
+      ],
+      "@sail/extensions": [
+        "../src/extensions/none/index.ts"
+      ],
+      "@sail/extensions/pages": [
+        "../src/extensions/none/pages.ts"
+      ]
+    }
+  },
+  "include": [
+    "../src/**/*.ts",
+    "../src/**/*.tsx",
+    "../../ui/src/**/*.ts",
+    "../../ui/src/**/*.tsx"
+  ]
+}
