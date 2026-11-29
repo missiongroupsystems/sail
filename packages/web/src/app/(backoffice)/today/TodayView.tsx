@@ -49,7 +49,7 @@ export function TodayView({ outlets, scope, initialOutletId }: { outlets: Outlet
       { queryKey: boKeys.floor(id), queryFn: () => req(api.GET("/v1/outlets/{id}/floor", { params: { path: { id } } })).then((r) => r.data as unknown as FloorSnapshot), enabled, refetchInterval: POLL },
       { queryKey: boKeys.rounds(id), queryFn: () => req(api.GET("/v1/outlets/{id}/rounds", { params: { path: { id }, query: { status: "pending" } } })).then((r) => r.data as unknown as GuestRound[]), enabled, refetchInterval: POLL },
       { queryKey: boKeys.serviceRequests(id), queryFn: () => req(api.GET("/v1/outlets/{id}/service-requests", { params: { path: { id }, query: { status: "open" } } })).then((r) => r.data as unknown as ServiceRequest[]), enabled, refetchInterval: POLL },
-      { queryKey: boKeys.printJobs(id, { late: "true" }), queryFn: () => req(api.GET("/v1/outlets/{id}/print-jobs", { params: { path: { id }, query: { late: "true", limit: 100 } } })).then((r) => r.data), enabled, refetchInterval: POLL },
+      { queryKey: boKeys.printJobs(id, { late: "true" }), queryFn: () => req(api.GET("/v1/outlets/{id}/print-jobs", { params: { path: { id }, query: { late: "true", with_expired: "true", limit: 100 } } })).then((r) => r.data), enabled, refetchInterval: POLL },
       { queryKey: boKeys.relays(id), queryFn: () => req(api.GET("/v1/relays", { params: { query: { outlet_id: id } } })).then((r) => r.data), enabled, refetchInterval: POLL },
       { queryKey: boKeys.shifts(id, { status: "open" }), queryFn: () => req(api.GET("/v1/outlets/{id}/shifts", { params: { path: { id }, query: { status: "open" } } })).then((r) => r.data as unknown as Shift[]), enabled, refetchInterval: POLL },
       // The register's current business day (its cutoff, and the next day after an early close), not the browser's date.
@@ -66,6 +66,9 @@ export function TodayView({ outlets, scope, initialOutletId }: { outlets: Outlet
   });
 
   const lateJobs = useMemo(() => orderJobs((late.data ?? []).filter(isLate)), [late.data]);
+  // Tickets that expired today without printing: shown until reprinted or the day closes, never rerouted.
+  const expiredJobs = useMemo(() => orderJobs((late.data ?? []).filter((j) => j.status === "expired")), [late.data]);
+  const notPrinted = useMemo(() => [...lateJobs, ...expiredJobs], [lateJobs, expiredJobs]);
   const offline = (relays.data ?? []).filter((r) => !r.archived && r.paired && !r.online);
   const unpaired = (relays.data ?? []).filter((r) => !r.archived && !r.paired);
   const seated = (floor.data?.tables ?? []).filter((t) => t.status !== "free");
@@ -248,22 +251,22 @@ export function TodayView({ outlets, scope, initialOutletId }: { outlets: Outlet
                       Reroute all {lateJobs.length}
                     </Button>
                   ) : late.data ? (
-                    `${lateJobs.length}`
+                    `${notPrinted.length}`
                   ) : (
                     "loading"
                   )
                 }
               >
-              {late.data && lateJobs.length === 0 ? <EmptyState variant="centred" icon={Printer} className="py-8" title="Nothing waiting" hint={relays.data && relays.data.filter((r) => !r.archived).length === 0 ? undefined : "Every ticket printed within 10 seconds."} /> : null}
+              {late.data && notPrinted.length === 0 ? <EmptyState variant="centred" icon={Printer} className="py-8" title="Nothing waiting" hint={relays.data && relays.data.filter((r) => !r.archived).length === 0 ? undefined : "Every ticket printed within 10 seconds."} /> : null}
               <ul className="flex flex-col divide-y divide-rule-subtle">
-                {lateJobs.map((j: PrintJob) => (
+                {notPrinted.map((j: PrintJob) => (
                   <li key={j.id} className="flex flex-col gap-1 px-5 py-3">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-4">
                       <span className="text-ink">
                         {(printers.data ?? []).find((p) => p.id === j.printer_id)?.name ?? "Printer"}
                         <span className="text-caption text-ink-2"> · {label({ kitchen: "kitchen ticket", void: "void ticket", reprint: "reprint", test: "test print", receipt: "receipt", refund_receipt: "refund receipt", prebill: "pre-bill" }, j.kind)}</span>
                       </span>
-                      <span className="tabular text-status-alert">{formatElapsed(j.age_seconds)}</span>
+                      {j.status === "expired" ? <Badge tone="neutral">Expired, not printed</Badge> : <span className="tabular text-status-alert">{formatElapsed(j.age_seconds)}</span>}
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-x-4">
                       <span className="text-caption text-ink-2">
