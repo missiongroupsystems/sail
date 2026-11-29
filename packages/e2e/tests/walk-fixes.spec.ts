@@ -75,4 +75,39 @@ test.describe("walk fixes", () => {
     await expect(page.getByText("Closed", { exact: true })).toBeVisible();
     await page.context().close();
   });
+
+  test("the close is not offered until the shown day's own report has loaded", async ({ browser }) => {
+    test.setTimeout(300_000);
+    const { twin: t } = devLocal();
+    const page = await signIn(browser, TWIN_ADMIN);
+    // Hold the report for an open past day, as a slow connection would.
+    const day = "2026-01-06";
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    await page.route(new RegExp(`/z-report\\?.*business_date=${day}`), async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(`${WEB}/reports/z-report?outlet=${t.outletId}&date=${day}`);
+    const close = page.getByRole("button", { name: "Close business day…" });
+    await expect(close).toBeVisible();
+    await expect(close).toBeDisabled();
+    release();
+    await expect(close).toBeEnabled();
+    await page.context().close();
+  });
+
+  test("signing out forgets the scope on this browser, so the next person does not inherit it", async ({ browser }) => {
+    test.setTimeout(300_000);
+    const page = await signIn(browser, TWIN_ADMIN);
+    await page.goto(`${WEB}/settings/stations`);
+    // The register's remembered scope came with the sign-in, so this browser holds it.
+    await expect.poll(async () => (await page.context().cookies()).map((c) => c.name)).toContain("sail_scope");
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.waitForURL(`${WEB}/login`);
+    const names = (await page.context().cookies()).map((c) => c.name);
+    expect(names).not.toContain("sail_session");
+    expect(names).not.toContain("sail_scope");
+    await page.context().close();
+  });
 });
