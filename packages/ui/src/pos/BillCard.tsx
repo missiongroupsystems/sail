@@ -101,16 +101,18 @@ export function BillCard({ label, status, lines, rows, tenders, isTarget, onPres
           );
         })}
       </div>
-      <dl className="border-t border-rule-subtle px-4 pt-2.5 pb-1">
-        {rows.map((r) => (
-          <div key={r.key} className={cx("flex items-center justify-between gap-2", r.kind === "total" ? "mt-1.5 min-h-9 pt-1.5 hairline-t" : "min-h-6")}>
-            <dt className={cx("truncate", r.kind === "total" ? "font-heading text-line font-semibold text-ink" : "text-[13px] text-ink-2")}>{r.label}</dt>
-            <dd className="shrink-0">
-              <Money cents={r.cents} size={r.kind === "total" ? "heading" : "caption"} className={r.kind === "total" ? "font-heading text-ink" : "text-ink"} />
-            </dd>
-          </div>
-        ))}
-      </dl>
+      {rows.length ? (
+        <dl className="border-t border-rule-subtle px-4 pt-2.5 pb-1">
+          {rows.map((r) => (
+            <div key={r.key} className={cx("flex items-center justify-between gap-2", r.kind === "total" ? "mt-1.5 min-h-9 pt-1.5 hairline-t" : "min-h-6")}>
+              <dt className={cx("truncate", r.kind === "total" ? "font-heading text-line font-semibold text-ink" : "text-[13px] text-ink-2")}>{r.label}</dt>
+              <dd className="shrink-0">
+                <Money cents={r.cents} size={r.kind === "total" ? "heading" : "caption"} className={r.kind === "total" ? "font-heading text-ink" : "text-ink"} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       {tenders?.length ? (
         <ul className="px-4 pb-2 text-[13px] text-ink-2">
           {tenders.map((t) => (

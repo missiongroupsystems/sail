@@ -31,6 +31,12 @@ function detectMode(order: OrderSnapshot): Mode {
   return even ? "even" : "item";
 }
 
+/** A bill with no line and no payment: a place to move lines to while splitting by item, never one to pay. */
+export const isEmptyBill = (check: CheckSnapshot) => check.allocations.length === 0 && check.payments.length === 0;
+
+/** The bills that count: an empty one is not a bill yet. */
+export const billCount = (checks: CheckSnapshot[]) => checks.filter((c) => !isEmptyBill(c)).length;
+
 export const shareText = (share: string) => FRACTIONS[share] ?? (share === "1" ? "" : share);
 
 /** The register's label already names the seat of a by-seat bill ("Bill 1 · Seat 1"). */
@@ -129,7 +135,14 @@ export function BillScreen({ orderId }: { orderId: string }) {
       ok = await actions.splitEven(n);
     } else if (next === "seat") ok = await actions.splitBySeat(shared);
     // By item from one bill: a second, empty bill beside it, every line still whole on Bill 1, not an even ½/½ (review 3, S8).
-    else ok = snap.checks.length >= 2 ? snap : await actions.allocate([], 1);
+    else if (snap.checks.length < 2) ok = await actions.allocate([], 1);
+    // From an even split every line is on every bill, so no bill could take one: the lines go whole onto Bill 1 and the
+    // other bills wait, empty, for the lines moved onto them.
+    else if (prev === "even") {
+      const first = snap.checks.find((c) => !c.locked);
+      const onABill = live.filter((l) => snap.checks.some((c) => c.allocations.some((a) => a.line_id === l.id)));
+      ok = first ? await actions.allocate(onABill.map((l) => ({ line_id: l.id, check_ids: [first.id] }))) : null;
+    } else ok = snap;
     if (!ok) setMode(prev);
   };
 
@@ -284,6 +297,9 @@ export function BillScreen({ orderId }: { orderId: string }) {
           <div className="flex min-h-0 flex-1 flex-wrap content-start items-start gap-3 overflow-y-auto px-4 py-3">
             {snap.checks.map((check) => {
               const paid = check.status !== "open";
+              // An empty bill waits for lines: nothing to pay or print on it, and no figures to show.
+              if (isEmptyBill(check))
+                return <CheckBillCard check={check} key={check.id} label={billLabel(check)} status={check.status} lines={[]} rows={[]} isTarget={isMoveTarget(check)} onPress={isMoveTarget(check) ? () => void moveTo(check) : undefined} />;
               return (
                 <CheckBillCard
                   check={check}
@@ -345,13 +361,13 @@ export function BillScreen({ orderId }: { orderId: string }) {
                 <span className="text-line text-ink-2">Order total</span>
                 <Money cents={snap.totals.total} size="title" className="font-heading text-[24px] font-semibold text-ink" />
                 <span className="text-body text-ink-2">
-                  across {snap.checks.length} {snap.checks.length === 1 ? "bill" : "bills"}
+                  across {billCount(snap.checks)} {billCount(snap.checks) === 1 ? "bill" : "bills"}
                 </span>
               </span>
             )}
             <div className="flex-1" />
             <Button size="lg" variant="quiet" isDisabled={offline || snap.checks.every((c) => c.status !== "open")} onPress={() => void actions.prebill(null)} className={GREY_PILL}>
-              {snap.checks.filter((c) => c.status === "open").length > 1 ? "Print all pre-bills" : "Print pre-bill"}
+              {snap.checks.filter((c) => c.status === "open" && !isEmptyBill(c)).length > 1 ? "Print all pre-bills" : "Print pre-bill"}
             </Button>
             <Button size="lg" variant="quiet" onPress={back} className={GREY_PILL + " min-w-[120px] max-[960px]:min-w-0"}>
               Done

@@ -4,6 +4,10 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### POS walk fixes
+- Bill screen: from an even split, By item puts every line whole on Bill 1 and keeps the other bills empty, so a tap on a line and then a bill moves it (before, every bill already held a share and the tap did nothing). An empty bill shows no Pre-bill or Pay and is not counted in "across N bills"; "Print all pre-bills" leaves it out (`checks.print_prebill` without `check_id` skips bills with no line and no payment).
+- When an order's bills are paid, the register drops an empty bill instead of closing it as paid at 0, so the order no longer reads "3 bills" with a "Bill 2 · Paid · $0.00". An empty bill an older version stored as paid still loads and is left out of the order's `checks`.
+
 ### Import re-runs keep what the back office set
 - A re-import changes only the columns the file has. A column the file does not have keeps the stored value; a blank cell in a column it has clears the field or sets its default, as before. Before, a re-import that now updated a row reset what the file did not carry: a hand-placed floor plan, a terminal tender's settings, a person's outlets (to every outlet), active flag, email and initials, products' description, tags, category and flags, and modifier options' and menu items' order. A table no longer moves to another outlet through its area.
 - Refused with the reason instead of applied: a menu moved to another brand, a section to another menu, an area or a table to another outlet; a section under itself or under a sub-section; a staff row that lowers the importing Admin's own role or leaves no active Admin. Deactivating someone by import ends their back-office sessions and sign-in links, and a new PIN clears failed PIN attempts, as on the Team page.

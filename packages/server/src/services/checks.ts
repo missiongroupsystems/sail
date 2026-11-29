@@ -178,6 +178,35 @@ export async function syncAllocations(orderId: string, opts: { sharesByLine?: Ma
   return refreshed;
 }
 
+/**
+ * An empty bill holds no line and never took a payment: By item or Add a bill made it and nothing was moved onto it.
+ * It is a place to move lines to while the order is open, never a bill to pay, so the order closes without it: the
+ * register drops it rather than record it as paid at 0. A bill with a document behind it (an invoice, a cancelled one,
+ * a digital receipt) is kept, and so is the order's last bill.
+ */
+export async function dropEmptyBills(orderId: string): Promise<void> {
+  const empty = await db()
+    .select({ id: checks.id })
+    .from(checks)
+    .where(
+      and(
+        eq(checks.orderId, orderId),
+        isNull(checks.invoiceNo),
+        sql`not exists (select 1 from check_allocations a where a.check_id = ${checks.id})`,
+        sql`not exists (select 1 from payments p where p.check_id = ${checks.id})`,
+        sql`not exists (select 1 from invoice_cancellations x where x.check_id = ${checks.id})`,
+        sql`not exists (select 1 from digital_receipts d where d.check_id = ${checks.id})`,
+      ),
+    );
+  if (empty.length === 0) return;
+  const [all] = await db().select({ n: sql<number>`count(*)::int` }).from(checks).where(eq(checks.orderId, orderId));
+  const ids = empty.map((c) => c.id).slice(0, empty.length === (all?.n ?? 0) ? empty.length - 1 : empty.length);
+  if (ids.length) await db().delete(checks).where(inArray(checks.id, ids));
+}
+
+/** A closed bill with no line and no payment: an empty bill an older register closed as paid at 0. It is not shown. */
+const isClosedEmptyBill = (c: CheckRow, allocated: ReadonlySet<string>, paidOn: ReadonlySet<string>, documented: ReadonlySet<string>) => c.status !== "open" && !allocated.has(c.id) && !paidOn.has(c.id) && !documented.has(c.id) && !c.invoiceNo && c.paidTotal === 0 && c.refundedTotal === 0;
+
 /** Apply a split's moved tax cents to a line (its order and its other figures are unchanged; the order's tax still adds up). */
 async function moveLineTax(lineId: string, byKey: Map<string, number>, taxAdds: boolean, bySlot: { group: string; d: number }[]) {
   const [l] = await db().select().from(orderLines).where(eq(orderLines.id, lineId)).limit(1);
@@ -246,10 +275,10 @@ export type CheckSnapshot = {
 };
 
 export async function checkSnapshots(orderId: string): Promise<CheckSnapshot[]> {
-  const chks = await checksFor(orderId);
-  if (chks.length === 0) return [];
-  const ids = chks.map((c) => c.id);
-  const refundedIds = chks.filter((c) => c.refundedTotal > 0).map((c) => c.id);
+  const stored = await checksFor(orderId);
+  if (stored.length === 0) return [];
+  const ids = stored.map((c) => c.id);
+  const refundedIds = stored.filter((c) => c.refundedTotal > 0).map((c) => c.id);
   const [allocs, pays, refunded, cancelled] = await Promise.all([
     db().select().from(checkAllocations).where(inArray(checkAllocations.checkId, ids)),
     db().select().from(payments).where(inArray(payments.checkId, ids)).orderBy(asc(payments.createdAt)),
@@ -258,6 +287,12 @@ export async function checkSnapshots(orderId: string): Promise<CheckSnapshot[]> 
       : Promise.resolve([]),
     db().select({ id: invoiceCancellations.id, checkId: invoiceCancellations.checkId, invoiceNo: invoiceCancellations.invoiceNo, creditNoteNo: invoiceCancellations.creditNoteNo, createdAt: invoiceCancellations.createdAt }).from(invoiceCancellations).where(inArray(invoiceCancellations.checkId, ids)).orderBy(asc(invoiceCancellations.createdAt)),
   ]);
+  // An empty bill closed as paid at 0 (stored before the register dropped empty bills at close) loads, and is left out.
+  const allocated = new Set(allocs.map((a) => a.checkId));
+  const paidOn = new Set(pays.map((p) => p.checkId));
+  const documented = new Set(cancelled.map((x) => x.checkId));
+  const kept = stored.filter((c) => !isClosedEmptyBill(c, allocated, paidOn, documented));
+  const chks = kept.length ? kept : stored;
   const recorded = (checkId: string) => pays.filter((p) => p.checkId === checkId && p.status === "recorded");
   // The same note the printed bill and the invoice carry, so the POS Bill screen says it too (review 2, N2).
   const [order] = chks.length > 1 ? await db().select({ id: orders.id, taxRounding: orders.taxRounding, taxMode: orders.taxMode, taxRates: orders.taxRates, outletId: orders.outletId, orderType: orders.orderType }).from(orders).where(eq(orders.id, orderId)).limit(1) : [];

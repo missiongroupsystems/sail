@@ -182,7 +182,8 @@ export function paymentRoutes(app: OpenAPIHono<AppEnv>) {
     dryRunFrom(c, b);
     await syncAllocations(id);
     const snap = await loadSnapshot(id);
-    const checkIds = b.check_id ? [b.check_id] : snap.checks.map((ch) => (ch as { id: string }).id);
+    // Every bill but an empty one: a bill with nothing on it has nothing to print.
+    const checkIds = b.check_id ? [b.check_id] : (snap.checks as { id: string; allocations: unknown[]; payments: unknown[] }[]).filter((ch) => ch.allocations.length > 0 || ch.payments.length > 0).map((ch) => ch.id);
     await settleInvariants();
     const { order, jobs } = await printBill(c, "prebill", checkIds, p, id);
     if (!order.billRequestedAt) await db().update(orders).set({ billRequestedAt: new Date() }).where(eq(orders.id, id));
