@@ -15,6 +15,8 @@ const extensions: Extensions = {
     "admins/only": { minRole: "admin" },
     // No rail section: reached by a link only, and still gated.
     "finance/only": { minRole: "finance" },
+    // Tiles with long prices, measured by tests/tile-prices.extension.spec.ts.
+    "tile-prices": { minRole: "server" },
   },
   brand: { name: "Harbour", mark: ({ size }) => <svg width={size} height={size} /> },
 };

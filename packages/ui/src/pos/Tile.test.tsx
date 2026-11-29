@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { FolderTile, Tile, tileHyphens } from "./Tile";
+import { FolderTile, Tile, TileView, tileHyphens } from "./Tile";
 import { LocaleProvider } from "../lib/locale";
 
 const settings = { currency: "USD", currencyExponent: 2, locale: "en-US", timeZone: "America/New_York" };
@@ -72,6 +72,42 @@ describe("Tile for an item that needs an approval", () => {
   it("leaves a name two lines on a tile without an approval", () => {
     expect(tile({})).toContain("line-clamp-2");
     expect(tile({})).not.toContain("line-clamp-1");
+  });
+});
+
+describe("Tile with a price too long to share its row with \"3 left\"", () => {
+  // The tile measures its price row in the browser (tile-prices.extension.spec.ts); these are the two layouts it picks between.
+  const view = (props: Partial<Parameters<typeof TileView>[0]>) =>
+    renderToStaticMarkup(
+      <LocaleProvider settings={settings}>
+        <TileView label="Laksa lemak" priceCents={123450} colour="olive" onPress={() => undefined} capRemaining={3} {...props} />
+      </LocaleProvider>,
+    );
+  it("draws the count beside the price until the row is measured, as the server renders it", () => {
+    expect(tile({ priceCents: 123450, capRemaining: 3 })).toContain(">· 3 left</span>");
+    expect(tile({ priceCents: 123450, capRemaining: 3 })).not.toContain("line-clamp-1");
+  });
+  it("puts \"3 left\" on the row above the price, whole, and gives the name one line", () => {
+    const html = view({ stockAbove: true });
+    expect(html).not.toContain("· 3 left");
+    expect(html).toMatch(/whitespace-nowrap text-status-sent tabular">3 left<\/span>(?:(?!3 left).)*\$1,234\.50/);
+    expect(html).toContain("line-clamp-1");
+    expect(html).toContain('aria-label="Laksa lemak, $1,234.50, 3 left"');
+  });
+  it("beside the count an approval shows its key alone; the accessible name still names the role", () => {
+    const html = view({ stockAbove: true, restrictedTo: "Manager" });
+    expect(html).toMatch(/lucide-key-round(?:(?!<\/span>).)*<\/svg><\/span><span[^>]*>3 left<\/span>/);
+    expect(html).not.toMatch(/>Manager</);
+    expect(html).toContain("needs Manager approval");
+    expect(view({ stockAbove: false, restrictedTo: "Manager" })).toMatch(/>Manager<\/span>/);
+  });
+  it("brings the needs-a-choice mark back beside the price once the count has moved up", () => {
+    expect(view({ stockAbove: true, needsChoice: true })).toMatch(/\$1,234\.50<\/span><svg[^>]*lucide-ellipsis/);
+    expect(view({ stockAbove: false, needsChoice: true })).not.toContain("lucide-ellipsis");
+  });
+  it("changes nothing on a sold-out tile or one with plenty left", () => {
+    expect(view({ stockAbove: true, soldOut: true })).toBe(view({ stockAbove: false, soldOut: true }));
+    expect(view({ stockAbove: true, capRemaining: 9 })).toBe(view({ stockAbove: false, capRemaining: 9 }));
   });
 });
 

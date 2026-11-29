@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ChevronRight, Ellipsis, KeyRound } from "lucide-react";
 import { Button as AriaButton } from "react-aria-components";
 import { cx } from "../lib/cx";
@@ -60,17 +60,57 @@ function CornerSpacer({ className, children }: { className: string; children: Re
 }
 
 /**
+ * Does "· 3 left" fit beside the price? Measured on the price row as laid out (fonts, currency and locale included):
+ * "Rp 45.000" or "$1,234.50" leaves no room for it at 136px, while "12,50 €" does, so no character count can tell.
+ * Until the row has been measured the count sits beside the price; once it does not fit, it moves to the row above for
+ * as long as the price and the count stay the same.
+ */
+export function useStockBesidePrice(fitKey: string, active: boolean): { rowRef: RefObject<HTMLSpanElement | null>; above: boolean } {
+  const rowRef = useRef<HTMLSpanElement>(null);
+  const [tooWide, setTooWide] = useState<string | null>(null);
+  const above = active && tooWide === fitKey;
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!active || above || !row) return;
+    const check = () => {
+      if (row.scrollWidth > row.clientWidth + 0.5) setTooWide(fitKey);
+    };
+    check();
+    // A web font that arrives later can widen the price.
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(check);
+    for (const child of Array.from(row.children)) ro.observe(child);
+    return () => ro.disconnect();
+  }, [fitKey, active, above]);
+  return { rowRef, above };
+}
+
+/**
  * A catalogue tile: up to 136 × 96 (it fills a narrower grid cell) on the white sheet, the tile's colour as a small dot
  * beside the price (never a stripe along an edge), the name in medium, the price in tabular figures, and a count badge
  * when the item is on the order.
  */
-export function Tile({ label, priceCents, colour, onPress, soldOut, unavailableReason, capRemaining, restrictedTo, isDisabled, onOrder, needsChoice, className }: TileProps) {
+export function Tile(props: TileProps) {
+  const { money } = useLocale();
+  const unavailable = props.soldOut || Boolean(props.unavailableReason);
+  const lowStock = !unavailable && props.capRemaining != null && props.capRemaining <= 5;
+  const { rowRef, above } = useStockBesidePrice(`${props.priceCents != null ? money(props.priceCents) : ""}|${props.capRemaining ?? ""}`, lowStock);
+  return <TileView {...props} stockAbove={above} rowRef={rowRef} />;
+}
+
+/**
+ * The tile as drawn. `stockAbove` puts "3 left" on the row above the price (beside the approval when there is one), for
+ * a price too long to share its row: the price is never cut, and the name then takes one line, as with an approval.
+ */
+export function TileView({ label, priceCents, colour, onPress, soldOut, unavailableReason, capRemaining, restrictedTo, isDisabled, onOrder, needsChoice, className, stockAbove = false, rowRef }: TileProps & { stockAbove?: boolean; rowRef?: RefObject<HTMLSpanElement | null> }) {
   const { money } = useLocale();
   const unavailable = soldOut || Boolean(unavailableReason);
   const lowStock = !unavailable && capRemaining != null && capRemaining <= 5;
-  // The price row has room for the price and one more thing: "3 left" matters more, so the mark gives way to it. An
-  // approval has a row of its own above the price (beside the price it was cut on every tile), so the name takes one line.
-  const choiceMark = needsChoice && !lowStock;
+  const above = lowStock && stockAbove;
+  // The price row has room for the price and one more thing: "3 left" matters more, so the mark gives way to it (and
+  // comes back when "3 left" has moved up). An approval has a row of its own above the price (beside the price it was cut
+  // on every tile), so the name takes one line.
+  const choiceMark = needsChoice && (!lowStock || above);
   return (
     <AriaButton
       onPress={onPress}
@@ -84,7 +124,7 @@ export function Tile({ label, priceCents, colour, onPress, soldOut, unavailableR
         {/* The count badge has an invisible twin floated into the first line, so only the text beside it gives way: the
             second line keeps the tile's full width ("Cheeseburger deluxe" stays whole with a 12 badge). A word longer
             than the room beside the badge breaks, hyphenated where the language allows. */}
-        <span className={cx(nameClass, restrictedTo ? "line-clamp-1" : "line-clamp-2", tileHyphens(label), unavailable ? "text-ink-3" : "text-ink")}>
+        <span className={cx(nameClass, restrictedTo || above ? "line-clamp-1" : "line-clamp-2", tileHyphens(label), unavailable ? "text-ink-3" : "text-ink")}>
           <span className="block">
             {onOrder ? <CornerSpacer className="min-w-5 px-1.5 text-[12px] font-semibold">{onOrder}</CornerSpacer> : null}
             {label}
@@ -95,21 +135,27 @@ export function Tile({ label, priceCents, colour, onPress, soldOut, unavailableR
             it is added, so the badge and "left" together say what the order holds and what more it can take. */}
         <span className="flex flex-col items-start gap-1">
           {/* The key and the role, as an approval reads on the order dock; the accessible name says "needs Manager approval". */}
-          {restrictedTo ? (
-            <span aria-hidden className="inline-flex items-center gap-1 rounded-chip bg-status-bill-tint px-1.5 text-[12px] leading-[20px] font-medium whitespace-nowrap text-status-bill">
-              <Icon icon={KeyRound} size={12} />
-              {restrictedTo}
+          {restrictedTo || above ? (
+            <span className="flex items-center gap-1.5">
+              {/* Beside "3 left" the role does not fit at 136px, so the key stands alone; the accessible name still says it. */}
+              {restrictedTo ? (
+                <span aria-hidden className="inline-flex items-center gap-1 rounded-chip bg-status-bill-tint px-1.5 text-[12px] leading-[20px] font-medium whitespace-nowrap text-status-bill">
+                  <Icon icon={KeyRound} size={12} />
+                  {above ? null : restrictedTo}
+                </span>
+              ) : null}
+              {above ? <span className="text-caption leading-[20px] font-medium whitespace-nowrap text-status-sent tabular">{capRemaining} left</span> : null}
             </span>
           ) : null}
           {unavailable ? (
             <span className="text-caption font-medium text-status-alert">{soldOut ? "Sold out" : "Unavailable"}</span>
           ) : (
-            <span className="flex min-w-0 items-center gap-1.5">
+            <span ref={rowRef} className="flex w-full min-w-0 items-center gap-1.5 overflow-hidden">
               <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: tileBand(colour) }} />
-              {priceCents != null ? <span className="tabular text-[14px] text-ink-2">{money(priceCents)}</span> : null}
+              {priceCents != null ? <span className="shrink-0 tabular text-[14px] whitespace-nowrap text-ink-2">{money(priceCents)}</span> : null}
               {/* The sheet opens first: the same three dots as a button that opens more ("Share between bills…"), in the quietest ink. */}
               {choiceMark ? <Icon icon={Ellipsis} size={16} className="text-ink-3" /> : null}
-              {lowStock ? <span className="text-caption font-medium whitespace-nowrap text-status-sent tabular">· {capRemaining} left</span> : null}
+              {lowStock && !above ? <span className="shrink-0 text-caption font-medium whitespace-nowrap text-status-sent tabular">· {capRemaining} left</span> : null}
             </span>
           )}
         </span>
