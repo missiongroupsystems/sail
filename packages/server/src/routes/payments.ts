@@ -26,7 +26,7 @@ registerOperations({
   "payments.record": op({ op: "payments.record", summary: "Record a payment on a bill", description: "Applies a tender to the bill's balance. Non-cash amounts cannot exceed the balance. Cash rounding applies only to a cash tender that settles the balance and is returned as rounding_cents; the register computes change due. A tip is `tip_cents`, or, on a dry run only, `tip_bps` (a percentage of the bill's items after discounts, without fees and, where tax is added on top of prices, without tax, in proportion to the amount applied; the dry run turns it into `tip_cents`; in cash it is rounded to the cash rounding step); the reply's `payment.due_cents` is what the guest hands over (amount, cash rounding and tip). The first payment freezes order-level pricing and locks the bill's allocations. When every bill is paid and every item is sent, the order completes. Idempotent by payment_id.", ...PERMISSIONS["payments.record"], emits: ["payment.recorded", "check.paid", "order.completed"] }),
   "orders.complete": op({ op: "orders.complete", summary: "Complete an order", description: "Every bill paid (balance 0) and every item sent or removed.", minRole: "server", tier: "T2", emits: ["order.completed"], mcp: { expose: true, toolsets: ["pos.order"] } }),
   "orders.reopen": op({ op: "orders.reopen", summary: "Reopen a completed order", description: "Same business day, Manager+ (or override). Reverses the order's payments as events and unlocks the bills; the order is then recharged.", tier: "T3", ...PERMISSIONS["orders.reopen"], reasonRequired: true, emits: ["order.reopened", "payment.reversed"], mcp: { expose: true, toolsets: ["pos.order"] } }),
-  "checks.print_prebill": op({ op: "checks.print_prebill", summary: "Print a pre-bill", description: "Prints the bill (or every bill of the order) on the station's receipt printer and marks the table as bill requested.", tier: "T1", minRole: "server", emits: ["print_job.created", "order.bill_requested"], mcp: { expose: true, toolsets: ["pos.order"] } }),
+  "checks.print_prebill": op({ op: "checks.print_prebill", summary: "Print a pre-bill", description: "Prints the bill (or every bill of the order that has items or a payment) on the station's receipt printer and marks the table as bill requested. Refused for a bill with nothing on it, and for an order with nothing on any bill.", tier: "T1", minRole: "server", emits: ["print_job.created", "order.bill_requested"], mcp: { expose: true, toolsets: ["pos.order"] } }),
   "receipts.print": op({ op: "receipts.print", summary: "Print a receipt", description: "Prints the receipt for a paid bill on the station's receipt printer.", tier: "T1", minRole: "server", emits: ["print_job.created"] }),
   "receipts.send": op({ op: "receipts.send", summary: "Send a digital receipt", description: "Creates a receipt link (for a QR code on screen) or queues an email/SMS. Email and SMS need a provider, which is not configured yet; the link always works.", tier: "T2", minRole: "cashier", emits: ["receipt.sent"] }),
   "receipts.read": op({ op: "receipts.read", summary: "Read a digital receipt", description: "Public, by token: the receipt document for the guest's phone.", tier: "T0", minRole: null, principals: [], dryRun: false, mcp: { expose: false, toolsets: [] } }),
@@ -182,8 +182,15 @@ export function paymentRoutes(app: OpenAPIHono<AppEnv>) {
     dryRunFrom(c, b);
     await syncAllocations(id);
     const snap = await loadSnapshot(id);
-    // Every bill but an empty one: a bill with nothing on it has nothing to print.
-    const checkIds = b.check_id ? [b.check_id] : (snap.checks as { id: string; allocations: unknown[]; payments: unknown[] }[]).filter((ch) => ch.allocations.length > 0 || ch.payments.length > 0).map((ch) => ch.id);
+    // Every bill but an empty one: a bill with nothing on it has nothing to print, and no print job or bill request
+    // names it (a bill no job names is dropped when the order closes).
+    const bills = snap.checks as { id: string; label: string; allocations: unknown[]; payments: unknown[] }[];
+    const filled = (ch: (typeof bills)[number]) => ch.allocations.length > 0 || ch.payments.length > 0;
+    const asked = b.check_id ? bills.find((ch) => ch.id === b.check_id) : undefined;
+    if (b.check_id && !asked) throw AppError.notFound("bill", b.check_id);
+    if (asked && !filled(asked)) throw AppError.state(`${asked.label} has nothing on it to print`, [], "Move items onto it first, or print the pre-bill of a bill that has items.");
+    const checkIds = asked ? [asked.id] : bills.filter(filled).map((ch) => ch.id);
+    if (checkIds.length === 0) throw AppError.state("There is nothing on the bill to print", [], "Add items to the order first.");
     await settleInvariants();
     const { order, jobs } = await printBill(c, "prebill", checkIds, p, id);
     if (!order.billRequestedAt) await db().update(orders).set({ billRequestedAt: new Date() }).where(eq(orders.id, id));

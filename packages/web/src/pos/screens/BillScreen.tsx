@@ -366,7 +366,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
               </span>
             )}
             <div className="flex-1" />
-            <Button size="lg" variant="quiet" isDisabled={offline || snap.checks.every((c) => c.status !== "open")} onPress={() => void actions.prebill(null)} className={GREY_PILL}>
+            <Button size="lg" variant="quiet" isDisabled={offline || !snap.checks.some((c) => c.status === "open" && !isEmptyBill(c))} onPress={() => void actions.prebill(null)} className={GREY_PILL}>
               {snap.checks.filter((c) => c.status === "open" && !isEmptyBill(c)).length > 1 ? "Print all pre-bills" : "Print pre-bill"}
             </Button>
             <Button size="lg" variant="quiet" onPress={back} className={GREY_PILL + " min-w-[120px] max-[960px]:min-w-0"}>

@@ -1153,7 +1153,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Print a pre-bill\n\nPrints the bill (or every bill of the order) on the station's receipt printer and marks the table as bill requested.\n\nRisk tier T1. Needs role server or above. Emits print_job.created, order.bill_requested.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Print a pre-bill\n\nPrints the bill (or every bill of the order that has items or a payment) on the station's receipt printer and marks the table as bill requested. Refused for a bill with nothing on it, and for an order with nothing on any bill.\n\nRisk tier T1. Needs role server or above. Emits print_job.created, order.bill_requested.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/modules.js";
 import { buildApp } from "../src/app.js";
+import { withTransaction } from "../src/db/client.js";
+import { dropEmptyBills } from "../src/services/checks.js";
 import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /**
@@ -16,7 +18,8 @@ const ids = { laksa: randomUUID(), kopi: randomUUID(), menu: randomUUID(), link:
 let stationSession: string;
 
 type Check = { id: string; label: string; status: string; totals: { total: number }; balance: number; allocations: { line_id: string }[] };
-type Snap = { id: string; status: string; checks: Check[] };
+type Snap = { id: string; status: string; bill_requested_at: string | null; checks: Check[] };
+type Refusal = { code: string; message: string; jobs?: unknown[] };
 type Body = { data: Snap };
 
 beforeAll(async () => {
@@ -92,5 +95,78 @@ describe("empty bills", () => {
     const moved = await call<Body>("POST", `/v1/orders/${snap.id}/checks/allocate`, { token: A.admin.token, body: { moves: [{ line_id: snap.checks[0]!.allocations[1]!.line_id, check_ids: [snap.checks[1]!.id] }] } });
     expect(moved.status, JSON.stringify(moved.body)).toBe(200);
     expect(moved.body.data.checks.map((c) => c.allocations.length)).toEqual([1, 1]);
+  });
+
+  it("a pre-bill for an empty bill is refused in words, and records no bill request", async () => {
+    const snap = await orderWithEmptyBill();
+    const res = await call<Refusal>("POST", `/v1/orders/${snap.id}/prebill`, { token: stationSession, body: { check_id: snap.checks[1]!.id } });
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe("Bill 2 has nothing on it to print");
+    expect((await getOrder(snap.id)).bill_requested_at).toBeNull();
+    expect(await db.sql`select 1 from print_jobs where order_id = ${snap.id}`).toHaveLength(0);
+    expect(await db.sql`select 1 from events where aggregate_id = ${snap.id} and type = 'order.bill_requested'`).toHaveLength(0);
+  });
+
+  it("a pre-bill for a bill of another order is not found", async () => {
+    const a = await orderWithEmptyBill();
+    const b = await orderWithEmptyBill();
+    const res = await call<Refusal>("POST", `/v1/orders/${a.id}/prebill`, { token: stationSession, body: { check_id: b.checks[0]!.id } });
+    expect(res.status).toBe(404);
+  });
+
+  it("a pre-bill of an order with nothing on any bill prints nothing and records no bill request", async () => {
+    const o = await call<Body>("POST", "/v1/orders", { token: A.admin.token, body: { order_id: randomUUID(), order_type: "takeaway", outlet_id: A.outletId, brand_id: A.brandId } });
+    const id = o.body.data.id;
+    const res = await call<Refusal>("POST", `/v1/orders/${id}/prebill`, { token: stationSession, body: {} });
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe("There is nothing on the bill to print");
+    expect((await getOrder(id)).bill_requested_at).toBeNull();
+    expect(await db.sql`select 1 from events where aggregate_id = ${id} and type = 'order.bill_requested'`).toHaveLength(0);
+  });
+
+  it("a bill whose pre-bill was printed is kept when it is empty at close, so the print job still names it; it is not shown", async () => {
+    const snap = await orderWithEmptyBill();
+    const [bill1, bill2] = snap.checks;
+    const kopi = bill1!.allocations[1]!.line_id;
+    const t = A.admin.token;
+    await call("POST", `/v1/orders/${snap.id}/checks/allocate`, { token: t, body: { moves: [{ line_id: kopi, check_ids: [bill2!.id] }] } });
+    expect((await call("POST", `/v1/orders/${snap.id}/prebill`, { token: stationSession, body: { check_id: bill2!.id } })).status).toBe(200);
+    const back = await call<Body>("POST", `/v1/orders/${snap.id}/checks/allocate`, { token: t, body: { moves: [{ line_id: kopi, check_ids: [bill1!.id] }] } });
+    const one = back.body.data.checks[0]!;
+    expect((await call("POST", `/v1/checks/${one.id}/payments`, { token: t, body: { payment_id: randomUUID(), tender_type_id: ids.card, amount: one.balance } })).status).toBe(200);
+    const after = await getOrder(snap.id);
+    expect(after.status).toBe("completed");
+    expect(after.checks.map((c) => c.label)).toEqual(["Bill 1"]);
+    const named = await db.sql`select c.label from print_jobs j join checks c on c.id = j.check_id where j.order_id = ${snap.id}`;
+    expect(named.map((r) => r.label)).toEqual(["Bill 2"]);
+  });
+
+  it("when every bill is empty, the bill kept is the lowest-numbered one", async () => {
+    const o = await call<Body>("POST", "/v1/orders", { token: A.admin.token, body: { order_id: randomUUID(), order_type: "takeaway", outlet_id: A.outletId, brand_id: A.brandId } });
+    const id = o.body.data.id;
+    expect((await call("POST", `/v1/orders/${id}/checks/allocate`, { token: A.admin.token, body: { moves: [], add_checks: 2 } })).status).toBe(200);
+    await withTransaction(() => dropEmptyBills(id));
+    const left = await db.sql`select index from checks where order_id = ${id}`;
+    expect(left.map((r) => r.index)).toEqual([1]);
+  });
+
+  it("a closed empty bill with a digital receipt is shown, as the register keeps it, and its receipt link opens", async () => {
+    const snap = await orderWithEmptyBill();
+    const [bill1, bill2] = snap.checks;
+    const t = A.admin.token;
+    // Sent while Bill 2 still held the kopi; the kopi then went back to Bill 1.
+    const kopi = bill1!.allocations[1]!.line_id;
+    await call("POST", `/v1/orders/${snap.id}/checks/allocate`, { token: t, body: { moves: [{ line_id: kopi, check_ids: [bill2!.id] }] } });
+    const sent = await call<{ data: { url: string } }>("POST", `/v1/checks/${bill2!.id}/receipt/send`, { token: stationSession, body: { channel: "link" } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    const back = await call<Body>("POST", `/v1/orders/${snap.id}/checks/allocate`, { token: t, body: { moves: [{ line_id: kopi, check_ids: [bill1!.id] }] } });
+    const one = back.body.data.checks[0]!;
+    await call("POST", `/v1/checks/${one.id}/payments`, { token: t, body: { payment_id: randomUUID(), tender_type_id: ids.card, amount: one.balance } });
+    // As an older register stored it: closed as paid at 0.
+    await db.sql`update checks set status = 'paid', paid_at = now() where id = ${bill2!.id}`;
+    const after = await getOrder(snap.id);
+    expect(after.checks.map((c) => c.label)).toEqual(["Bill 1", "Bill 2"]);
+    const token = sent.body.data.url.split("/").pop()!;
+    expect((await call("GET", `/v1/receipts/${token}`, {})).status).toBe(200);
   });
 });
