@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { evenShares, sharedAmong, type Share } from "@sail/shared";
-import { db } from "../db/client.js";
+import { asSystem, db } from "../db/client.js";
 import { checkAllocations, checks, digitalReceipts, invoiceCancellations, orderLines, paymentIntents, payments } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { checksFor, nextBillIndex, syncAllocations, type CheckRow } from "./checks.js";
@@ -68,7 +68,9 @@ async function resetChecks(order: { id: string; merchantId: string; outletId: st
   if (leftOver.length) {
     const ids = leftOver.map((c) => c.id);
     await db().update(payments).set({ checkId: rows[0]!.id }).where(inArray(payments.checkId, ids));
-    await db().update(digitalReceipts).set({ checkId: rows[0]!.id }).where(inArray(digitalReceipts.checkId, ids));
+    // An agent's role is denied receipts (a receipt's link is a credential). The bills are this order's, read under the
+    // caller's own access, so the move runs as the register, in this transaction: a dry run or a refusal undoes it too.
+    await asSystem(() => db().update(digitalReceipts).set({ checkId: rows[0]!.id }).where(inArray(digitalReceipts.checkId, ids)));
     await db().delete(checks).where(inArray(checks.id, ids));
   }
   return rows;
