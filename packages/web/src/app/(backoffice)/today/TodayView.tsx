@@ -271,7 +271,7 @@ export function TodayView({ outlets, scope, initialOutletId }: { outlets: Outlet
                     <div className="flex flex-wrap items-center justify-between gap-x-4">
                       <span className="text-caption text-ink-2">
                         {j.attempts ? `${plural(j.attempts, "attempt")}` : "not yet attempted"}
-                        {j.last_error ? ` · ${j.last_error}` : ""}
+                        {j.last_error && j.status !== "expired" ? ` · ${j.last_error}` : ""}
                       </span>
                       <JobRowActions job={j} printers={printers.data ?? []} onDone={onDone} compact />
                     </div>

@@ -52,7 +52,7 @@ export function ReprintSheet({ isOpen, onClose, order, actions, round }: Reprint
         </span>
         <span className="block truncate text-caption text-ink-2 tabular">
           {clock(j.created_at)} · {JOB_STATUS_LABEL[j.status] ?? j.status}
-          {j.last_error ? ` · ${j.last_error}` : ""}
+          {j.last_error && j.status !== "expired" ? ` · ${j.last_error}` : ""}
           {j.reprint_of ? " · reprint" : ""}
         </span>
       </span>

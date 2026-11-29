@@ -27,10 +27,11 @@ test("a long group name truncates, the caption gives way first, and the row's bu
   assert.match(name, /\btruncate\b/);
   assert.match(name, /\bmin-w-0\b/);
   assert.doesNotMatch(name, /\bshrink-0\b/, "a name that never shrinks pushes the caption and buttons out of the row");
-  const caption = row!.match(/<span class="([^"]*)">2 options/)?.[1];
+  const caption = row!.match(/<span class="([^"]*)"[^>]*>2 options/)?.[1];
   assert.ok(caption, row);
   assert.match(caption, /\btruncate\b/);
   assert.match(caption, /\bshrink-\[\d+\]/, "the caption shrinks before the name");
+  assert.match(caption, /\bmin-w-\[7rem\]/, "but keeps enough of itself to tell two groups of one name apart");
   for (const label of ["Move up", "Move down", "Remove Milk"]) assert.ok(row!.includes(`aria-label="${label}"`), label);
   // The long name is kept whole in a title, so a clipped name can still be read.
   assert.ok(rows(render(["g3"]))[0]!.includes(`title="${long}"`));

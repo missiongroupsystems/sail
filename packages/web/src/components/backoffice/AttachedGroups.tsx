@@ -9,7 +9,7 @@ type Group = { id: string; name: string; archived?: boolean; options: { product_
 
 /**
  * A product's attached modifier groups, in order, each with Move up, Move down and Remove. Where another group has the
- * same name, a quiet caption with its options tells the two apart; a long name truncates, and the caption gives way first.
+ * same name, a quiet caption with its options tells the two apart; a long name truncates, and the caption gives way first, keeping enough to tell the two apart.
  */
 export function AttachedGroups({ ids, groups, productName, disabled, onChange }: { ids: string[]; groups: Group[]; productName: (productId: string) => string | undefined; disabled: boolean; onChange: (ids: string[]) => void }) {
   const byId = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
@@ -33,7 +33,7 @@ export function AttachedGroups({ ids, groups, productName, disabled, onChange }:
             <span className="flex min-w-0 flex-1 items-baseline gap-2">
               <span className="min-w-0 truncate text-ink" title={name}>{name}</span>
               {/* Only where another group has the same name: otherwise the name says enough. */}
-              {group && shared.has(id) ? <span className="min-w-0 shrink-[999] truncate text-caption text-ink-2">{groupDetail(group, productName)}</span> : null}
+              {group && shared.has(id) ? <span className="min-w-[7rem] shrink-[999] truncate text-caption text-ink-2" title={groupDetail(group, productName)}>{groupDetail(group, productName)}</span> : null}
             </span>
             <Button variant="quiet" iconOnly aria-label="Move up" onPress={() => move(i, -1)} isDisabled={i === 0 || disabled}>
               <Icon icon={ArrowUp} size={16} />
