@@ -68751,7 +68751,7 @@
           "payments"
         ],
         "operationId": "receipts.print",
-        "description": "Prints the receipt for a paid bill on the station's receipt printer.",
+        "description": "Prints the receipt for a paid bill on the station's receipt printer. Refused for a bill with nothing on it.",
         "summary": "Print a receipt",
         "x-sail": {
           "op": "receipts.print",
@@ -69150,7 +69150,7 @@
           "payments"
         ],
         "operationId": "receipts.send",
-        "description": "Creates a receipt link (for a QR code on screen) or queues an email/SMS. Email and SMS need a provider, which is not configured yet; the link always works.",
+        "description": "Creates a receipt link (for a QR code on screen) or queues an email/SMS. Email and SMS need a provider, which is not configured yet; the link always works. Refused for a bill with nothing on it.",
         "summary": "Send a digital receipt",
         "x-sail": {
           "op": "receipts.send",

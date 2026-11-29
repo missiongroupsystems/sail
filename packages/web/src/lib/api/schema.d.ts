@@ -2487,7 +2487,7 @@ export interface paths {
         put?: never;
         /**
          * Print a receipt
-         * @description Prints the receipt for a paid bill on the station's receipt printer.
+         * @description Prints the receipt for a paid bill on the station's receipt printer. Refused for a bill with nothing on it.
          */
         post: operations["receipts.print"];
         delete?: never;
@@ -2507,7 +2507,7 @@ export interface paths {
         put?: never;
         /**
          * Send a digital receipt
-         * @description Creates a receipt link (for a QR code on screen) or queues an email/SMS. Email and SMS need a provider, which is not configured yet; the link always works.
+         * @description Creates a receipt link (for a QR code on screen) or queues an email/SMS. Email and SMS need a provider, which is not configured yet; the link always works. Refused for a bill with nothing on it.
          */
         post: operations["receipts.send"];
         delete?: never;
