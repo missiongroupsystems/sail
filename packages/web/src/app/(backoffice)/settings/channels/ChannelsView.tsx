@@ -15,6 +15,7 @@ import type { Brand, ChannelLink, MenuSummary, Outlet } from "@/lib/api/types";
 import { keys } from "@/lib/query";
 import { useFreshErrors } from "@/lib/fresh-errors";
 import { useCan } from "@/lib/can";
+import { plural } from "@/components/backoffice/register";
 
 type SheetState = { mode: "create" } | { mode: "edit"; link: ChannelLink } | null;
 
@@ -79,7 +80,7 @@ export function ChannelsView({ initialLinks, outlets, brands, menus, brandId }: 
         l.channel === "scan_to_order" ? (
           <span className="text-ink-2 break-words">
             {l.hold_orders ? "Holds orders for staff" : "Sends straight to kitchen"} · {l.open_on_first_scan ? "opens on first scan" : "staff open the table"}
-            {l.service_requests.length ? ` · ${l.service_requests.length} requests` : ""}
+            {l.service_requests.length ? ` · ${plural(l.service_requests.length, "request")}` : ""}
           </span>
         ) : (
           <span className="text-ink-2">—</span>

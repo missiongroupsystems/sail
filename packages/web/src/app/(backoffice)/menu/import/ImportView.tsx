@@ -182,7 +182,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
             <div className="flex flex-wrap items-center gap-3">
               <span className="min-w-0 font-mono text-[13px] text-ink [overflow-wrap:anywhere]">{u.name}</span>
               <span className="text-[12.5px] text-ink-3 tabular">
-                {u.rows} {u.rows === 1 ? "row" : "rows"} · {u.headers.length} columns
+                {u.rows} {u.rows === 1 ? "row" : "rows"} · {u.headers.length} {u.headers.length === 1 ? "column" : "columns"}
               </span>
               <Select
                 aria-label={`What ${u.name} contains`}

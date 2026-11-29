@@ -29,7 +29,7 @@ function shown(e: ApiError): ApiError {
   const retry = e.details?.retry_after_seconds;
   if (e.code !== "rate_limited" || typeof retry !== "number") return e;
   const minutes = Math.ceil(retry / 60);
-  return new ApiError({ code: e.code, message: "Sign-in is locked after too many failed attempts", remedy: retry < 90 ? `Try again in ${retry} seconds.` : `Try again in ${minutes} minutes.`, details: e.details }, e.status);
+  return new ApiError({ code: e.code, message: "Sign-in is locked after too many failed attempts", remedy: retry < 90 ? `Try again in ${retry} ${retry === 1 ? "second" : "seconds"}.` : `Try again in ${minutes} minutes.` /* plural-ok: 90 s or more is at least 2 minutes */, details: e.details }, e.status);
 }
 
 export function LoginForm({ mode, nextPath }: { mode: LoginMode; nextPath: string }) {

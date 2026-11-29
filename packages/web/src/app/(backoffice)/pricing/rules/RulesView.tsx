@@ -13,6 +13,7 @@ import { keys } from "@/lib/query";
 import { RuleSheet, type RuleSheetState } from "./RuleSheet";
 import { bodyOf, type RuleBody } from "./rule-form";
 import { useCan } from "@/lib/can";
+import { plural } from "@/components/backoffice/register";
 
 export type RuleRow = { rule_key: string; current: PricingRuleVersion; versions: PricingRuleVersion[]; body: RuleBody };
 
@@ -264,7 +265,7 @@ function ValidationPanel({ blocking, advisory, rows, isPending, error, onOpen }:
               <span className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-3 gap-y-1">
               <span className="min-w-[min(100%,240px)] flex-1">
                 <span className="text-ink">{w.message}</span>
-                {w.product_ids?.length ? <span className="ml-2 text-caption text-ink-2">{w.product_ids.length} products</span> : null}
+                {w.product_ids?.length ? <span className="ml-2 text-caption text-ink-2">{plural(w.product_ids.length, "product")}</span> : null}
               </span>
               <span className="flex flex-wrap gap-1">
                 {w.rule_ids.map((id) => (

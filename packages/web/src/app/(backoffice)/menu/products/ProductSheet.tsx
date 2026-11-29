@@ -11,6 +11,7 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { useAllProducts } from "@/components/backoffice/products";
+import { groupDetail, sharedNames } from "@/components/backoffice/modifier-groups";
 import { ORDER_TYPES, ORDER_TYPE_LABEL } from "@/components/backoffice/labels";
 import { taxClassItems, useTaxClasses } from "@/components/backoffice/tax-classes";
 import { RhfSelect, RhfSwitch, RhfTextField } from "@/components/forms/fields";
@@ -118,6 +119,9 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
   const taxClasses = useTaxClasses(state !== null);
   const defaultClass = taxClasses.data?.find((c) => c.is_default);
   const groupName = useMemo(() => new Map((groups.data ?? []).map((g) => [g.id, g.name])), [groups.data]);
+  // How many options a group has and the first of them: what tells two groups with one name apart.
+  const detail = useMemo(() => new Map((groups.data ?? []).map((g) => [g.id, groupDetail(g, (id) => all.byId.get(id)?.name)])), [groups.data, all.byId]);
+  const shared = useMemo(() => sharedNames(groups.data ?? []), [groups.data]);
   const catLabel = useMemo(() => categoryLabels(categories), [categories]);
 
   const settle = async (w: string[]) => {
@@ -262,7 +266,11 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
                     {ids.map((id, i) => (
                       <li key={id} className="flex items-center gap-2 border-b border-rule-subtle py-1 pr-2 pl-4 last:border-b-0">
                         <span className="w-6 text-[13px] text-ink-3 tabular">{i + 1}.</span>
-                        <span className="min-w-0 flex-1 truncate text-ink">{groupName.get(id) ?? id}</span>
+                        <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                          <span className="min-w-0 shrink-0 truncate text-ink">{groupName.get(id) ?? id}</span>
+                          {/* Only where another group has the same name: otherwise the name says enough. */}
+                          {shared.has(id) ? <span className="min-w-0 truncate text-caption text-ink-2">{detail.get(id)}</span> : null}
+                        </span>
                         <Button variant="quiet" iconOnly aria-label="Move up" onPress={() => move(i, -1)} isDisabled={i === 0 || !mayEdit.ok}>
                           <Icon icon={ArrowUp} size={16} />
                         </Button>
@@ -280,7 +288,7 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
                     placeholder="Attach a modifier group…"
                     selectedKey={null}
                     onSelectionChange={(k) => k && !ids.includes(k) && field.onChange([...ids, k])}
-                    items={(groups.data ?? []).filter((g) => !g.archived && !ids.includes(g.id)).map((g) => ({ id: g.id, label: g.name, description: `${g.options.length} options` }))}
+                    items={(groups.data ?? []).filter((g) => !g.archived && !ids.includes(g.id)).map((g) => ({ id: g.id, label: g.name, description: detail.get(g.id) }))}
                     className="sm:max-w-[360px]"
                   />
                 </div>
