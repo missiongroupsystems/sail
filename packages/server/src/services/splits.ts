@@ -4,7 +4,7 @@ import { evenShares, sharedAmong, type Share } from "@sail/shared";
 import { db } from "../db/client.js";
 import { checkAllocations, checks, digitalReceipts, invoiceCancellations, orderLines, paymentIntents, payments } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
-import { checksFor, syncAllocations, type CheckRow } from "./checks.js";
+import { checksFor, nextBillIndex, syncAllocations, type CheckRow } from "./checks.js";
 
 /**
  * Bill splitting: evenly by N, by seat, or by item with equal
@@ -113,7 +113,7 @@ export async function allocateLines(order: { id: string; merchantId: string; out
   await assertNoPendingTerminalPayment(order.id);
   let chks = await checksFor(order.id);
   for (let i = 0; i < addChecks; i++) {
-    const index = chks.length + 1;
+    const index = nextBillIndex(chks);
     const [row] = await db().insert(checks).values({ id: randomUUID(), merchantId: order.merchantId, outletId: order.outletId, orderId: order.id, index, label: `Bill ${index}` }).returning();
     chks = [...chks, row!];
   }

@@ -20,6 +20,13 @@ export async function checksFor(orderId: string): Promise<CheckRow[]> {
   return db().select().from(checks).where(eq(checks.orderId, orderId)).orderBy(asc(checks.index));
 }
 
+/**
+ * The number a new bill takes: one after the highest on the order, never a count. Closing an order drops an empty bill
+ * and the others keep their numbers (a pre-bill may already have been printed with one), so Bill 1 and Bill 3 can be
+ * all that is left, and a count would give a number already in use.
+ */
+export const nextBillIndex = (chks: readonly { index: number }[]): number => chks.reduce((n, c) => Math.max(n, c.index), 0) + 1;
+
 export async function ensureFirstCheck(order: { id: string; merchantId: string; outletId: string }): Promise<CheckRow[]> {
   const existing = await checksFor(order.id);
   if (existing.length) return existing;
@@ -74,7 +81,7 @@ export async function syncAllocations(orderId: string, opts: { sharesByLine?: Ma
   let target = chks.find((c) => !c.lockedAt);
   const unallocated = comps.filter((l) => !existing.some((a) => a.orderLineId === l.id) && !opts.sharesByLine?.has(l.id));
   if (unallocated.length && !target) {
-    const index = chks.length + 1;
+    const index = nextBillIndex(chks);
     const [row] = await db().insert(checks).values({ id: randomUUID(), merchantId: order.merchantId, outletId: order.outletId, orderId, index, label: `Bill ${index}` }).returning();
     chks = [...chks, row!];
     target = row!;
@@ -361,7 +368,8 @@ export async function billDocumentFor(checkId: string, kind: "prebill" | "receip
     kind,
     currency: settings.currency,
     currency_exponent: currencyExponent(settings.currency),
-    check_label: allChecks.length > 1 ? `${c.label} of ${allChecks.length}` : c.label,
+    // "Bill 2 of 3" only while the numbers run 1 to N: after an empty bill was dropped (Bill 1, Bill 3) a count would not match them.
+    check_label: allChecks.length > 1 && allChecks.every((x, i) => x.index === i + 1) ? `${c.label} of ${allChecks.length}` : c.label,
     lines: lines.map((l) => {
       const a = allocs.find((x) => x.orderLineId === l.id)!;
       return { quantity: l.quantity, name: l.name, unit_price: l.unitPrice, amount: a.base, modifiers: l.modifiers.map((m) => ({ name: m.quantity > 1 ? `${m.quantity}× ${m.name}` : m.name, price: m.price * m.quantity * l.quantity, unit_price: m.price * m.quantity })), seat_no: l.seatNo ?? undefined, share: a.shareNum === a.shareDen ? undefined : `${a.shareNum}/${a.shareDen}` };
