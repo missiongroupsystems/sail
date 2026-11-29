@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/modules.js";
 import { buildApp } from "../src/app.js";
-import { withOwnTransaction, withTransaction } from "../src/db/client.js";
+import { asSystem, tx, withOwnTransaction, withTransaction } from "../src/db/client.js";
 import { databaseSnapshot } from "../src/middleware/slow-requests.js";
 import type { TransactionSql } from "postgres";
 import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
@@ -96,6 +96,22 @@ describe("bounded waits", () => {
     try {
       await expect(within(5_000, withTransaction((t) => t.sql`select 1 from merchant_sequences where merchant_id = ${m.merchantId} for update`))).rejects.toMatchObject({ code: "55P03" });
       await expect(within(5_000, withOwnTransaction((t) => t`select 1 from merchant_sequences where merchant_id = ${m.merchantId} for update`))).rejects.toMatchObject({ code: "55P03" });
+    } finally {
+      await release();
+    }
+  });
+
+  it("a lock timeout inside asSystem keeps its own error (55P03), not the aborted transaction's on the role reset", async () => {
+    const release = await hold((t) => t`select pg_advisory_xact_lock(4242)`);
+    try {
+      // Seen from the code that called asSystem, inside the transaction: the reset of the role fails on the aborted
+      // transaction (25P02), and must not replace the lock timeout the statement got.
+      let seen: string | undefined;
+      const outer = await within(
+        5_000,
+        withTransaction(() => asSystem(() => tx()`select pg_advisory_xact_lock(4242)`).catch((e: { code?: string }) => void (seen = e.code))).then(() => null, (e: { code?: string }) => e.code),
+      );
+      expect([seen, outer]).toEqual(["55P03", "55P03"]);
     } finally {
       await release();
     }

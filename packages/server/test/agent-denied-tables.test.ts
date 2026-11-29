@@ -19,7 +19,8 @@ type Check = { id: string; label: string; balance: number; allocations: { line_i
 type Body = { data: { id: string; checks: Check[] } };
 
 beforeAll(async () => {
-  db = await freshDb();
+  // A short lock timeout, so a receipt row held elsewhere cuts the request off quickly (bounded-waits.test.ts).
+  db = await freshDb({ DB_LOCK_TIMEOUT_MS: "400" });
   call = api(buildApp()).call;
   A = await seedMerchant(db.sql, "Agent Tables");
   const t = A.admin.token;
@@ -80,6 +81,29 @@ describe("agents and the tables their role is denied", () => {
     const other = await splitInThree();
     expect((await call("POST", `/v1/orders/${mine.id}/checks/unsplit`, { token: agent, body: {} })).status).toBe(200);
     expect(await receiptsOf(other.id)).toEqual(["Bill 3"]);
+  });
+
+  it("a receipt row locked elsewhere cuts an agent's re-split off with 503, not 500, and nothing moves", async () => {
+    const o = await splitInThree();
+    let release!: () => void;
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const held = db.sql.begin(async (t) => {
+      await t`select 1 from digital_receipts r join checks c on c.id = r.check_id where c.order_id = ${o.id} for update of r`;
+      locked();
+      await new Promise<void>((r) => (release = r));
+    });
+    await isLocked;
+    let res;
+    try {
+      res = await call<{ code: string }>("POST", `/v1/orders/${o.id}/checks/unsplit`, { token: agent, body: {} });
+    } finally {
+      release();
+      await held;
+    }
+    expect([res.status, res.body.code], JSON.stringify(res.body).slice(0, 300)).toEqual([503, "overloaded"]);
+    expect(await receiptsOf(o.id)).toEqual(["Bill 3"]);
+    expect(await db.sql`select 1 from checks where order_id = ${o.id}`).toHaveLength(3);
   });
 
   it("a dry run of a re-split by an agent moves no receipt", async () => {

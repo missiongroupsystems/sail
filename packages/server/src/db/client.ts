@@ -327,9 +327,19 @@ export { schema };
 export async function asSystem<T>(fn: () => Promise<T>): Promise<T> {
   const [me] = await tx()<{ role: string }[]>`select current_user as role`;
   await tx().unsafe("set local role app_authenticated");
+  let failed = false;
   try {
     return await fn();
+  } catch (e) {
+    failed = true;
+    throw e;
   } finally {
-    await tx().unsafe(`set local role "${me!.role}"`);
+    try {
+      await tx().unsafe(`set local role "${me!.role}"`);
+    } catch (reset) {
+      // A database error in `fn` aborts the transaction, so the reset fails too (25P02); the caller gets fn's error
+      // (a lock timeout stays a 55P03). The aborted transaction rolls back, role and all.
+      if (!(failed && (reset as { code?: string }).code === "25P02")) throw reset;
+    }
   }
 }
