@@ -19,6 +19,9 @@ export type LineSheetProps = {
   actions: ReturnType<typeof useOrderActions>;
 };
 
+/** An option as the sheet compares and prices it: which one, and how many of it ("2× Ondeh ondeh" is not "1×"). */
+const choiceKey = (m: { product_id: string; quantity?: number }) => `${m.product_id}×${m.quantity ?? 1}`;
+
 /**
  * The line sheet: quantity, quick notes, seat, hold, and Remove
  * (before sending) or Void (after sending, which needs manager approval).
@@ -45,10 +48,10 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
   const unsent = line ? line.status !== "fired" : false;
   const product = line ? menu?.products[line.product_id] : undefined;
   const editsModifiers = Boolean(unsent && menu && product && product.modifier_groups.length > 0);
-  const chosen = editsModifiers && menu && product ? toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: 1 })) : null;
+  const chosen = editsModifiers && menu && product ? toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: m.quantity })) : null;
   // The line and the order's version are in the key: a figure for another line, or for the order before it changed, never shows.
-  const savedKey = line ? priceKey(line.id, order.version, line.quantity, editsModifiers ? line.modifiers.map((m) => m.product_id) : null) : "";
-  const currentKey = priceKey(lineId ?? "", order.version, quantity, chosen ? chosen.map((m) => m.product_id) : null);
+  const savedKey = line ? priceKey(line.id, order.version, line.quantity, editsModifiers ? line.modifiers.map(choiceKey) : null) : "";
+  const currentKey = priceKey(lineId ?? "", order.version, quantity, chosen ? chosen.map(choiceKey) : null);
   const chosenJson = chosen ? JSON.stringify(chosen) : null;
   const unmetNow = editsModifiers && menu && product ? unmetRequirement(menu, product, selection) : null;
   useEffect(() => {
@@ -93,7 +96,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
 
   // The saved note as these parts would write it: an old "No ice, Less sugar" opened and not touched is not a change.
   const unchangedNote = joinNote(splitNote(line.notes));
-  const changed = quantity !== line.quantity || (notes.trim() || null) !== unchangedNote || seat !== line.seat_no || (canEditModifiers && JSON.stringify(toModifiers(menu, product, selection).map((m) => m.product_id)) !== JSON.stringify(line.modifiers.map((m) => m.product_id)));
+  const changed = quantity !== line.quantity || (notes.trim() || null) !== unchangedNote || seat !== line.seat_no || (canEditModifiers && JSON.stringify(toModifiers(menu, product, selection).map(choiceKey)) !== JSON.stringify(line.modifiers.map(choiceKey)));
 
   const save = async () => {
     setBusy(true);
@@ -101,7 +104,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
     if (quantity !== line.quantity) patch.quantity = quantity;
     if ((notes.trim() || null) !== unchangedNote) patch.notes = notes.trim() || null;
     if (seat !== line.seat_no) patch.seat_no = seat;
-    if (canEditModifiers) patch.modifiers = toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: 1 }));
+    if (canEditModifiers) patch.modifiers = toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: m.quantity }));
     const snap = await actions.patchLine(line.id, patch);
     setBusy(false);
     if (snap) onClose();
@@ -270,6 +273,6 @@ function LineTotal({ line, taxMode }: { line: SnapshotLine; taxMode: string }) {
 }
 
 /** What a dry run priced: the quantity and, where the options can change, the options chosen. */
-function priceKey(lineId: string, version: number, quantity: number, modifierIds: string[] | null): string {
-  return JSON.stringify([lineId, version, quantity, modifierIds]);
+function priceKey(lineId: string, version: number, quantity: number, choices: string[] | null): string {
+  return JSON.stringify([lineId, version, quantity, choices]);
 }

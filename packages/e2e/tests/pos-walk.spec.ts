@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { devLocal, expect, pairAndSignIn, register, test } from "./fixtures";
+import { devLocal, expect, GUEST, pairAndSignIn, register, test } from "./fixtures";
 
 /**
  * Findings from a hands-on walk of the POS at iPad size (1180 × 820).
@@ -8,6 +8,8 @@ import { devLocal, expect, pairAndSignIn, register, test } from "./fixtures";
  *    bill has nothing to pay and is not counted.
  * 2. The section rail shows a long name on two lines, so sections that start alike can be told apart.
  * 3. A tile whose item needs a choice before it is added has a quiet mark after its price.
+ * 4. A group that allows an option several times (a box of four) counts each option with − and +, on the POS and on
+ *    the guest's phone, within the option's maximum and the group's.
  */
 
 const MANAGER_PIN = "222222";
@@ -194,6 +196,108 @@ test("3: a tile whose item needs a choice has a quiet mark after its price; one 
     await laksa.click();
     await expect(page.getByRole("dialog", { name: "Laksa" })).toBeVisible();
   } finally {
+    await settle(order.id);
+  }
+});
+
+/** A box of four kueh: choose four, each flavour up to three times. On the demo menu and the POS layout's Sides page for the test. */
+async function withKuehBox(run: () => Promise<void>) {
+  const flavours = ["Ondeh ondeh", "Kueh lapis", "Pandan"];
+  const opts: string[] = [];
+  for (const name of flavours) opts.push((await register<{ data: { id: string } }>("POST", "/v1/products", { name, price: 0, kind: "component" })).data.id);
+  const group = await register<{ data: { id: string } }>("POST", "/v1/modifier-groups", { name: "Flavours", min_select: 4, max_select: 4, max_per_modifier: 3, options: opts.map((product_id) => ({ product_id })) });
+  const box = await register<{ data: { id: string } }>("POST", "/v1/products", { name: "Kueh box of four", price: 800, modifier_group_ids: [group.data.id] });
+  const menus = await register<{ data: { id: string; brand_id: string }[] }>("GET", "/v1/menus");
+  const menu = menus.data.find((m) => m.brand_id === devLocal().brandId)!;
+  type Sec = { id: string; name: string; parent_id: string | null; sort: number; items: { product_id: string; sort: number }[] };
+  const sections = (await register<{ data: { sections: Sec[] } }>("GET", `/v1/menus/${menu.id}`)).data.sections.map((x) => ({ id: x.id, name: x.name, parent_id: x.parent_id, sort: x.sort, items: x.items.map((i) => ({ product_id: i.product_id, sort: i.sort })) }));
+  const withBox = sections.map((x) => (x.name === "Sides" ? { ...x, items: [...x.items, { product_id: box.data.id, sort: 99 }] } : x));
+  await register("PATCH", `/v1/menus/${menu.id}`, { sections: withBox });
+  const layouts = await register<{ data: { id: string; brand_id: string }[] }>("GET", "/v1/layouts");
+  const layout = layouts.data.find((l) => l.brand_id === devLocal().brandId)!;
+  const pages = (await register<{ data: { pages: { id: string; name: string; tiles: unknown[] }[] } }>("GET", `/v1/layouts/${layout.id}`)).data.pages;
+  const tile = { id: "walk-box", kind: "product", label: "Kueh box of four", product_id: box.data.id, color: "olive", access_level: "everyone" };
+  await register("PATCH", `/v1/layouts/${layout.id}`, { pages: pages.map((pg) => (pg.id === "sides" ? { ...pg, tiles: [...pg.tiles, tile] } : pg)) });
+  try {
+    await run();
+  } finally {
+    await register("PATCH", `/v1/layouts/${layout.id}`, { pages });
+    await register("PATCH", `/v1/menus/${menu.id}`, { sections });
+    await register("PATCH", `/v1/products/${box.data.id}`, { archived: true });
+  }
+}
+
+test("4: a box of four on the POS: − and + per flavour, each up to its maximum and the box's four, and the line keeps the counts", async ({ page }) => {
+  test.setTimeout(300_000);
+  const ids = await products();
+  const { order, table } = await seatedTable([{ product_id: ids["Kopi"]!, quantity: 1 }]);
+  try {
+    await withKuehBox(async () => {
+      await pairAndSignIn(page, MANAGER_PIN);
+      await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Floor", exact: true }).click();
+      await page.getByRole("button", { name: new RegExp(`^Table ${table.name},`) }).click();
+      await page.getByRole("navigation", { name: "Menu sections" }).getByRole("button", { name: "Sides", exact: true }).click();
+      await page.getByRole("button", { name: /^Kueh box of four,/ }).click();
+      const sheet = page.getByRole("dialog", { name: "Kueh box of four" });
+      const flavour = (name: string) => sheet.getByRole("group", { name, exact: true });
+      const more = (name: string) => flavour(name).getByRole("button", { name: `One more ${name}` });
+      await expect(sheet.getByRole("button", { name: "Choose 4: Flavours" })).toBeDisabled();
+      for (let i = 0; i < 3; i++) await more("Ondeh ondeh").click();
+      // Three is the most of one flavour.
+      await expect(more("Ondeh ondeh")).toBeDisabled();
+      await expect(flavour("Ondeh ondeh").getByRole("status")).toHaveText("3");
+      await expect(sheet.getByRole("button", { name: "Choose 1 more: Flavours" })).toBeDisabled();
+      await more("Pandan").click();
+      // Four in the box: no flavour can take another.
+      for (const name of ["Ondeh ondeh", "Kueh lapis", "Pandan"]) await expect(more(name)).toBeDisabled();
+      await flavour("Ondeh ondeh").getByRole("button", { name: "One fewer Ondeh ondeh" }).click();
+      await more("Kueh lapis").click();
+      await sheet.getByRole("button", { name: "Add Kueh box of four" }).click();
+      await expect(sheet).toBeHidden();
+      await expect(page.getByRole("region", { name: "Order" })).toContainText("Ondeh ondeh ×2");
+      // The register keeps the counts.
+      const counts = async () => {
+        const after = (await getOrder(order.id)) as unknown as { lines: { name: string; modifiers: { name: string; quantity: number }[] }[] };
+        return after.lines.find((l) => l.name === "Kueh box of four")?.modifiers.map((m) => [m.name, m.quantity]) ?? null;
+      };
+      await expect.poll(counts).toEqual([["Ondeh ondeh", 2], ["Pandan", 1], ["Kueh lapis", 1]]);
+    });
+  } finally {
+    await settle(order.id);
+  }
+});
+
+test("4: a box of four on the guest's phone: a flavour taken three times counts three towards the four", async ({ browser, watch }) => {
+  test.setTimeout(300_000);
+  const ids = await products();
+  const { order, table } = await seatedTable([{ product_id: ids["Kopi"]!, quantity: 1 }]);
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  watch.attach(phone);
+  try {
+    await withKuehBox(async () => {
+      const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
+      await phone.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
+      await phone.getByRole("button", { name: /^Kueh box of four,/ }).click();
+      const sheet = phone.getByRole("dialog", { name: "Kueh box of four" });
+      await sheet.getByText("Ondeh ondeh", { exact: true }).click();
+      const increase = sheet.getByRole("button", { name: "Increase ondeh ondeh" });
+      await increase.click();
+      await increase.click();
+      // Three is the most of one flavour.
+      await expect(increase).toBeDisabled();
+      // Three of the four are chosen: one more to go (not three more, as if one flavour were one choice).
+      await expect(sheet.getByText("Choose 1 more: Flavours")).toBeVisible();
+      await sheet.getByText("Pandan", { exact: true }).click();
+      // Four in the box: the last flavour cannot be added, and Pandan cannot go up.
+      await expect(sheet.getByRole("checkbox", { name: /^Kueh lapis/ })).toBeDisabled();
+      await expect(sheet.getByRole("button", { name: "Increase pandan" })).toBeDisabled();
+      await sheet.getByRole("button", { name: /^Add to order/ }).click();
+      await expect(sheet).toBeHidden();
+      await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
+      await expect(phone.getByText("3× Ondeh ondeh")).toBeVisible();
+    });
+  } finally {
+    await phone.close();
     await settle(order.id);
   }
 });

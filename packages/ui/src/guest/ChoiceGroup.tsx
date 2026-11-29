@@ -95,14 +95,19 @@ function OptionText({ option }: { option: ChoiceOption }) {
  */
 export function ChoiceGroup({ name, rule, required, met, mode, maxSelect, maxPerOption, options, value, onChange, errorMessage, renderUnder, parentLabel, isDisabled, className }: ChoiceGroupProps) {
   const chosen = new Set(value.map((v) => v.id));
-  const full = maxSelect != null && value.length >= maxSelect;
+  // Every unit counts towards the group's maximum, as the register counts it: three of one flavour fill three of four.
+  const units = value.reduce((n, v) => n + v.quantity, 0);
+  const full = maxSelect != null && units >= maxSelect;
   const ruleTone = errorMessage ? "text-status-alert" : required && !met ? "text-status-sent" : "text-ink-3";
 
   const setQuantity = (id: string, quantity: number) => onChange(value.map((v) => (v.id === id ? { ...v, quantity } : v)));
 
   const under = (option: ChoiceOption) => {
     if (!chosen.has(option.id)) return null;
-    const stepper = maxPerOption > 1 ? <GuestStepper value={value.find((v) => v.id === option.id)?.quantity ?? 1} onChange={(q) => setQuantity(option.id, q)} min={1} max={maxPerOption} label={option.name} /> : null;
+    const quantity = value.find((v) => v.id === option.id)?.quantity ?? 1;
+    // One option goes up to its own maximum, and to what the group still has room for.
+    const most = Math.min(maxPerOption, maxSelect == null ? maxPerOption : quantity + Math.max(0, maxSelect - units));
+    const stepper = maxPerOption > 1 && maxSelect !== 1 ? <GuestStepper value={quantity} onChange={(q) => setQuantity(option.id, q)} min={1} max={most} label={option.name} /> : null;
     const child = renderUnder?.(option.id) ?? null;
     if (!stepper && !child) return null;
     return (

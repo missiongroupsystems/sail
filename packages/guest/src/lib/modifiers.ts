@@ -39,6 +39,9 @@ export function activeGroups(menu: CompiledMenu, product: CompiledProduct, selec
   return out;
 }
 
+/** How many choices a group holds, each option counted as many times as it is chosen. */
+export const unitsIn = (value: ChoiceValue | undefined) => (value ?? []).reduce((n, v) => n + v.quantity, 0);
+
 /** "Choose 1" / "Choose 1 to 3" / "Choose at least 2" / "Choose up to 3" / "Optional". */
 export function ruleText(g: CompiledGroup): string {
   if (g.min_select > 0 && g.max_select === g.min_select) return `Choose ${g.min_select}`;
@@ -51,7 +54,8 @@ export function ruleText(g: CompiledGroup): string {
 /** The first unmet minimum, worded as the register words it ("Choose 1 more: Protein"), or null. */
 export function unmetRequirement(menu: CompiledMenu, product: CompiledProduct, selection: Selection): { group: CompiledGroup; message: string } | null {
   for (const group of activeGroups(menu, product, selection)) {
-    const n = (selection[group.id] ?? []).length;
+    // Every unit counts, as the register counts it: three of one flavour are three of a box's four.
+    const n = unitsIn(selection[group.id]);
     // Nothing chosen yet reads as the rule ("Choose 1: Protein"); part of the way there says how many more.
     if (n < group.min_select) return { group, message: n === 0 ? `Choose ${group.min_select}: ${group.name}` : `Choose ${group.min_select - n} more: ${group.name}` };
   }

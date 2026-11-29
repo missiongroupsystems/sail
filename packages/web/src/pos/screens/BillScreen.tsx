@@ -209,7 +209,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
         id: a.line_id,
         name: line!.quantity > 1 ? `${line!.quantity} × ${line!.name}` : line!.name,
         share: shareText(a.share) || null,
-        detail: line!.modifiers.length ? line!.modifiers.map((m) => m.name).join(", ") : null,
+        detail: line!.modifiers.length ? line!.modifiers.map((m) => (m.quantity > 1 ? `${m.name} ×${m.quantity}` : m.name)).join(", ") : null,
         // The line's share of its menu price, as the receipt prints it; discounts, fees and tax are the rows below.
         amountCents: a.base,
         isSelected: selectedLine === a.line_id,

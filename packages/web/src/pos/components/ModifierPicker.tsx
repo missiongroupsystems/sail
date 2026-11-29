@@ -1,15 +1,21 @@
 "use client";
 
 import { useLocale } from "@sail/ui";
-import { Check } from "lucide-react";
+import { Check, Minus, Plus } from "lucide-react";
 import { Icon } from "@sail/ui";
 import { Button as AriaButton } from "react-aria-components";
 import type { CompiledGroup, CompiledMenu, CompiledProduct, SnapshotLine } from "../api/types";
 
-/** Chosen option product ids per group id. */
-export type Selection = Record<string, string[]>;
+/** A chosen option and how many of it (1 unless its group allows an option more than once). */
+export type Choice = { id: string; quantity: number };
 
-export type ChosenModifier = { group_id: string; product_id: string; name: string; price: number; quantity?: number };
+/** Chosen options per group id. */
+export type Selection = Record<string, Choice[]>;
+
+/** How many choices a group holds: every unit counts, as the register counts them against the group's min and max. */
+export const unitsIn = (choices: Choice[] | undefined) => (choices ?? []).reduce((n, c) => n + c.quantity, 0);
+
+export type ChosenModifier = { group_id: string; product_id: string; name: string; price: number; quantity: number };
 
 /** The groups in play: the product's own, plus child groups under chosen options (2 levels). */
 export function activeGroups(menu: CompiledMenu, product: CompiledProduct, selection: Selection): { group: CompiledGroup; parent: { group: CompiledGroup; option: string } | null }[] {
@@ -18,7 +24,7 @@ export function activeGroups(menu: CompiledMenu, product: CompiledProduct, selec
     const g = menu.modifier_groups[gid];
     if (!g) continue;
     out.push({ group: g, parent: null });
-    for (const pid of selection[gid] ?? []) {
+    for (const { id: pid } of selection[gid] ?? []) {
       const opt = g.options.find((o) => o.product_id === pid);
       const child = opt?.child_group_id ? menu.modifier_groups[opt.child_group_id] : null;
       if (child) out.push({ group: child, parent: { group: g, option: pid } });
@@ -31,7 +37,7 @@ export function activeGroups(menu: CompiledMenu, product: CompiledProduct, selec
 /** "Choose 1 more: Spice level", or null when every minimum is met. */
 export function unmetRequirement(menu: CompiledMenu, product: CompiledProduct, selection: Selection): string | null {
   for (const { group } of activeGroups(menu, product, selection)) {
-    const n = (selection[group.id] ?? []).length;
+    const n = unitsIn(selection[group.id]);
     if (n < group.min_select) return n === 0 ? `Choose ${group.min_select}: ${group.name}` : `Choose ${group.min_select - n} more: ${group.name}`;
   }
   return null;
@@ -40,9 +46,9 @@ export function unmetRequirement(menu: CompiledMenu, product: CompiledProduct, s
 export function toModifiers(menu: CompiledMenu, product: CompiledProduct, selection: Selection): ChosenModifier[] {
   const out: ChosenModifier[] = [];
   for (const { group } of activeGroups(menu, product, selection)) {
-    for (const pid of selection[group.id] ?? []) {
+    for (const { id: pid, quantity } of selection[group.id] ?? []) {
       const opt = group.options.find((o) => o.product_id === pid);
-      if (opt) out.push({ group_id: group.id, product_id: pid, name: opt.name, price: opt.price });
+      if (opt) out.push({ group_id: group.id, product_id: pid, name: opt.name, price: opt.price, quantity });
     }
   }
   return out;
@@ -50,7 +56,7 @@ export function toModifiers(menu: CompiledMenu, product: CompiledProduct, select
 
 export function selectionFromLine(line: SnapshotLine): Selection {
   const sel: Selection = {};
-  for (const m of line.modifiers) (sel[m.group_id] ??= []).push(m.product_id);
+  for (const m of line.modifiers) (sel[m.group_id] ??= []).push({ id: m.product_id, quantity: m.quantity });
   return sel;
 }
 
@@ -61,7 +67,7 @@ export function defaultSelection(menu: CompiledMenu, product: CompiledProduct): 
     const g = menu.modifier_groups[gid];
     if (!g || g.min_select === 0) continue;
     const d = g.options.filter((o) => o.is_default).slice(0, g.max_select ?? g.options.length);
-    if (d.length) sel[gid] = d.map((o) => o.product_id);
+    if (d.length) sel[gid] = d.map((o) => ({ id: o.product_id, quantity: 1 }));
   }
   return sel;
 }
@@ -82,35 +88,61 @@ export type ModifierPickerProps = {
   isDisabled?: boolean;
 };
 
-/** Required groups first, "Choose 1" / "Choose up to 3", nested groups inline under their option. */
+const optionClass = (on: boolean) =>
+  "rounded-tile bg-surface px-3.5 text-left text-[15px] text-ink outline-none transition-colors duration-[120ms] " +
+  (on ? "font-medium shadow-[inset_0_0_0_2px_var(--ink)]" : "shadow-[inset_0_0_0_1px_var(--line-strong)]");
+
+const stepKey =
+  "press pos-touch flex size-11 shrink-0 items-center justify-center rounded-chip bg-surface-2 text-ink outline-none transition-colors duration-[120ms] " +
+  "data-[pressed]:scale-[0.97] data-[pressed]:bg-surface-3 data-[disabled]:text-ink-disabled data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus";
+
+/**
+ * Required groups first, "Choose 1" / "Choose up to 3", nested groups inline under their option. A group that allows
+ * an option more than once (a box of four, a flavour up to four times) counts each option with − and +, within the
+ * option's own maximum and the group's.
+ */
 export function ModifierPicker({ menu, product, selection, onChange, isDisabled }: ModifierPickerProps) {
   const { money } = useLocale();
   const groups = activeGroups(menu, product, selection);
 
-  const toggle = (g: CompiledGroup, pid: string) => {
-    const cur = selection[g.id] ?? [];
-    let next: string[];
-    // A required single choice stays chosen when tapped again: it can only be changed for another (B notes).
-    if (cur.includes(pid) && g.max_select === 1 && (g.min_select ?? 0) >= 1) return;
-    if (cur.includes(pid)) next = cur.filter((x) => x !== pid);
-    else if (g.max_select === 1) next = [pid];
-    else if (g.max_select != null && cur.length >= g.max_select) return;
-    else next = [...cur, pid];
+  /** A deselected option takes its child group's choices with it. */
+  const commit = (g: CompiledGroup, cur: Choice[], next: Choice[]) => {
     const out: Selection = { ...selection, [g.id]: next };
-    // A deselected option takes its child group's choices with it.
-    for (const pidRemoved of cur.filter((x) => !next.includes(x))) {
-      const child = g.options.find((o) => o.product_id === pidRemoved)?.child_group_id;
+    for (const removed of cur.filter((x) => !next.some((n) => n.id === x.id))) {
+      const child = g.options.find((o) => o.product_id === removed.id)?.child_group_id;
       if (child) delete out[child];
     }
     onChange(out);
+  };
+
+  const toggle = (g: CompiledGroup, pid: string) => {
+    const cur = selection[g.id] ?? [];
+    const on = cur.some((c) => c.id === pid);
+    // A required single choice stays chosen when tapped again: it can only be changed for another (B notes).
+    if (on && g.max_select === 1 && (g.min_select ?? 0) >= 1) return;
+    if (on) return commit(g, cur, cur.filter((c) => c.id !== pid));
+    if (g.max_select === 1) return commit(g, cur, [{ id: pid, quantity: 1 }]);
+    if (g.max_select != null && unitsIn(cur) >= g.max_select) return;
+    commit(g, cur, [...cur, { id: pid, quantity: 1 }]);
+  };
+
+  /** − and + on an option of a group that allows it more than once; at 0 it is no longer chosen. */
+  const step = (g: CompiledGroup, pid: string, by: 1 | -1) => {
+    const cur = selection[g.id] ?? [];
+    const q = (cur.find((c) => c.id === pid)?.quantity ?? 0) + by;
+    if (q > g.max_per_modifier || (by > 0 && g.max_select != null && unitsIn(cur) >= g.max_select)) return;
+    if (q <= 0) return commit(g, cur, cur.filter((c) => c.id !== pid));
+    commit(g, cur, cur.some((c) => c.id === pid) ? cur.map((c) => (c.id === pid ? { ...c, quantity: q } : c)) : [...cur, { id: pid, quantity: q }]);
   };
 
   return (
     <div className="flex flex-col gap-5">
       {groups.map(({ group, parent }) => {
         const chosen = selection[group.id] ?? [];
-        const met = chosen.length >= group.min_select;
-        const full = group.max_select != null && chosen.length >= group.max_select;
+        const units = unitsIn(chosen);
+        const met = units >= group.min_select;
+        const full = group.max_select != null && units >= group.max_select;
+        const counted = group.max_per_modifier > 1 && group.max_select !== 1;
         return (
           <section key={group.id} className={parent ? "ml-4 border-l-2 border-rule pl-4" : ""} aria-label={group.name}>
             <header className="mb-2 flex items-baseline justify-between gap-2">
@@ -120,9 +152,28 @@ export function ModifierPicker({ menu, product, selection, onChange, isDisabled 
               </h3>
               <span className={"text-[13px] " + (group.min_select > 0 && !met ? "rounded-chip bg-status-sent-tint px-2 py-0.5 font-medium text-status-sent" : "text-ink-3")}>{ruleText(group)}</span>
             </header>
-            <div className="grid grid-cols-3 gap-2">
+            <div className={counted ? "grid grid-cols-2 gap-2" : "grid grid-cols-3 gap-2"}>
               {group.options.map((o) => {
-                const on = chosen.includes(o.product_id);
+                const q = chosen.find((c) => c.id === o.product_id)?.quantity ?? 0;
+                const on = q > 0;
+                if (counted)
+                  return (
+                    <div key={o.product_id} role="group" aria-label={o.name} className={"flex min-h-14 items-center gap-2 py-1.5 pr-1.5 " + optionClass(on)}>
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="leading-tight line-clamp-2 [overflow-wrap:normal]">{o.name}</span>
+                        {o.price > 0 ? <span className="text-caption text-ink-2 tabular">{money(o.price, { signed: true })}</span> : null}
+                      </span>
+                      <AriaButton onPress={() => step(group, o.product_id, -1)} isDisabled={isDisabled || !on} aria-label={`One fewer ${o.name}`} className={stepKey}>
+                        <Icon icon={Minus} size={18} />
+                      </AriaButton>
+                      <output aria-live="polite" aria-label={`${o.name}: ${q}`} className={"min-w-6 text-center text-[17px] tabular " + (on ? "font-semibold text-ink" : "text-ink-3")}>
+                        {q}
+                      </output>
+                      <AriaButton onPress={() => step(group, o.product_id, 1)} isDisabled={isDisabled || q >= group.max_per_modifier || full} aria-label={`One more ${o.name}`} className={stepKey}>
+                        <Icon icon={Plus} size={18} />
+                      </AriaButton>
+                    </div>
+                  );
                 return (
                   <AriaButton
                     key={o.product_id}
@@ -130,8 +181,9 @@ export function ModifierPicker({ menu, product, selection, onChange, isDisabled 
                     isDisabled={isDisabled || (!on && full && group.max_select !== 1)}
                     aria-pressed={on}
                     className={
-                      "press pos-touch flex min-h-14 items-center justify-between gap-2 rounded-tile bg-surface px-3.5 text-left text-[15px] text-ink outline-none transition-colors duration-[120ms] data-[pressed]:scale-[0.98] data-[disabled]:opacity-40 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus " +
-                      (on ? "font-medium shadow-[inset_0_0_0_2px_var(--ink)]" : "shadow-[inset_0_0_0_1px_var(--line-strong)] data-[hovered]:bg-surface-2")
+                      "press pos-touch flex min-h-14 items-center justify-between gap-2 data-[pressed]:scale-[0.98] data-[disabled]:opacity-40 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus " +
+                      optionClass(on) +
+                      (on ? "" : " data-[hovered]:bg-surface-2")
                     }
                   >
                     <span className="flex min-w-0 items-center gap-2">
