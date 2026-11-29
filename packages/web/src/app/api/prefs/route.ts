@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { z } from "zod";
-import { ApiError, createApi, req } from "@/lib/api";
+import { createApi, req } from "@/lib/api";
+import { prefsErrorResponse } from "@/lib/prefs-error";
 import { API_URL } from "@/lib/api.server";
 import { PREFS_MAX_AGE_SECONDS, SCOPE_COOKIE, SESSION_COOKIE, THEME_COOKIE } from "@/lib/cookies";
 
@@ -31,8 +32,7 @@ export async function POST(request: Request): Promise<Response> {
     try {
       await req(createApi({ baseUrl: API_URL, token }).PUT("/v1/me/scope", { body: { brand_id: scope.brandId, outlet_id: scope.outletId } }));
     } catch (e) {
-      if (e instanceof ApiError) return Response.json({ code: e.code, message: e.message, remedy: e.remedy }, { status: e.status || 503 });
-      throw e;
+      return prefsErrorResponse(e);
     }
   }
   return Response.json({ ok: true });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EMPTY_SCOPE, followLink, keepShownOutlet, resolveScope, signInScope } from "./cookies";
+import { clearSignedOutCookies, EMPTY_SCOPE, followLink, keepShownOutlet, resolveScope, SCOPE_COOKIE, scopeChanged, SESSION_COOKIE, signInScope, THEME_COOKIE } from "./cookies";
 
 const alpha = { id: "b-alpha", name: "Alpha" };
 const zest = { id: "b-zest", name: "Zest" };
@@ -83,4 +83,21 @@ test("a remembered outlet since archived or taken out of reach falls back to the
   assert.deepEqual(resolveScope(remembered, [alpha, zest], [zestDock, { ...zestPier, archived: true }]), { brandId: zest.id, outletId: null });
   assert.deepEqual(resolveScope(remembered, [alpha, zest], [zestDock]), { brandId: zest.id, outletId: null });
   assert.deepEqual(resolveScope(remembered, [alpha, zest], [alphaMain]), { brandId: alpha.id, outletId: null });
+});
+
+test("signing out forgets the session and the scope, so the next person on this browser does not open on the last one's outlet", () => {
+  const set: [string, string, number | undefined][] = [];
+  clearSignedOutCookies({ set: (name, value, options) => void set.push([name, value, options.maxAge]) });
+  assert.deepEqual(set.map(([n]) => n).sort(), [SCOPE_COOKIE, SESSION_COOKIE].sort());
+  assert.ok(set.every(([, value, maxAge]) => value === "" && maxAge === 0));
+  // The Day or Service theme is the browser's, not the person's: it stays.
+  assert.ok(!set.some(([n]) => n === THEME_COOKIE));
+});
+
+test("a scope is remembered again only when its brand or outlet changes, not when the page hands over a new copy", () => {
+  const a = { brandId: zest.id, outletId: zestPier.id };
+  assert.equal(scopeChanged(null, a), true);
+  assert.equal(scopeChanged(a, { ...a }), false);
+  assert.equal(scopeChanged(a, { ...a, outletId: zestDock.id }), true);
+  assert.equal(scopeChanged(a, { brandId: alpha.id, outletId: zestPier.id }), true);
 });

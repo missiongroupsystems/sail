@@ -87,3 +87,20 @@ export function followLink(scope: Scope, linkOutletId: string | null, brands: { 
   if (!outlet || outlet.brand_id === scope.brandId || !brands.some((b) => b.id === outlet.brand_id && !b.archived)) return scope;
   return { brandId: outlet.brand_id, outletId: outlet.id };
 }
+
+type CookieJar = { set: (name: string, value: string, options: { httpOnly: boolean; sameSite: "lax"; secure: boolean; path: string; maxAge: number }) => unknown };
+
+/**
+ * Sign-out: the session cookie goes, and so does the remembered scope, so the next person on this browser does not open
+ * on the last one's outlet (their own sign-in brings back theirs from the register). The theme is the browser's and stays.
+ */
+export function clearSignedOutCookies(jar: CookieJar) {
+  const gone = { httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production", path: "/", maxAge: 0 };
+  jar.set(SESSION_COOKIE, "", gone);
+  jar.set(SCOPE_COOKIE, "", gone);
+}
+
+/** Whether a scope differs from the one last remembered: by brand and outlet, not by which copy of it a page holds. */
+export function scopeChanged(last: Scope | null, next: Scope): boolean {
+  return !last || last.brandId !== next.brandId || last.outletId !== next.outletId;
+}

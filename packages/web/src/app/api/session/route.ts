@@ -3,7 +3,7 @@ import { z } from "zod";
 import { REGION_PRESET_KEYS } from "@sail/shared";
 import { ApiError, createApi, req } from "@/lib/api";
 import { API_URL } from "@/lib/api.server";
-import { PREFS_MAX_AGE_SECONDS, SCOPE_COOKIE, SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, signInScope } from "@/lib/cookies";
+import { clearSignedOutCookies, PREFS_MAX_AGE_SECONDS, SCOPE_COOKIE, SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, signInScope } from "@/lib/cookies";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +87,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 }
 
-/** DELETE -> ends the register's session and clears the cookie. */
+/** DELETE -> ends the register's session and clears its cookie and the remembered scope. */
 export async function DELETE(): Promise<Response> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
@@ -97,6 +97,6 @@ export async function DELETE(): Promise<Response> {
       .POST("/v1/auth/sign-out", { body: {} })
       .catch(() => null);
   }
-  jar.set(SESSION_COOKIE, "", { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 0 });
+  clearSignedOutCookies(jar);
   return Response.json({ ok: true });
 }
