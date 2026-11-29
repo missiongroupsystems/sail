@@ -1,0 +1,62 @@
+import type { Browser, Page } from "@playwright/test";
+import { devLocal, expect, register, test, TWIN_ADMIN, WEB } from "./fixtures";
+
+// The back-office and kitchen display walk's findings, checked as a person meets them. Runs last: it adds an outlet to
+// the two-brand group (brand-scope.spec.ts builds that group up before it).
+
+const twin = <T>(method: string, path: string, body?: unknown) => register<T>(method, path, body, TWIN_ADMIN);
+
+async function signIn(browser: Browser, email: string): Promise<Page> {
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  await page.goto(`${WEB}/login`);
+  await expect(async () => {
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(devLocal().admin_password);
+    await page.getByRole("button", { name: "Sign in" }).click({ timeout: 10_000 });
+    await page.waitForURL(`${WEB}/today`, { timeout: 30_000 });
+  }).toPass({ timeout: 300_000 });
+  return page;
+}
+
+test.describe("walk fixes", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("the scope a person chose is where their next sign-in opens, in a fresh browser, and falls back once that outlet is archived", async ({ browser }) => {
+    test.setTimeout(480_000);
+    const { twin: t } = devLocal();
+    // Two outlets of the group's first brand: one that sorts first, where a browser with no memory opens, and one to choose.
+    const tag = Date.now().toString(36);
+    const early = await twin<{ data: { id: string; name: string } }>("POST", "/v1/outlets", { name: `Harbour Noodles · Aa ${tag}`, brand_id: t.brandId });
+    const chosen = await twin<{ data: { id: string; name: string } }>("POST", "/v1/outlets", { name: `Harbour Noodles · Zz ${tag}`, brand_id: t.brandId });
+    try {
+      const first = await signIn(browser, TWIN_ADMIN);
+      await first.goto(`${WEB}/settings/stations`);
+      await first.getByRole("button", { name: /^Scope:/ }).first().click();
+      await first.getByRole("button", { name: /Outlet/ }).click();
+      await Promise.all([first.waitForResponse((r) => r.url().endsWith("/api/prefs") && r.ok()), first.getByRole("option", { name: chosen.data.name, exact: true }).click()]);
+      const picker = first.getByRole("dialog", { name: "Change scope" });
+      await expect(async () => {
+        if (await picker.isVisible()) await first.keyboard.press("Escape");
+        await expect(picker).toBeHidden({ timeout: 1_000 });
+      }).toPass({ timeout: 10_000 });
+      await first.getByRole("button", { name: "Sign out" }).click();
+      await first.waitForURL(`${WEB}/login`);
+      await first.context().close();
+
+      // A fresh browser, with no cookie of its own: the register remembers.
+      const second = await signIn(browser, TWIN_ADMIN);
+      await second.goto(`${WEB}/settings/stations`);
+      await expect(second.getByRole("button", { name: /^Scope: / }).first()).toHaveAccessibleName(new RegExp(`▸ ${chosen.data.name}$`));
+      await second.context().close();
+
+      // That outlet archived: the next sign-in opens on the brand's outlets instead, without an error.
+      await twin("PATCH", `/v1/outlets/${chosen.data.id}`, { archived: true });
+      const third = await signIn(browser, TWIN_ADMIN);
+      await third.goto(`${WEB}/settings/stations`);
+      await expect(third.getByRole("button", { name: /^Scope: / }).first()).toHaveAccessibleName(/^Scope: Twin Group ▸ Harbour Noodles ▸ All outlets/);
+      await third.context().close();
+    } finally {
+      for (const o of [early, chosen]) await twin("PATCH", `/v1/outlets/${o.data.id}`, { archived: true }).catch(() => null);
+    }
+  });
+});

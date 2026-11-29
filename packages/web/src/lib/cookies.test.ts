@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EMPTY_SCOPE, followLink, keepShownOutlet, resolveScope } from "./cookies";
+import { EMPTY_SCOPE, followLink, keepShownOutlet, resolveScope, signInScope } from "./cookies";
 
 const alpha = { id: "b-alpha", name: "Alpha" };
 const zest = { id: "b-zest", name: "Zest" };
@@ -65,4 +65,22 @@ test("someone who sees every outlet can put a new brand with no outlet yet in sc
   assert.deepEqual(resolveScope({ brandId: alpha.id, outletId: null }, [alpha, zest], [zestDock], false), { brandId: zest.id, outletId: null });
   // Nothing remembered still starts on a brand that has outlets.
   assert.equal(resolveScope(EMPTY_SCOPE, [alpha, zest], [zestDock], true).brandId, zest.id);
+});
+
+test("a fresh sign-in opens on the scope the person last chose, kept by the register", () => {
+  const remembered = signInScope({ brand_id: zest.id, outlet_id: zestPier.id });
+  assert.deepEqual(remembered, { brandId: zest.id, outletId: zestPier.id });
+  // Not the first outlet by name, which is what a browser with no memory of its own opened on.
+  assert.deepEqual(resolveScope(remembered!, [alpha, zest], [zestDock, zestPier]), { brandId: zest.id, outletId: zestPier.id });
+  assert.deepEqual(signInScope({ brand_id: zest.id, outlet_id: null }), { brandId: zest.id, outletId: null });
+  assert.equal(signInScope(null), null);
+  assert.equal(signInScope(undefined), null);
+  assert.equal(signInScope({ brand_id: null, outlet_id: null }), null);
+});
+
+test("a remembered outlet since archived or taken out of reach falls back to the brand's outlets, or the first brand", () => {
+  const remembered = signInScope({ brand_id: zest.id, outlet_id: zestPier.id })!;
+  assert.deepEqual(resolveScope(remembered, [alpha, zest], [zestDock, { ...zestPier, archived: true }]), { brandId: zest.id, outletId: null });
+  assert.deepEqual(resolveScope(remembered, [alpha, zest], [zestDock]), { brandId: zest.id, outletId: null });
+  assert.deepEqual(resolveScope(remembered, [alpha, zest], [alphaMain]), { brandId: alpha.id, outletId: null });
 });

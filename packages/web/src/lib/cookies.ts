@@ -47,6 +47,17 @@ export function resolveScope(remembered: Scope, brands: { id: string; name: stri
 }
 
 /**
+ * The scope to open a fresh sign-in on: the one this person last chose, as the register keeps it (auth.remember_scope),
+ * in any browser. Null when the register has none for them, and the browser's own memory stands. Whatever it is, the
+ * page still checks it against what the person can see now (`resolveScope`): an outlet archived since, or out of their
+ * reach, falls back to the brand's outlets or another brand.
+ */
+export function signInScope(lastScope: { brand_id: string | null; outlet_id: string | null } | null | undefined): Scope | null {
+  if (!lastScope?.brand_id) return null;
+  return { brandId: lastScope.brand_id, outletId: lastScope.outlet_id ?? null };
+}
+
+/**
  * What to remember when an outlet is added while nothing is remembered: the outlet the per-outlet pages were showing
  * (the brand's first live outlet), so they stay on it instead of moving to the new, empty outlet. Null when there is
  * nothing to keep: an outlet already remembered, the new outlet on another brand, or no outlet before it.
