@@ -21,7 +21,7 @@ async function signIn(page: Page) {
   await page.context().addCookies([{ name: "sail_session", value: session, url: WEB, httpOnly: true, sameSite: "Lax" }]);
 }
 
-type Measured = { id: string; width: number; height: number; outside: string[]; price: string; priceTop: number; count: string | null; countTop: number | null; nameLines: number; keyRole: string };
+type Measured = { id: string; width: number; choiceMark: boolean; height: number; outside: string[]; price: string; priceTop: number; count: string | null; countTop: number | null; nameLines: number; keyRole: string };
 
 async function measure(page: Page): Promise<Measured[]> {
   return page.locator("[data-tile]").evaluateAll((cells) =>
@@ -37,6 +37,12 @@ async function measure(page: Page): Promise<Measured[]> {
         const r = s.getBoundingClientRect();
         if (r.right > box.right + 0.5 || r.left < box.left - 0.5 || r.bottom > box.bottom + 0.5 || r.top < box.top - 0.5 || s.scrollWidth > s.clientWidth + 1) outside.push(s.textContent!.trim());
       }
+      // The icons too (the needs-a-choice mark, an approval's key): a row that clips them hides them silently.
+      for (const svg of Array.from(tile.querySelectorAll<SVGElement>("svg"))) {
+        if (svg.closest(".invisible") || getComputedStyle(svg.parentElement!).position === "absolute") continue;
+        const r = svg.getBoundingClientRect();
+        if (r.right > box.right + 0.5 || r.left < box.left - 0.5 || r.bottom > box.bottom + 0.5 || r.top < box.top - 0.5) outside.push(`icon ${svg.getAttribute("class") ?? ""}`.trim());
+      }
       const price = leaves.find((s) => /\d/.test(s.textContent!) && !/left/.test(s.textContent!));
       const count = leaves.find((s) => /left/.test(s.textContent!));
       const name = tile.querySelector<HTMLElement>(":scope > span > span")!;
@@ -44,6 +50,7 @@ async function measure(page: Page): Promise<Measured[]> {
       return {
         id: (cell as HTMLElement).dataset.tile!,
         width: t.width,
+        choiceMark: tile.querySelector("svg.lucide-ellipsis") != null,
         height: t.height,
         outside,
         price: price?.textContent ?? "",
@@ -97,4 +104,80 @@ test("a tile's long price is never cut, and \"3 left\" moves above it, whole, in
     }
     await page.locator("[data-tile]").first().locator("xpath=..").screenshot({ path: test.info().outputPath(`tile-prices-${theme}.png`) });
   }
+});
+
+/** Every tile whole (nothing cut, nothing past its edge, no icon clipped), once each has re-measured its row. */
+async function settledWhole(page: Page, where: string): Promise<Measured[]> {
+  let last: Measured[] = [];
+  await expect
+    .poll(async () => {
+      last = await measure(page);
+      return last.filter((m) => m.outside.length).map((m) => `${m.id}: ${m.outside.join(", ")}`);
+    }, { message: `${where}: cut or past the tile's edge` })
+    .toEqual([]);
+  return last;
+}
+
+/** What every tile must show at any width: the price, a low count whole on one row or the other, the mark only whole. */
+function expectReadable(all: Measured[], where: string) {
+  for (const m of all) {
+    const [, , choice, stock] = m.id.split("|");
+    if (stock === "sold") continue;
+    expect(m.price, `${m.id} (${where})`).toMatch(/\d/);
+    if (stock === "low") expect(m.count, `${m.id} (${where})`).toMatch(/^(· )?3 left$/);
+    if (choice !== "choice") expect(m.choiceMark, `${m.id} (${where})`).toBe(false);
+  }
+}
+
+const shortLow = (all: Measured[]) => all.filter((m) => m.id.startsWith("short|") && m.id.endsWith("|low"));
+
+test("a tile re-measures its price row when its cell narrows: nothing is cut at 136px, then at 120px", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 1400 });
+  await signIn(page);
+  await page.goto(`${WEB}/x/tile-prices`);
+  await expect(page.locator("[data-tile]")).toHaveCount(48);
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator('[data-tile="usd|-|-|low"]')).toContainText(/^Laksa lemak3 left/);
+  const wide = await settledWhole(page, "136px");
+  expectReadable(wide, "136px");
+  for (const m of shortLow(wide)) expect(m.count, m.id).toBe("· 3 left");
+  // The cells narrow under the tiles, as below 900px; nothing inside the price row changes size.
+  await page.evaluate(() => {
+    const grid = document.querySelector<HTMLElement>("[data-grid]")!;
+    grid.style.gridTemplateColumns = "repeat(6, 120px)";
+    for (const cell of Array.from(grid.querySelectorAll<HTMLElement>("[data-tile]"))) cell.style.width = "120px";
+  });
+  const narrow = await settledWhole(page, "120px");
+  for (const m of narrow) expect(m.width, m.id).toBe(120);
+  expectReadable(narrow, "120px");
+  // "$16.00 · 3 left" no longer fits beside: the count moves up, whole.
+  for (const m of shortLow(narrow)) expect([m.count, m.countTop! < m.priceTop - 10], m.id).toEqual(["3 left", true]);
+  await page.locator("[data-grid]").screenshot({ path: test.info().outputPath("tile-prices-120px.png") });
+});
+
+test("on an iPad turned to portrait and back, the catalogue's tiles stay whole and the count comes back beside a short price", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await signIn(page);
+  await page.goto(`${WEB}/x/tile-prices?grid=catalogue`);
+  await expect(page.locator('[data-grid="catalogue"]')).toBeVisible();
+  await expect(page.locator("[data-tile]")).toHaveCount(48);
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator('[data-tile="usd|-|-|low"]')).toContainText(/^Laksa lemak3 left/);
+  const landscape = await settledWhole(page, "1180x820");
+  for (const m of landscape) expect(m.width, m.id).toBe(136);
+  expectReadable(landscape, "1180x820");
+  await page.screenshot({ path: test.info().outputPath("tile-prices-1180x820.png") });
+
+  await page.setViewportSize({ width: 820, height: 1180 });
+  const portrait = await settledWhole(page, "820x1180");
+  for (const m of portrait) expect(m.width, m.id).toBeLessThan(124);
+  expectReadable(portrait, "820x1180");
+  for (const m of shortLow(portrait)) expect(m.count, m.id).toBe("3 left");
+  await page.screenshot({ path: test.info().outputPath("tile-prices-820x1180.png") });
+
+  // Turned back, the cells widen again and a short price has its count beside it once more.
+  await page.setViewportSize({ width: 1180, height: 820 });
+  const back = await settledWhole(page, "1180x820 again");
+  expectReadable(back, "1180x820 again");
+  await expect.poll(async () => shortLow(await measure(page)).map((m) => m.count)).toEqual(Array(4).fill("· 3 left"));
 });

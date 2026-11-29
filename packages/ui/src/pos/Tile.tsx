@@ -60,29 +60,35 @@ function CornerSpacer({ className, children }: { className: string; children: Re
 }
 
 /**
- * Does "· 3 left" fit beside the price? Measured on the price row as laid out (fonts, currency and locale included):
- * "Rp 45.000" or "$1,234.50" leaves no room for it at 136px, while "12,50 €" does, so no character count can tell.
- * Until the row has been measured the count sits beside the price; once it does not fit, it moves to the row above for
- * as long as the price and the count stay the same.
+ * What the price row gives up when it is too narrow for all of it: `steps` is how many things can give way (in order,
+ * "· 3 left" moving to the row above, then the needs-a-choice mark), and `step` how many have. Measured on the row as laid
+ * out (fonts, currency, locale and the cell's width included): "Rp 45.000" or "$1,234.50" leaves no room for the count
+ * at 136px while "12,50 €" does, and below 900px a cell can be 120px, so no character count can tell. Until the row has
+ * been measured nothing gives way (as the server renders it). The row itself is watched, so a cell that narrows (an iPad
+ * turned to portrait) is measured again, and one that widens past the width the last step was taken at starts over.
  */
-export function useStockBesidePrice(fitKey: string, active: boolean): { rowRef: RefObject<HTMLSpanElement | null>; above: boolean } {
+export function usePriceRowFit(fitKey: string, steps: number): { rowRef: RefObject<HTMLSpanElement | null>; step: number } {
   const rowRef = useRef<HTMLSpanElement>(null);
-  const [tooWide, setTooWide] = useState<string | null>(null);
-  const above = active && tooWide === fitKey;
+  const [fit, setFit] = useState<{ key: string; step: number; width: number } | null>(null);
+  const step = fit && fit.key === fitKey ? Math.min(fit.step, steps) : 0;
+  const tookAt = fit && fit.key === fitKey ? fit.width : 0;
   useLayoutEffect(() => {
     const row = rowRef.current;
-    if (!active || above || !row) return;
+    if (steps === 0 || !row) return;
     const check = () => {
-      if (row.scrollWidth > row.clientWidth + 0.5) setTooWide(fitKey);
+      const width = row.clientWidth;
+      if (step > 0 && width > tookAt + 0.5) setFit(null);
+      else if (step < steps && row.scrollWidth > width + 0.5) setFit({ key: fitKey, step: step + 1, width });
     };
     check();
-    // A web font that arrives later can widen the price.
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(check);
+    // The row for a cell that narrows or widens; what is in it for a web font that arrives later and widens the price.
+    ro.observe(row);
     for (const child of Array.from(row.children)) ro.observe(child);
     return () => ro.disconnect();
-  }, [fitKey, active, above]);
-  return { rowRef, above };
+  }, [fitKey, steps, step, tookAt]);
+  return { rowRef, step };
 }
 
 /**
@@ -94,15 +100,19 @@ export function Tile(props: TileProps) {
   const { money } = useLocale();
   const unavailable = props.soldOut || Boolean(props.unavailableReason);
   const lowStock = !unavailable && props.capRemaining != null && props.capRemaining <= 5;
-  const { rowRef, above } = useStockBesidePrice(`${props.priceCents != null ? money(props.priceCents) : ""}|${props.capRemaining ?? ""}`, lowStock);
-  return <TileView {...props} stockAbove={above} rowRef={rowRef} />;
+  const choice = !unavailable && Boolean(props.needsChoice);
+  // First "3 left" moves up (the mark then comes back beside the price), then the mark gives way.
+  const steps = (lowStock ? 1 : 0) + (choice ? 1 : 0);
+  const { rowRef, step } = usePriceRowFit(`${props.priceCents != null ? money(props.priceCents) : ""}|${props.capRemaining ?? ""}|${choice}`, steps);
+  return <TileView {...props} stockAbove={lowStock && step >= 1} choiceGivesWay={choice && step === steps} rowRef={rowRef} />;
 }
 
 /**
  * The tile as drawn. `stockAbove` puts "3 left" on the row above the price (beside the approval when there is one), for
  * a price too long to share its row: the price is never cut, and the name then takes one line, as with an approval.
+ * `choiceGivesWay` leaves the needs-a-choice mark out of a row too narrow for it (the accessible name still says it).
  */
-export function TileView({ label, priceCents, colour, onPress, soldOut, unavailableReason, capRemaining, restrictedTo, isDisabled, onOrder, needsChoice, className, stockAbove = false, rowRef }: TileProps & { stockAbove?: boolean; rowRef?: RefObject<HTMLSpanElement | null> }) {
+export function TileView({ label, priceCents, colour, onPress, soldOut, unavailableReason, capRemaining, restrictedTo, isDisabled, onOrder, needsChoice, className, stockAbove = false, choiceGivesWay = false, rowRef }: TileProps & { stockAbove?: boolean; choiceGivesWay?: boolean; rowRef?: RefObject<HTMLSpanElement | null> }) {
   const { money } = useLocale();
   const unavailable = soldOut || Boolean(unavailableReason);
   const lowStock = !unavailable && capRemaining != null && capRemaining <= 5;
@@ -110,7 +120,7 @@ export function TileView({ label, priceCents, colour, onPress, soldOut, unavaila
   // The price row has room for the price and one more thing: "3 left" matters more, so the mark gives way to it (and
   // comes back when "3 left" has moved up). An approval has a row of its own above the price (beside the price it was cut
   // on every tile), so the name takes one line.
-  const choiceMark = needsChoice && (!lowStock || above);
+  const choiceMark = needsChoice && !choiceGivesWay && (!lowStock || above);
   return (
     <AriaButton
       onPress={onPress}

@@ -105,6 +105,14 @@ describe("Tile with a price too long to share its row with \"3 left\"", () => {
     expect(view({ stockAbove: true, needsChoice: true })).toMatch(/\$1,234\.50<\/span><svg[^>]*lucide-ellipsis/);
     expect(view({ stockAbove: false, needsChoice: true })).not.toContain("lucide-ellipsis");
   });
+  it("leaves the needs-a-choice mark out of a row too narrow for it; the accessible name still says it", () => {
+    for (const props of [{ capRemaining: 9 }, { stockAbove: true }]) {
+      const html = view({ ...props, needsChoice: true, choiceGivesWay: true });
+      expect(html).not.toContain("lucide-ellipsis");
+      expect(html).toContain("needs a choice");
+    }
+    expect(view({ capRemaining: 9, needsChoice: true })).toContain("lucide-ellipsis");
+  });
   it("changes nothing on a sold-out tile or one with plenty left", () => {
     expect(view({ stockAbove: true, soldOut: true })).toBe(view({ stockAbove: false, soldOut: true }));
     expect(view({ stockAbove: true, capRemaining: 9 })).toBe(view({ stockAbove: false, capRemaining: 9 }));
