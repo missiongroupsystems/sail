@@ -83,6 +83,17 @@ export function BillScreen({ orderId }: { orderId: string }) {
   const [refundCheck, setRefundCheck] = useState<CheckSnapshot | null>(null);
   const [evenN, setEvenN] = useState<number | null>(null);
   const evenTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** A count of bills chosen on Even is sent 250 ms later; a mode chosen in between, or leaving the screen, drops it. */
+  const dropPendingEven = () => {
+    if (evenTimer.current) clearTimeout(evenTimer.current);
+    evenTimer.current = null;
+  };
+  useEffect(() => {
+    const timer = evenTimer;
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (snap && mode === null) setMode(detectMode(snap));
@@ -124,6 +135,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
 
   const switchMode = async (next: Mode) => {
     if (next === mode) return;
+    dropPendingEven();
     setSelectedLine(null);
     const prev = mode;
     setMode(next);
@@ -154,8 +166,11 @@ export function BillScreen({ orderId }: { orderId: string }) {
 
   const changeEven = (n: number) => {
     setEvenN(n);
-    if (evenTimer.current) clearTimeout(evenTimer.current);
-    evenTimer.current = setTimeout(() => void actions.splitEven(n), 250);
+    dropPendingEven();
+    evenTimer.current = setTimeout(() => {
+      evenTimer.current = null;
+      void actions.splitEven(n);
+    }, 250);
   };
 
   const changeShared = async (s: "even" | "manual") => {
