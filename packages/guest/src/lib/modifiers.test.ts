@@ -15,4 +15,16 @@ describe("a group that allows an option several times", () => {
   it("sends each option with its count", () => {
     expect(toModifiers(menu, box, { g: [{ id: "ondeh", quantity: 3 }, { id: "pandan", quantity: 1 }] }).map((m) => [m.product_id, m.quantity])).toEqual([["ondeh", 3], ["pandan", 1]]);
   });
+  it("sends at most an option's maximum", () => {
+    expect(toModifiers(menu, box, { g: [{ id: "ondeh", quantity: 5 }] }).map((m) => m.quantity)).toEqual([3]);
+  });
+});
+
+describe("a single-choice group whose option allows more than one", () => {
+  // The group takes one choice, so its option has no stepper; a basket line from before could hold 2 of it.
+  const single = { modifier_groups: { s: { id: "s", name: "Size", min_select: 1, max_select: 1, max_per_modifier: 2, options: [option("large", "Large")] } } } as unknown as CompiledMenu;
+  const drink = { id: "drink", name: "Teh", modifier_groups: ["s"] } as unknown as CompiledProduct;
+  it("sends the one choice once, as the sheet shows it, so the register takes the line", () => {
+    expect(toModifiers(single, drink, { s: [{ id: "large", quantity: 2 }] }).map((m) => m.quantity)).toEqual([1]);
+  });
 });

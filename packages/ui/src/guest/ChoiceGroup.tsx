@@ -88,6 +88,18 @@ function OptionText({ option }: { option: ChoiceOption }) {
 }
 
 /**
+ * The most one option can go to with its stepper, or null when it has none: a group that allows an option once, or
+ * allows one choice only (that choice is one). Every unit counts towards the group's maximum, as the register counts it,
+ * so an option goes up to its own maximum and to what the group still has room for.
+ */
+export function optionMost(o: { quantity: number; value: ChoiceValue; maxSelect: number | null | undefined; maxPerOption: number }): number | null {
+  if (o.maxPerOption <= 1 || o.maxSelect === 1) return null;
+  if (o.maxSelect == null) return o.maxPerOption;
+  const units = o.value.reduce((n, v) => n + v.quantity, 0);
+  return Math.max(1, Math.min(o.maxPerOption, o.quantity + Math.max(0, o.maxSelect - units)));
+}
+
+/**
  * A modifier group for the item sheet: a real radio group or
  * checkbox group whose rule ("Choose 1") is its accessible description, so
  * VoiceOver announces it with the group. Targets are 48px rows. A chosen option
@@ -105,9 +117,8 @@ export function ChoiceGroup({ name, rule, required, met, mode, maxSelect, maxPer
   const under = (option: ChoiceOption) => {
     if (!chosen.has(option.id)) return null;
     const quantity = value.find((v) => v.id === option.id)?.quantity ?? 1;
-    // One option goes up to its own maximum, and to what the group still has room for.
-    const most = Math.min(maxPerOption, maxSelect == null ? maxPerOption : quantity + Math.max(0, maxSelect - units));
-    const stepper = maxPerOption > 1 && maxSelect !== 1 ? <GuestStepper value={quantity} onChange={(q) => setQuantity(option.id, q)} min={1} max={most} label={option.name} /> : null;
+    const most = optionMost({ quantity, value, maxSelect, maxPerOption });
+    const stepper = most != null ? <GuestStepper value={quantity} onChange={(q) => setQuantity(option.id, q)} min={1} max={most} label={option.name} /> : null;
     const child = renderUnder?.(option.id) ?? null;
     if (!stepper && !child) return null;
     return (

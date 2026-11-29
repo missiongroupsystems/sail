@@ -82,7 +82,7 @@ export { TicketPreview, type TicketPreviewProps } from "./backoffice/TicketPrevi
 export { BottomSheet, type BottomSheetProps } from "./guest/BottomSheet";
 export { BrandButton, type BrandButtonProps, type BrandButtonVariant } from "./guest/BrandButton";
 export { GuestStepper, type GuestStepperProps } from "./guest/GuestStepper";
-export { ChoiceGroup, type ChoiceGroupProps, type ChoiceOption, type ChoiceValue } from "./guest/ChoiceGroup";
+export { ChoiceGroup, optionMost, type ChoiceGroupProps, type ChoiceOption, type ChoiceValue } from "./guest/ChoiceGroup";
 export { RoundTimeline, type RoundTimelineProps, type RoundStage } from "./guest/RoundTimeline";
 export { MenuItemRow, type MenuItemRowProps, type MenuItemState } from "./guest/MenuItemRow";
 export { ScrollTabs, type ScrollTabsProps, type ScrollTab } from "./guest/ScrollTabs";

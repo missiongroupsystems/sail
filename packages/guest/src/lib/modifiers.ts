@@ -104,7 +104,9 @@ export function toModifiers(menu: CompiledMenu, product: CompiledProduct, select
   for (const group of activeGroups(menu, product, selection)) {
     for (const v of selection[group.id] ?? []) {
       const opt = group.options.find((o) => o.product_id === v.id);
-      if (opt) out.push({ group_id: group.id, product_id: v.id, name: opt.name, price: opt.price, quantity: Math.max(1, Math.min(group.max_per_modifier, v.quantity)) });
+      // At most the option's maximum; once in a group that takes one choice (it has no stepper, so the sheet shows one).
+      const most = group.max_select === 1 ? 1 : group.max_per_modifier;
+      if (opt) out.push({ group_id: group.id, product_id: v.id, name: opt.name, price: opt.price, quantity: Math.max(1, Math.min(most, v.quantity)) });
     }
   }
   return out;
