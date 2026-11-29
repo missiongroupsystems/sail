@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ChevronRight, Ellipsis } from "lucide-react";
+import { ChevronRight, Ellipsis, KeyRound } from "lucide-react";
 import { Button as AriaButton } from "react-aria-components";
 import { cx } from "../lib/cx";
 import { Icon } from "../components/Icon";
@@ -25,7 +25,7 @@ export type TileProps = {
   isDisabled?: boolean;
   /** How many of this item are on the order already: a black count badge in the corner. */
   onOrder?: number;
-  /** The item needs a choice before it can be added (a required modifier group): a quiet ⋯ after the price, left out when "3 left" or an approval takes the room. */
+  /** The item needs a choice before it can be added (a required modifier group): a quiet ⋯ after the price, left out when "3 left" takes the room. */
   needsChoice?: boolean;
   className?: string;
 };
@@ -37,7 +37,7 @@ const base =
   "data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus";
 
 /** A tile's name: two lines at most, with the ellipsis at the end of the second when even that is not enough. */
-const nameClass = "line-clamp-2 text-line leading-[1.25] font-medium [overflow-wrap:anywhere]";
+const nameClass = "text-line leading-[1.25] font-medium [overflow-wrap:anywhere]";
 
 /**
  * Names break between words ("Garden / salad", never "Garden sal-/ad" beside a count badge); only a name with a word
@@ -68,8 +68,9 @@ export function Tile({ label, priceCents, colour, onPress, soldOut, unavailableR
   const { money } = useLocale();
   const unavailable = soldOut || Boolean(unavailableReason);
   const lowStock = !unavailable && capRemaining != null && capRemaining <= 5;
-  // The foot has room for the price and one more thing: "3 left" and an approval matter more, so the mark gives way.
-  const choiceMark = needsChoice && !lowStock && !restrictedTo;
+  // The price row has room for the price and one more thing: "3 left" matters more, so the mark gives way to it. An
+  // approval has a row of its own above the price (beside the price it was cut on every tile), so the name takes one line.
+  const choiceMark = needsChoice && !lowStock;
   return (
     <AriaButton
       onPress={onPress}
@@ -83,7 +84,7 @@ export function Tile({ label, priceCents, colour, onPress, soldOut, unavailableR
         {/* The count badge has an invisible twin floated into the first line, so only the text beside it gives way: the
             second line keeps the tile's full width ("Cheeseburger deluxe" stays whole with a 12 badge). A word longer
             than the room beside the badge breaks, hyphenated where the language allows. */}
-        <span className={cx(nameClass, tileHyphens(label), unavailable ? "text-ink-3" : "text-ink")}>
+        <span className={cx(nameClass, restrictedTo ? "line-clamp-1" : "line-clamp-2", tileHyphens(label), unavailable ? "text-ink-3" : "text-ink")}>
           <span className="block">
             {onOrder ? <CornerSpacer className="min-w-5 px-1.5 text-[12px] font-semibold">{onOrder}</CornerSpacer> : null}
             {label}
@@ -92,7 +93,14 @@ export function Tile({ label, priceCents, colour, onPress, soldOut, unavailableR
         {/* One state at a time in the foot: "Sold out" in place of the price, never drawn over it (final review B-P11);
             "5 left" beside the price, so the count badge stays in view (round 8, 3). The register takes a line's cap when
             it is added, so the badge and "left" together say what the order holds and what more it can take. */}
-        <span className="flex items-end justify-between gap-2">
+        <span className="flex flex-col items-start gap-1">
+          {/* The key and the role, as an approval reads on the order dock; the accessible name says "needs Manager approval". */}
+          {restrictedTo ? (
+            <span aria-hidden className="inline-flex items-center gap-1 rounded-chip bg-status-bill-tint px-1.5 text-[12px] leading-[20px] font-medium whitespace-nowrap text-status-bill">
+              <Icon icon={KeyRound} size={12} />
+              {restrictedTo}
+            </span>
+          ) : null}
           {unavailable ? (
             <span className="text-caption font-medium text-status-alert">{soldOut ? "Sold out" : "Unavailable"}</span>
           ) : (
@@ -101,10 +109,9 @@ export function Tile({ label, priceCents, colour, onPress, soldOut, unavailableR
               {priceCents != null ? <span className="tabular text-[14px] text-ink-2">{money(priceCents)}</span> : null}
               {/* The sheet opens first: the same three dots as a button that opens more ("Share between bills…"), in the quietest ink. */}
               {choiceMark ? <Icon icon={Ellipsis} size={16} className="text-ink-3" /> : null}
-              {lowStock ? <span className="truncate text-caption font-medium text-status-sent tabular">· {capRemaining} left</span> : null}
+              {lowStock ? <span className="text-caption font-medium whitespace-nowrap text-status-sent tabular">· {capRemaining} left</span> : null}
             </span>
           )}
-          {restrictedTo ? <span className="truncate rounded-chip bg-status-bill-tint px-2 text-caption font-medium text-status-bill">{restrictedTo} approval</span> : null}
         </span>
       </span>
       {onOrder ? <span aria-hidden className="absolute top-2 right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 text-[12px] font-semibold text-surface tabular">{onOrder}</span> : null}
@@ -125,7 +132,7 @@ export function FolderTile({ label, colour, count, onPress, className }: FolderT
   return (
     <AriaButton onPress={onPress} className={cx(base, className)} aria-label={`${label}, folder${count != null ? ` with ${count} ${count === 1 ? "item" : "items"}` : ""}`}>
       <span className="flex min-h-0 flex-1 flex-col justify-between px-3 pt-3 pb-2.5">
-        <span className={cx(nameClass, tileHyphens(label), "text-ink")}>
+        <span className={cx(nameClass, "line-clamp-2", tileHyphens(label), "text-ink")}>
           <span className="block">
             <span aria-hidden className="float-right -mr-1 ml-1 h-4 w-[18px]" />
             {label}
