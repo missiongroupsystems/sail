@@ -48,7 +48,9 @@ export function toModifiers(menu: CompiledMenu, product: CompiledProduct, select
   for (const { group } of activeGroups(menu, product, selection)) {
     for (const { id: pid, quantity } of selection[group.id] ?? []) {
       const opt = group.options.find((o) => o.product_id === pid);
-      if (opt) out.push({ group_id: group.id, product_id: pid, name: opt.name, price: opt.price, quantity });
+      // At most the option's maximum; once in a group that takes one choice (it has no − and +), as on the guest's phone.
+      const most = group.max_select === 1 ? 1 : group.max_per_modifier;
+      if (opt) out.push({ group_id: group.id, product_id: pid, name: opt.name, price: opt.price, quantity: Math.max(1, Math.min(most, quantity)) });
     }
   }
   return out;
@@ -92,9 +94,10 @@ const optionClass = (on: boolean) =>
   "rounded-tile bg-surface px-3.5 text-left text-[15px] text-ink outline-none transition-colors duration-[120ms] " +
   (on ? "font-medium shadow-[inset_0_0_0_2px_var(--ink)]" : "shadow-[inset_0_0_0_1px_var(--line-strong)]");
 
+// At its limit a key is aria-disabled, not disabled, so a key that has focus keeps it (it then does nothing).
 const stepKey =
   "press pos-touch flex size-11 shrink-0 items-center justify-center rounded-chip bg-surface-2 text-ink outline-none transition-colors duration-[120ms] " +
-  "data-[pressed]:scale-[0.97] data-[pressed]:bg-surface-3 data-[disabled]:text-ink-disabled data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus";
+  "data-[pressed]:scale-[0.97] data-[pressed]:bg-surface-3 aria-disabled:text-ink-disabled aria-disabled:data-[pressed]:scale-100 aria-disabled:data-[pressed]:bg-surface-2 data-[disabled]:text-ink-disabled data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus";
 
 /**
  * Required groups first, "Choose 1" / "Choose up to 3", nested groups inline under their option. A group that allows
@@ -129,6 +132,7 @@ export function ModifierPicker({ menu, product, selection, onChange, isDisabled 
   /** − and + on an option of a group that allows it more than once; at 0 it is no longer chosen. */
   const step = (g: CompiledGroup, pid: string, by: 1 | -1) => {
     const cur = selection[g.id] ?? [];
+    if (by < 0 && !cur.some((c) => c.id === pid)) return;
     const q = (cur.find((c) => c.id === pid)?.quantity ?? 0) + by;
     if (q > g.max_per_modifier || (by > 0 && g.max_select != null && unitsIn(cur) >= g.max_select)) return;
     if (q <= 0) return commit(g, cur, cur.filter((c) => c.id !== pid));
@@ -156,24 +160,27 @@ export function ModifierPicker({ menu, product, selection, onChange, isDisabled 
               {group.options.map((o) => {
                 const q = chosen.find((c) => c.id === o.product_id)?.quantity ?? 0;
                 const on = q > 0;
-                if (counted)
+                if (counted) {
+                  const atMost = q >= group.max_per_modifier || full;
                   return (
                     <div key={o.product_id} role="group" aria-label={o.name} className={"flex min-h-14 items-center gap-2 py-1.5 pr-1.5 " + optionClass(on)}>
-                      <span className="flex min-w-0 flex-1 flex-col">
+                      {/* A tap on the name adds one, as a tap on an option chooses it elsewhere on the sheet; + does the same from a keyboard. */}
+                      <span onClick={isDisabled ? undefined : () => step(group, o.product_id, 1)} className="pos-touch flex min-w-0 flex-1 cursor-default flex-col self-stretch justify-center select-none">
                         <span className="leading-tight line-clamp-2 [overflow-wrap:normal]">{o.name}</span>
                         {o.price > 0 ? <span className="text-caption text-ink-2 tabular">{money(o.price, { signed: true })}</span> : null}
                       </span>
-                      <AriaButton onPress={() => step(group, o.product_id, -1)} isDisabled={isDisabled || !on} aria-label={`One fewer ${o.name}`} className={stepKey}>
+                      <AriaButton onPress={() => step(group, o.product_id, -1)} isDisabled={isDisabled} aria-disabled={!on || undefined} aria-label={`One fewer ${o.name}`} className={stepKey}>
                         <Icon icon={Minus} size={18} />
                       </AriaButton>
-                      <output aria-live="polite" aria-label={`${o.name}: ${q}`} className={"min-w-6 text-center text-[17px] tabular " + (on ? "font-semibold text-ink" : "text-ink-3")}>
+                      <output aria-live="polite" className={"min-w-6 text-center text-[17px] tabular " + (on ? "font-semibold text-ink" : "text-ink-3")}>
                         {q}
                       </output>
-                      <AriaButton onPress={() => step(group, o.product_id, 1)} isDisabled={isDisabled || q >= group.max_per_modifier || full} aria-label={`One more ${o.name}`} className={stepKey}>
+                      <AriaButton onPress={() => step(group, o.product_id, 1)} isDisabled={isDisabled} aria-disabled={atMost || undefined} aria-label={`One more ${o.name}`} className={stepKey}>
                         <Icon icon={Plus} size={18} />
                       </AriaButton>
                     </div>
                   );
+                }
                 return (
                   <AriaButton
                     key={o.product_id}

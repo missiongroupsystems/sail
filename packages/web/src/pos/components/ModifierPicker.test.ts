@@ -20,3 +20,10 @@ test("a line's counts survive editing it: read back from the line, sent with the
     [["ondeh", 3], ["pandan", 1]],
   );
 });
+
+test("an option is sent at most its maximum, as on the guest's phone", () => {
+  assert.deepEqual(
+    toModifiers(menu, box, { g: [{ id: "ondeh", quantity: 5 }] }).map((m) => m.quantity),
+    [3],
+  );
+});
