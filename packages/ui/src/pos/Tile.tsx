@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Ellipsis } from "lucide-react";
 import { Button as AriaButton } from "react-aria-components";
 import { cx } from "../lib/cx";
 import { Icon } from "../components/Icon";
@@ -25,6 +25,8 @@ export type TileProps = {
   isDisabled?: boolean;
   /** How many of this item are on the order already: a black count badge in the corner. */
   onOrder?: number;
+  /** The item needs a choice before it can be added (a required modifier group): a quiet ⋯ after the price. */
+  needsChoice?: boolean;
   className?: string;
 };
 
@@ -62,7 +64,7 @@ function CornerSpacer({ className, children }: { className: string; children: Re
  * beside the price (never a stripe along an edge), the name in medium, the price in tabular figures, and a count badge
  * when the item is on the order.
  */
-export function Tile({ label, priceCents, colour, onPress, soldOut, unavailableReason, capRemaining, restrictedTo, isDisabled, onOrder, className }: TileProps) {
+export function Tile({ label, priceCents, colour, onPress, soldOut, unavailableReason, capRemaining, restrictedTo, isDisabled, onOrder, needsChoice, className }: TileProps) {
   const { money } = useLocale();
   const unavailable = soldOut || Boolean(unavailableReason);
   const lowStock = !unavailable && capRemaining != null && capRemaining <= 5;
@@ -71,7 +73,7 @@ export function Tile({ label, priceCents, colour, onPress, soldOut, unavailableR
       onPress={onPress}
       isDisabled={isDisabled}
       className={cx(base, className)}
-      aria-label={[label, priceCents != null && !unavailable ? money(priceCents) : null, onOrder ? `${onOrder} on the order` : null, soldOut ? "sold out" : unavailableReason, lowStock ? `${capRemaining} left` : null, restrictedTo ? `needs ${restrictedTo} approval` : null]
+      aria-label={[label, priceCents != null && !unavailable ? money(priceCents) : null, needsChoice && !unavailable ? "needs a choice" : null, onOrder ? `${onOrder} on the order` : null, soldOut ? "sold out" : unavailableReason, lowStock ? `${capRemaining} left` : null, restrictedTo ? `needs ${restrictedTo} approval` : null]
         .filter(Boolean)
         .join(", ")}
     >
@@ -95,6 +97,8 @@ export function Tile({ label, priceCents, colour, onPress, soldOut, unavailableR
             <span className="flex min-w-0 items-center gap-1.5">
               <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: tileBand(colour) }} />
               {priceCents != null ? <span className="tabular text-[14px] text-ink-2">{money(priceCents)}</span> : null}
+              {/* The sheet opens first: the same three dots as a button that opens more ("Share between bills…"), in the quietest ink. */}
+              {needsChoice ? <Icon icon={Ellipsis} size={16} className="text-ink-3" /> : null}
               {lowStock ? <span className="truncate text-caption font-medium text-status-sent tabular">· {capRemaining} left</span> : null}
             </span>
           )}

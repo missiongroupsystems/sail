@@ -7,6 +7,7 @@ import { devLocal, expect, pairAndSignIn, register, test } from "./fixtures";
  * 1. Split: from an even split, By item puts the lines whole on Bill 1 so a tap moves one to another bill; an empty
  *    bill has nothing to pay and is not counted.
  * 2. The section rail shows a long name on two lines, so sections that start alike can be told apart.
+ * 3. A tile whose item needs a choice before it is added has a quiet mark after its price.
  */
 
 const MANAGER_PIN = "222222";
@@ -165,6 +166,33 @@ test("2: the section rail wraps a long name onto a second line (then cuts it), a
       const heights = await rail.getByRole("button").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
       expect(new Set(heights), JSON.stringify(heights)).toEqual(new Set([48]));
     });
+  } finally {
+    await settle(order.id);
+  }
+});
+
+test("3: a tile whose item needs a choice has a quiet mark after its price; one with only optional choices has none", async ({ page }) => {
+  test.setTimeout(300_000);
+  const ids = await products();
+  const { order, table } = await seatedTable([{ product_id: ids["Kopi"]!, quantity: 1 }]);
+  try {
+    await pairAndSignIn(page, MANAGER_PIN);
+    await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Floor", exact: true }).click();
+    await page.getByRole("button", { name: new RegExp(`^Table ${table.name},`) }).click();
+    const grid = page.getByRole("list", { name: "Mains" });
+    // Laksa asks for a protein; Mee Goreng's spice is optional.
+    const laksa = grid.getByRole("button", { name: /^Laksa,/ });
+    const mee = grid.getByRole("button", { name: /^Mee Goreng,/ });
+    await expect(laksa).toHaveAccessibleName(/needs a choice/);
+    await expect(laksa.locator("svg.lucide-ellipsis")).toBeVisible();
+    await expect(mee).not.toHaveAccessibleName(/needs a choice/);
+    await expect(mee.locator("svg")).toHaveCount(0);
+    // The mark sits in the foot, beside the price, in the quietest ink.
+    const [price, mark] = await Promise.all([laksa.getByText(/\$/).boundingBox(), laksa.locator("svg.lucide-ellipsis").boundingBox()]);
+    expect(Math.abs(price!.y + price!.height / 2 - (mark!.y + mark!.height / 2))).toBeLessThan(3);
+    expect(mark!.x).toBeGreaterThan(price!.x + price!.width);
+    await laksa.click();
+    await expect(page.getByRole("dialog", { name: "Laksa" })).toBeVisible();
   } finally {
     await settle(order.id);
   }
