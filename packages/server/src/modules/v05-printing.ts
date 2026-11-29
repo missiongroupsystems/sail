@@ -2,7 +2,7 @@ import { registerRoutes } from "../app.js";
 import { registerWorkerTask } from "../worker/index.js";
 import { printingRoutes } from "../routes/printing.js";
 import { onFire, onVoid } from "../routes/orders.js";
-import { createKitchenJobs, createVoidJobs, requeueStaleClaims } from "../services/printing.js";
+import { createKitchenJobs, createVoidJobs, expireOldJobs, requeueStaleClaims } from "../services/printing.js";
 import { withTransaction } from "../db/client.js";
 import { appendEvent } from "../lib/events.js";
 import { logger } from "../logger.js";
@@ -29,6 +29,16 @@ registerWorkerTask({
   run: async () => {
     const ids = await withTransaction(() => requeueStaleClaims());
     if (ids.length) logger.warn({ ids }, "re-queued stale print claims");
+  },
+});
+
+/** Jobs still queued PRINT_JOB_MAX_AGE_HOURS after they were made are marked expired, so a relay back online skips them. */
+registerWorkerTask({
+  name: "print_jobs.expire_old",
+  intervalMs: 60_000,
+  run: async () => {
+    const rows = await withTransaction(() => expireOldJobs());
+    if (rows.length) logger.warn({ ids: rows.map((r) => r.id) }, "expired print jobs never printed in time");
   },
 });
 

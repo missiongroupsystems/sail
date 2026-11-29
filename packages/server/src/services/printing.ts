@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { config } from "../config.js";
 import { renderTextAsImageUnifont } from "../lib/print-text.js";
 import { renderPrintJob, type KitchenTicket, type PrintJobPayload, type PrinterProfile, type OrderType } from "@sail/shared";
 import { db, isDryRun, tx } from "../db/client.js";
@@ -200,6 +201,8 @@ export async function rerouteJobs(jobs: JobRow[], targetPrinterId: string | null
   const out: CreatedJob[] = [];
   for (const job of jobs) {
     if (job.status === "printed" || job.status === "rerouted") throw AppError.state(`Job ${job.id} is already ${job.status}`, []);
+    // Too old to print where it was going: a reprint is a new job, asked for on purpose.
+    if (job.status === "expired") throw AppError.state(`Job ${job.id} expired before it printed`, ["print_jobs.reprint"], "Reprint it if it is still wanted.");
     const [source] = await db().select().from(printers).where(eq(printers.id, job.printerId)).limit(1);
     const targetId = targetPrinterId ?? source?.backupPrinterId ?? null;
     if (!targetId) throw AppError.invariant("no_backup_printer", `${source?.name ?? "The printer"} has no backup printer`, "Choose a printer to send the tickets to, or set a backup printer in the back office.");
@@ -238,6 +241,36 @@ export async function requeueStaleClaims(now = new Date()): Promise<string[]> {
     .where(and(eq(printJobs.status, "claimed"), lt(printJobs.claimedAt, cutoff)))
     .returning({ id: printJobs.id });
   return rows.map((r) => r.id);
+}
+
+/** The age past which a queued job is never printed: PRINT_JOB_MAX_AGE_HOURS (12 by default). */
+export function maxJobAgeHours(): number {
+  return config().PRINT_JOB_MAX_AGE_HOURS;
+}
+
+/** A job young enough to print: made less than PRINT_JOB_MAX_AGE_HOURS ago. Relays are handed and may claim only these. */
+export function freshJob(hours = maxJobAgeHours()): SQL {
+  return sql`${printJobs.createdAt} > now() - make_interval(secs => ${Math.round(hours * 3600)})`;
+}
+
+/**
+ * Worker: a job still queued PRINT_JOB_MAX_AGE_HOURS after it was made is marked expired, not failed: nothing went
+ * wrong with the printer, it was simply never printed in time (a relay offline overnight). It is not printed when the
+ * relay comes back, so yesterday's kitchen tickets do not print during service. Each expired job gets a
+ * `print_job.expired` event on its outlet. A reprint or reroute asked for later is a new job, with an age of its own,
+ * so a receipt reprinted the next day prints. Returns the expired jobs.
+ */
+export async function expireOldJobs(now = new Date(), hours = maxJobAgeHours()) {
+  const cutoff = new Date(now.getTime() - hours * 3600 * 1000);
+  const rows = await db()
+    .update(printJobs)
+    .set({ status: "expired", expiredAt: now, lastError: `Not printed within ${hours === 1 ? "1 hour" : `${hours} hours`}` })
+    .where(and(eq(printJobs.status, "queued"), lt(printJobs.createdAt, cutoff)))
+    .returning({ id: printJobs.id, merchantId: printJobs.merchantId, outletId: printJobs.outletId, orderId: printJobs.orderId, printerId: printJobs.printerId, kind: printJobs.kind, createdAt: printJobs.createdAt });
+  for (const r of rows) {
+    await appendEvent({ merchantId: r.merchantId, outletId: r.outletId, type: "print_job.expired", aggregate: { kind: "print_job", id: r.id }, operationId: "print_jobs.expire_old", payload: { order_id: r.orderId, printer_id: r.printerId, kind: r.kind, created_at: r.createdAt.toISOString(), max_age_hours: hours }, correlationId: randomUUID() });
+  }
+  return rows;
 }
 
 /** Jobs not printed within LATE_JOB_SECONDS, for the POS alert. */

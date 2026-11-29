@@ -22,9 +22,9 @@ export type PrintJob = Res<"get", "/v1/outlets/{id}/print-jobs">["data"][number]
 export type CreatedJob = Res<"post", "/v1/print-jobs/{id}/reprint">["data"][number];
 export type RelayPairingCode = Res<"post", "/v1/relays/{id}/pairing-code">["data"];
 
-export const PRINT_JOB_STATUSES = ["queued", "claimed", "printed", "failed", "rerouted"] as const;
+export const PRINT_JOB_STATUSES = ["queued", "claimed", "printed", "failed", "rerouted", "expired"] as const;
 export type PrintJobStatus = (typeof PRINT_JOB_STATUSES)[number];
-export const PRINT_JOB_STATUS_LABEL: Record<string, string> = { queued: "Queued", claimed: "Printing", printed: "Printed", failed: "Failed", rerouted: "Rerouted" };
+export const PRINT_JOB_STATUS_LABEL: Record<string, string> = { queued: "Queued", claimed: "Printing", printed: "Printed", failed: "Failed", rerouted: "Rerouted", expired: "Expired" };
 export const PRINT_JOB_KIND_LABEL: Record<string, string> = { kitchen: "Kitchen ticket", void: "Void ticket", reprint: "Reprint", test: "Test print", receipt: "Receipt", prebill: "Pre-bill", refund_receipt: "Refund receipt", invoice: "Invoice" };
 export const PRINTER_ROLE_LABEL: Record<string, string> = { kitchen: "Kitchen", receipt: "Receipt" };
 export const SOURCE_LABEL: Record<string, string> = { pos: "POS", guest: "Scan to order" };

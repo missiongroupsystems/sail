@@ -6795,7 +6795,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Print health\n\nJobs, printed, failed, rerouted, reprinted and late counts with p50/p95 fire-to-printed seconds by printer and relay.\n\nRisk tier T0. Needs role manager or above.",
+      "description": "Print health\n\nJobs, printed, failed, rerouted, expired (never printed within PRINT_JOB_MAX_AGE_HOURS), reprinted and late counts with p50/p95 fire-to-printed seconds by printer and relay.\n\nRisk tier T0. Needs role manager or above.",
       "inputSchema": {
         "type": "object",
         "properties": {

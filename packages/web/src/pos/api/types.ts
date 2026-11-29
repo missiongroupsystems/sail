@@ -459,7 +459,7 @@ export type ShiftCloseResult = { data: Shift & { report: ZReport }; events: Muta
 
 /* ---- Printing ------------------------------------------------- */
 
-export type PrintJobStatus = "queued" | "claimed" | "printed" | "failed" | "rerouted" | string;
+export type PrintJobStatus = "queued" | "claimed" | "printed" | "failed" | "rerouted" | "expired" | string;
 export type PrintJob = {
   id: string;
   outlet_id: string;

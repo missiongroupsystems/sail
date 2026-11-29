@@ -81,7 +81,7 @@ export const relayPairingCodes = pgTable(
   (t) => [index("relay_pairing_codes_relay_idx").on(t.relayId)],
 );
 
-export const printJobStatusEnum = pgEnum("print_job_status", ["queued", "claimed", "printed", "failed", "rerouted"]);
+export const printJobStatusEnum = pgEnum("print_job_status", ["queued", "claimed", "printed", "failed", "rerouted", "expired"]);
 export const printJobKindEnum = pgEnum("print_job_kind", ["kitchen", "void", "reprint", "prebill", "receipt", "refund_receipt", "service_slip", "test"]);
 
 /** Durable print queue: queued → claimed → printed, or failed; failed/queued → rerouted. */
@@ -114,6 +114,8 @@ export const printJobs = pgTable(
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     printedAt: timestamp("printed_at", { withTimezone: true }),
     failedAt: timestamp("failed_at", { withTimezone: true }),
+    /** Still queued PRINT_JOB_MAX_AGE_HOURS after it was made: no relay will print it (expireOldJobs). */
+    expiredAt: timestamp("expired_at", { withTimezone: true }),
     lastError: text("last_error"),
     reprintOf: uuid("reprint_of"),
     reroutedTo: uuid("rerouted_to"),

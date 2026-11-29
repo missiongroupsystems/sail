@@ -14,7 +14,7 @@ import { hashSecret, randomDigits, sha256, signSailToken, verifySailToken, verif
 import { registerRelayResolver } from "../auth/resolve.js";
 import { applyRls } from "../middleware/pipeline.js";
 import { serveStream } from "../sse/stream.js";
-import { lateJobs, reprintJob, rerouteJobs, testJob } from "../services/printing.js";
+import { freshJob, lateJobs, maxJobAgeHours, reprintJob, rerouteJobs, testJob } from "../services/printing.js";
 import { businessDayInputs } from "./org.js";
 
 registerOperations({
@@ -105,6 +105,8 @@ const JobSchema = z.object({
   claimed_by: z.string().nullable(),
   claimed_at: z.string().nullable(),
   printed_at: z.string().nullable(),
+  /** When a job never printed in time was marked expired (PRINT_JOB_MAX_AGE_HOURS), or null. */
+  expired_at: z.string().nullable(),
   last_error: z.string().nullable(),
   reprint_of: z.string().nullable(),
   rerouted_to: z.string().nullable(),
@@ -132,6 +134,7 @@ const toJob = (j: typeof printJobs.$inferSelect, withPayload = false) => ({
   claimed_by: j.claimedBy,
   claimed_at: j.claimedAt?.toISOString() ?? null,
   printed_at: j.printedAt?.toISOString() ?? null,
+  expired_at: j.expiredAt?.toISOString() ?? null,
   last_error: j.lastError,
   reprint_of: j.reprintOf,
   rerouted_to: j.reroutedTo,
@@ -235,8 +238,9 @@ export function printingRoutes(app: OpenAPIHono<AppEnv>) {
     const q = c.req.valid("query");
     const conds: SQL[] = [eq(printJobs.outletId, p.outletId)];
     if (q.status === "claimed") conds.push(and(eq(printJobs.status, "claimed"), eq(printJobs.claimedBy, p.relayId))!);
-    else if (q.status === "queued") conds.push(eq(printJobs.status, "queued"));
-    else conds.push(sql`(${printJobs.status} = 'queued' or (${printJobs.status} = 'claimed' and ${printJobs.claimedBy} = ${p.relayId}))`);
+    // A queued job past PRINT_JOB_MAX_AGE_HOURS is not handed out, even before the worker marks it expired.
+    else if (q.status === "queued") conds.push(eq(printJobs.status, "queued"), freshJob());
+    else conds.push(sql`((${printJobs.status} = 'queued' and ${freshJob()}) or (${printJobs.status} = 'claimed' and ${printJobs.claimedBy} = ${p.relayId}))`);
     const rows = await db()
       .select()
       .from(printJobs)
@@ -250,7 +254,7 @@ export function printingRoutes(app: OpenAPIHono<AppEnv>) {
     const p = relayOnly(c.get("principal"), c.req.valid("param").id);
     const pending = await withTransaction(async (t) => {
       await applyRls(t, p);
-      const [row] = await t.db.select({ n: sql<number>`count(*)::int` }).from(printJobs).where(and(eq(printJobs.outletId, p.outletId), eq(printJobs.status, "queued")));
+      const [row] = await t.db.select({ n: sql<number>`count(*)::int` }).from(printJobs).where(and(eq(printJobs.outletId, p.outletId), eq(printJobs.status, "queued"), freshJob()));
       await t.db.update(printRelays).set({ lastSeenAt: new Date() }).where(eq(printRelays.id, p.relayId));
       return row?.n ?? 0;
     });
@@ -263,11 +267,12 @@ export function printingRoutes(app: OpenAPIHono<AppEnv>) {
     const [row] = await db()
       .update(printJobs)
       .set({ status: "claimed", claimedBy: p.relayId, claimedAt: new Date(), attempts: sql`${printJobs.attempts} + 1` })
-      .where(and(eq(printJobs.id, job_id), eq(printJobs.outletId, p.outletId), eq(printJobs.status, "queued")))
+      .where(and(eq(printJobs.id, job_id), eq(printJobs.outletId, p.outletId), eq(printJobs.status, "queued"), freshJob()))
       .returning();
     if (!row) {
       const [existing] = await db().select().from(printJobs).where(eq(printJobs.id, job_id)).limit(1);
       if (!existing) throw AppError.notFound("print job", job_id);
+      if (existing.status === "queued" || existing.status === "expired") throw AppError.state(`Job is more than ${maxJobAgeHours()} hours old, so it is not printed`, [], "Reprint it from the back office if it is still wanted.");
       if (existing.status === "claimed" && existing.claimedBy === p.relayId) return c.json({ data: toJob(existing, true) }, 200); // idempotent re-claim by the same relay
       throw AppError.state(`Job is ${existing.status}`, ["queued → claimed"], "Another relay has this job, or it is already done.");
     }

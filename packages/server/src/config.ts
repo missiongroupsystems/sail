@@ -19,6 +19,13 @@ const EnvSchema = z.object({
     .optional()
     .transform((v) => v === "1" || v === "true"),
 
+  /**
+   * A print job still queued this many hours after it was made is marked expired and never printed, so a relay that
+   * comes back online does not print yesterday's kitchen tickets during service. A reprint asked for later is a new
+   * job, with an age of its own.
+   */
+  PRINT_JOB_MAX_AGE_HOURS: z.coerce.number().positive().max(24 * 30).default(12),
+
   DB_POOL_MAX: z.coerce.number().int().min(1).default(10),
   /** Admission gate: concurrent request transactions, then a queue, then 503. */
   TX_MAX: z.coerce.number().int().min(1).default(6),

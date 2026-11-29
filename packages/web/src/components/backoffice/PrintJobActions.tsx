@@ -17,6 +17,7 @@ export function jobTone(status: string): BadgeTone {
     case "claimed":
       return "sent";
     case "rerouted":
+    case "expired":
       return "neutral";
     default:
       return "seated";

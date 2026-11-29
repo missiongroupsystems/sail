@@ -63779,6 +63779,12 @@
                               "null"
                             ]
                           },
+                          "expired_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "last_error": {
                             "type": [
                               "string",
@@ -63837,6 +63843,7 @@
                           "claimed_by",
                           "claimed_at",
                           "printed_at",
+                          "expired_at",
                           "last_error",
                           "reprint_of",
                           "rerouted_to",
@@ -64579,6 +64586,12 @@
                             "null"
                           ]
                         },
+                        "expired_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "last_error": {
                           "type": [
                             "string",
@@ -64637,6 +64650,7 @@
                         "claimed_by",
                         "claimed_at",
                         "printed_at",
+                        "expired_at",
                         "last_error",
                         "reprint_of",
                         "rerouted_to",
@@ -65066,6 +65080,12 @@
                             "null"
                           ]
                         },
+                        "expired_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "last_error": {
                           "type": [
                             "string",
@@ -65124,6 +65144,7 @@
                         "claimed_by",
                         "claimed_at",
                         "printed_at",
+                        "expired_at",
                         "last_error",
                         "reprint_of",
                         "rerouted_to",
@@ -65572,6 +65593,12 @@
                               "null"
                             ]
                           },
+                          "expired_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "last_error": {
                             "type": [
                               "string",
@@ -65630,6 +65657,7 @@
                           "claimed_by",
                           "claimed_at",
                           "printed_at",
+                          "expired_at",
                           "last_error",
                           "reprint_of",
                           "rerouted_to",
@@ -84505,7 +84533,7 @@
           "reports"
         ],
         "operationId": "reports.print_health",
-        "description": "Jobs, printed, failed, rerouted, reprinted and late counts with p50/p95 fire-to-printed seconds by printer and relay.",
+        "description": "Jobs, printed, failed, rerouted, expired (never printed within PRINT_JOB_MAX_AGE_HOURS), reprinted and late counts with p50/p95 fire-to-printed seconds by printer and relay.",
         "summary": "Print health",
         "x-sail": {
           "op": "reports.print_health",

@@ -3285,7 +3285,7 @@ export interface paths {
         };
         /**
          * Print health
-         * @description Jobs, printed, failed, rerouted, reprinted and late counts with p50/p95 fire-to-printed seconds by printer and relay.
+         * @description Jobs, printed, failed, rerouted, expired (never printed within PRINT_JOB_MAX_AGE_HOURS), reprinted and late counts with p50/p95 fire-to-printed seconds by printer and relay.
          */
         get: operations["reports.print_health"];
         put?: never;
@@ -25582,6 +25582,7 @@ export interface operations {
                             claimed_by: string | null;
                             claimed_at: string | null;
                             printed_at: string | null;
+                            expired_at: string | null;
                             last_error: string | null;
                             reprint_of: string | null;
                             rerouted_to: string | null;
@@ -25864,6 +25865,7 @@ export interface operations {
                             claimed_by: string | null;
                             claimed_at: string | null;
                             printed_at: string | null;
+                            expired_at: string | null;
                             last_error: string | null;
                             reprint_of: string | null;
                             rerouted_to: string | null;
@@ -26023,6 +26025,7 @@ export interface operations {
                             claimed_by: string | null;
                             claimed_at: string | null;
                             printed_at: string | null;
+                            expired_at: string | null;
                             last_error: string | null;
                             reprint_of: string | null;
                             rerouted_to: string | null;
@@ -26178,6 +26181,7 @@ export interface operations {
                             claimed_by: string | null;
                             claimed_at: string | null;
                             printed_at: string | null;
+                            expired_at: string | null;
                             last_error: string | null;
                             reprint_of: string | null;
                             rerouted_to: string | null;
