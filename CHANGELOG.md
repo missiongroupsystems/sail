@@ -4,6 +4,11 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Import re-runs keep what the back office set
+- A re-import changes only the columns the file has. A column the file does not have keeps the stored value; a blank cell in a column it has clears the field or sets its default, as before. Before, a re-import that now updated a row reset what the file did not carry: a hand-placed floor plan, a terminal tender's settings, a person's outlets (to every outlet), active flag, email and initials, products' description, tags, category and flags, and modifier options' and menu items' order. A table no longer moves to another outlet through its area.
+- Refused with the reason instead of applied: a menu moved to another brand, a section to another menu, an area or a table to another outlet; a section under itself or under a sub-section; a staff row that lowers the importing Admin's own role or leaves no active Admin. Deactivating someone by import ends their back-office sessions and sign-in links, and a new PIN clears failed PIN attempts, as on the Team page.
+- An applied import writes one audit entry (`imports.applied`) with counts per entity and the ids it updated; changed tables and areas emit `table.*` and `area.*` events so the POS floor refreshes. A failed import shows a plain error, reports nothing applied (it keeps the refused rows it reached) and no longer stops the other queued imports. A dry run no longer checks a PIN against anyone's, so it cannot be used to guess one.
+
 ### Extensions
 - A downstream deployment can add to Sail without editing it ([docs/extensions.md](docs/extensions.md)): `startServer({ modules })` and the `@sail/server` exports for routes, operations, worker tasks, hooks, migrations and set-up scripts; back-office pages under `/x/` (each with a required minimum role), rail sections and a product name, mark and icon from the folder `SAIL_EXTENSIONS` names; tables in a schema of its own, migrated after Sail's with `SAIL_MIGRATIONS`. With none of these set, Sail runs and looks as before, but for the POS bar's logo slot (below).
 - `registerOperations` refuses a key already registered, and a registered operation spec is read-only.
