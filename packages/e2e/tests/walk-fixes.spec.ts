@@ -59,4 +59,20 @@ test.describe("walk fixes", () => {
       for (const o of [early, chosen]) await twin("PATCH", `/v1/outlets/${o.data.id}`, { archived: true }).catch(() => null);
     }
   });
+
+  test("a business day already closed is not offered for closing again, on a later visit", async ({ browser }) => {
+    test.setTimeout(300_000);
+    const { twin: t } = devLocal();
+    // A past day with nothing on it, closed through the register: not by this page.
+    const day = "2026-01-05";
+    await twin("POST", `/v1/outlets/${t.outletId}/business-days/close`, { business_date: day }).catch((e: Error) => {
+      if (!/already closed/.test(e.message)) throw e;
+    });
+    const page = await signIn(browser, TWIN_ADMIN);
+    await page.goto(`${WEB}/reports/z-report?outlet=${t.outletId}&date=${day}`);
+    await expect(page.getByRole("button", { name: "Business day closed" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Close business day…" })).toHaveCount(0);
+    await expect(page.getByText("Closed", { exact: true })).toBeVisible();
+    await page.context().close();
+  });
 });
