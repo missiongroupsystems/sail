@@ -203,7 +203,8 @@ function fromEarlierDay(today: string): SQL {
 }
 
 async function boardToday(outletId: string): Promise<string> {
-  return (await boardDay(outletId)).today;
+  const bd = await ticketBusinessDay(outletId);
+  return businessDateFor(new Date(), bd.cutoff, bd.timeZone);
 }
 
 /**
