@@ -370,6 +370,10 @@ export async function billDocumentFor(checkId: string, kind: "prebill" | "receip
   const pays = await db().select().from(payments).where(and(eq(payments.checkId, checkId), eq(payments.status, "recorded"))).orderBy(asc(payments.createdAt));
   const allChecks = await checksFor(o.id);
   const orderAllocs = allChecks.length > 1 ? await db().select({ checkId: checkAllocations.checkId, orderLineId: checkAllocations.orderLineId }).from(checkAllocations).where(inArray(checkAllocations.checkId, allChecks.map((x) => x.id))) : [];
+  // "Bill 2 of 3" counts the bills the order lists that have something on them: an empty bill (a place to move items
+  // to, or one closed at 0 and not listed) is not one of the bills the guests pay.
+  const paidOn = allChecks.length > 1 ? new Set((await db().select({ checkId: payments.checkId }).from(payments).where(eq(payments.orderId, o.id))).map((p) => p.checkId)) : new Set<string>();
+  const counted = allChecks.filter((x) => x.id === checkId || paidOn.has(x.id) || orderAllocs.some((a) => a.checkId === x.id));
 
   const adjustmentTotals = new Map<string, number>();
   for (const a of allocs) for (const [adjId, v] of Object.entries(a.adjustments)) adjustmentTotals.set(adjId, (adjustmentTotals.get(adjId) ?? 0) + v.amount);
@@ -394,7 +398,7 @@ export async function billDocumentFor(checkId: string, kind: "prebill" | "receip
     currency: settings.currency,
     currency_exponent: currencyExponent(settings.currency),
     // "Bill 2 of 3" only while the numbers run 1 to N: after an empty bill was dropped (Bill 1, Bill 3) a count would not match them.
-    check_label: allChecks.length > 1 && allChecks.every((x, i) => x.index === i + 1) ? `${c.label} of ${allChecks.length}` : c.label,
+    check_label: counted.length > 1 && counted.every((x, i) => x.index === i + 1) ? `${c.label} of ${counted.length}` : c.label,
     lines: lines.map((l) => {
       const a = allocs.find((x) => x.orderLineId === l.id)!;
       return { quantity: l.quantity, name: l.name, unit_price: l.unitPrice, amount: a.base, modifiers: l.modifiers.map((m) => ({ name: modifierLabel(m), price: m.price * m.quantity * l.quantity, unit_price: m.price * m.quantity })), seat_no: l.seatNo ?? undefined, share: a.shareNum === a.shareDen ? undefined : `${a.shareNum}/${a.shareDen}` };

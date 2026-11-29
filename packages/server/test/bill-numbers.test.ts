@@ -98,4 +98,29 @@ describe("bill numbers after an empty bill is dropped", () => {
     const doc = await withTransaction(() => billDocumentFor(closed.checks[1]!.id, "receipt"));
     expect(doc.check_label).toBe("Bill 3");
   });
+
+  it("\"of N\" counts only the bills that have something on them: an empty Bill 3 is not one of them", async () => {
+    const o = await call<Body>("POST", "/v1/orders", { token: manager, body: { order_id: randomUUID(), order_type: "takeaway" } });
+    const id = o.body.data.id;
+    const [laksa, kopi] = [randomUUID(), randomUUID()];
+    await call("POST", `/v1/orders/${id}/lines`, { token: manager, body: { lines: [{ line_id: laksa, product_id: ids.laksa, quantity: 1 }, { line_id: kopi, product_id: ids.kopi, quantity: 1 }] } });
+    const three = await call<Body>("POST", `/v1/orders/${id}/checks/allocate`, { token: manager, body: { moves: [], add_checks: 2 } });
+    const [b1, b2] = three.body.data.checks;
+    await call("POST", `/v1/orders/${id}/checks/allocate`, { token: manager, body: { moves: [{ line_id: kopi, check_ids: [b2!.id] }] } });
+    const pre = await call<{ jobs: { id: string }[] }>("POST", `/v1/orders/${id}/prebill`, { token: manager, body: {} });
+    expect(pre.status, JSON.stringify(pre.body)).toBe(200);
+    const labels = await db.sql`select document->'data'->>'check_label' as label from print_jobs where order_id = ${id} order by created_at`;
+    expect(labels.map((r) => r.label)).toEqual(["Bill 1 of 2", "Bill 2 of 2"]);
+    const doc = await withTransaction(() => billDocumentFor(b1!.id, "prebill"));
+    expect(doc.check_label).toBe("Bill 1 of 2");
+  });
+
+  it("\"of N\" leaves out a closed bill that is not listed", async () => {
+    const closed = await paidWithAGap();
+    // As an older register stored it: an empty Bill 2 closed as paid at 0, which the order's bills leave out.
+    await db.sql`insert into checks (id, merchant_id, outlet_id, order_id, index, label, status, paid_at) values (${randomUUID()}, ${A.merchantId}, ${A.outletId}, ${closed.id}, 2, 'Bill 2', 'paid', now())`;
+    expect((await getOrder(closed.id)).checks.map((c) => c.label)).toEqual(["Bill 1", "Bill 3"]);
+    const doc = await withTransaction(() => billDocumentFor(closed.checks[0]!.id, "receipt"));
+    expect(doc.check_label).toBe("Bill 1");
+  });
 });
