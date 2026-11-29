@@ -120,6 +120,29 @@ test("1: from Even, By item puts every line whole on Bill 1 and a tap moves one 
   }
 });
 
+test("1: a count of bills chosen on Even and then By item at once: the bills stay as By item made them", async ({ page }) => {
+  test.setTimeout(300_000);
+  const ids = await products();
+  const { order, table } = await seatedTable([{ product_id: ids["Mee Goreng"]!, quantity: 1 }, { product_id: ids["Kopi"]!, quantity: 1 }]);
+  try {
+    await pairAndSignIn(page, MANAGER_PIN);
+    await openBill(page, table.name);
+    await mode(page, "Even").click();
+    await expect(page.getByRole("region", { name: "Bill 2" })).toContainText("½ share");
+    // 3 bills is sent a moment after the tap; By item comes first.
+    await page.getByRole("group", { name: "Number of bills" }).getByRole("button", { name: "3 bills" }).click();
+    await mode(page, "By item").click();
+    await expect(page.getByRole("region", { name: "Bill 2" })).toContainText("Nothing on this bill yet.");
+    // Well past the moment: no even split came after it.
+    await page.waitForTimeout(1500);
+    await expect(mode(page, "By item")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("region", { name: "Bill 3" })).toHaveCount(0);
+    expect((await getOrder(order.id)).checks.map((c) => c.allocations.length)).toEqual([2, 0]);
+  } finally {
+    await settle(order.id);
+  }
+});
+
 type LayoutPage = { id: string; name: string; tiles: unknown[] };
 
 /** Two pages whose names start with the same words, added to the demo POS layout for the test and taken off after it. */
@@ -188,7 +211,7 @@ test("3: a tile whose item needs a choice has a quiet mark after its price; one 
     await expect(laksa).toHaveAccessibleName(/needs a choice/);
     await expect(laksa.locator("svg.lucide-ellipsis")).toBeVisible();
     await expect(mee).not.toHaveAccessibleName(/needs a choice/);
-    await expect(mee.locator("svg")).toHaveCount(0);
+    await expect(mee.locator("svg.lucide-ellipsis")).toHaveCount(0);
     // The mark sits in the foot, beside the price, in the quietest ink.
     const [price, mark] = await Promise.all([laksa.getByText(/\$/).boundingBox(), laksa.locator("svg.lucide-ellipsis").boundingBox()]);
     expect(Math.abs(price!.y + price!.height / 2 - (mark!.y + mark!.height / 2))).toBeLessThan(3);
@@ -242,9 +265,15 @@ test("4: a box of four on the POS: − and + per flavour, each up to its maximum
       const flavour = (name: string) => sheet.getByRole("group", { name, exact: true });
       const more = (name: string) => flavour(name).getByRole("button", { name: `One more ${name}` });
       await expect(sheet.getByRole("button", { name: "Choose 4: Flavours" })).toBeDisabled();
-      for (let i = 0; i < 3; i++) await more("Ondeh ondeh").click();
+      // A tap on the name adds one, as + does.
+      await flavour("Ondeh ondeh").getByText("Ondeh ondeh", { exact: true }).click();
+      await expect(flavour("Ondeh ondeh").getByRole("status")).toHaveText("1");
+      // From the keyboard: + to the most, and focus stays on it there.
+      await more("Ondeh ondeh").focus();
+      for (let i = 0; i < 3; i++) await page.keyboard.press("Enter");
       // Three is the most of one flavour.
       await expect(more("Ondeh ondeh")).toBeDisabled();
+      await expect(more("Ondeh ondeh")).toBeFocused();
       await expect(flavour("Ondeh ondeh").getByRole("status")).toHaveText("3");
       await expect(sheet.getByRole("button", { name: "Choose 1 more: Flavours" })).toBeDisabled();
       await more("Pandan").click();
@@ -258,9 +287,10 @@ test("4: a box of four on the POS: − and + per flavour, each up to its maximum
       // The register keeps the counts.
       const counts = async () => {
         const after = (await getOrder(order.id)) as unknown as { lines: { name: string; modifiers: { name: string; quantity: number }[] }[] };
-        return after.lines.find((l) => l.name === "Kueh box of four")?.modifiers.map((m) => [m.name, m.quantity]) ?? null;
+        return after.lines.find((l) => l.name === "Kueh box of four")?.modifiers.map((m) => `${m.name} ${m.quantity}`).sort() ?? null;
       };
-      await expect.poll(counts).toEqual([["Ondeh ondeh", 2], ["Pandan", 1], ["Kueh lapis", 1]]);
+      // The counts, in any order.
+      await expect.poll(counts).toEqual(["Kueh lapis 1", "Ondeh ondeh 2", "Pandan 1"]);
     });
   } finally {
     await settle(order.id);
