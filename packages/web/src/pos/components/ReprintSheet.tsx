@@ -8,7 +8,7 @@ import type { OrderActions } from "../hooks/useOrderActions";
 import { usePos } from "./PosContext";
 
 export const JOB_KIND_LABEL: Record<string, string> = { kitchen: "Kitchen ticket", kitchen_ticket: "Kitchen ticket", void: "Void ticket", prebill: "Pre-bill", receipt: "Receipt", refund_receipt: "Refund receipt", service_slip: "Table request", test: "Test page" };
-export const JOB_STATUS_LABEL: Record<string, string> = { queued: "waiting", claimed: "printing", printed: "printed", failed: "failed", rerouted: "sent to another printer" };
+export const JOB_STATUS_LABEL: Record<string, string> = { queued: "waiting", claimed: "printing", printed: "printed", failed: "failed", rerouted: "sent to another printer", expired: "expired, not printed" };
 
 /** Jobs that belong to a sent round: created within a few seconds of its firing time. */
 export function jobsForRound(jobs: PrintJob[], firedAt: string | null): PrintJob[] {

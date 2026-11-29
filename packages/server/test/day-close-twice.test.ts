@@ -37,3 +37,20 @@ describe("closing a business day that is already closed", () => {
     expect(open.body.data.closed).toBeNull();
   });
 });
+
+describe("the floor says when the clock's business day was closed early (review U6)", () => {
+  it("after an early close, new orders go to the next day and the floor names the closed day, which the POS reads instead of its own memory", async () => {
+    type Floor = { data: { business_date: string; day_closed: { business_date: string; closed_at: string } | null } };
+    const before = await call<Floor>("GET", `/v1/outlets/${A.outletId}/floor`, { token: A.admin.token });
+    expect(before.body.data.day_closed).toBeNull();
+    const today = before.body.data.business_date;
+    const closed = await call<{ data: { closed_at: string } }>("POST", `/v1/outlets/${A.outletId}/business-days/close`, { token: A.admin.token, body: {} });
+    expect(closed.status, JSON.stringify(closed.body)).toBe(200);
+    const after = await call<Floor>("GET", `/v1/outlets/${A.outletId}/floor`, { token: A.admin.token });
+    expect(after.body.data.business_date > today).toBe(true);
+    expect(after.body.data.day_closed).toEqual({ business_date: today, closed_at: expect.any(String) });
+    // The next day is not offered: the register refuses it until it starts.
+    const again = await call<{ message?: string }>("POST", `/v1/outlets/${A.outletId}/business-days/close`, { token: A.admin.token, body: {} });
+    expect(again.status).toBe(409);
+  });
+});

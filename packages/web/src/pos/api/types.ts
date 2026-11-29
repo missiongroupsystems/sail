@@ -130,6 +130,8 @@ export type FloorSnapshot = {
   outlet_id: string;
   as_of: string;
   business_date: string;
+  /** The clock's business day when it was closed early, with when; null otherwise (the register's word, not this device's). */
+  day_closed?: { business_date: string; closed_at: string } | null;
   areas: { id: string; name: string; sort: number }[];
   tables: FloorTable[];
   open_orders: number;
