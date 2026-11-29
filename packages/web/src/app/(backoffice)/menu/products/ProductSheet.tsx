@@ -4,14 +4,13 @@ import { useConfirm } from "@/components/backoffice/Confirm";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button, InlineError, MoneyField, Select, Sheet, TagsField, FieldsLocked } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, X } from "lucide-react";
-import { Icon } from "@sail/ui";
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { useAllProducts } from "@/components/backoffice/products";
-import { groupDetail, sharedNames } from "@/components/backoffice/modifier-groups";
+import { groupDetail } from "@/components/backoffice/modifier-groups";
+import { AttachedGroups } from "@/components/backoffice/AttachedGroups";
 import { ORDER_TYPES, ORDER_TYPE_LABEL } from "@/components/backoffice/labels";
 import { taxClassItems, useTaxClasses } from "@/components/backoffice/tax-classes";
 import { RhfSelect, RhfSwitch, RhfTextField } from "@/components/forms/fields";
@@ -118,10 +117,8 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
   });
   const taxClasses = useTaxClasses(state !== null);
   const defaultClass = taxClasses.data?.find((c) => c.is_default);
-  const groupName = useMemo(() => new Map((groups.data ?? []).map((g) => [g.id, g.name])), [groups.data]);
   // How many options a group has and the first of them: what tells two groups with one name apart.
   const detail = useMemo(() => new Map((groups.data ?? []).map((g) => [g.id, groupDetail(g, (id) => all.byId.get(id)?.name)])), [groups.data, all.byId]);
-  const shared = useMemo(() => sharedNames(groups.data ?? []), [groups.data]);
   const catLabel = useMemo(() => categoryLabels(categories), [categories]);
 
   const settle = async (w: string[]) => {
@@ -253,36 +250,9 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
             name="modifier_group_ids"
             render={({ field }) => {
               const ids = field.value;
-              const move = (i: number, d: -1 | 1) => {
-                const next = [...ids];
-                const j = i + d;
-                if (j < 0 || j >= next.length) return;
-                [next[i], next[j]] = [next[j]!, next[i]!];
-                field.onChange(next);
-              };
               return (
                 <div className="flex flex-col gap-3">
-                  {ids.length > 0 ? <ol className="flex flex-col rounded-panel border border-rule">
-                    {ids.map((id, i) => (
-                      <li key={id} className="flex items-center gap-2 border-b border-rule-subtle py-1 pr-2 pl-4 last:border-b-0">
-                        <span className="w-6 text-[13px] text-ink-3 tabular">{i + 1}.</span>
-                        <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                          <span className="min-w-0 shrink-0 truncate text-ink">{groupName.get(id) ?? id}</span>
-                          {/* Only where another group has the same name: otherwise the name says enough. */}
-                          {shared.has(id) ? <span className="min-w-0 truncate text-caption text-ink-2">{detail.get(id)}</span> : null}
-                        </span>
-                        <Button variant="quiet" iconOnly aria-label="Move up" onPress={() => move(i, -1)} isDisabled={i === 0 || !mayEdit.ok}>
-                          <Icon icon={ArrowUp} size={16} />
-                        </Button>
-                        <Button variant="quiet" iconOnly aria-label="Move down" onPress={() => move(i, 1)} isDisabled={i === ids.length - 1 || !mayEdit.ok}>
-                          <Icon icon={ArrowDown} size={16} />
-                        </Button>
-                        <Button variant="quiet" iconOnly aria-label={`Remove ${groupName.get(id) ?? "group"}`} isDisabled={!mayEdit.ok} onPress={() => field.onChange(ids.filter((x) => x !== id))}>
-                          <Icon icon={X} size={16} />
-                        </Button>
-                      </li>
-                    ))}
-                  </ol> : null}
+                  <AttachedGroups ids={ids} groups={groups.data ?? []} productName={(id) => all.byId.get(id)?.name} disabled={!mayEdit.ok} onChange={field.onChange} />
                   <Select
                     aria-label="Attach a modifier group"
                     placeholder="Attach a modifier group…"
