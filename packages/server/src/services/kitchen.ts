@@ -6,7 +6,7 @@ import { AppError } from "../lib/errors.js";
 import { appendEvent, type AppendedEvent } from "../lib/events.js";
 import type { Principal } from "../auth/principal.js";
 import type { BusinessDayInputs } from "./business-day.js";
-import { businessDateFor } from "../lib/time.js";
+import { businessDateFor, businessDayStart } from "../lib/time.js";
 
 /**
  * Kitchen display tickets. Tickets are created by the fire that sends the
@@ -139,7 +139,7 @@ export async function destinationScope(p: Principal): Promise<string[] | null> {
   if (!stationId) return null;
   const [st] = await db().select({ kind: stations.kind, ids: stations.displayDestinationIds }).from(stations).where(eq(stations.id, stationId)).limit(1);
   if (p.type === "staff") return st?.kind === "display" ? st.ids : null;
-  if (!st || st.kind !== "display") throw new AppError("permission_denied", "Only a kitchen display station reads tickets without a PIN", { remedy: "Pair this screen to a display station, or sign in with a PIN." });
+  if (!st || st.kind !== "display") throw new AppError("permission_denied", "Only a kitchen display station reads tickets without a PIN", { remedy: "Pair this device to a display station, or sign in with a PIN." });
   return st.ids;
 }
 
@@ -203,9 +203,33 @@ function fromEarlierDay(today: string): SQL {
 }
 
 async function boardToday(outletId: string): Promise<string> {
-  const bd = await ticketBusinessDay(outletId);
-  return businessDateFor(new Date(), bd.cutoff, bd.timeZone);
+  return (await boardDay(outletId)).today;
 }
+
+/** Today's business date at the outlet, and the instant it began. */
+async function boardDay(outletId: string): Promise<{ today: string; start: Date }> {
+  const bd = await ticketBusinessDay(outletId);
+  const today = businessDateFor(new Date(), bd.cutoff, bd.timeZone);
+  return { today, start: businessDayStart(today, bd.cutoff, bd.timeZone) };
+}
+
+/**
+ * A ticket the Done list shows, and so one recall accepts: bumped ready since the business day began, of an order that
+ * was not cancelled. A paid order's ticket counts, the same day: a table may still be waiting for a remake, and the
+ * recall leaves the order completed. Bounded by the day's start, so the list reads one day of the index, not the outlet's
+ * history.
+ */
+function doneToday(start: Date): SQL[] {
+  return [
+    eq(kitchenTickets.status, "ready"),
+    isNotNull(kitchenTickets.bumpedAt),
+    sql`${kitchenTickets.bumpedAt} >= ${start.toISOString()}::timestamptz`,
+    sql`not exists (select 1 from ${orders} o where o.id = ${kitchenTickets.orderId} and o.status = 'cancelled')`,
+  ];
+}
+
+/** Something on the ticket is still to make: a ticket whose lines were all voided is not recalled. */
+const leftToMake = sql`exists (select 1 from ${kitchenTicketLines} l where l.ticket_id = ${kitchenTickets.id} and l.quantity > l.voided_quantity)`;
 
 /** How many bumped tickets the Done list shows, latest first. */
 export const DONE_LIMIT = 50;
@@ -217,10 +241,11 @@ export const DONE_LIMIT = 50;
  */
 export async function openTickets(outletId: string, scope: string[] | null, destinationId?: string, opts: { earlier?: boolean; done?: boolean } = {}) {
   const base = [eq(kitchenTickets.outletId, outletId), ...scopeConds(scope, destinationId)];
-  const old = fromEarlierDay(await boardToday(outletId));
+  const day = await boardDay(outletId);
+  const old = fromEarlierDay(day.today);
   if (opts.done) {
     const [done, [earlier]] = await Promise.all([
-      loadTickets([...base, eq(kitchenTickets.status, "ready"), isNotNull(kitchenTickets.bumpedAt), sql`not ${old}`], "bumped", DONE_LIMIT),
+      loadTickets([...base, ...doneToday(day.start)], "bumped", DONE_LIMIT),
       db().select({ n: sql<number>`count(*)::int` }).from(kitchenTickets).where(and(...base, isNull(kitchenTickets.bumpedAt), old)),
     ]);
     return { open: done, lastBumped: done[0] ?? null, earlier: earlier?.n ?? 0 };
@@ -254,6 +279,13 @@ export async function allDay(outletId: string, scope: string[] | null, destinati
 
 export type TicketAction = "start" | "bump" | "recall";
 
+/** The outlet a ticket belongs to (its business day decides what recall accepts); an unknown id falls through to not found. */
+async function ticketOutlet(ticketId: string): Promise<string> {
+  const [t] = await db().select({ outletId: kitchenTickets.outletId }).from(kitchenTickets).where(eq(kitchenTickets.id, ticketId)).limit(1);
+  if (!t) throw AppError.notFound("kitchen ticket", ticketId);
+  return t.outletId;
+}
+
 /**
  * Start, bump or recall one ticket. The update is conditional on the state it
  * leaves, so of two taps (or two displays) racing on one ticket the first moves
@@ -270,14 +302,20 @@ export async function actOnTicket(action: TicketAction, ticketId: string, p: Pri
       : action === "bump"
         ? // A cancelled ticket stays cancelled; bumping it only takes it off the display.
           await db().update(kitchenTickets).set({ status: sql`case when ${kitchenTickets.status} = 'cancelled' then 'cancelled'::kitchen_ticket_status else 'ready'::kitchen_ticket_status end`, bumpedAt: now }).where(and(...visible, isNull(kitchenTickets.bumpedAt))).returning()
-        : // Any ticket bumped ready comes back: the display's Done list offers each one, not only the last.
-          await db().update(kitchenTickets).set({ status: "recalled", bumpedAt: null, recalledAt: now }).where(and(...visible, eq(kitchenTickets.status, "ready"), isNotNull(kitchenTickets.bumpedAt))).returning();
+        : // Any ticket the display's Done list offers comes back, not only the last: bumped today, its order not
+          // cancelled, something on it still to make.
+          await db()
+            .update(kitchenTickets)
+            .set({ status: "recalled", bumpedAt: null, recalledAt: now })
+            .where(and(...visible, ...doneToday((await boardDay(await ticketOutlet(ticketId))).start), leftToMake))
+            .returning();
   if (!row) {
     const [current] = await loadTickets(visible);
     if (!current) throw AppError.notFound("kitchen ticket", ticketId);
     // Already where the action leaves it: a double tap or the other display got there first.
     const settled = action === "start" ? current.status === "in_progress" : action === "bump" ? current.bumped_at !== null : current.bumped_at === null && current.status !== "cancelled";
     if (settled) return { ticket: current, changed: false, events: [] };
+    if (action === "recall" && current.status === "ready") throw AppError.state("Only a ticket bumped today, with something still to make, can be recalled", [], "Send the items again from the POS.");
     const allowed = current.status === "cancelled" ? ["kitchen_tickets.bump"] : current.status === "ready" ? ["kitchen_tickets.recall"] : ["kitchen_tickets.bump"];
     throw AppError.state(`The ticket is ${current.status.replace("_", " ")}`, allowed);
   }
