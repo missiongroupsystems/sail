@@ -7,6 +7,7 @@ import Link from "next/link";
 import { req } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import { useSession } from "@/lib/session-context";
+import { PAIR_BUTTON } from "./pairing-copy";
 
 type Step = { id: string; title: string; hint: string; href: string; action: string; done: boolean };
 
@@ -38,8 +39,8 @@ export function SetupChecklist({ outletId, tableCount }: { outletId: string; tab
     { id: "menu", title: "Put them on a menu, in a section", hint: "The POS and the guest app only show products that sit in a menu section. Save with Save menu order.", href: "/menu/menus", action: "Menus & sections", done: onMenu },
     { id: "link", title: "Link the menu to the POS", hint: "A channel link says which menu this outlet's POS sells.", href: "/settings/channels", action: "Channels", done: (links.data ?? []).some((l) => l.enabled) },
     { id: "tables", title: "Add your tables", hint: "Dine-in orders start from a table on the floor plan.", href: "/floor", action: "Floor & QR", done: (tableCount ?? 0) > 0 },
-    { id: "pin", title: "Set your own POS PIN", hint: "You sign in on the iPad with a PIN, not your password.", href: "/team", action: "Team", done: Boolean(staff.data?.find((s) => s.id === me.id)?.has_pin) },
-    { id: "pair", title: "Pair an iPad as a POS", hint: "On the station, choose Pair a device, then open /pos on the iPad and enter the code.", href: "/settings/stations", action: "Stations", done: (stations.data ?? []).some((s) => s.kind === "pos" && s.paired) },
+    { id: "pin", title: "Set your own POS PIN", hint: "You sign in on the POS with a PIN, not your password.", href: "/team", action: "Team", done: Boolean(staff.data?.find((s) => s.id === me.id)?.has_pin) },
+    { id: "pair", title: `${PAIR_BUTTON} as a POS`, hint: `On the station, choose ${PAIR_BUTTON}, then open /pos on the device and enter the code.`, href: "/settings/stations", action: "Stations", done: (stations.data ?? []).some((s) => s.kind === "pos" && s.paired) },
     { id: "shift", title: "Open a shift before taking cash", hint: "Cash goes into a drawer that is counted when the shift closes, so the register refuses cash until a shift is open. On the POS, go to Shift and open one with its float. Card payments need no shift.", href: "/pos", action: "POS", done: (shifts.data ?? []).length > 0 },
     ...(displays.length
       ? [{ id: "kds", title: "Choose what each kitchen display shows", hint: "A kitchen display shows nothing until a display destination is ticked on its station.", href: "/settings/stations", action: "Stations", done: displays.every((s) => s.display_destination_ids.length > 0) }]
