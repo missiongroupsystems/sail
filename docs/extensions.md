@@ -65,7 +65,9 @@ Sail's migrations and can change in any release.
   in. A rail section whose page is above the person's role is hidden.
 - **Brand**: `brand: { name, mark?, icon? }` replaces Sail's name on sign-in, the rail, the POS, its lock and pairing
   screens, the kitchen display's pairing screen, in the browser-tab titles and in the POS app manifest. The kitchen
-  display's tickets screen shows no logo. `mark` is a component drawn beside the name; without one the name stands
+  display's tickets screen shows no logo. On the POS bar the logo has a fixed-width slot, Sail's own too, so the bar
+  lays out the same whatever the name: up to about ten letters fit with a mark, and a longer name truncates (its full
+  name is the logo's title). `mark` is a component drawn beside the name; without one the name stands
   alone (the collapsed rail shows its initial). `icon` is the URL of the browser-tab, home-screen and POS app icon (an
   absolute URL, or `import icon from "./icon.png"` and `icon: icon.src`); without one the icon is the name's initial,
   never Sail's sail.

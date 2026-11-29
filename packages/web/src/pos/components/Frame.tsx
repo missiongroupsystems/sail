@@ -58,7 +58,7 @@ export function Frame({ sub, children }: FrameProps) {
   return (
     <>
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-rule bg-surface pr-3 pl-5">
-        {/* A downstream name of up to about ten letters fits, with its mark. */}
+        {/* The same slot for Sail and a downstream name: up to about ten letters fit with a mark. */}
         <ProductLogo size="bar" className="pr-3" slot="w-34" />
         <TopTabs tabs={tabs} selectedId={screen.kind} onSelect={(id) => go({ kind: id as "floor" | "orders" | "shift" })} />
         <StationName />

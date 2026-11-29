@@ -29,13 +29,20 @@ describe("SailLogo", () => {
     expect(renderToStaticMarkup(<SailLogo name="Harbour" />)).not.toContain("title=");
   });
 
-  it("keeps Sail's own markup as it was, byte for byte", () => {
+  it("keeps Sail's own markup outside a slot as it was, byte for byte", () => {
     const paths = '<path d="M2.5 13.5 L7.4 3.48 V13.5 Z" fill="currentColor"></path><path d="M8.6 3.48 L13.5 13.5 H8.6 Z" fill="currentColor"></path>';
     expect(renderToStaticMarkup(<SailLogo size="bar" />)).toBe(
       `<span role="img" aria-label="Sail" class="inline-flex shrink-0 items-center text-ink gap-2"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true" class="shrink-0 text-ink text-current">${paths}</svg><span aria-hidden="true" class="font-heading font-semibold tracking-[-0.02em] text-[17px] leading-6">Sail</span></span>`,
     );
     expect(renderToStaticMarkup(<SailLogo size="card" />)).toBe(
       `<span role="img" aria-label="Sail" class="inline-flex shrink-0 items-center text-ink gap-2.5"><svg width="28" height="28" viewBox="0 0 16 16" aria-hidden="true" class="shrink-0 text-ink text-current">${paths}</svg><span aria-hidden="true" class="font-heading font-semibold tracking-[-0.02em] text-[22px] leading-7">Sail</span></span>`,
+    );
+  });
+
+  it("sets Sail's own logo in the POS bar's slot as it sets a downstream one", () => {
+    const paths = '<path d="M2.5 13.5 L7.4 3.48 V13.5 Z" fill="currentColor"></path><path d="M8.6 3.48 L13.5 13.5 H8.6 Z" fill="currentColor"></path>';
+    expect(renderToStaticMarkup(<SailLogo size="bar" fit className="pr-3 w-34" />)).toBe(
+      `<span role="img" aria-label="Sail" title="Sail" class="inline-flex shrink-0 items-center text-ink gap-2 pr-3 w-34"><span class="flex shrink-0"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true" class="shrink-0 text-ink text-current">${paths}</svg></span><span aria-hidden="true" class="font-heading font-semibold tracking-[-0.02em] text-[17px] leading-6 min-w-0 truncate">Sail</span></span>`,
     );
   });
 
