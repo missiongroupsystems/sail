@@ -7,8 +7,9 @@ import { fileURLToPath } from "node:url";
 /**
  * Generate or check the committed OpenAPI spec.
  * `check` fails when the spec built from the code differs from openapi.json,
- * so an unreviewed contract change fails CI. It also fails when the API types the
- * web and guest apps generate from it (`pnpm --filter <app> gen:api`) are stale.
+ * so an unreviewed contract change fails CI. It also fails when what the web and
+ * guest apps generate from it (`pnpm --filter <app> gen:api`: the API types, and the
+ * web app's op-roles.ts) is stale.
  */
 process.env.DATABASE_URL ??= "postgres://localhost:5432/sail";
 process.env.NODE_ENV ??= "development";
@@ -53,6 +54,14 @@ if (mode === "write") {
         console.error(`packages/${app}/src/lib/api/schema.d.ts is out of date. Run \`pnpm --filter @sail/${app} gen:api\` and commit it.`);
         stale = true;
       } else console.log(`packages/${app}/src/lib/api/schema.d.ts is up to date`);
+    }
+    // gen:api in the web app also writes each operation's lowest role (src/lib/op-roles.ts) from the same spec.
+    try {
+      execFileSync(process.execPath, ["scripts/op-roles.mjs", "--check"], { cwd: join(here, "..", "..", "web"), stdio: "inherit" });
+      console.log("packages/web/src/lib/op-roles.ts is up to date");
+    } catch {
+      console.error("packages/web/src/lib/op-roles.ts is out of date. Run `pnpm --filter @sail/web gen:api` and commit it.");
+      stale = true;
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
