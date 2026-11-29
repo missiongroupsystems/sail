@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
 import { allocateLine, currencyExponent, ownBillTax, resolveTaxRate, settleSplit, sumTaxes, type BaseRow, type BillTaxItem, type TaxSlot, type BillDocument, type Share, type TaxAmount, type TaxRate } from "@sail/shared";
-import { assertNotSettled, db, withOwnTransaction } from "../db/client.js";
+import { asSystem, assertNotSettled, db, tx } from "../db/client.js";
 import { brands, checkAllocations, checks, invoiceCancellations, merchantSettings, orderAdjustmentLines, orderAdjustments, orderLines, orders, outlets, payments, refundLines, refunds, tables } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { modifierLabel } from "../lib/modifier-label.js";
@@ -79,7 +79,7 @@ export async function syncAllocations(orderId: string, opts: { sharesByLine?: Ma
   const fixedLines = new Set(existing.filter((a) => lockedIds.has(a.checkId)).map((a) => a.orderLineId));
 
   // Target for lines with no allocations: the first open, unlocked check, else a new one. A bill the order's close
-  // marked paid without a payment (one kept for its digital receipt, or one whose items came to nothing) is not listed or
+  // marked paid without a payment (one kept for its digital receipt, or one whose items came to nothing) is listed but not
   // payable, so a line there could be neither paid nor moved once a void reopens the order.
   let target = chks.find((c) => !c.lockedAt && c.status === "open");
   const unallocated = comps.filter((l) => !existing.some((a) => a.orderLineId === l.id) && !opts.sharesByLine?.has(l.id));
@@ -189,13 +189,13 @@ export async function syncAllocations(orderId: string, opts: { sharesByLine?: Ma
 }
 
 /**
- * Which of these bills a digital receipt names. Read on the owner's connection: an agent's database role has no access
- * to receipts (a receipt's link is a credential), and only the ids of bills the caller already reads are asked about.
- * A receipt is sent by a request of its own, so it is committed before any request that asks.
+ * Which of these bills a digital receipt names. Read as the register in the request's own transaction (as a re-split
+ * moves receipts, splits.ts): an agent's database role has no access to receipts (a receipt's link is a credential),
+ * and only the ids of bills the caller already reads are asked about.
  */
 async function billsWithReceipts(ids: string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
-  const rows = await withOwnTransaction((t) => t<{ check_id: string }[]>`select distinct check_id from digital_receipts where check_id in ${t(ids)}`);
+  const rows = await asSystem(() => tx()<{ check_id: string }[]>`select distinct check_id from digital_receipts where check_id in ${tx()(ids)}`);
   return new Set(rows.map((r) => r.check_id));
 }
 

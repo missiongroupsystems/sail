@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/modules.js";
 import { buildApp } from "../src/app.js";
-import { withTransaction } from "../src/db/client.js";
+import { tx, withTransaction } from "../src/db/client.js";
 import { dropEmptyBills } from "../src/services/checks.js";
 import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
@@ -152,6 +152,19 @@ describe("empty bills", () => {
     expect(left.map((r) => r.index)).toEqual([1]);
   });
 
+  it("a receipt written earlier in the same transaction keeps its empty bill: the check reads this transaction's rows", async () => {
+    const snap = await orderWithEmptyBill();
+    const bill2 = snap.checks[1]!;
+    await withTransaction(async () => {
+      // The merchant's scope, as a request sets it (middleware/pipeline.ts applyRls).
+      await tx()`select set_config('app.current_merchant', ${A.merchantId}, true), set_config('app.current_outlets', '*', true), set_config('app.current_brands', '*', true)`;
+      await tx()`insert into digital_receipts (token, merchant_id, outlet_id, check_id, document, channel, expires_at) values (${randomUUID()}, ${A.merchantId}, ${A.outletId}, ${bill2.id}, '{}'::jsonb, 'link', now() + interval '1 day')`;
+      await dropEmptyBills(snap.id);
+    });
+    expect(await db.sql`select 1 from checks where id = ${bill2.id}`).toHaveLength(1);
+    expect(await db.sql`select 1 from digital_receipts where check_id = ${bill2.id}`).toHaveLength(1);
+  });
+
   it("a closed empty bill with a digital receipt is shown, as the register keeps it, and its receipt link opens", async () => {
     const snap = await orderWithEmptyBill();
     const [bill1, bill2] = snap.checks;
@@ -266,7 +279,7 @@ describe("empty bills", () => {
     }
     expect((await getOrder(snap.id)).status).toBe("completed");
     expect(laksa).toBeDefined();
-    // Bill 2 is kept (its receipt link still opens) and is not listed.
+    // Bill 2 is kept (its receipt link still opens) and is listed, closed with nothing to pay.
     expect(await db.sql`select index from checks where order_id = ${snap.id} order by index`).toEqual([{ index: 1 }, { index: 2 }, { index: 3 }]);
     expect((await call("POST", `/v1/payments/${payments["Bill 1"]}/void`, { token: t, body: { reason: "Wrong card" } })).status).toBe(200);
     const more = randomUUID();
@@ -276,7 +289,7 @@ describe("empty bills", () => {
     expect(holder, JSON.stringify(now.checks.map((c) => [c.label, c.status, c.allocations.length]))).toBeDefined();
     expect([holder!.label, holder!.status, holder!.locked]).toEqual(["Bill 4", "open", false]);
     expect(await db.sql`select 1 from check_allocations where check_id = ${bill2!.id}`).toHaveLength(0);
-    // Moving an item onto the hidden bill is refused too.
+    // Moving an item onto the closed bill is refused too.
     const onto = await call<Refusal>("POST", `/v1/orders/${snap.id}/checks/allocate`, { token: t, body: { moves: [{ line_id: more, check_ids: [bill2!.id] }] } });
     expect([onto.status, (onto.body as Refusal).message]).toEqual([422, "Items cannot be moved onto a paid bill"]);
     await call("POST", `/v1/orders/${snap.id}/fire`, { token: t, body: {} });

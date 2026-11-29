@@ -130,7 +130,7 @@ export async function allocateLines(order: { id: string; merchantId: string; out
     }
     const idx = m.check_ids.map((id) => chks.findIndex((c) => c.id === id));
     if (idx.some((i) => i < 0)) throw AppError.notFound("bill");
-    // A bill closed without a payment (kept for its digital receipt, not listed) is no place for an item either.
+    // A bill closed without a payment (kept for its digital receipt; listed, but not payable) is no place for an item either.
     if (idx.some((i) => locked.has(chks[i]!.id) || chks[i]!.status !== "open")) throw AppError.invariant("check_locked_by_payment", "Items cannot be moved onto a paid bill", "Choose an unpaid bill.");
     sharesByLine.set(m.line_id, sharedAmong(chks.length, idx));
   }
