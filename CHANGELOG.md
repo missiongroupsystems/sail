@@ -4,6 +4,19 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Back office and kitchen display walk fixes
+- **Upgrade notes.** Run the migrations before the new API starts, and deploy the API and the migrations together: an API from before 0060 that reroutes an expired job is refused by the database's transition guard with a generic `invariant_violation` (422) and changes nothing.
+  - 0058 adds `staff.last_scope` (the remembered back-office brand and outlet). Additive.
+  - 0059 adds the `expired` print-job status and `print_jobs.expired_at`. Additive; an older API reads and lists expired jobs, and never expires any.
+  - 0060 replaces the print-job transition guard (`queued → expired`, and nothing out of `expired`) and the `report_print_jobs` view (adds `expired_at`).
+  - 0061 adds three partial indexes (`print_jobs_queued_created_idx`, `print_jobs_reprint_of_idx`, `kitchen_tickets_outlet_bumped_idx`) with `CREATE INDEX IF NOT EXISTS`. On a large `print_jobs` or `kitchen_tickets` table, build them first with `CREATE INDEX CONCURRENTLY` ([self-hosting](docs/self-hosting.md#indexes-on-large-tables)); the migration then skips them.
+  - The first worker run after the deploy expires every job queued more than `PRINT_JOB_MAX_AGE_HOURS` (12) ago, up to 10,000 a minute, in short batches.
+- A print job still queued `PRINT_JOB_MAX_AGE_HOURS` after it was made is marked `expired` and never handed to a relay. Each worker batch appends one `print_job.expired` event per outlet (`aggregate_kind: "outlet"`, payload `count`, `job_ids` (at most 50), `max_age_hours`). `print_jobs.list` takes `with_expired=true` with `late=true`: the back office's Tickets not printed keeps today's expired jobs, marked "Expired, not printed", until they are reprinted or the day closes. Failed jobs never expire.
+- **Print health CSV:** the new `expired` column is the last one, so the columns before it keep their positions.
+- Kitchen display: Done lists the latest 50 tickets bumped today. Recall takes only those (bumped since the business day began, order not cancelled, something still to make), and leaves a paid order completed. A done ticket says "Bumped 2:32 pm", has a quiet Recall and no Changed pill.
+- `floor.snapshot` carries `day_closed` once the clock's business day was closed early; the POS day panel reads it instead of remembering its own close.
+- Signing out of the back office forgets the remembered scope on that browser too.
+
 ### Import re-runs keep what the back office set
 - A re-import changes only the columns the file has. A column the file does not have keeps the stored value; a blank cell in a column it has clears the field or sets its default, as before. Before, a re-import that now updated a row reset what the file did not carry: a hand-placed floor plan, a terminal tender's settings, a person's outlets (to every outlet), active flag, email and initials, products' description, tags, category and flags, and modifier options' and menu items' order. A table no longer moves to another outlet through its area.
 - Refused with the reason instead of applied: a menu moved to another brand, a section to another menu, an area or a table to another outlet; a section under itself or under a sub-section; a staff row that lowers the importing Admin's own role or leaves no active Admin. Deactivating someone by import ends their back-office sessions and sign-in links, and a new PIN clears failed PIN attempts, as on the Team page.
