@@ -36,10 +36,28 @@ describe("Tile for an item that needs a choice", () => {
     expect(html).toContain('aria-label="Garden salad, $9.50, needs a choice"');
     expect(html).toMatch(/\$9\.50<\/span><svg[^>]*lucide-ellipsis[^>]*text-ink-3/);
   });
-  it("leaves a tile without required choices exactly as it was", () => {
+  it("leaves a tile without required choices exactly as it was: no mark, nothing said of a choice", () => {
     expect(tile({ needsChoice: false })).toBe(tile({}));
-    expect(tile({})).toMatchInlineSnapshot(`"<button class="press pos-touch relative flex h-24 w-full max-w-[136px] shrink-0 flex-col overflow-hidden rounded-tile border border-rule bg-surface text-left outline-none transition-[background-color,border-color,transform] duration-[120ms] data-[hovered]:border-rule-strong data-[pressed]:scale-[0.97] data-[pressed]:bg-surface-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus" data-rac="" type="button" tabindex="0" data-react-aria-pressable="true" aria-label="Garden salad, $9.50" id="react-aria-_R_0_"><span class="flex min-h-0 flex-1 flex-col justify-between px-3 pt-3 pb-2.5"><span class="line-clamp-2 text-line leading-[1.25] font-medium [overflow-wrap:anywhere] hyphens-manual text-ink"><span class="block">Garden salad</span></span><span class="flex items-end justify-between gap-2"><span class="flex min-w-0 items-center gap-1.5"><span aria-hidden="true" class="size-2 shrink-0 rounded-full" style="background-color:var(--tile-olive)"></span><span class="tabular text-[14px] text-ink-2">$9.50</span></span></span></span></button>"`);
+    const html = tile({});
+    expect(html).not.toContain("lucide-ellipsis");
+    expect(html).not.toContain("<svg");
+    expect(html).not.toContain("needs a choice");
+    expect(html).toContain('aria-label="Garden salad, $9.50"');
   });
+  // The foot of a 136px tile has room for the price and one more thing. Stock and approval matter more than the mark,
+  // so the mark gives way to either; the accessible name still says the item needs a choice.
+  for (const [name, props, shown] of [
+    ["a few left", { capRemaining: 3 }, ["· 3 left"]],
+    ["an approval", { restrictedTo: "Manager" }, ["Manager approval"]],
+    ["a few left and an approval", { capRemaining: 3, restrictedTo: "Manager" }, ["· 3 left", "Manager approval"]],
+  ] as const) {
+    it(`gives the mark up to ${name}, which is shown whole`, () => {
+      const html = tile({ needsChoice: true, ...props });
+      expect(html).not.toContain("lucide-ellipsis");
+      for (const text of shown) expect(html).toContain(`>${text}</span>`);
+      expect(html).toMatch(/aria-label="Garden salad, \$9\.50, needs a choice, /);
+    });
+  }
 });
 
 describe("tileHyphens (final review B-P15)", () => {

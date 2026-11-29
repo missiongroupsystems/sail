@@ -25,7 +25,7 @@ export type TileProps = {
   isDisabled?: boolean;
   /** How many of this item are on the order already: a black count badge in the corner. */
   onOrder?: number;
-  /** The item needs a choice before it can be added (a required modifier group): a quiet ⋯ after the price. */
+  /** The item needs a choice before it can be added (a required modifier group): a quiet ⋯ after the price, left out when "3 left" or an approval takes the room. */
   needsChoice?: boolean;
   className?: string;
 };
@@ -68,6 +68,8 @@ export function Tile({ label, priceCents, colour, onPress, soldOut, unavailableR
   const { money } = useLocale();
   const unavailable = soldOut || Boolean(unavailableReason);
   const lowStock = !unavailable && capRemaining != null && capRemaining <= 5;
+  // The foot has room for the price and one more thing: "3 left" and an approval matter more, so the mark gives way.
+  const choiceMark = needsChoice && !lowStock && !restrictedTo;
   return (
     <AriaButton
       onPress={onPress}
@@ -98,7 +100,7 @@ export function Tile({ label, priceCents, colour, onPress, soldOut, unavailableR
               <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: tileBand(colour) }} />
               {priceCents != null ? <span className="tabular text-[14px] text-ink-2">{money(priceCents)}</span> : null}
               {/* The sheet opens first: the same three dots as a button that opens more ("Share between bills…"), in the quietest ink. */}
-              {needsChoice ? <Icon icon={Ellipsis} size={16} className="text-ink-3" /> : null}
+              {choiceMark ? <Icon icon={Ellipsis} size={16} className="text-ink-3" /> : null}
               {lowStock ? <span className="truncate text-caption font-medium text-status-sent tabular">· {capRemaining} left</span> : null}
             </span>
           )}
