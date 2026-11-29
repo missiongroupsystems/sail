@@ -130,11 +130,14 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
   useThemeScheduler(null);
   const status = useTicketStream(station.outlet_id);
   // Tickets left from an earlier business day are off the board; the bar says how many, and this view clears them (round 8, 10).
-  const [earlierView, setEarlierView] = useState(false);
-  const tickets = useQuery({ queryKey: [...keys.tickets, earlierView], queryFn: () => listKitchenTickets(api, station.outlet_id, earlierView ? { earlier: "true" } : {}) });
+  // Done lists today's bumped tickets, the latest first, and a tap on one recalls it.
+  const [view, setView] = useState<"board" | "earlier" | "done">("board");
+  const earlierView = view === "earlier";
+  const doneView = view === "done";
+  const tickets = useQuery({ queryKey: [...keys.tickets, view], queryFn: () => listKitchenTickets(api, station.outlet_id, earlierView ? { earlier: "true" } : doneView ? { done: "true" } : {}) });
   const earlierCount = tickets.data?.earlier ?? 0;
   useEffect(() => {
-    if (earlierView && tickets.data && tickets.data.data.length === 0) setEarlierView(false);
+    if (earlierView && tickets.data && tickets.data.data.length === 0) setView("board");
   }, [earlierView, tickets.data]);
   const allDay = useQuery({ queryKey: keys.allDay, queryFn: () => kitchenAllDay(api, station.outlet_id) });
   const settle = () => Promise.all([qc.invalidateQueries({ queryKey: keys.tickets }), qc.invalidateQueries({ queryKey: keys.allDay })]);
@@ -154,7 +157,7 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
   const board = useBoardPages(tickets.data);
   const open = tickets.data?.data ?? [];
   const last = tickets.data?.last_bumped ?? null;
-  const lateCount = open.filter((t) => !toClear(t) && (now - new Date(t.fired_at).getTime()) / 1000 >= late * 60).length;
+  const lateCount = doneView ? 0 : open.filter((t) => !toClear(t) && (now - new Date(t.fired_at).getTime()) / 1000 >= late * 60).length;
 
   return (
     <main className="flex h-dvh w-full min-w-0 flex-col bg-bg">
@@ -168,17 +171,20 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
           {station.name}
         </h1>
         <p className="flex shrink-0 items-center gap-2 text-[14.5px] text-ink">
-          <span className="tabular">{open.length === 1 ? "1 ticket" : `${open.length} tickets`}{earlierView ? " from earlier days" : ""}</span>
+          <span className="tabular">{doneView ? `${open.length} done` : open.length === 1 ? "1 ticket" : `${open.length} tickets`}{earlierView ? " from earlier days" : ""}</span>
           {lateCount > 0 ? <Pill tone="alert">{lateCount} late</Pill> : null}
         </p>
-        {earlierView ? (
-          <QuietButton onPress={() => setEarlierView(false)}>
+        {earlierView || doneView ? (
+          <QuietButton onPress={() => setView("board")}>
             <Icon icon={ChevronLeft} size={18} />
-            Back to today
+            {earlierView ? "Back to today" : "Back to the board"}
           </QuietButton>
-        ) : earlierCount > 0 ? (
-          <QuietButton onPress={() => setEarlierView(true)}>{earlierCount} from earlier days</QuietButton>
-        ) : null}
+        ) : (
+          <>
+            <QuietButton onPress={() => setView("done")}>Done</QuietButton>
+            {earlierCount > 0 ? <QuietButton onPress={() => setView("earlier")}>{earlierCount} from earlier days</QuietButton> : null}
+          </>
+        )}
         {/* Tickets past the screen's edge: how many, and a page across to them (final review B-P10). */}
         {board.before > 0 ? <PageButton icon={ChevronLeft} count={board.before} word="before" onPress={() => board.page(-1)} /> : null}
         {board.after > 0 ? <PageButton icon={ChevronRight} count={board.after} word="more" onPress={() => board.page(1)} trailing /> : null}
@@ -209,16 +215,20 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
           <InlineError error={tickets.error ?? act.error} className="mb-4" />
           {tickets.data && open.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-              <Icon icon={ChefHat} size={22} className="text-ink-2" />
-              <p className="max-w-[40ch] text-[15px] text-ink-2">No tickets. Items appear here as soon as they are sent to the kitchen.</p>
+              <Icon icon={doneView ? Check : ChefHat} size={22} className="text-ink-2" />
+              <p className="max-w-[40ch] text-[15px] text-ink-2">{doneView ? "Nothing bumped yet today." : "No tickets. Items appear here as soon as they are sent to the kitchen."}</p>
             </div>
           ) : null}
           <div ref={board.ref} className="relative min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden">
             {/* As many columns as fit: three or four on an iPad in landscape, more on a wall screen, two in portrait. */}
             <div className="h-full columns-[260px] gap-4 [column-fill:auto] min-[1600px]:columns-[320px]">
-              {open.map((t) => (
-                <TicketCard key={t.id} ticket={t} now={now} warn={warn} late={late} pending={pendingId === t.id} onBump={() => act.mutate({ id: t.id, action: "bump", key: idempotencyKey(), done: `${ticketTitle(t)} ${toClear(t) ? "cleared" : "bumped"}` })} />
-              ))}
+              {open.map((t) =>
+                doneView ? (
+                  <TicketCard key={t.id} ticket={t} now={now} warn={warn} late={late} pending={pendingId === t.id} recall onBump={() => act.mutate({ id: t.id, action: "recall", key: idempotencyKey(), done: `${ticketTitle(t)} recalled` })} />
+                ) : (
+                  <TicketCard key={t.id} ticket={t} now={now} warn={warn} late={late} pending={pendingId === t.id} onBump={() => act.mutate({ id: t.id, action: "bump", key: idempotencyKey(), done: `${ticketTitle(t)} ${toClear(t) ? "cleared" : "bumped"}` })} />
+                ),
+              )}
             </div>
             {/* Extends the board to whole pages, so the last page holds only its own columns. */}
             <span ref={board.spacer} aria-hidden className="pointer-events-none absolute top-0 left-0 h-px w-px" />
@@ -328,16 +338,17 @@ const AGE_CHIP = { neutral: "bg-surface-2 text-ink", warn: "bg-status-sent-tint 
 /**
  * A ticket, read from a metre and a half through steam: the table or order in large type, the time it has waited
  * in a chip that turns amber then red, the quantity leading every line. The whole
- * card is the bump target; the Bump pill in its footer is part of it.
+ * card is the bump target; the Bump pill in its footer is part of it. In the Done list (`recall`) the chip says when it
+ * was bumped, and the card is the recall target instead.
  */
-function TicketCard({ ticket: t, now, warn, late, pending, onBump }: { ticket: KitchenTicket; now: number; warn: number; late: number; pending: boolean; onBump: () => void }) {
+function TicketCard({ ticket: t, now, warn, late, pending, onBump, recall = false }: { ticket: KitchenTicket; now: number; warn: number; late: number; pending: boolean; onBump: () => void; recall?: boolean }) {
   const { clock } = useLocale();
   const seconds = Math.max(0, (now - new Date(t.fired_at).getTime()) / 1000);
   const cancelled = t.status === "cancelled";
   // Nothing left to make (every line voided): cleared like a cancelled ticket, not bumped as New (review 3, S8).
   const voided = !cancelled && toClear(t);
   const clear = cancelled || voided;
-  const tone = clear ? "neutral" : seconds >= late * 60 ? "late" : seconds >= warn * 60 ? "warn" : "neutral";
+  const tone = clear || recall ? "neutral" : seconds >= late * 60 ? "late" : seconds >= warn * 60 ? "warn" : "neutral";
   const items = t.lines.reduce((n, l) => n + l.quantity - l.voided_quantity, 0);
   const title = ticketTitle(t);
   // A round the guest ordered by QR code says so; the name with it is whoever accepted it, not who took the order (final review C Low).
@@ -345,13 +356,13 @@ function TicketCard({ ticket: t, now, warn, late, pending, onBump }: { ticket: K
   // A table's title is its name; the order number is not read in the kitchen, so only other order types show their type.
   const meta = [t.order_type === "dine_in" ? null : ORDER_TYPE_LABEL[t.order_type as keyof typeof ORDER_TYPE_LABEL], t.ready_by ? `Ready by ${clock(t.ready_by)}` : null, t.pax ? `${t.pax} ${t.pax === 1 ? "guest" : "guests"}` : null, fromQr ? (t.server_name ? `QR order, accepted by ${t.server_name}` : "QR order") : t.server_name, t.round_no > 1 ? `round ${t.round_no}` : null].filter(Boolean).join(" · ");
   // A pill marks the exception: every ticket arrives new, and its age is in the timer.
-  const state = cancelled ? { label: "Cancelled", tone: "alert" as const, icon: Ban } : voided ? { label: "Voided", tone: "alert" as const, icon: Ban } : t.status === "recalled" ? { label: "Recalled", tone: "seated" as const, icon: RotateCcw } : t.status === "in_progress" ? { label: "In progress", tone: "sent" as const, icon: Flame } : null;
+  const state = recall ? null : cancelled ? { label: "Cancelled", tone: "alert" as const, icon: Ban } : voided ? { label: "Voided", tone: "alert" as const, icon: Ban } : t.status === "recalled" ? { label: "Recalled", tone: "seated" as const, icon: RotateCcw } : t.status === "in_progress" ? { label: "In progress", tone: "sent" as const, icon: Flame } : null;
   return (
     <AriaButton
       data-ticket
       onPress={onBump}
       isDisabled={pending}
-      aria-label={`${clear ? "Clear" : "Bump"} ${title}, ${items} ${items === 1 ? "item" : "items"}${tone === "late" ? ", late" : ""}${t.changed ? ", changed" : ""}${cancelled ? ", cancelled" : voided ? ", voided" : ""}`}
+      aria-label={`${recall ? "Recall" : clear ? "Clear" : "Bump"} ${title}, ${items} ${items === 1 ? "item" : "items"}${tone === "late" ? ", late" : ""}${t.changed ? ", changed" : ""}${cancelled ? ", cancelled" : voided ? ", voided" : ""}`}
       className={cx(
         "press pos-touch relative mb-4 flex w-full min-w-0 snap-start break-inside-avoid flex-col overflow-hidden rounded-panel border border-rule bg-surface text-left shadow-e1 outline-none",
         "transition-colors duration-[120ms] data-[pressed]:bg-surface-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-status-seated data-[disabled]:opacity-45",
@@ -373,7 +384,7 @@ function TicketCard({ ticket: t, now, warn, late, pending, onBump }: { ticket: K
           </span>
           {meta ? <span className="mt-1 block text-[13px] text-ink-2 break-words min-[1600px]:text-[15px]">{meta}</span> : null}
         </span>
-        <span className={cx("shrink-0 rounded-full px-2.5 py-1 font-heading text-[15px] leading-none font-semibold tabular min-[1600px]:text-[18px]", AGE_CHIP[tone])}>{formatElapsed(seconds)}</span>
+        <span className={cx("shrink-0 rounded-full px-2.5 py-1 font-heading text-[15px] leading-none font-semibold tabular min-[1600px]:text-[18px]", AGE_CHIP[tone])}>{recall && t.bumped_at ? clock(t.bumped_at) : formatElapsed(seconds)}</span>
       </span>
       {tone === "late" || (t.changed && !clear) ? (
         <span className="flex flex-wrap items-center gap-2 px-4 pb-2.5">
@@ -393,7 +404,7 @@ function TicketCard({ ticket: t, now, warn, late, pending, onBump }: { ticket: K
           </Pill>
         ) : null}
         <span aria-hidden className="ml-auto flex h-11 min-w-[104px] items-center justify-center rounded-full bg-primary px-5 text-[15px] font-semibold text-on-primary">
-          {clear ? "Clear" : "Bump"}
+          {recall ? "Recall" : clear ? "Clear" : "Bump"}
         </span>
       </span>
     </AriaButton>

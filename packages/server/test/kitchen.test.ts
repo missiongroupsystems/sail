@@ -240,7 +240,7 @@ describe("start, bump and recall", () => {
     expect((await act(tokens.d1, hotTicket.id, "bump")).body.data.status).toBe("ready");
   });
 
-  it("only the last ticket bumped at a destination can be recalled; recalling again walks back one at a time", async () => {
+  it("the Done list holds today's bumped tickets, latest first, and any of them can be recalled, not only the last", async () => {
     const a = await sendOrder([{ product_id: ids.bread }]);
     const b = await sendOrder([{ product_id: ids.bread }]);
     const open = (await list(tokens.d2)).body.data;
@@ -249,10 +249,20 @@ describe("start, bump and recall", () => {
     await act(tokens.d2, ta.id, "bump");
     await act(tokens.d2, tb.id, "bump");
     expect((await list(tokens.d2)).body.last_bumped?.id).toBe(tb.id);
+    const done = (await list(tokens.d2, "?done=true")).body.data;
+    expect(done.slice(0, 2).map((x) => x.id)).toEqual([tb.id, ta.id]);
+    expect(done.every((x) => x.status === "ready" && x.bumped_at)).toBe(true);
+    // The earlier one comes back first: a cook recalls the ticket they need, wherever it sits in the list.
     const early = await act(tokens.d2, ta.id, "recall");
-    expect(early.status).toBe(409);
+    expect(early.status).toBe(200);
+    expect(early.body.data.status).toBe("recalled");
+    expect((await list(tokens.d2)).body.data.some((x) => x.id === ta.id)).toBe(true);
+    expect((await list(tokens.d2, "?done=true")).body.data.some((x) => x.id === ta.id)).toBe(false);
+    // Twice is once.
+    const again = await act(tokens.d2, ta.id, "recall");
+    expect(again.status).toBe(200);
+    expect(again.body.events).toEqual([]);
     expect((await act(tokens.d2, tb.id, "recall")).body.data.status).toBe("recalled");
-    expect((await act(tokens.d2, ta.id, "recall")).body.data.status).toBe("recalled");
     await act(tokens.d2, ta.id, "bump");
     await act(tokens.d2, tb.id, "bump");
   });

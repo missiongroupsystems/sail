@@ -207,10 +207,24 @@ async function boardToday(outletId: string): Promise<string> {
   return businessDateFor(new Date(), bd.cutoff, bd.timeZone);
 }
 
-/** The board's tickets: today's, or with `earlier` those left from earlier business days; and how many of those there are. */
-export async function openTickets(outletId: string, scope: string[] | null, destinationId?: string, opts: { earlier?: boolean } = {}) {
+/** How many bumped tickets the Done list shows, latest first. */
+export const DONE_LIMIT = 50;
+
+/**
+ * The board's tickets: today's, or with `earlier` those left from earlier business days, or with `done` today's bumped
+ * ready tickets, the latest bump first (the display's Done list, to recall any of them); and how many tickets are left
+ * from earlier days.
+ */
+export async function openTickets(outletId: string, scope: string[] | null, destinationId?: string, opts: { earlier?: boolean; done?: boolean } = {}) {
   const base = [eq(kitchenTickets.outletId, outletId), ...scopeConds(scope, destinationId)];
   const old = fromEarlierDay(await boardToday(outletId));
+  if (opts.done) {
+    const [done, [earlier]] = await Promise.all([
+      loadTickets([...base, eq(kitchenTickets.status, "ready"), isNotNull(kitchenTickets.bumpedAt), sql`not ${old}`], "bumped", DONE_LIMIT),
+      db().select({ n: sql<number>`count(*)::int` }).from(kitchenTickets).where(and(...base, isNull(kitchenTickets.bumpedAt), old)),
+    ]);
+    return { open: done, lastBumped: done[0] ?? null, earlier: earlier?.n ?? 0 };
+  }
   const unbumped = [...base, isNull(kitchenTickets.bumpedAt)];
   const [open, last, [earlier]] = await Promise.all([
     loadTickets([...unbumped, opts.earlier ? old : sql`not ${old}`]),
@@ -256,19 +270,14 @@ export async function actOnTicket(action: TicketAction, ticketId: string, p: Pri
       : action === "bump"
         ? // A cancelled ticket stays cancelled; bumping it only takes it off the display.
           await db().update(kitchenTickets).set({ status: sql`case when ${kitchenTickets.status} = 'cancelled' then 'cancelled'::kitchen_ticket_status else 'ready'::kitchen_ticket_status end`, bumpedAt: now }).where(and(...visible, isNull(kitchenTickets.bumpedAt))).returning()
-        : // Only the last ticket bumped at its destination comes back; recalling again walks back one at a time.
-          await db()
-            .update(kitchenTickets)
-            .set({ status: "recalled", bumpedAt: null, recalledAt: now })
-            .where(and(...visible, eq(kitchenTickets.status, "ready"), isNotNull(kitchenTickets.bumpedAt), sql`not exists (select 1 from kitchen_tickets later where later.destination_id = ${kitchenTickets.destinationId} and later.status = 'ready' and later.bumped_at > ${kitchenTickets.bumpedAt})`))
-            .returning();
+        : // Any ticket bumped ready comes back: the display's Done list offers each one, not only the last.
+          await db().update(kitchenTickets).set({ status: "recalled", bumpedAt: null, recalledAt: now }).where(and(...visible, eq(kitchenTickets.status, "ready"), isNotNull(kitchenTickets.bumpedAt))).returning();
   if (!row) {
     const [current] = await loadTickets(visible);
     if (!current) throw AppError.notFound("kitchen ticket", ticketId);
     // Already where the action leaves it: a double tap or the other display got there first.
     const settled = action === "start" ? current.status === "in_progress" : action === "bump" ? current.bumped_at !== null : current.bumped_at === null && current.status !== "cancelled";
     if (settled) return { ticket: current, changed: false, events: [] };
-    if (action === "recall" && current.status === "ready") throw AppError.state("A ticket bumped later at this destination comes back first", ["kitchen_tickets.recall on the last bumped ticket"], "Recall the last bumped ticket.");
     const allowed = current.status === "cancelled" ? ["kitchen_tickets.bump"] : current.status === "ready" ? ["kitchen_tickets.recall"] : ["kitchen_tickets.bump"];
     throw AppError.state(`The ticket is ${current.status.replace("_", " ")}`, allowed);
   }
