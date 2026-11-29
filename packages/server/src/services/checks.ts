@@ -4,6 +4,7 @@ import { allocateLine, currencyExponent, ownBillTax, resolveTaxRate, settleSplit
 import { assertNotSettled, db } from "../db/client.js";
 import { brands, checkAllocations, checks, digitalReceipts, invoiceCancellations, merchantSettings, orderAdjustmentLines, orderAdjustments, orderLines, orders, outlets, payments, refundLines, refunds, tables } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
+import { modifierLabel } from "../lib/modifier-label.js";
 import { waitingLineIds } from "./orders.js";
 
 /**
@@ -380,7 +381,7 @@ export async function billDocumentFor(checkId: string, kind: "prebill" | "receip
     check_label: allChecks.length > 1 && allChecks.every((x, i) => x.index === i + 1) ? `${c.label} of ${allChecks.length}` : c.label,
     lines: lines.map((l) => {
       const a = allocs.find((x) => x.orderLineId === l.id)!;
-      return { quantity: l.quantity, name: l.name, unit_price: l.unitPrice, amount: a.base, modifiers: l.modifiers.map((m) => ({ name: m.quantity > 1 ? `${m.quantity}× ${m.name}` : m.name, price: m.price * m.quantity * l.quantity, unit_price: m.price * m.quantity })), seat_no: l.seatNo ?? undefined, share: a.shareNum === a.shareDen ? undefined : `${a.shareNum}/${a.shareDen}` };
+      return { quantity: l.quantity, name: l.name, unit_price: l.unitPrice, amount: a.base, modifiers: l.modifiers.map((m) => ({ name: modifierLabel(m), price: m.price * m.quantity * l.quantity, unit_price: m.price * m.quantity })), seat_no: l.seatNo ?? undefined, share: a.shareNum === a.shareDen ? undefined : `${a.shareNum}/${a.shareDen}` };
     }),
     adjustments: adjs.filter((a) => (adjustmentTotals.get(a.id) ?? 0) !== 0).map((a) => ({ name: a.name, amount: adjustmentTotals.get(a.id)!, kind: a.kind as "fee" | "discount" })),
     totals: { subtotal: c.subtotal, discount_total: c.discountTotal, fee_total: c.feeTotal, tax_total: c.taxTotal, taxes: c.taxes, total: c.total, tax_mode: o.taxMode as "inclusive" | "exclusive" },

@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql, type SQL } fro
 import { db, isDryRun, tx } from "../db/client.js";
 import { displayDestinations, kitchenTicketLines, kitchenTickets, merchantSettings, orderLines, orders, outlets, stations } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
+import { modifierLabel } from "../lib/modifier-label.js";
 import { appendEvent, type AppendedEvent } from "../lib/events.js";
 import type { Principal } from "../auth/principal.js";
 import type { BusinessDayInputs } from "./business-day.js";
@@ -77,7 +78,7 @@ export async function createKitchenTickets(input: { order: OrderRow; tableName: 
         productId: l.productId,
         name: l.kitchenName ?? l.name,
         quantity: l.quantity,
-        modifiers: l.modifiers.map((m) => (m.quantity > 1 ? `${m.quantity}× ${m.name}` : m.name)),
+        modifiers: l.modifiers.map(modifierLabel),
         notes: l.notes ?? null,
         seatNo: l.seatNo ?? null,
         source: l.source,

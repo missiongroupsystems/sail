@@ -226,7 +226,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
               <h3 className="mb-1 text-[16px] font-medium text-ink">Choices</h3>
               <ul className="text-body text-ink-2">
                 {line.modifiers.map((m) => (
-                  <li key={m.modifier_id}>· {m.name}</li>
+                  <li key={m.modifier_id}>· {m.quantity > 1 ? `${m.name} ×${m.quantity}` : m.name}</li>
                 ))}
               </ul>
             </section>

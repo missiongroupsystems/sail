@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
+import { modifierLabel } from "../lib/modifier-label.js";
 import { PDFDocument, rgb } from "pdf-lib";
 import QRCode from "qrcode";
 import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
@@ -255,7 +256,7 @@ export async function guestOrderView(p: Extract<Principal, { type: "guest" }>) {
   const requests = await db().select().from(serviceRequests).where(eq(serviceRequests.guestSessionId, p.sessionId)).orderBy(serviceRequests.createdAt);
   const canOrder = !!link?.enabled && (orderId != null || !!link.openOnFirstScan);
   const tax = await guestTax(p.merchantId, p.outletId);
-  const toLine = (l: typeof orderLines.$inferSelect) => ({ id: l.id, name: l.name, quantity: l.quantity, modifiers: l.modifiers.map((m) => m.name), notes: l.notes, seat_no: l.seatNo, status: l.status, source: l.source, round_id: l.roundId, mine: rounds.some((r) => r.lineIds.includes(l.id)), amount: l.status === "held" && l.roundId && l.baseAmount === 0 ? waitingAmount(l) : l.baseAmount });
+  const toLine = (l: typeof orderLines.$inferSelect) => ({ id: l.id, name: l.name, quantity: l.quantity, modifiers: l.modifiers.map(modifierLabel), notes: l.notes, seat_no: l.seatNo, status: l.status, source: l.source, round_id: l.roundId, mine: rounds.some((r) => r.lineIds.includes(l.id)), amount: l.status === "held" && l.roundId && l.baseAmount === 0 ? waitingAmount(l) : l.baseAmount });
   if (!orderId) {
     // A rejection that closed the order (M2) leaves this phone unbound: it still shows what its turned-down rounds held, struck through.
     const rejectedIds = rounds.filter((r) => r.status === "rejected").flatMap((r) => r.lineIds);

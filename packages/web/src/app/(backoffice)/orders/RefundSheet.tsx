@@ -290,7 +290,7 @@ export function RefundSheet({ order, checks, initialCheckId, isOpen, onClose }: 
                             {line!.quantity}× · <Money cents={alloc.total} size="caption" /> on this bill{alloc.share !== "1" && alloc.share !== "1/1" ? ` · share ${alloc.share}` : ""}
                             {refunded > 0 ? ` · ${refunded} already refunded` : ""}
                           </span>
-                          {line!.modifiers.length ? <span className="block text-caption text-ink-2">{line!.modifiers.map((m) => m.name).join(", ")}</span> : null}
+                          {line!.modifiers.length ? <span className="block text-caption text-ink-2">{line!.modifiers.map((m) => `${m.quantity > 1 ? `${m.quantity}× ` : ""}${m.name}`).join(", ")}</span> : null}
                         </span>
                         <span className="inline-flex items-center gap-1" role="group" aria-label={`Quantity of ${line!.name} to refund`}>
                           <Button variant="quiet" iconOnly aria-label="Fewer" isDisabled={q <= 0} onPress={() => setQty({ ...qty, [alloc.line_id]: q - 1 })} className="min-h-9 min-w-9 max-sm:min-h-11 max-sm:min-w-11">

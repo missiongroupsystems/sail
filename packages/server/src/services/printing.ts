@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { modifierLabel } from "../lib/modifier-label.js";
 import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { renderTextAsImageUnifont } from "../lib/print-text.js";
 import { renderPrintJob, type KitchenTicket, type PrintJobPayload, type PrinterProfile, type OrderType } from "@sail/shared";
@@ -95,7 +96,7 @@ function kitchenLines(lines: (typeof orderLines.$inferSelect)[], quantityOverrid
   return lines.map((l) => ({
     quantity: quantityOverride?.get(l.id) ?? l.quantity,
     name: l.kitchenName ?? l.name,
-    modifiers: l.modifiers.map((m) => (m.quantity > 1 ? `${m.quantity}× ${m.name}` : m.name)),
+    modifiers: l.modifiers.map(modifierLabel),
     notes: l.notes ?? undefined,
     seat_no: l.seatNo ?? undefined,
   }));
