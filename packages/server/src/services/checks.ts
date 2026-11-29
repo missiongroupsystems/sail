@@ -78,8 +78,10 @@ export async function syncAllocations(orderId: string, opts: { sharesByLine?: Ma
   // Lines whose allocations include a locked check are fixed.
   const fixedLines = new Set(existing.filter((a) => lockedIds.has(a.checkId)).map((a) => a.orderLineId));
 
-  // Target for lines with no allocations: the first unlocked check, else a new one.
-  let target = chks.find((c) => !c.lockedAt);
+  // Target for lines with no allocations: the first open, unlocked check, else a new one. A bill the order's close
+  // marked paid without a payment (one kept for its digital receipt, or one whose items came to nothing) is not listed or
+  // payable, so a line there could be neither paid nor moved once a void reopens the order.
+  let target = chks.find((c) => !c.lockedAt && c.status === "open");
   const unallocated = comps.filter((l) => !existing.some((a) => a.orderLineId === l.id) && !opts.sharesByLine?.has(l.id));
   if (unallocated.length && !target) {
     const index = nextBillIndex(chks);
@@ -198,11 +200,12 @@ async function billsWithReceipts(ids: string[]): Promise<Set<string>> {
 }
 
 /**
- * An empty bill holds no line and never took a payment: By item or Add a bill made it and nothing was moved onto it.
- * It is a place to move lines to while the order is open, never a bill to pay, so the order closes without it: the
- * register drops it rather than record it as paid at 0. A bill something names is kept: one with a document behind it
- * (an invoice, a cancelled one, a digital receipt) or a print job (a pre-bill printed while it held items), and so is
- * the order's lowest-numbered bill when every bill is empty.
+ * An empty bill holds no line and never took a payment: By item or Add a bill made it and nothing was moved onto it,
+ * or its lines were moved off. It is a place to move lines to while the order is open, never a bill to pay, so the
+ * order closes without it: the register drops it rather than record it as paid at 0. A bill with a document behind it
+ * (an invoice, a cancelled one, a digital receipt) is kept, and so is the order's lowest-numbered bill when every bill is
+ * empty. A print job does not keep it: a job carries its own copy of the bill it printed (the label too), which reprints
+ * and reroutes use, and nothing reads the bill back by the job's `check_id`.
  */
 export async function dropEmptyBills(orderId: string): Promise<void> {
   let empty = await db()
@@ -215,7 +218,6 @@ export async function dropEmptyBills(orderId: string): Promise<void> {
         sql`not exists (select 1 from check_allocations a where a.check_id = ${checks.id})`,
         sql`not exists (select 1 from payments p where p.check_id = ${checks.id})`,
         sql`not exists (select 1 from invoice_cancellations x where x.check_id = ${checks.id})`,
-        sql`not exists (select 1 from print_jobs j where j.check_id = ${checks.id})`,
       ),
     )
     .orderBy(asc(checks.index));
@@ -228,8 +230,8 @@ export async function dropEmptyBills(orderId: string): Promise<void> {
 }
 
 /**
- * A closed bill with no line, no payment and no document: an empty bill an older register closed as paid at 0, or one
- * kept at close because a print job names it. It is not shown. A bill with an invoice, a cancelled one or a digital
+ * A closed bill with no line, no payment and no document: an empty bill an older register closed as paid at 0 (one
+ * kept at close because a print job named it, or from before empty bills were dropped). It is not shown. A bill with an invoice, a cancelled one or a digital
  * receipt is always shown, as `dropEmptyBills` always keeps it.
  */
 const isClosedEmptyBill = (c: CheckRow, allocated: ReadonlySet<string>, paidOn: ReadonlySet<string>, documented: ReadonlySet<string>) => c.status !== "open" && !allocated.has(c.id) && !paidOn.has(c.id) && !documented.has(c.id) && !c.invoiceNo && c.paidTotal === 0 && c.refundedTotal === 0;

@@ -2,7 +2,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, desc, eq, isNull, or, sql, inArray } from "drizzle-orm";
 import { AmountSchema, PERMISSIONS, registerOperations, roleAtLeast, type OperationSpec } from "@sail/shared";
 import { db, markDryRun, settleInvariants, withTransaction } from "../db/client.js";
-import { businessDayCloses, checks, invoiceCancellations, orders, paymentIntents, payments, printers, shifts, stations, tenderTypes } from "../db/schema/index.js";
+import { businessDayCloses, checkAllocations, checks, invoiceCancellations, orders, paymentIntents, payments, printers, shifts, stations, tenderTypes } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import type { AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutationResponse, z, untrusted, secret } from "../lib/openapi.js";
@@ -27,8 +27,8 @@ registerOperations({
   "orders.complete": op({ op: "orders.complete", summary: "Complete an order", description: "Every bill paid (balance 0) and every item sent or removed.", minRole: "server", tier: "T2", emits: ["order.completed"], mcp: { expose: true, toolsets: ["pos.order"] } }),
   "orders.reopen": op({ op: "orders.reopen", summary: "Reopen a completed order", description: "Same business day, Manager+ (or override). Reverses the order's payments as events and unlocks the bills; the order is then recharged.", tier: "T3", ...PERMISSIONS["orders.reopen"], reasonRequired: true, emits: ["order.reopened", "payment.reversed"], mcp: { expose: true, toolsets: ["pos.order"] } }),
   "checks.print_prebill": op({ op: "checks.print_prebill", summary: "Print a pre-bill", description: "Prints the bill (or every bill of the order that has items or a payment) on the station's receipt printer and marks the table as bill requested. Refused for a bill with nothing on it, and for an order with nothing on any bill.", tier: "T1", minRole: "server", emits: ["print_job.created", "order.bill_requested"], mcp: { expose: true, toolsets: ["pos.order"] } }),
-  "receipts.print": op({ op: "receipts.print", summary: "Print a receipt", description: "Prints the receipt for a paid bill on the station's receipt printer.", tier: "T1", minRole: "server", emits: ["print_job.created"] }),
-  "receipts.send": op({ op: "receipts.send", summary: "Send a digital receipt", description: "Creates a receipt link (for a QR code on screen) or queues an email/SMS. Email and SMS need a provider, which is not configured yet; the link always works.", tier: "T2", minRole: "cashier", emits: ["receipt.sent"] }),
+  "receipts.print": op({ op: "receipts.print", summary: "Print a receipt", description: "Prints the receipt for a paid bill on the station's receipt printer. Refused for a bill with nothing on it.", tier: "T1", minRole: "server", emits: ["print_job.created"] }),
+  "receipts.send": op({ op: "receipts.send", summary: "Send a digital receipt", description: "Creates a receipt link (for a QR code on screen) or queues an email/SMS. Email and SMS need a provider, which is not configured yet; the link always works. Refused for a bill with nothing on it.", tier: "T2", minRole: "cashier", emits: ["receipt.sent"] }),
   "receipts.read": op({ op: "receipts.read", summary: "Read a digital receipt", description: "Public, by token: the receipt document for the guest's phone.", tier: "T0", minRole: null, principals: [], dryRun: false, mcp: { expose: false, toolsets: [] } }),
   "documents.issue_invoice": op({ op: "documents.issue_invoice", summary: "Issue a tax invoice", description: "Numbered PDF tax invoice for a paid bill, including the outlet's business and tax registration numbers. Gap-free numbering per merchant. Issued once; later calls return the same number.", ...PERMISSIONS["documents.issue_invoice"], emits: ["invoice.issued"] }),
   "documents.cancelled_invoice_pdf": op({ op: "documents.cancelled_invoice_pdf", summary: "Download a cancelled invoice PDF", description: "An invoice cancelled by a credit note when a reopen or a void reversed its bill's payment, marked as cancelled.", tier: "T0", minRole: "server", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: false, toolsets: [] } }),
@@ -64,6 +64,22 @@ async function receiptPrinterFor(p: Principal, outletId: string) {
   const [pr] = await db().select().from(printers).where(and(eq(printers.outletId, outletId), eq(printers.role, "receipt"), isNull(printers.archivedAt))).limit(1);
   if (!pr) throw AppError.invariant("no_receipt_printer", "No receipt printer is configured for this station or outlet", "Add a receipt printer in Printing and set it on the station.");
   return { printer: pr, station: null };
+}
+
+/**
+ * The bill a receipt is printed or sent for, under its order's row lock, refused when it has nothing on it (no item and
+ * no payment), as a pre-bill is: an empty bill is a place to move items to, and a receipt would keep it past the close.
+ */
+async function filledBill(checkId: string, verb: "print" | "send") {
+  const [found] = await db().select({ orderId: checks.orderId }).from(checks).where(eq(checks.id, checkId)).limit(1);
+  if (!found) throw AppError.notFound("bill", checkId);
+  await lockOrder(found.orderId);
+  const [check] = await db().select().from(checks).where(eq(checks.id, checkId)).limit(1);
+  if (!check) throw AppError.notFound("bill", checkId);
+  const [held] = await db().select({ n: sql<number>`count(*)::int` }).from(checkAllocations).where(eq(checkAllocations.checkId, checkId));
+  const [paid] = await db().select({ n: sql<number>`count(*)::int` }).from(payments).where(eq(payments.checkId, checkId));
+  if ((held?.n ?? 0) === 0 && (paid?.n ?? 0) === 0) throw AppError.state(`${check.label} has nothing on it to ${verb}`, [], "Move items onto it first, or use a bill that has items.");
+  return check;
 }
 
 export function paymentRoutes(app: OpenAPIHono<AppEnv>) {
@@ -180,10 +196,12 @@ export function paymentRoutes(app: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     const b = c.req.valid("json");
     dryRunFrom(c, b);
+    // The order's row lock first, so a move under way finishes before the bills are read: a bill it empties is never printed.
+    await lockOrder(id);
     await syncAllocations(id);
     const snap = await loadSnapshot(id);
     // Every bill but an empty one: a bill with nothing on it has nothing to print, and no print job or bill request
-    // names it (a bill no job names is dropped when the order closes).
+    // names it.
     const bills = snap.checks as { id: string; label: string; allocations: unknown[]; payments: unknown[] }[];
     const filled = (ch: (typeof bills)[number]) => ch.allocations.length > 0 || ch.payments.length > 0;
     const asked = b.check_id ? bills.find((ch) => ch.id === b.check_id) : undefined;
@@ -204,8 +222,7 @@ export function paymentRoutes(app: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     const b = c.req.valid("json");
     dryRunFrom(c, b);
-    const [check] = await db().select().from(checks).where(eq(checks.id, id)).limit(1);
-    if (!check) throw AppError.notFound("bill", id);
+    const check = await filledBill(id, "print");
     const { jobs } = await printBill(c, "receipt", [id], p, check.orderId);
     return c.json({ data: jobs, events: [], warnings: [] }, 200);
   });
@@ -215,8 +232,7 @@ export function paymentRoutes(app: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     const b = c.req.valid("json");
     dryRunFrom(c, b);
-    const [check] = await db().select().from(checks).where(eq(checks.id, id)).limit(1);
-    if (!check) throw AppError.notFound("bill", id);
+    const check = await filledBill(id, "send");
     if ((b.channel === "email" || b.channel === "sms") && !b.destination) throw AppError.validation(`${b.channel} needs a destination`);
     const doc = await billDocumentFor(id, "receipt", { serverName: "name" in p ? p.name : null });
     const receipt = await createDigitalReceipt({ merchantId: check.merchantId, outletId: check.outletId, checkId: id, document: doc, channel: b.channel, destination: b.destination ?? null });
