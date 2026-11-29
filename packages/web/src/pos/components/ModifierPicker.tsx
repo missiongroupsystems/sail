@@ -82,6 +82,21 @@ function ruleText(g: CompiledGroup): string {
   return "Optional";
 }
 
+/**
+ * − and + on an option of a group that allows it more than once: the group's choices after the step, or null when the
+ * step is at a limit (the option's most, the group's, or none of it left). At 0 the option is no longer chosen.
+ */
+export function stepChoices(cur: Choice[], g: Pick<CompiledGroup, "max_per_modifier" | "max_select">, pid: string, by: 1 | -1): Choice[] | null {
+  if (by < 0 && !cur.some((c) => c.id === pid)) return null;
+  const q = (cur.find((c) => c.id === pid)?.quantity ?? 0) + by;
+  if (q > g.max_per_modifier || (by > 0 && g.max_select != null && unitsIn(cur) >= g.max_select)) return null;
+  if (q <= 0) return cur.filter((c) => c.id !== pid);
+  return cur.some((c) => c.id === pid) ? cur.map((c) => (c.id === pid ? { ...c, quantity: q } : c)) : [...cur, { id: pid, quantity: q }];
+}
+
+/** A tap on a counted option's name adds one, as + does (a tap chooses an option everywhere else on the sheet). */
+export const tapOnName = (cur: Choice[], g: Pick<CompiledGroup, "max_per_modifier" | "max_select">, pid: string): Choice[] | null => stepChoices(cur, g, pid, 1);
+
 export type ModifierPickerProps = {
   menu: CompiledMenu;
   product: CompiledProduct;
@@ -129,14 +144,10 @@ export function ModifierPicker({ menu, product, selection, onChange, isDisabled 
     commit(g, cur, [...cur, { id: pid, quantity: 1 }]);
   };
 
-  /** − and + on an option of a group that allows it more than once; at 0 it is no longer chosen. */
   const step = (g: CompiledGroup, pid: string, by: 1 | -1) => {
     const cur = selection[g.id] ?? [];
-    if (by < 0 && !cur.some((c) => c.id === pid)) return;
-    const q = (cur.find((c) => c.id === pid)?.quantity ?? 0) + by;
-    if (q > g.max_per_modifier || (by > 0 && g.max_select != null && unitsIn(cur) >= g.max_select)) return;
-    if (q <= 0) return commit(g, cur, cur.filter((c) => c.id !== pid));
-    commit(g, cur, cur.some((c) => c.id === pid) ? cur.map((c) => (c.id === pid ? { ...c, quantity: q } : c)) : [...cur, { id: pid, quantity: q }]);
+    const next = stepChoices(cur, g, pid, by);
+    if (next) commit(g, cur, next);
   };
 
   return (
@@ -165,7 +176,7 @@ export function ModifierPicker({ menu, product, selection, onChange, isDisabled 
                   return (
                     <div key={o.product_id} role="group" aria-label={o.name} className={"flex min-h-14 items-center gap-2 py-1.5 pr-1.5 " + optionClass(on)}>
                       {/* A tap on the name adds one, as a tap on an option chooses it elsewhere on the sheet; + does the same from a keyboard. */}
-                      <span onClick={isDisabled ? undefined : () => step(group, o.product_id, 1)} className="pos-touch flex min-w-0 flex-1 cursor-default flex-col self-stretch justify-center select-none">
+                      <span onClick={isDisabled ? undefined : () => { const next = tapOnName(chosen, group, o.product_id); if (next) commit(group, chosen, next); }} className="pos-touch flex min-w-0 flex-1 cursor-default flex-col self-stretch justify-center select-none">
                         <span className="leading-tight line-clamp-2 [overflow-wrap:normal]">{o.name}</span>
                         {o.price > 0 ? <span className="text-caption text-ink-2 tabular">{money(o.price, { signed: true })}</span> : null}
                       </span>

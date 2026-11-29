@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CompiledMenu, CompiledProduct, SnapshotLine } from "../api/types";
-import { selectionFromLine, toModifiers, unmetRequirement } from "./ModifierPicker";
+import { selectionFromLine, stepChoices, tapOnName, toModifiers, unmetRequirement } from "./ModifierPicker";
 
 // A box of four: four flavours in all, each up to three times.
 const option = (id: string, name: string) => ({ product_id: id, name, price: 0, child_group_id: null, is_default: false, sort: 0 });
@@ -26,4 +26,16 @@ test("an option is sent at most its maximum, as on the guest's phone", () => {
     toModifiers(menu, box, { g: [{ id: "ondeh", quantity: 5 }] }).map((m) => m.quantity),
     [3],
   );
+});
+
+test("a tap on a counted option's name adds one, up to the option's most and the box's four", () => {
+  const g = { max_per_modifier: 3, max_select: 4 };
+  assert.deepEqual(tapOnName([], g, "ondeh"), [{ id: "ondeh", quantity: 1 }]);
+  assert.deepEqual(tapOnName([{ id: "ondeh", quantity: 1 }], g, "ondeh"), [{ id: "ondeh", quantity: 2 }]);
+  // At the option's most, and with the box full, a tap changes nothing.
+  assert.equal(tapOnName([{ id: "ondeh", quantity: 3 }], g, "ondeh"), null);
+  assert.equal(tapOnName([{ id: "ondeh", quantity: 3 }, { id: "pandan", quantity: 1 }], g, "pandan"), null);
+  // − takes one off, and at 0 the option is no longer chosen.
+  assert.deepEqual(stepChoices([{ id: "ondeh", quantity: 1 }], g, "ondeh", -1), []);
+  assert.equal(stepChoices([], g, "ondeh", -1), null);
 });

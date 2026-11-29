@@ -125,16 +125,20 @@ test("1: a count of bills chosen on Even and then By item at once: the bills sta
   const ids = await products();
   const { order, table } = await seatedTable([{ product_id: ids["Mee Goreng"]!, quantity: 1 }, { product_id: ids["Kopi"]!, quantity: 1 }]);
   try {
+    // The page's clock is the test's: the count chosen on Even waits for it, however slow the runner is.
+    await page.clock.install();
     await pairAndSignIn(page, MANAGER_PIN);
     await openBill(page, table.name);
     await mode(page, "Even").click();
     await expect(page.getByRole("region", { name: "Bill 2" })).toContainText("½ share");
-    // 3 bills is sent a moment after the tap; By item comes first.
+    await page.clock.pauseAt(Date.now() + 2000);
+    // 3 bills is sent a moment after the tap (the clock is stopped); By item comes first.
     await page.getByRole("group", { name: "Number of bills" }).getByRole("button", { name: "3 bills" }).click();
     await mode(page, "By item").click();
     await expect(page.getByRole("region", { name: "Bill 2" })).toContainText("Nothing on this bill yet.");
     // Well past the moment: no even split came after it.
-    await page.waitForTimeout(1500);
+    await page.clock.runFor(2000);
+    await page.clock.resume();
     await expect(mode(page, "By item")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("region", { name: "Bill 3" })).toHaveCount(0);
     expect((await getOrder(order.id)).checks.map((c) => c.allocations.length)).toEqual([2, 0]);
@@ -283,7 +287,7 @@ test("4: a box of four on the POS: − and + per flavour, each up to its maximum
       await more("Kueh lapis").click();
       await sheet.getByRole("button", { name: "Add Kueh box of four" }).click();
       await expect(sheet).toBeHidden();
-      await expect(page.getByRole("region", { name: "Order" })).toContainText("Ondeh ondeh ×2");
+      await expect(page.getByRole("region", { name: "Order" })).toContainText("2× Ondeh ondeh");
       // The register keeps the counts.
       const counts = async () => {
         const after = (await getOrder(order.id)) as unknown as { lines: { name: string; modifiers: { name: string; quantity: number }[] }[] };
