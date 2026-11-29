@@ -169,4 +169,31 @@ describe("empty bills", () => {
     const token = sent.body.data.url.split("/").pop()!;
     expect((await call("GET", `/v1/receipts/${token}`, {})).status).toBe(200);
   });
+
+  // An agent's database role has no access to digital receipts (a receipt's link is a credential).
+  const agent = async () => {
+    const id = await call<{ data: { credential: string } }>("POST", "/v1/agent-identities", { token: A.admin.token, body: { name: `till-${randomUUID().slice(0, 6)}`, role: "cashier", toolsets: ["pos.order", "pos.read", "pos.payment"], risk_ceiling: "T2" } });
+    expect(id.status, JSON.stringify(id.body)).toBe(201);
+    return (await call<{ data: { agent_token: string } }>("POST", "/v1/agent-sessions", { body: { credential: id.body.data.credential }, idempotencyKey: null })).body.data.agent_token;
+  };
+
+  it("an agent reads an order with a closed empty bill, and pays the last bill of an order with an empty one", async () => {
+    const tok = await agent();
+    const snap = await orderWithEmptyBill();
+    const bill1 = snap.checks[0]!;
+    const read = await call<Body>("GET", `/v1/orders/${snap.id}`, { token: tok });
+    expect(read.status, JSON.stringify(read.body)).toBe(200);
+    // A payment is above an agent's ceiling: it is a proposal, carried out as the agent once a Manager approves it.
+    const proposed = await call<{ details: { proposal_id: string } }>("POST", `/v1/checks/${bill1.id}/payments`, { token: tok, body: { payment_id: randomUUID(), tender_type_id: ids.card, amount: bill1.balance } });
+    expect(proposed.status, JSON.stringify(proposed.body).slice(0, 300)).toBe(202);
+    const approved = await call<{ data: { status: string; result: { status: number; body: unknown } | null } }>("POST", `/v1/proposals/${proposed.body.details.proposal_id}/approve`, { token: stationSession, body: {} });
+    expect(approved.status, JSON.stringify(approved.body).slice(0, 400)).toBe(200);
+    expect(approved.body.data.result?.status, JSON.stringify(approved.body.data.result).slice(0, 400)).toBe(200);
+    expect((await getOrder(snap.id)).status).toBe("completed");
+    // As an older register stored it: an empty bill closed as paid at 0 beside the paid one.
+    await db.sql`insert into checks (id, merchant_id, outlet_id, order_id, index, label, status, paid_at) values (${randomUUID()}, ${A.merchantId}, ${A.outletId}, ${snap.id}, 5, 'Bill 5', 'paid', now())`;
+    const again = await call<Body>("GET", `/v1/orders/${snap.id}`, { token: tok });
+    expect(again.status, JSON.stringify(again.body).slice(0, 300)).toBe(200);
+    expect(again.body.data.checks.map((c) => c.label)).toEqual(["Bill 1"]);
+  });
 });
