@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../src/modules.js";
 import { buildApp } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
-import { expireOldJobs } from "../src/services/printing.js";
+import { EXPIRED_IDS_NAMED, expireOldJobs, expireOldJobsRun } from "../src/services/printing.js";
+import { appendEvent } from "../src/lib/events.js";
 import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
 
 // A relay offline overnight comes back with yesterday's tickets still queued. Past PRINT_JOB_MAX_AGE_HOURS (12 by
@@ -79,8 +80,9 @@ describe("print jobs that were never printed in time", () => {
     expect(j.status).toBe("expired");
     expect(j.expired_at).toEqual(expect.any(String));
     expect(j.last_error).toBe("Not printed within 12 hours");
-    const [ev] = await db.sql<{ type: string }[]>`select type from events where aggregate_id = ${old.jobId} and type = 'print_job.expired'`;
-    expect(ev?.type).toBe("print_job.expired");
+    // One event for the outlet's batch, naming the job.
+    const [ev] = await db.sql<{ type: string; aggregate_kind: string; payload: { count: number; job_ids: string[] } }[]>`select type, aggregate_kind, payload from events where outlet_id = ${A.outletId} and type = 'print_job.expired'`;
+    expect(ev).toMatchObject({ aggregate_kind: "outlet", payload: { count: 1, job_ids: [old.jobId] } });
     expect((await job(fresh.jobId)).status).toBe("queued");
     expect((await claim(fresh.jobId)).status).toBe(200);
     // Once expired it stays so: it is not queued again behind the register's back.
@@ -112,8 +114,8 @@ describe("print jobs that were never printed in time", () => {
   it("the limit is configurable (PRINT_JOB_MAX_AGE_HOURS) and print health counts expired jobs apart from failed ones", async () => {
     const { jobId } = await sendOrder(null);
     await age(jobId, 3);
-    expect(await withTransaction(() => expireOldJobs(new Date(), 12))).toEqual([]);
-    expect((await withTransaction(() => expireOldJobs(new Date(), 2))).map((r) => r.id)).toEqual([jobId]);
+    expect(await withTransaction(() => expireOldJobs({ hours: 12 }))).toEqual([]);
+    expect((await withTransaction(() => expireOldJobs({ hours: 2 }))).map((r) => r.id)).toEqual([jobId]);
     const today = new Date().toISOString().slice(0, 10);
     const yesterday = new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10);
     const health = await call<{ data: { printer_id: string; failed: number; expired: number; late: number }[] }>("GET", `/v1/reports/print-health?outlet_id=${A.outletId}&from=${yesterday}&to=${today}`, { token: A.admin.token });
@@ -124,5 +126,116 @@ describe("print jobs that were never printed in time", () => {
     expect(sum(ids.kitchen, "failed")).toBe(0);
     expect(sum(ids.receipt, "expired")).toBe(1);
     expect(sum(ids.receipt, "failed")).toBe(0);
+    // The CSV keeps the columns it had before expiry existed, in their places; the new one comes last (S6).
+    const csv = await call<string>("GET", `/v1/reports/print-health?outlet_id=${A.outletId}&from=${yesterday}&to=${today}&format=csv`, { token: A.admin.token });
+    expect(csv.body.split(/\r?\n/)[0]).toBe("printer_id,printer_name,relay_id,jobs,printed,failed,rerouted,reprints,late,p50_seconds,p95_seconds,expired");
+  });
+});
+
+describe("expiry at scale, on the database's clock, and the tickets it leaves for staff (review S1-S5)", () => {
+  const backlog = async (n: number, hours: number, from?: string) => {
+    const [tpl] = from ? [{ id: from }] : await db.sql<{ id: string }[]>`select id from print_jobs where outlet_id = ${A.outletId} limit 1`;
+    await db.sql`insert into print_jobs (merchant_id, outlet_id, printer_id, kind, payload, text, document, status, created_at)
+      select merchant_id, outlet_id, printer_id, kind, payload, text, document, 'queued', now() - make_interval(secs => ${hours * 3600}) - make_interval(secs => g)
+      from print_jobs, generate_series(1, ${n}) g where id = ${tpl!.id}`;
+  };
+  const queuedOld = async () => (await db.sql<{ n: number }[]>`select count(*)::int as n from print_jobs where status = 'queued' and created_at < now() - interval '12 hours'`)[0]!.n;
+
+  it("a backlog of thousands expires in short batches: a POS write at the same outlet meanwhile waits a moment, not until the end", async () => {
+    await backlog(5000, 13);
+    const ping = async () => {
+      const t0 = performance.now();
+      try {
+        await withTransaction(() => appendEvent({ merchantId: A.merchantId, outletId: A.outletId, type: "test.ping", aggregate: { kind: "test", id: randomUUID() }, operationId: "test.ping", correlationId: randomUUID() }));
+      } catch {
+        return Number.POSITIVE_INFINITY; // gave up on the lock (DB_LOCK_TIMEOUT_MS): blocked
+      }
+      return performance.now() - t0;
+    };
+    let running = true;
+    const run = expireOldJobsRun().finally(() => (running = false));
+    const waits: number[] = [];
+    while (running) {
+      waits.push(await ping());
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const result = await run;
+    // No write waited for the whole backlog: each batch holds the outlet's sequence row only for its own commit.
+    expect(waits.length).toBeGreaterThan(0);
+    expect(Math.max(...waits)).toBeLessThan(1000);
+    expect(result).toMatchObject({ count: 5000, drained: true });
+    expect(result.ids).toHaveLength(EXPIRED_IDS_NAMED);
+    expect(await queuedOld()).toBe(0);
+    // One event per batch for the outlet, not one per job; the counts add up and the ids named are capped.
+    const evs = await db.sql<{ payload: { count: number; job_ids: string[] } }[]>`select payload from events where outlet_id = ${A.outletId} and type = 'print_job.expired' and occurred_at > now() - interval '1 minute' and (payload->>'count')::int > 1`;
+    expect(evs.reduce((n, e) => n + e.payload.count, 0)).toBe(5000);
+    expect(evs.length).toBe(10);
+    expect(Math.max(...evs.map((e) => e.payload.job_ids.length))).toBe(EXPIRED_IDS_NAMED);
+  }, 60_000);
+
+  it("one run takes a bounded number of batches; the rest drains on the next runs", async () => {
+    await backlog(5, 13);
+    expect(await expireOldJobsRun({ limit: 2, maxBatches: 2 })).toMatchObject({ count: 4, drained: false });
+    expect(await queuedOld()).toBe(1);
+    expect(await expireOldJobsRun({ limit: 2, maxBatches: 2 })).toMatchObject({ count: 1, drained: true });
+    expect(await queuedOld()).toBe(0);
+  });
+
+  it("ages are read on the database's clock, as the relay's fresh-job check reads them: an app clock running ahead expires nothing early", async () => {
+    const { jobId } = await sendOrder(null);
+    await age(jobId, 11);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 2 * 3600_000 });
+    try {
+      expect((await withTransaction(() => expireOldJobs())).map((r) => r.id)).not.toContain(jobId);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await job(jobId)).status).toBe("queued");
+    expect(await relayJobs()).toContain(jobId);
+  });
+
+  it("expiry keeps the reason already on the job", async () => {
+    const { jobId } = await sendOrder(null);
+    await db.sql`update print_jobs set last_error = 'claim went stale; re-queued' where id = ${jobId}`;
+    await age(jobId, 13);
+    await withTransaction(() => expireOldJobs());
+    expect((await job(jobId)).last_error).toBe("claim went stale; re-queued. Not printed within 12 hours");
+  });
+
+  it("the worker's scan and the reprint check have indexes of their own", async () => {
+    const plan = async (q: string) => (await db.sql.begin(async (t) => {
+      await t`set local enable_seqscan = off`;
+      return t.unsafe(`explain ${q}`);
+    })).map((r) => Object.values(r)[0]).join("\n");
+    expect(await plan(`select id from print_jobs where status = 'queued' and created_at < now() - interval '12 hours' order by created_at limit 500`)).toContain("print_jobs_queued_created_idx");
+    expect(await plan(`select 1 from print_jobs where reprint_of = '${randomUUID()}'`)).toContain("print_jobs_reprint_of_idx");
+  });
+
+  it("a kitchen ticket that expired today stays in the back office's list until it is reprinted or the day closes", async () => {
+    const late = async () => (await call<{ data: Job[] }>("GET", `/v1/outlets/${A.outletId}/print-jobs?late=true&with_expired=true`, { token: A.admin.token })).body.data.map((j) => j.id);
+    const lateForPos = async () => (await call<{ data: Job[] }>("GET", `/v1/outlets/${A.outletId}/print-jobs?late=true`, { token: serverPin })).body.data.map((j) => j.id);
+    const { jobId } = await sendOrder(null);
+    await age(jobId, 13);
+    await withTransaction(() => expireOldJobs());
+    expect(await late()).toContain(jobId);
+    // The POS alert offers a reroute, which an expired job cannot take, so it is not there.
+    expect(await lateForPos()).not.toContain(jobId);
+    // Expired on an earlier day: not today's to deal with.
+    const { jobId: older } = await sendOrder(null);
+    await age(older, 13);
+    await withTransaction(() => expireOldJobs());
+    await db.sql`update print_jobs set expired_at = now() - interval '3 days' where id = ${older}`;
+    expect(await late()).not.toContain(older);
+    // Reprinted: it printed after all.
+    expect((await call("POST", `/v1/print-jobs/${jobId}/reprint`, { token: serverPin, body: {} })).status).toBe(201);
+    expect(await late()).not.toContain(jobId);
+    // Another one, then the day is closed: tomorrow's list starts empty.
+    const { jobId: third, orderId: thirdOrder } = await sendOrder(null);
+    await age(third, 13);
+    await withTransaction(() => expireOldJobs());
+    expect(await late()).toContain(third);
+    const today = (await db.sql<{ business_date: string }[]>`select business_date from orders where id = ${thirdOrder}`)[0]!.business_date;
+    await db.sql`insert into business_day_closes (merchant_id, outlet_id, business_date, closed_at, z_report) values (${A.merchantId}, ${A.outletId}, ${today}, now(), '{}'::jsonb)`;
+    expect(await late()).not.toContain(third);
   });
 });

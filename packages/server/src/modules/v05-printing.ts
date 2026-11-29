@@ -2,7 +2,7 @@ import { registerRoutes } from "../app.js";
 import { registerWorkerTask } from "../worker/index.js";
 import { printingRoutes } from "../routes/printing.js";
 import { onFire, onVoid } from "../routes/orders.js";
-import { createKitchenJobs, createVoidJobs, expireOldJobs, requeueStaleClaims } from "../services/printing.js";
+import { createKitchenJobs, createVoidJobs, expireOldJobsRun, requeueStaleClaims } from "../services/printing.js";
 import { withTransaction } from "../db/client.js";
 import { appendEvent } from "../lib/events.js";
 import { logger } from "../logger.js";
@@ -32,13 +32,16 @@ registerWorkerTask({
   },
 });
 
-/** Jobs still queued PRINT_JOB_MAX_AGE_HOURS after they were made are marked expired, so a relay back online skips them. */
+/**
+ * Jobs still queued PRINT_JOB_MAX_AGE_HOURS after they were made are marked expired, so a relay back online skips them.
+ * In bounded batches, each its own short transaction; a backlog drains over a few runs.
+ */
 registerWorkerTask({
   name: "print_jobs.expire_old",
   intervalMs: 60_000,
   run: async () => {
-    const rows = await withTransaction(() => expireOldJobs());
-    if (rows.length) logger.warn({ ids: rows.map((r) => r.id) }, "expired print jobs never printed in time");
+    const r = await expireOldJobsRun();
+    if (r.count) logger.warn({ count: r.count, ids: r.ids, drained: r.drained }, "expired print jobs never printed in time");
   },
 });
 

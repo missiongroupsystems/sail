@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { config } from "../config.js";
 import { renderTextAsImageUnifont } from "../lib/print-text.js";
 import { renderPrintJob, type KitchenTicket, type PrintJobPayload, type PrinterProfile, type OrderType } from "@sail/shared";
-import { db, isDryRun, tx } from "../db/client.js";
+import { db, isDryRun, tx, withTransaction } from "../db/client.js";
 import { brands, merchantSettings, orderLines, orders, outlets, printJobs, printers, stations, tables } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { appendEvent } from "../lib/events.js";
@@ -248,38 +248,101 @@ export function maxJobAgeHours(): number {
   return config().PRINT_JOB_MAX_AGE_HOURS;
 }
 
-/** A job young enough to print: made less than PRINT_JOB_MAX_AGE_HOURS ago. Relays are handed and may claim only these. */
+/**
+ * A job young enough to print: made less than PRINT_JOB_MAX_AGE_HOURS ago by the database's clock, the clock
+ * expireOldJobs reads too, so a job is never both too old to hand out and too young to expire. Relays are handed and
+ * may claim only these.
+ */
 export function freshJob(hours = maxJobAgeHours()): SQL {
   return sql`${printJobs.createdAt} > now() - make_interval(secs => ${Math.round(hours * 3600)})`;
 }
 
+/** Jobs one expiry transaction takes, and how many of those transactions one worker run makes at most. */
+export const EXPIRE_BATCH = 500;
+export const EXPIRE_MAX_BATCHES = 20;
+/** Job ids an expiry event or log line names at most; the count is always whole. */
+export const EXPIRED_IDS_NAMED = 50;
+
+export type ExpiredJob = { id: string; merchantId: string; outletId: string; orderId: string | null; kind: string };
+
 /**
- * Worker: a job still queued PRINT_JOB_MAX_AGE_HOURS after it was made is marked expired, not failed: nothing went
- * wrong with the printer, it was simply never printed in time (a relay offline overnight). It is not printed when the
- * relay comes back, so yesterday's kitchen tickets do not print during service. Each expired job gets a
- * `print_job.expired` event on its outlet. A reprint or reroute asked for later is a new job, with an age of its own,
- * so a receipt reprinted the next day prints. Returns the expired jobs.
+ * Worker, one batch in the caller's transaction: up to `limit` jobs still queued PRINT_JOB_MAX_AGE_HOURS after they
+ * were made, oldest first, are marked expired, not failed: nothing went wrong with the printer, they were simply never
+ * printed in time (a relay offline overnight). They are not printed when the relay comes back, so yesterday's kitchen
+ * tickets do not print during service. A reason already on the job (a stale claim) is kept, with the expiry after it.
+ *
+ * Bounded so a backlog (retired relays, demo prints, a lowered limit) never holds locks for long: rows another
+ * transaction holds are skipped (`skip locked`), and each outlet gets one `print_job.expired` event per batch, with the
+ * count and the first EXPIRED_IDS_NAMED ids, so the outlet's sequence row is locked once per batch rather than once per
+ * job. Ages are measured on the database's clock. A failed job never expires: it stays failed for staff to reprint or
+ * reroute. A reprint or reroute asked for later is a new job, with an age of its own, so a receipt reprinted the next
+ * day prints. Returns the jobs it expired.
  */
-export async function expireOldJobs(now = new Date(), hours = maxJobAgeHours()) {
-  const cutoff = new Date(now.getTime() - hours * 3600 * 1000);
-  const rows = await db()
-    .update(printJobs)
-    .set({ status: "expired", expiredAt: now, lastError: `Not printed within ${hours === 1 ? "1 hour" : `${hours} hours`}` })
-    .where(and(eq(printJobs.status, "queued"), lt(printJobs.createdAt, cutoff)))
-    .returning({ id: printJobs.id, merchantId: printJobs.merchantId, outletId: printJobs.outletId, orderId: printJobs.orderId, printerId: printJobs.printerId, kind: printJobs.kind, createdAt: printJobs.createdAt });
-  for (const r of rows) {
-    await appendEvent({ merchantId: r.merchantId, outletId: r.outletId, type: "print_job.expired", aggregate: { kind: "print_job", id: r.id }, operationId: "print_jobs.expire_old", payload: { order_id: r.orderId, printer_id: r.printerId, kind: r.kind, created_at: r.createdAt.toISOString(), max_age_hours: hours }, correlationId: randomUUID() });
+export async function expireOldJobs(opts: { hours?: number; limit?: number } = {}): Promise<ExpiredJob[]> {
+  const hours = opts.hours ?? maxJobAgeHours();
+  const limit = opts.limit ?? EXPIRE_BATCH;
+  const note = `Not printed within ${hours === 1 ? "1 hour" : `${hours} hours`}`;
+  const rows = await tx()<{ id: string; merchant_id: string; outlet_id: string; order_id: string | null; kind: string }[]>`
+    with old as (
+      select id from print_jobs
+      where status = 'queued' and created_at < now() - make_interval(secs => ${Math.round(hours * 3600)})
+      order by created_at
+      limit ${limit}
+      for update skip locked
+    )
+    update print_jobs j set status = 'expired', expired_at = now(), last_error = concat_ws('. ', j.last_error, ${note}::text)
+    from old where j.id = old.id
+    returning j.id, j.merchant_id, j.outlet_id, j.order_id, j.kind`;
+  const expired = rows.map((r) => ({ id: r.id, merchantId: r.merchant_id, outletId: r.outlet_id, orderId: r.order_id, kind: r.kind }));
+  const byOutlet = new Map<string, ExpiredJob[]>();
+  for (const r of expired) (byOutlet.get(r.outletId) ?? byOutlet.set(r.outletId, []).get(r.outletId)!).push(r);
+  for (const [outletId, jobs] of byOutlet) {
+    await appendEvent({
+      merchantId: jobs[0]!.merchantId,
+      outletId,
+      type: "print_job.expired",
+      aggregate: { kind: "outlet", id: outletId },
+      operationId: "print_jobs.expire_old",
+      payload: { count: jobs.length, job_ids: jobs.slice(0, EXPIRED_IDS_NAMED).map((j) => j.id), max_age_hours: hours },
+      correlationId: randomUUID(),
+    });
   }
-  return rows;
+  return expired;
 }
 
-/** Jobs not printed within LATE_JOB_SECONDS, for the POS alert. */
-export async function lateJobs(outletId: string, now = new Date()) {
-  const cutoff = new Date(now.getTime() - LATE_JOB_SECONDS * 1000);
+/**
+ * Worker task: expiry batches, each in a short transaction of its own, until a batch comes back short or
+ * EXPIRE_MAX_BATCHES have run; a larger backlog drains over the next runs. Returns the count and the first
+ * EXPIRED_IDS_NAMED ids, for the log.
+ */
+export async function expireOldJobsRun(opts: { hours?: number; limit?: number; maxBatches?: number } = {}): Promise<{ count: number; ids: string[]; drained: boolean }> {
+  const limit = opts.limit ?? EXPIRE_BATCH;
+  let count = 0;
+  const ids: string[] = [];
+  for (let i = 0; i < (opts.maxBatches ?? EXPIRE_MAX_BATCHES); i++) {
+    const batch = await withTransaction(() => expireOldJobs({ ...opts, limit }));
+    count += batch.length;
+    for (const j of batch) if (ids.length < EXPIRED_IDS_NAMED) ids.push(j.id);
+    if (batch.length < limit) return { count, ids, drained: true };
+  }
+  return { count, ids, drained: false };
+}
+
+/**
+ * Jobs not printed within LATE_JOB_SECONDS, for the POS alert. With `expiredSince`, also the jobs that expired since
+ * then (the start of the business day) and have not been reprinted, for the back office: a kitchen ticket that never
+ * printed is shown, not lost. A reprint, or the day's close, takes it off.
+ */
+export async function lateJobs(outletId: string, opts: { now?: Date; expiredSince?: Date } = {}) {
+  const cutoff = new Date((opts.now ?? new Date()).getTime() - LATE_JOB_SECONDS * 1000);
+  const waiting = and(sql`${printJobs.status} in ('queued','claimed','failed')`, lt(printJobs.createdAt, cutoff))!;
+  const expired = opts.expiredSince
+    ? sql`(${printJobs.status} = 'expired' and ${printJobs.expiredAt} >= ${opts.expiredSince.toISOString()}::timestamptz and not exists (select 1 from print_jobs r where r.reprint_of = ${printJobs.id}))`
+    : null;
   return db()
     .select()
     .from(printJobs)
-    .where(and(eq(printJobs.outletId, outletId), sql`${printJobs.status} in ('queued','claimed','failed')`, lt(printJobs.createdAt, cutoff)));
+    .where(and(eq(printJobs.outletId, outletId), expired ? or(waiting, expired) : waiting));
 }
 
 export { tx };

@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { boolean, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { merchants, outlets, stations } from "./org.js";
 
@@ -123,5 +124,13 @@ export const printJobs = pgTable(
     requestedBy: text("requested_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("print_jobs_outlet_status_idx").on(t.outletId, t.status, t.createdAt), index("print_jobs_order_idx").on(t.orderId), index("print_jobs_printer_idx").on(t.printerId, t.status)],
+  (t) => [
+    index("print_jobs_outlet_status_idx").on(t.outletId, t.status, t.createdAt),
+    index("print_jobs_order_idx").on(t.orderId),
+    index("print_jobs_printer_idx").on(t.printerId, t.status),
+    // The expiry worker's scan across outlets (expireOldJobs): only queued jobs, oldest first.
+    index("print_jobs_queued_created_idx").on(t.createdAt).where(sql`status = 'queued'`),
+    // Whether an expired job was reprinted, for the back office's Tickets not printed (lateJobs).
+    index("print_jobs_reprint_of_idx").on(t.reprintOf).where(sql`reprint_of is not null`),
+  ],
 );

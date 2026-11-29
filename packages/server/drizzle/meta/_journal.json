@@ -428,6 +428,13 @@
       "when": 1795964668483,
       "tag": "0060_print_job_expired_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1795973046794,
+      "tag": "0061_hot_path_indexes",
+      "breakpoints": true
     }
   ]
 }

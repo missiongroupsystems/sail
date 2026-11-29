@@ -86,6 +86,18 @@ MIGRATE_DATABASE_URL=postgres://user:password@host:5432/sail pnpm db:migrate
 
 It checks how many migrations are applied, migrates, and checks again; it refuses to run if the database is ahead of the code. Migrations only move forward. In a built image, `node dist/migrate.js` does the same. Run migrations before starting a new API version, and keep each release's migrations compatible with the version still running (add columns and tables; drop them a release later).
 
+### Indexes on large tables
+
+The migration runner applies each set in one transaction, where `CREATE INDEX CONCURRENTLY` cannot run, so a migration that adds an index builds it with a plain `CREATE INDEX IF NOT EXISTS`. That blocks writes to the table while it builds: a moment on most databases, longer on one with millions of rows. If `print_jobs` or `kitchen_tickets` is large, build the indexes of migration `0061_hot_path_indexes.sql` first, one at a time, on a direct connection:
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "print_jobs_queued_created_idx" ON "print_jobs" USING btree ("created_at") WHERE status = 'queued';
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "print_jobs_reprint_of_idx" ON "print_jobs" USING btree ("reprint_of") WHERE reprint_of is not null;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "kitchen_tickets_outlet_bumped_idx" ON "kitchen_tickets" USING btree ("outlet_id","bumped_at") WHERE bumped_at is not null;
+```
+
+The migration then finds them and skips them. A concurrent build that fails leaves an invalid index of that name, which the migration would also skip: drop it (`DROP INDEX CONCURRENTLY ...`) and build it again.
+
 ## Sign-in
 
 The back office signs people in through exactly one identity provider, chosen by the API's environment. `GET /v1/auth/status` says which one is active and whether setup is still needed.
@@ -162,7 +174,7 @@ Set `SUPABASE_URL` or `SUPABASE_JWT_SECRET` on the API, and `NEXT_PUBLIC_SUPABAS
 
 ## Devices
 
-**Stations.** In Settings > Stations, open a station and press Pair a device; enter the code (valid 10 minutes) on the iPad at `/pos`. The POS calls `NEXT_PUBLIC_API_URL` directly from the iPad, so the API address must be reachable from the iPad, and the web app's origin must be in `CORS_ORIGIN`. Staff then sign in with their PIN. Pairing again invalidates the previous token. Before the first cash payment of a shift, someone opens a shift on the POS (Shift > Open shift, with the counted float): cash is refused with `no_open_shift` while no shift is open, because a drawer is counted at a shift's close. Card payments need no shift.
+**Stations.** In Settings > Stations, open a station and press Pair a device; enter the code (valid 10 minutes) on the device at `/pos`. The POS calls `NEXT_PUBLIC_API_URL` directly from the iPad, so the API address must be reachable from the iPad, and the web app's origin must be in `CORS_ORIGIN`. Staff then sign in with their PIN. Pairing again invalidates the previous token. Before the first cash payment of a shift, someone opens a shift on the POS (Shift > Open shift, with the counted float): cash is refused with `no_open_shift` while no shift is open, because a drawer is counted at a shift's close. Card payments need no shift.
 
 **Kitchen displays.** A station of kind Kitchen display pairs the same way, with the code entered at `/kds` on the screen. It needs no PIN and no back-office sign-in, and shows only the tickets of its display destinations ([configuration.md](configuration.md#kitchen-display)). `/pos` refuses a kitchen display's code and `/kds` a POS station's, before the code is used.
 

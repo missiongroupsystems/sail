@@ -166,7 +166,7 @@ export async function exceptions(f: ReportFilters): Promise<ExceptionsReport> {
   return { voids, discounts, refunds, payment_reversals: paymentReversals };
 }
 
-export type PrintHealthRow = { printer_id: string | null; printer_name: string | null; relay_id: string | null; jobs: number; printed: number; failed: number; rerouted: number; expired: number; reprints: number; late: number; p50_seconds: number | null; p95_seconds: number | null };
+export type PrintHealthRow = { printer_id: string | null; printer_name: string | null; relay_id: string | null; jobs: number; printed: number; failed: number; rerouted: number; reprints: number; late: number; p50_seconds: number | null; p95_seconds: number | null; expired: number };
 
 export async function printHealth(f: Pick<ReportFilters, "merchantId" | "outletId" | "from" | "to">): Promise<PrintHealthRow[]> {
   const sql = tx();
@@ -179,11 +179,12 @@ export async function printHealth(f: Pick<ReportFilters, "merchantId" | "outletI
            count(*) filter (where status = 'printed')::int as printed,
            count(*) filter (where status = 'failed')::int as failed,
            count(*) filter (where status = 'rerouted')::int as rerouted,
-           count(*) filter (where status = 'expired')::int as expired,
            count(*) filter (where is_reprint)::int as reprints,
            count(*) filter (where seconds_to_print > 10 or (status in ('queued','claimed','failed') and created_at < now() - interval '10 seconds'))::int as late,
            percentile_cont(0.5) within group (order by seconds_to_print) as p50_seconds,
-           percentile_cont(0.95) within group (order by seconds_to_print) as p95_seconds
+           percentile_cont(0.95) within group (order by seconds_to_print) as p95_seconds,
+           -- Last, so a CSV read by position keeps the columns it had before expiry existed.
+           count(*) filter (where status = 'expired')::int as expired
     from report_print_jobs r
     where r.merchant_id = ${f.merchantId} ${f.outletId ? sql`and r.outlet_id = ${f.outletId}` : sql``} and r.created_at >= ${start} and r.created_at < ${end}
     group by printer_id, printer_name, relay_id order by printer_name`;
