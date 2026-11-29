@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { dayClosedAt } from "./day-close";
+
+const closedReport = { data: { closed: { closed_at: "2026-11-28T15:00:00.000Z" } }, isPlaceholderData: false };
+const openReport = { data: { closed: null }, isPlaceholderData: false };
+
+test("a day the register says is closed reads closed, though this page did not close it", () => {
+  assert.equal(dayClosedAt("2026-11-28", null, closedReport), "2026-11-28T15:00:00.000Z");
+});
+
+test("an open day, a report still loading, and another day's report on screen all read open", () => {
+  assert.equal(dayClosedAt("2026-11-29", null, openReport), null);
+  assert.equal(dayClosedAt("2026-11-29", null, { data: undefined, isPlaceholderData: false }), null);
+  assert.equal(dayClosedAt("2026-11-29", null, { ...closedReport, isPlaceholderData: true }), null);
+});
+
+test("the close just made counts at once, for its own day only", () => {
+  const just = { business_date: "2026-11-29", closed_at: "2026-11-29T16:00:00.000Z" };
+  assert.equal(dayClosedAt("2026-11-29", just, openReport), just.closed_at);
+  assert.equal(dayClosedAt("2026-11-30", just, openReport), null);
+});
