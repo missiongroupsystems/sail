@@ -132,7 +132,7 @@ export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, 
   ];
 
   /** ✓ printed, ◷ waiting or ⚠ not printed for a round, from the register's jobs. */
-  const printStatusFor = (firedAt: string | null) => roundPrintStatus(jobsForRound(jobs, firedAt), lateJobIds);
+  const printStatusFor = (firedAt: string | null) => roundPrintStatus(jobsForRound(jobs, firedAt), lateJobIds, jobs);
 
   const row = (l: SnapshotLine, status: "new" | "held" | "sent" | "voided" | "removed", printStatus: "printed" | "waiting" | "late" | null = null, noAmount = false) => (
     <LineRow

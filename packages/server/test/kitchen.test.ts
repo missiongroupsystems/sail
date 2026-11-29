@@ -543,3 +543,19 @@ describe("what the Done list offers is what recall accepts (review S7)", () => {
     expect(plan).toContain("kitchen_tickets_outlet_bumped_idx");
   });
 });
+
+describe("the Done list after an early close (review S7)", () => {
+  it("a ticket bumped before the day was closed early is the closed day's: not listed, not recalled", async () => {
+    const sent = await sendOrder([{ product_id: ids.bread }]);
+    const t = (await list(tokens.d2)).body.data.find((x) => x.order_id === sent.orderId)!;
+    await act(tokens.d2, t.id, "bump");
+    const [o] = await db.sql<{ business_date: string }[]>`select business_date from orders where id = ${sent.orderId}`;
+    await db.sql`insert into business_day_closes (merchant_id, outlet_id, business_date, closed_at, z_report) values (${A.merchantId}, ${A.outletId}, ${o!.business_date}, now(), '{}'::jsonb)`;
+    try {
+      expect((await list(tokens.d2, "?done=true")).body.data.some((x) => x.id === t.id)).toBe(false);
+      expect((await act(tokens.d2, t.id, "recall")).status).toBe(409);
+    } finally {
+      await db.sql`delete from business_day_closes where outlet_id = ${A.outletId} and business_date = ${o!.business_date}`;
+    }
+  });
+});

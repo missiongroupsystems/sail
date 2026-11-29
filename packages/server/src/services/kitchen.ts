@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { db, isDryRun, tx } from "../db/client.js";
-import { displayDestinations, kitchenTicketLines, kitchenTickets, merchantSettings, orderLines, orders, outlets, stations } from "../db/schema/index.js";
+import { businessDayCloses, displayDestinations, kitchenTicketLines, kitchenTickets, merchantSettings, orderLines, orders, outlets, stations } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { appendEvent, type AppendedEvent } from "../lib/events.js";
 import type { Principal } from "../auth/principal.js";
@@ -206,11 +206,15 @@ async function boardToday(outletId: string): Promise<string> {
   return (await boardDay(outletId)).today;
 }
 
-/** Today's business date at the outlet, and the instant it began. */
+/**
+ * Today's business date at the outlet, and the instant the current day began: its cutoff, or, once the clock's day was
+ * closed early, the close (what was bumped before it belongs to the closed day).
+ */
 async function boardDay(outletId: string): Promise<{ today: string; start: Date }> {
   const bd = await ticketBusinessDay(outletId);
   const today = businessDateFor(new Date(), bd.cutoff, bd.timeZone);
-  return { today, start: businessDayStart(today, bd.cutoff, bd.timeZone) };
+  const [closed] = await db().select({ closedAt: businessDayCloses.closedAt }).from(businessDayCloses).where(and(eq(businessDayCloses.outletId, outletId), eq(businessDayCloses.businessDate, today))).limit(1);
+  return { today, start: closed?.closedAt ?? businessDayStart(today, bd.cutoff, bd.timeZone) };
 }
 
 /**

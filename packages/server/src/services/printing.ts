@@ -313,7 +313,8 @@ export async function expireOldJobs(opts: { hours?: number; limit?: number } = {
 /**
  * Worker task: expiry batches, each in a short transaction of its own, until a batch comes back short or
  * EXPIRE_MAX_BATCHES have run; a larger backlog drains over the next runs. Returns the count and the first
- * EXPIRED_IDS_NAMED ids, for the log.
+ * EXPIRED_IDS_NAMED ids, for the log. `drained` means the last batch came back short: rows another transaction held
+ * were skipped, so a few may still wait for the next run.
  */
 export async function expireOldJobsRun(opts: { hours?: number; limit?: number; maxBatches?: number } = {}): Promise<{ count: number; ids: string[]; drained: boolean }> {
   const limit = opts.limit ?? EXPIRE_BATCH;
