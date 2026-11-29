@@ -25,7 +25,7 @@ Read with `GET /v1/merchant` (`data.settings`), change with `PATCH /v1/merchant/
 
 ## Kitchen display
 
-Kitchen screens are set up in two places. On Printing > Printers, under Kitchen displays, add a **display destination** and give it routing the way you would a kitchen printer: include and exclude tags, order types and sources, or mark it the default to take every item no other destination matched. A destination with no tags takes everything. On Settings > Stations, add a station of kind **Kitchen display**, tick the destinations it shows, and pair a screen to it: open `/kds` on the screen and enter the code from Pair an iPad. A display needs no PIN, and several displays can show the same destination. Printers keep printing whether or not a display exists; to run a kitchen on screens only, add no kitchen printer.
+Kitchen screens are set up in two places. On Printing > Printers, under Kitchen displays, add a **display destination** and give it routing the way you would a kitchen printer: include and exclude tags, order types and sources, or mark it the default to take every item no other destination matched. A destination with no tags takes everything. On Settings > Stations, add a station of kind **Kitchen display**, tick the destinations it shows, and pair a screen to it: open `/kds` on the screen and enter the code from Pair a device. A display needs no PIN, and several displays can show the same destination. Printers keep printing whether or not a display exists; to run a kitchen on screens only, add no kitchen printer.
 
 The elapsed-time colours come from `kitchen_warn_minutes` and `kitchen_late_minutes` in the merchant settings (API only for now: `PATCH /v1/merchant/settings`).
 

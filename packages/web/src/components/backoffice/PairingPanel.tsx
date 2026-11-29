@@ -8,6 +8,7 @@ import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { PairingCode, Station } from "@/lib/api/types";
 import { useCan } from "@/lib/can";
+import { pairingCopy } from "./pairing-copy";
 
 function useCountdown(until: string | null): string | null {
   const [left, setLeft] = useState<number | null>(null);
@@ -37,14 +38,13 @@ const stillLive = (c: { expires_at: string } | null | undefined): boolean => Boo
 /** A live code issued elsewhere (another tab, before a reload): the register stores it hashed, so only its times are known. */
 type Unseen = { issued_at: string; expires_at: string; pairedAtBefore: string | null };
 
-/** "Pair an iPad" ("Pair a screen" for a kitchen display): a one-time 6-digit code, shown large with its expiry, and the address to open. */
+/** "Pair a device": a one-time 6-digit code, shown large with its expiry, and the address to open on the device. */
 export function PairingPanel({ station: opened }: { station: Station }) {
   const { clock } = useLocale();
   // Pairing is an Admin's; the station sheet around it already says so (R new 1).
   const canPair = useCan("stations.pairing_code");
-  const display = opened.kind === "display";
-  const device = display ? "screen" : "iPad";
-  const address = typeof window === "undefined" ? (display ? "/kds" : "/pos") : `${window.location.origin}${display ? "/kds" : "/pos"}`;
+  const path = pairingCopy(opened).address;
+  const address = typeof window === "undefined" ? path : `${window.location.origin}${path}`;
   const [code, setCode] = useState<Shown | null>(() => (stillLive(shown.get(opened.id)) ? shown.get(opened.id)! : null));
   const [unseen, setUnseen] = useState<Unseen | null>(null);
   const [pairedAs, setPairedAs] = useState<string | null>(null);
@@ -80,10 +80,10 @@ export function PairingPanel({ station: opened }: { station: Station }) {
   useEffect(() => {
     if (!pairedNow) return;
     shown.delete(opened.id);
-    setPairedAs(station.device_label ?? device);
+    setPairedAs(station.device_label ?? "");
     setCode(null);
     setUnseen(null);
-  }, [pairedNow, opened.id, station.device_label, device]);
+  }, [pairedNow, opened.id, station.device_label]);
   useEffect(() => {
     if (expired) shown.delete(opened.id);
   }, [expired, opened.id]);
@@ -94,20 +94,21 @@ export function PairingPanel({ station: opened }: { station: Station }) {
   useEffect(() => {
     if (shownCode) codeBox.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [shownCode]);
+  const copy = pairingCopy(station);
   const conflict = issue.error?.code === "state_conflict" && unseen !== null;
 
   return (
     <div className="flex flex-col gap-4">
       {/* Whether the station is paired is the sheet's subtitle, which follows the same list; here, only the moment it pairs. */}
-      {pairedAs ? (
+      {pairedAs !== null ? (
         <p role="status" className="rounded-tile bg-status-paid-tint px-4 py-3 text-body text-ink">
-          Paired: {pairedAs}
+          {pairedAs ? `Paired: ${pairedAs}` : "Paired"}
         </p>
       ) : null}
       {waiting ? (
         <div ref={codeBox} className="flex flex-col items-start gap-2 rounded-tile bg-surface-2 px-5 py-4">
           <p className="text-caption text-ink-2">
-            On the {device}, open <span className="font-mono text-ink">{address}</span> and enter this code
+            On the device, open <span className="font-mono text-ink">{address}</span> and enter this code
           </p>
           <p className="font-mono text-display text-ink tabular tracking-[0.18em]" aria-label={`Pairing code ${code.code.split("").join(" ")}`}>
             {code.code}
@@ -116,7 +117,7 @@ export function PairingPanel({ station: opened }: { station: Station }) {
             Expires at {clock(code.expires_at)} · {left} left · one use only
           </p>
           <p role="status" className="text-caption text-ink">
-            Waiting for the {device}…
+            Waiting for the device…
           </p>
         </div>
       ) : null}
@@ -136,9 +137,13 @@ export function PairingPanel({ station: opened }: { station: Station }) {
             <p className="text-caption text-ink-2">{waiting ? "The code above stops working." : "The old code stops working."}</p>
           </>
         ) : (
-          <Button onPress={() => issue.mutate({ replace: false })} isPending={issue.isPending} isDisabled={station.archived || !canPair.ok}>
-            {station.paired ? `Pair another ${device}` : `Pair ${display ? "a screen" : "an iPad"}`}
-          </Button>
+          <>
+            <Button onPress={() => issue.mutate({ replace: false })} isPending={issue.isPending} isDisabled={station.archived || !canPair.ok}>
+              {copy.button}
+            </Button>
+            {/* A station holds one device: said before a code is asked for, as Replace code says what it ends. */}
+            {copy.replaces ? <p className="text-caption text-ink-2">{copy.replaces}</p> : null}
+          </>
         )}
       </div>
       <InlineError error={conflict ? null : issue.error} />

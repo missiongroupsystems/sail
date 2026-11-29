@@ -51,7 +51,7 @@ export default function KdsApp() {
 /** Pairing asks the register for a display station, so a POS station's code is refused and its iPad stays paired. */
 function Pairing() {
   const setPaired = useDisplayStore((s) => s.setPaired);
-  return <PairingScreen device="screen" kind="display" hint="In the back office, open Settings › Stations, choose the kitchen display station and press “Pair a screen”. Enter the 6 digits here." onPaired={(token, station: Station) => setPaired(token, station)} />;
+  return <PairingScreen device="screen" kind="display" hint="In the back office, open Settings › Stations, choose the kitchen display station and select “Pair a device”. Enter the 6 digits here." onPaired={(token, station: Station) => setPaired(token, station)} />;
 }
 
 function Board({ station }: { station: Station }) {

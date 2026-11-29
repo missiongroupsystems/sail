@@ -9111,7 +9111,7 @@
           "organisation"
         ],
         "operationId": "stations.create",
-        "description": "Creates a station record for an outlet. Pair an iPad to it with stations.pair.",
+        "description": "Creates a station record for an outlet. Pair a device to it with stations.pair.",
         "summary": "Create a station",
         "x-sail": {
           "op": "stations.create",
@@ -47389,7 +47389,7 @@
         ],
         "operationId": "stations.pair",
         "description": "Exchanges a one-time pairing code for a long-lived station token. No authentication; the code is single-use. Pairing again replaces the previous token.",
-        "summary": "Pair an iPad to a station",
+        "summary": "Pair a device to a station",
         "x-sail": {
           "op": "stations.pair",
           "tier": "T3",

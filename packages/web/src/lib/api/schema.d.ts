@@ -423,7 +423,7 @@ export interface paths {
         put?: never;
         /**
          * Create a station
-         * @description Creates a station record for an outlet. Pair an iPad to it with stations.pair.
+         * @description Creates a station record for an outlet. Pair a device to it with stations.pair.
          */
         post: operations["stations.create"];
         delete?: never;
@@ -1602,7 +1602,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Pair an iPad to a station
+         * Pair a device to a station
          * @description Exchanges a one-time pairing code for a long-lived station token. No authentication; the code is single-use. Pairing again replaces the previous token.
          */
         post: operations["stations.pair"];
