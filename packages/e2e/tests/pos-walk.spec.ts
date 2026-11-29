@@ -6,6 +6,7 @@ import { devLocal, expect, pairAndSignIn, register, test } from "./fixtures";
  *
  * 1. Split: from an even split, By item puts the lines whole on Bill 1 so a tap moves one to another bill; an empty
  *    bill has nothing to pay and is not counted.
+ * 2. The section rail shows a long name on two lines, so sections that start alike can be told apart.
  */
 
 const MANAGER_PIN = "222222";
@@ -111,6 +112,59 @@ test("1: from Even, By item puts every line whole on Bill 1 and a tap moves one 
     const done = await getOrder(order.id);
     expect(done.status).toBe("completed");
     expect(done.checks.map((c) => [c.label, c.status])).toEqual([["Bill 1", "paid"]]);
+  } finally {
+    await settle(order.id);
+  }
+});
+
+type LayoutPage = { id: string; name: string; tiles: unknown[] };
+
+/** Two pages whose names start with the same words, added to the demo POS layout for the test and taken off after it. */
+async function withLongSections(ids: Record<string, string>, run: (names: string[]) => Promise<void>) {
+  const layouts = await register<{ data: { id: string; brand_id: string }[] }>("GET", "/v1/layouts");
+  const layout = layouts.data.find((l) => l.brand_id === devLocal().brandId)!;
+  const before = (await register<{ data: { pages: LayoutPage[] } }>("GET", `/v1/layouts/${layout.id}`)).data.pages;
+  const names = ["Weekend specials grill", "Weekend specials wok", "Weekend specials from the charcoal grill"];
+  const tile = (id: string, label: string, product: string) => ({ id, kind: "product", label, product_id: ids[product]!, color: "stone", access_level: "everyone" });
+  const added = [
+    { id: "walk-grill", name: names[0]!, tiles: [tile("walk-g1", "Otah", "Otah")] },
+    { id: "walk-wok", name: names[1]!, tiles: [tile("walk-w1", "Mee Goreng", "Mee Goreng")] },
+    { id: "walk-long", name: names[2]!, tiles: [tile("walk-l1", "Laksa", "Laksa")] },
+  ];
+  await register("PATCH", `/v1/layouts/${layout.id}`, { pages: [...before, ...added] });
+  try {
+    await run(names);
+  } finally {
+    await register("PATCH", `/v1/layouts/${layout.id}`, { pages: before });
+  }
+}
+
+test("2: the section rail wraps a long name onto a second line (then cuts it), and every row keeps the same height", async ({ page }) => {
+  test.setTimeout(300_000);
+  const ids = await products();
+  const { order, table } = await seatedTable([{ product_id: ids["Kopi"]!, quantity: 1 }]);
+  try {
+    await withLongSections(ids, async (names) => {
+      await pairAndSignIn(page, MANAGER_PIN);
+      await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Floor", exact: true }).click();
+      await page.getByRole("button", { name: new RegExp(`^Table ${table.name},`) }).click();
+      const rail = page.getByRole("navigation", { name: "Menu sections" });
+      const layout = async (name: string) => {
+        const row = rail.getByRole("button", { name, exact: true });
+        await expect(row).toBeVisible();
+        return row.locator("span").first().evaluate((el) => {
+          const lh = parseFloat(getComputedStyle(el).lineHeight);
+          return { lines: Math.round(el.getBoundingClientRect().height / lh), clipped: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 };
+        });
+      };
+      // Two names that start alike are shown whole, on two lines, so they can be told apart.
+      for (const name of names.slice(0, 2)) expect(await layout(name), name).toEqual({ lines: 2, clipped: false });
+      // A name longer than two lines is cut at the end of the second.
+      expect(await layout(names[2]!)).toEqual({ lines: 2, clipped: true });
+      // Rows stay one height: a two-line name fits the row a one-line name has.
+      const heights = await rail.getByRole("button").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+      expect(new Set(heights), JSON.stringify(heights)).toEqual(new Set([48]));
+    });
   } finally {
     await settle(order.id);
   }
