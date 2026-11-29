@@ -1873,7 +1873,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Floor plan snapshot\n\nAreas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests.\n\nRisk tier T0. Needs role server or above.",
+      "description": "Floor plan snapshot\n\nAreas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the business date new orders are dated on, and `day_closed` once the clock's business day was closed early.\n\nRisk tier T0. Needs role server or above.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -5304,7 +5304,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Print jobs of an outlet\n\nBy status, printer or order; `late=true` returns jobs not printed within 10 seconds (the POS alert). Includes the plain-text rendering for previews.\n\nRisk tier T0. Needs role server or above.",
+      "description": "Print jobs of an outlet\n\nBy status, printer or order; `late=true` returns jobs not printed within 10 seconds (the POS alert); add `with_expired=true` for the jobs that expired today too and were not reprinted (the back office's Tickets not printed). Includes the plain-text rendering for previews.\n\nRisk tier T0. Needs role server or above.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -5329,6 +5329,14 @@
               "true",
               "false"
             ]
+          },
+          "with_expired": {
+            "type": "string",
+            "enum": [
+              "true",
+              "false"
+            ],
+            "description": "With late=true, also the jobs that expired since the business day began and were not reprinted: tickets that never printed, for the back office to show and reprint."
           },
           "limit": {
             "type": "integer",

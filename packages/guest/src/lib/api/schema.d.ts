@@ -1603,7 +1603,7 @@ export interface paths {
         put?: never;
         /**
          * Issue a one-time pairing code for a station
-         * @description Admin only. The 6-digit code is shown once and expires in 10 minutes. The iPad enters it in stations.pair. A new code replaces any the station still has unused; send `replace: false` to be refused instead (state_conflict, with the live code's `issued_at` and `expires_at`), so a code someone is typing is not ended by accident.
+         * @description Admin only. The 6-digit code is shown once and expires in 10 minutes. The device enters it in stations.pair. A new code replaces any the station still has unused; send `replace: false` to be refused instead (state_conflict, with the live code's `issued_at` and `expires_at`), so a code someone is typing is not ended by accident.
          */
         post: operations["stations.pairing_code"];
         delete?: never;
@@ -2049,7 +2049,7 @@ export interface paths {
         };
         /**
          * Floor plan snapshot
-         * @description Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests.
+         * @description Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the business date new orders are dated on, and `day_closed` once the clock's business day was closed early.
          */
         get: operations["floor.snapshot"];
         put?: never;
@@ -2325,7 +2325,7 @@ export interface paths {
         };
         /**
          * Print jobs of an outlet
-         * @description By status, printer or order; `late=true` returns jobs not printed within 10 seconds (the POS alert). Includes the plain-text rendering for previews.
+         * @description By status, printer or order; `late=true` returns jobs not printed within 10 seconds (the POS alert); add `with_expired=true` for the jobs that expired today too and were not reprinted (the back office's Tickets not printed). Includes the plain-text rendering for previews.
          */
         get: operations["print_jobs.list"];
         put?: never;
@@ -26150,6 +26150,8 @@ export interface operations {
                 printer_id?: string;
                 order_id?: string;
                 late?: "true" | "false";
+                /** @description With late=true, also the jobs that expired since the business day began and were not reprinted: tickets that never printed, for the back office to show and reprint. */
+                with_expired?: "true" | "false";
                 limit?: number;
             };
             header?: never;
