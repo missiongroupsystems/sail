@@ -92,7 +92,7 @@ export function TicketCard({ ticket: t, now, warn, late, pending, onBump, recall
       <span className="flex flex-1 flex-col gap-2 border-t border-rule px-4 py-3">
         {courseSections(t.lines).map((s, i) => (
           <Fragment key={s.course_no ?? "none"}>
-            {/* A course's heading, in the bar's secondary label style; the lines with no course have none. */}
+            {/* A course's heading, in the size and colour of the ticket's own secondary line; the lines with no course have none. */}
             {s.course_no != null ? (
               <span data-course className={cx("block text-[13px] leading-[1.25] font-semibold tracking-[0.04em] text-ink-2 uppercase break-words min-[1600px]:text-[15px]", i > 0 && "pt-1.5")}>
                 {s.name ?? `Course ${s.course_no}`}
