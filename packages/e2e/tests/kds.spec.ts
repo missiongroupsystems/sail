@@ -1,5 +1,4 @@
-import type { Browser } from "@playwright/test";
-import { devLocal, enterPairingCode, expect, keyIn, pairAndSignIn, register, test, WEB } from "./fixtures";
+import { devLocal, enterPairingCode, expect, keyIn, pairAndSignIn, pairedDisplay, register, test, WEB } from "./fixtures";
 
 const MANAGER_PIN = "222222"; // Mia Manager (dev seed): sends, and voids a sent line without asking anyone
 
@@ -129,23 +128,6 @@ test("kitchen display: pair a screen, see a sent order, bump it to ready on the 
 
   await kdsContext.close();
 });
-
-/** A display screen of its own, paired to the demo outlet's kitchen display station. */
-async function pairedDisplay(browser: Browser) {
-  const { outletId } = devLocal();
-  const stations = await register<{ data: { id: string; kind: string }[] }>("GET", `/v1/outlets/${outletId}/stations`);
-  const display = stations.data.find((s) => s.kind === "display");
-  if (!display) throw new Error("The demo outlet has no kitchen display station");
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  const kds = await context.newPage();
-  const { data } = await register<{ data: { code: string } }>("POST", `/v1/stations/${display.id}/pairing-code`, {});
-  await kds.goto(`${WEB}/kds`);
-  await expect(kds.getByRole("heading", { name: "Pair this screen to a station" })).toBeVisible({ timeout: 180_000 });
-  await keyIn(kds, "PIN keys", data.code);
-  await kds.getByRole("button", { name: "Pair this screen" }).click();
-  await expect(kds.getByRole("region", { name: "Tickets" })).toBeVisible();
-  return { context, kds };
-}
 
 test.describe("kitchen display with courses", () => {
   type Floor = { data: { tables: { id: string; name: string; area_id: string; order: unknown }[] } };
