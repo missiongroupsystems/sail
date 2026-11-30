@@ -96,6 +96,8 @@ async function idsOfA(): Promise<Record<string, string>> {
   out.rule_key = (await db.sql<{ k: string }[]>`select rule_key as k from pricing_rules where merchant_id = ${m} limit 1`)[0]!.k;
   out.rate_id = await one(db.sql`select id::text from tax_rates where merchant_id = ${m} and tax_class_id = ${out["tax-classes"]!}::uuid limit 1`);
   out.job_id = out["print-jobs"]!;
+  // A course is a position in the merchant's list, not a row: the order's id decides tenancy.
+  out.course_no = "1";
   return out;
 }
 

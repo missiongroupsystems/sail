@@ -1,0 +1,572 @@
+import { randomUUID } from "node:crypto";
+import type { OrderCourse } from "@sail/shared";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { onFire } from "../src/routes/orders.js";
+import { bootWorld, type Call, type World } from "./world.js";
+import type { TestDb } from "./helpers.js";
+
+/**
+ * Courses, the register: hold, release and send by course. `courses.hold` and `courses.release` move all of one
+ * course's unsent lines or none; `orders.fire` sends one course (`course_no`), or the lowest course with the lines that
+ * have no course while it holds every later one (`hold_later`), in one transaction; `rounds.accept` takes `hold_later`
+ * too. A guest's round waiting for staff is never touched, courses work on dine-in orders only, a number beyond the list
+ * is no course, and nothing here changes a price.
+ */
+
+let db: TestDb;
+let call: Call;
+let w: World;
+
+const NAMES = ["Starters", "Mains", "Desserts"];
+const KEYS = ["soup", "steak", "cake", "bread", "menu", "qrLink", "area", "mains", "breadSection", "desserts", "dest"] as const;
+const ids = Object.fromEntries(KEYS.map((k) => [k, randomUUID()])) as Record<(typeof KEYS)[number], string>;
+const tables: string[] = [];
+
+type Line = { id: string; product_id: string; status: string; course_no?: number | null; amounts: Record<string, number> };
+type Snap = { id: string; version: number; status: string; order_type: string; lines: Line[]; courses?: OrderCourse[]; totals: Record<string, number>; checks: { id: string }[]; balance: number };
+type Ev = { type: string; payload: Record<string, unknown> };
+type Res = { data: Snap; events: Ev[]; warnings: string[]; code?: string; message?: string; details?: Record<string, unknown> };
+
+const must = async <T>(method: string, path: string, token: string, body?: unknown): Promise<T> => {
+  const r = await call<T>(method, path, { token, body });
+  if (r.status >= 300) throw new Error(`${method} ${path} -> ${r.status} ${JSON.stringify(r.body)}`);
+  return r.body;
+};
+const admin = () => w.m.admin.token;
+const setNames = (names: string[]) => call<Res>("PATCH", "/v1/merchant/settings", { token: admin(), body: { course_names: names } });
+let nextTable = 0;
+const tableFor = () => tables[nextTable++]!;
+async function openOrder(type: "dine_in" | "takeaway" = "dine_in", table = tableFor()): Promise<string> {
+  const body = type === "dine_in" ? { order_id: randomUUID(), order_type: "dine_in", table_id: table, pax: 2 } : { order_id: randomUUID(), order_type: "takeaway", takeaway_ref: "Bag" };
+  return (await must<{ data: { id: string } }>("POST", "/v1/orders", w.pins.server, body)).data.id;
+}
+const add = async (orderId: string, lines: Record<string, unknown>[]) => (await must<Res>("POST", `/v1/orders/${orderId}/lines`, w.pins.server, { lines: lines.map((l) => ({ line_id: randomUUID(), quantity: 1, ...l })) })).data;
+const snap = async (orderId: string) => (await must<{ data: Snap }>("GET", `/v1/orders/${orderId}`, w.pins.server)).data;
+const hold = (orderId: string, n: number, body: Record<string, unknown> = {}, opts: { token?: string; key?: string } = {}) => call<Res>("POST", `/v1/orders/${orderId}/courses/${n}/hold`, { token: opts.token ?? w.pins.server, body, idempotencyKey: opts.key });
+const release = (orderId: string, n: number, body: Record<string, unknown> = {}, opts: { token?: string; key?: string } = {}) => call<Res>("POST", `/v1/orders/${orderId}/courses/${n}/release`, { token: opts.token ?? w.pins.server, body, idempotencyKey: opts.key });
+const fire = (orderId: string, body: Record<string, unknown> = {}, opts: { token?: string; key?: string } = {}) => call<Res>("POST", `/v1/orders/${orderId}/fire`, { token: opts.token ?? w.pins.server, body, idempotencyKey: opts.key });
+/** Each line's product and status, in line order. */
+const statuses = (s: Snap) => s.lines.map((l) => [name(l.product_id), l.status]);
+const name = (productId: string) => ({ [ids.soup]: "soup", [ids.steak]: "steak", [ids.cake]: "cake", [ids.bread]: "bread" })[productId] ?? productId;
+const ticketCount = async (orderId: string) => (await db.sql<{ n: number }[]>`select count(*)::int as n from kitchen_tickets where order_id = ${orderId}`)[0]!.n;
+const printJobCount = async (orderId: string) => (await db.sql<{ n: number }[]>`select count(*)::int as n from print_jobs where order_id = ${orderId}`)[0]!.n;
+/** The order lines that reached a kitchen ticket. */
+const ticketedLines = async (orderId: string) => (await db.sql<{ id: string }[]>`select distinct l.order_line_id as id from kitchen_ticket_lines l join kitchen_tickets t on t.id = l.ticket_id where t.order_id = ${orderId}`).map((r) => r.id).sort();
+const ticketsOf = async (orderId: string) => (await must<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${w.m.outletId}/kitchen-tickets`, w.pins.server)).data.filter((t) => t.order_id === orderId);
+const close = async (orderId: string) => {
+  const s = await snap(orderId);
+  if (s.status === "completed" || s.status === "cancelled") return;
+  for (const l of s.lines.filter((x) => x.status !== "voided")) await must("POST", `/v1/orders/${orderId}/lines/${l.id}/void`, w.pins.manager, { reason_text: "test" });
+  await must("POST", `/v1/orders/${orderId}/cancel`, w.pins.manager, { reason: "test" });
+};
+/** Amounts of every line and the order's totals: what a course must never change. */
+const money = (s: Snap) => ({ totals: s.totals, balance: s.balance, lines: s.lines.map((l) => [l.id, l.amounts]) });
+const eventTypes = (r: { body: Res }) => r.body.events.map((e) => e.type);
+/** The payloads of a response's events, read from the outlet's event log (a response lists its events without them). */
+const payloads = async (r: { body: Res }, type?: string) => {
+  const log = (await must<{ data: (Ev & { id: string })[] }>("GET", `/v1/outlets/${w.m.outletId}/events?limit=1000&aggregate_id=${r.body.data.id}`, admin())).data;
+  return r.body.events.filter((e) => !type || e.type === type).map((e) => log.find((l) => l.id === (e as unknown as { id: string }).id)!.payload);
+};
+
+/** A guest's QR round on the order's table, waiting for staff (the QR link holds orders). Returns the round id. */
+async function waitingRound(table: string, lines: Record<string, unknown>[], device = `device-${randomUUID()}`): Promise<string> {
+  const url = (await must<{ data: { url: string } }>("POST", `/v1/tables/${table}/qr/rotate`, admin(), {})).data.url;
+  const session = await call<{ data: { guest_token: string } }>("POST", "/v1/guest/sessions", { body: { token: url.split("/t/")[1], device_id: device }, idempotencyKey: null });
+  if (session.status !== 201) throw new Error(`guest session ${session.status} ${JSON.stringify(session.body)}`);
+  const roundId = randomUUID();
+  const r = await call("POST", "/v1/guest/rounds", { token: session.body.data.guest_token, body: { round_id: roundId, lines: lines.map((l) => ({ line_id: randomUUID(), quantity: 1, ...l })) } });
+  if (r.status !== 201) throw new Error(`round ${r.status} ${JSON.stringify(r.body)}`);
+  return roundId;
+}
+
+beforeAll(async () => {
+  ({ db, call, w } = await bootWorld(undefined, { GUEST_APP_URL: "https://order.example.test" }));
+  const t = admin();
+  expect((await setNames(NAMES)).status).toBe(200);
+  await must("POST", "/v1/products", t, { id: ids.soup, name: "Soup", price: 900, tags: ["kitchen"], default_course_no: 1 });
+  await must("POST", "/v1/products", t, { id: ids.steak, name: "Steak", price: 3400, tags: ["kitchen"] });
+  await must("POST", "/v1/products", t, { id: ids.cake, name: "Cake", price: 800, tags: ["kitchen"], default_course_no: 3 });
+  await must("POST", "/v1/products", t, { id: ids.bread, name: "Bread", price: 300, tags: ["kitchen"] });
+  await must("POST", "/v1/menus", t, {
+    id: ids.menu,
+    brand_id: w.m.brandId,
+    name: "Dinner",
+    sections: [
+      { id: ids.mains, name: "Mains", default_course_no: 2, items: [{ product_id: ids.steak }, { product_id: ids.soup }, { product_id: ids.cake }] },
+      { id: ids.breadSection, name: "Bread", items: [{ product_id: ids.bread }] },
+    ],
+  });
+  await must("PATCH", `/v1/channel-links/${w.ids.posLink}`, t, { menu_id: ids.menu });
+  await must("POST", "/v1/channel-links", t, { id: ids.qrLink, channel: "scan_to_order", outlet_id: w.m.outletId, brand_id: w.m.brandId, menu_id: ids.menu, hold_orders: true });
+  await must("POST", "/v1/areas", t, { id: ids.area, outlet_id: w.m.outletId, name: "Main" });
+  for (let i = 0; i < 40; i++) {
+    const id = randomUUID();
+    tables.push(id);
+    await must("POST", "/v1/tables", t, { id, outlet_id: w.m.outletId, area_id: ids.area, name: String(i + 1) });
+  }
+  await must("POST", "/v1/display-destinations", t, { id: ids.dest, outlet_id: w.m.outletId, name: "Hot line", is_default: true });
+});
+
+afterAll(async () => {
+  await db?.drop();
+});
+
+/** A dine-in order with a soup (Starters), a steak (Mains), a cake (Desserts) and a bread (no course), all unsent. */
+async function threeCourses(): Promise<{ id: string; s: Snap }> {
+  const id = await openOrder();
+  const s = await add(id, [{ product_id: ids.soup }, { product_id: ids.steak }, { product_id: ids.cake }, { product_id: ids.bread }]);
+  expect(s.lines.map((l) => l.course_no)).toEqual([1, 2, 3, null]);
+  return { id, s };
+}
+
+describe("courses.hold and courses.release", () => {
+  it("hold every unsent line of one course and nothing else, and release puts them back to unsent without sending", async () => {
+    const { id, s } = await threeCourses();
+    const more = await add(id, [{ product_id: ids.steak }]);
+    const steaks = more.lines.filter((l) => l.product_id === ids.steak).map((l) => l.id);
+    const held = await hold(id, 2);
+    expect(held.status, JSON.stringify(held.body)).toBe(200);
+    expect(statuses(held.body.data)).toEqual([["soup", "pending"], ["steak", "held"], ["cake", "pending"], ["bread", "pending"], ["steak", "held"]]);
+    expect(eventTypes(held)).toEqual(["course.held", "order.repriced"]);
+    expect((await payloads(held))[0]).toEqual({ course_no: 2, line_ids: steaks });
+    expect(held.body.data.courses!.find((c) => c.course_no === 2)).toMatchObject({ state: "held", counts: { pending: 0, held: 2, sent: 0, ready: 0 } });
+    expect(held.body.data.version).toBe(more.version + 1);
+    const released = await release(id, 2);
+    expect(released.status, JSON.stringify(released.body)).toBe(200);
+    expect(statuses(released.body.data)).toEqual(statuses(more));
+    expect(eventTypes(released)).toEqual(["course.released", "order.repriced"]);
+    expect((await payloads(released))[0]).toEqual({ course_no: 2, line_ids: steaks });
+    expect(await ticketCount(id)).toBe(0); // a release never sends
+    expect(s.lines.length).toBe(4);
+    await close(id);
+  });
+
+  it("never hold a sent line: only the course's unsent lines move", async () => {
+    const id = await openOrder();
+    await add(id, [{ product_id: ids.soup }]);
+    expect((await fire(id)).status).toBe(200);
+    const after = await add(id, [{ product_id: ids.soup }]);
+    const r = await hold(id, 1);
+    expect(r.status).toBe(200);
+    expect(statuses(r.body.data)).toEqual([["soup", "fired"], ["soup", "held"]]);
+    expect((await payloads(r))[0]).toEqual({ course_no: 1, line_ids: [after.lines[1]!.id] });
+    await close(id);
+  });
+
+  it("are idempotent: nothing to hold or release answers the order as it is, with no event and no new version", async () => {
+    const { id } = await threeCourses();
+    const first = await hold(id, 3);
+    expect(first.status).toBe(200);
+    const again = await hold(id, 3);
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body.events).toEqual([]);
+    expect(again.body.data.version).toBe(first.body.data.version);
+    expect(statuses(again.body.data)).toEqual(statuses(first.body.data));
+    // Releasing a course that has nothing held, or holding one with no lines at all, is the same.
+    const none = await release(id, 1);
+    expect(none.status).toBe(200);
+    expect(none.body.events).toEqual([]);
+    expect(none.body.data.version).toBe(first.body.data.version);
+    await close(id);
+  });
+
+  it("replay the first answer for the same idempotency key", async () => {
+    const { id } = await threeCourses();
+    const key = randomUUID();
+    const a = await hold(id, 2, {}, { key });
+    const b = await hold(id, 2, {}, { key });
+    expect(b.status).toBe(200);
+    expect(b.headers.get("idempotent-replayed")).toBe("true");
+    expect(b.body).toEqual(a.body);
+    await close(id);
+  });
+
+  it("answer a stale expected_version as every order write does", async () => {
+    const { id, s } = await threeCourses();
+    const stale = await hold(id, 2, { expected_version: s.version - 1 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe("version_conflict");
+    expect((await release(id, 2, { expected_version: s.version - 1 })).body.code).toBe("version_conflict");
+    expect(statuses(await snap(id)).every(([, st]) => st === "pending")).toBe(true);
+    expect((await hold(id, 2, { expected_version: s.version })).status).toBe(200);
+    await close(id);
+  });
+
+  it("refuse a course the list does not have, an order that is not dine-in, and a station without a person", async () => {
+    const { id } = await threeCourses();
+    const beyond = await hold(id, 4);
+    expect(beyond.status).toBe(400);
+    expect(beyond.body.message).toBe("There is no course 4: the courses are 1 to 3 (Starters, Mains, Desserts)");
+    expect((await hold(id, 7)).status).toBe(400); // not a course number at all
+    expect((await hold(id, 2, {}, { token: w.stationToken })).status).toBe(403);
+    const takeaway = await openOrder("takeaway");
+    await add(takeaway, [{ product_id: ids.steak }]);
+    for (const r of [await hold(takeaway, 2), await release(takeaway, 2)]) {
+      expect(r.status).toBe(400);
+      expect(r.body.message).toBe("Courses are for dine-in orders only");
+    }
+    await close(id);
+    await close(takeaway);
+  });
+
+  it("change no price: held lines stay on the bill as they were", async () => {
+    const { id, s } = await threeCourses();
+    const h = await hold(id, 2);
+    expect(money(h.body.data)).toEqual(money(s));
+    const r = await release(id, 2);
+    expect(money(r.body.data)).toEqual(money(s));
+    await close(id);
+  });
+});
+
+describe("a guest's round waiting for staff", () => {
+  it("is never held, released or sent by a course: unaccepted food never reaches the kitchen", async () => {
+    const table = tableFor();
+    const id = await openOrder("dine_in", table);
+    // Staff: a soup to send and a steak held. The guest: a soup and a steak, waiting (stored as held).
+    const staff = await add(id, [{ product_id: ids.soup }, { product_id: ids.steak, hold: true }]);
+    const roundId = await waitingRound(table, [{ product_id: ids.soup }, { product_id: ids.steak }]);
+    const withRound = await snap(id);
+    const waiting = withRound.lines.filter((l) => !staff.lines.some((s) => s.id === l.id)).map((l) => l.id);
+    expect(waiting).toHaveLength(2);
+    const waitingStatus = () => snap(id).then((s) => s.lines.filter((l) => waiting.includes(l.id)).map((l) => l.status));
+
+    const rel = await release(id, 2);
+    expect(rel.status).toBe(200);
+    expect((await payloads(rel))[0]).toEqual({ course_no: 2, line_ids: [staff.lines[1]!.id] });
+    expect(await waitingStatus()).toEqual(["held", "held"]);
+    const h = await hold(id, 1);
+    expect((await payloads(h))[0]).toEqual({ course_no: 1, line_ids: [staff.lines[0]!.id] });
+    expect(await waitingStatus()).toEqual(["held", "held"]);
+
+    const sent = await fire(id, { course_no: 1 });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    expect(await waitingStatus()).toEqual(["held", "held"]);
+    const later = await fire(id, { hold_later: true });
+    expect(later.status, JSON.stringify(later.body)).toBe(200);
+    expect(await waitingStatus()).toEqual(["held", "held"]);
+    expect(await ticketedLines(id)).toEqual(staff.lines.map((l) => l.id).sort());
+    // Course 2 with only the round's steak left: nothing of the order's own to send.
+    const nothing = await fire(id, { course_no: 2 });
+    expect(nothing.status).toBe(409);
+    expect(await waitingStatus()).toEqual(["held", "held"]);
+
+    // Accepted, the round is part of the order and goes out as before.
+    const accepted = await call<Res>("POST", `/v1/rounds/${roundId}/accept`, { token: w.pins.server, body: {} });
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
+    expect(await waitingStatus()).toEqual(["fired", "fired"]);
+    await close(id);
+  });
+});
+
+describe("orders.fire with course_no", () => {
+  it("sends that course, pending or held, with the pending lines that have no course, and nothing else", async () => {
+    const { id, s } = await threeCourses();
+    await hold(id, 2);
+    const r = await fire(id, { course_no: 2 });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(statuses(r.body.data)).toEqual([["soup", "pending"], ["steak", "fired"], ["cake", "pending"], ["bread", "fired"]]);
+    expect(eventTypes(r)).toEqual(["order.fired", "order.repriced"]);
+    expect((await payloads(r))[0]).toMatchObject({ round: 1, course_nos: [2], line_ids: [s.lines[1]!.id, s.lines[3]!.id] });
+    expect(await ticketCount(id)).toBe(1);
+    expect(r.body.data.status).toBe("fired");
+    await close(id);
+  });
+
+  it("sends nothing the second time: refused, with no second ticket or print job, even with a new line that has no course", async () => {
+    const { id } = await threeCourses();
+    expect((await fire(id, { course_no: 1 })).status).toBe(200);
+    const tickets = await ticketCount(id);
+    const jobs = await printJobCount(id);
+    await add(id, [{ product_id: ids.bread }]);
+    const again = await fire(id, { course_no: 1 });
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe("state_conflict");
+    expect(again.body.message).toBe("Nothing to send in Starters");
+    expect(await ticketCount(id)).toBe(tickets);
+    expect(await printJobCount(id)).toBe(jobs);
+    expect(statuses(await snap(id)).at(-1)).toEqual(["bread", "pending"]);
+    await close(id);
+  });
+
+  it("replays the first answer for the same idempotency key and makes one ticket", async () => {
+    const { id } = await threeCourses();
+    const key = randomUUID();
+    const a = await fire(id, { course_no: 2 }, { key });
+    const b = await fire(id, { course_no: 2 }, { key });
+    expect(b.status).toBe(200);
+    expect(b.headers.get("idempotent-replayed")).toBe("true");
+    expect(b.body).toEqual(a.body);
+    expect(await ticketCount(id)).toBe(1);
+    await close(id);
+  });
+
+  it("refuses with line_ids or include_held, a course the list does not have, and a stale version", async () => {
+    const { id, s } = await threeCourses();
+    for (const body of [{ course_no: 1, line_ids: [s.lines[0]!.id] }, { course_no: 1, include_held: true }, { hold_later: true, line_ids: [s.lines[0]!.id] }, { hold_later: true, include_held: true }]) {
+      const r = await fire(id, body);
+      expect(r.status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await fire(id, { course_no: 4 })).body.message).toBe("There is no course 4: the courses are 1 to 3 (Starters, Mains, Desserts)");
+    const stale = await fire(id, { course_no: 1, expected_version: s.version - 1 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe("version_conflict");
+    expect(await ticketCount(id)).toBe(0);
+    await close(id);
+  });
+
+  it("is a T2 send: an agent's call becomes a proposal and sends nothing, while an agent may hold a course (T1)", async () => {
+    const identity = await must<{ data: { credential: string } }>("POST", "/v1/agent-identities", admin(), { name: "Course helper", role: "server", outlet_ids: [w.m.outletId], toolsets: ["pos.read", "pos.order", "kitchen"], risk_ceiling: "T1" });
+    const session = await call<{ data: { agent_token: string } }>("POST", "/v1/agent-sessions", { body: { credential: identity.data.credential, task_id: "t-courses" }, idempotencyKey: null });
+    const agent = session.body.data.agent_token;
+    const { id } = await threeCourses();
+    const proposed = await fire(id, { course_no: 1 }, { token: agent });
+    expect(proposed.status, JSON.stringify(proposed.body)).toBe(202);
+    expect(proposed.body.code).toBe("requires_confirmation");
+    expect((await fire(id, { hold_later: true }, { token: agent })).status).toBe(202);
+    expect(await ticketCount(id)).toBe(0);
+    const held = await hold(id, 2, {}, { token: agent });
+    expect(held.status, JSON.stringify(held.body)).toBe(200);
+    expect((await release(id, 2, {}, { token: agent })).status).toBe(200);
+    await close(id);
+  });
+});
+
+describe("orders.fire with hold_later", () => {
+  it("sends the lowest course with every pending line that has no course and holds every later course, in one answer", async () => {
+    const { id, s } = await threeCourses();
+    const r = await fire(id, { hold_later: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(statuses(r.body.data)).toEqual([["soup", "fired"], ["steak", "held"], ["cake", "held"], ["bread", "fired"]]);
+    expect(eventTypes(r)).toEqual(["course.held", "course.held", "order.fired", "order.repriced"]);
+    expect((await payloads(r)).slice(0, 2)).toEqual([{ course_no: 2, line_ids: [s.lines[1]!.id] }, { course_no: 3, line_ids: [s.lines[2]!.id] }]);
+    expect((await payloads(r))[2]).toMatchObject({ course_nos: [1], line_ids: [s.lines[0]!.id, s.lines[3]!.id] });
+    expect(r.body.data.courses!.map((c) => [c.course_no, c.state])).toEqual([[1, "sent"], [2, "held"], [3, "held"]]);
+    expect(money(r.body.data)).toEqual(money(s)); // a course never changes a price
+    // Then Mains alone, then Desserts alone: one ticket each.
+    const mains = await fire(id, { course_no: 2 });
+    expect(statuses(mains.body.data)).toEqual([["soup", "fired"], ["steak", "fired"], ["cake", "held"], ["bread", "fired"]]);
+    const next = await fire(id, { hold_later: true }); // the lowest unsent course is now Desserts, held
+    expect(statuses(next.body.data).every(([, st]) => st === "fired")).toBe(true);
+    expect(await ticketCount(id)).toBe(3);
+    expect(money(next.body.data)).toEqual(money(s));
+    await close(id);
+  });
+
+  it("with course_no sends that course and holds only the courses after it", async () => {
+    const { id } = await threeCourses();
+    const r = await fire(id, { course_no: 2, hold_later: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(statuses(r.body.data)).toEqual([["soup", "pending"], ["steak", "fired"], ["cake", "held"], ["bread", "fired"]]);
+    await close(id);
+  });
+
+  it("never leaves the order half held and half sent: a failure while sending undoes the holds", async () => {
+    const { id, s } = await threeCourses();
+    failFireFor = id;
+    const r = await fire(id, { hold_later: true });
+    failFireFor = null;
+    expect(r.status).toBe(500);
+    const after = await snap(id);
+    expect(statuses(after)).toEqual(statuses(s));
+    expect(after.version).toBe(s.version);
+    expect(await ticketCount(id)).toBe(0);
+    await close(id);
+  });
+
+  it("keeps a held course blocking completion and the order's ready state", async () => {
+    const { id, s } = await threeCourses();
+    const sent = await fire(id, { hold_later: true });
+    const paid = await call<Res>("POST", `/v1/checks/${s.checks[0]!.id}/payments`, { token: w.pins.cashier, body: { payment_id: randomUUID(), tender_type_id: w.ids.card, amount: sent.body.data.balance } });
+    expect(paid.status, JSON.stringify(paid.body)).toBe(200);
+    expect(paid.body.data.status).toBe("fired"); // paid in full, but Mains and Desserts are held
+    const complete = await call<Res>("POST", `/v1/orders/${id}/complete`, { token: w.pins.server, body: {} });
+    expect(complete.status).toBe(422);
+    expect(complete.body.message).toBe("2 items not sent");
+    for (const t of await ticketsOf(id)) await must("POST", `/v1/kitchen-tickets/${t.id}/bump`, w.pins.server, {});
+    expect((await snap(id)).status).toBe("fired"); // not ready while a course is held
+    expect((await fire(id, { course_no: 2 })).body.data.status).toBe("fired");
+    const last = await fire(id, { course_no: 3 });
+    expect(last.body.data.status).toBe("completed"); // the last item sent completes the paid order, as today
+  });
+
+  it("treats a stored course beyond the list as no course: sent with the first course, never held", async () => {
+    const { id, s } = await threeCourses();
+    await db.sql`update order_lines set course_no = 5 where id = ${s.lines[2]!.id}`; // the cake, written by an older list
+    const r = await fire(id, { hold_later: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(statuses(r.body.data)).toEqual([["soup", "fired"], ["steak", "held"], ["cake", "fired"], ["bread", "fired"]]);
+    expect((await payloads(r, "course.held")).map((pl) => pl.course_no)).toEqual([2]);
+    expect((await hold(id, 5)).status).toBe(400);
+    await close(id);
+  });
+
+  it("goes with the order's own course when no course is sent: a stray number alone is sent by course_no 1 as no course", async () => {
+    const { id, s } = await threeCourses();
+    await db.sql`update order_lines set course_no = 5 where id = ${s.lines[2]!.id}`;
+    const r = await fire(id, { course_no: 1 });
+    expect(statuses(r.body.data)).toEqual([["soup", "fired"], ["steak", "pending"], ["cake", "fired"], ["bread", "fired"]]);
+    await close(id);
+  });
+});
+
+describe("courses on an order that is not dine-in", () => {
+  it("refuses course_no; hold_later does nothing, so the send is the plain one", async () => {
+    const id = await openOrder("takeaway");
+    await add(id, [{ product_id: ids.soup }, { product_id: ids.steak }, { product_id: ids.bread }]);
+    const r = await fire(id, { course_no: 1 });
+    expect(r.status).toBe(400);
+    expect(r.body.message).toBe("Courses are for dine-in orders only");
+    const plain = await fire(id, { hold_later: true });
+    expect(plain.status, JSON.stringify(plain.body)).toBe(200);
+    expect(statuses(plain.body.data).every(([, st]) => st === "fired")).toBe(true);
+    expect(eventTypes(plain)).not.toContain("course.held");
+    expect((await payloads(plain, "order.fired"))[0]).not.toHaveProperty("course_nos");
+    await close(id);
+  });
+
+  it("never uses a converted order's stored numbers to hold or send", async () => {
+    const { id } = await threeCourses();
+    expect((await call("POST", `/v1/orders/${id}/change-type`, { token: w.pins.server, body: { order_type: "takeaway", customer_ref: { name: "Bag" } } })).status).toBe(200);
+    expect((await hold(id, 2)).status).toBe(400);
+    const r = await fire(id, { hold_later: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(statuses(r.body.data).every(([, st]) => st === "fired")).toBe(true);
+    await close(id);
+  });
+});
+
+describe("two devices at once", () => {
+  it("firing the same course: one sends it, the other is told there is nothing to send, and one ticket is made", async () => {
+    const { id } = await threeCourses();
+    const [a, b] = await Promise.all([fire(id, { course_no: 2 }), fire(id, { course_no: 2 })]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    // Taken one after the other under the order lock: the second finds the course sent, not a clash on the ticket.
+    expect((a.status === 409 ? a : b).body.message).toBe("Nothing to send in Mains");
+    expect(await ticketCount(id)).toBe(1);
+    await close(id);
+  });
+
+  it("send-and-hold twice: the second sends the next course with nothing duplicated or lost", async () => {
+    const { id, s } = await threeCourses();
+    const [a, b] = await Promise.all([fire(id, { hold_later: true }), fire(id, { hold_later: true })]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    const after = await snap(id);
+    // The first sends Starters and bread and holds the rest; the second's lowest unsent course is Mains (held).
+    expect(statuses(after)).toEqual([["soup", "fired"], ["steak", "fired"], ["cake", "held"], ["bread", "fired"]]);
+    expect(await ticketCount(id)).toBe(2);
+    expect((await ticketedLines(id)).length).toBe(3);
+    expect(money(after)).toEqual(money(s));
+    await close(id);
+  });
+
+  it("holding and firing the same course: whichever goes first, the course ends sent once", async () => {
+    const { id } = await threeCourses();
+    const [h, f] = await Promise.all([hold(id, 2), fire(id, { course_no: 2 })]);
+    expect(h.status).toBe(200);
+    expect(f.status).toBe(200);
+    expect((await snap(id)).lines[1]!.status).toBe("fired");
+    expect(await ticketCount(id)).toBe(1);
+    await close(id);
+  });
+
+  it("a line added while a course is sent is either sent on its ticket or left unsent, never lost", async () => {
+    const { id } = await threeCourses();
+    const lineId = randomUUID();
+    const [f, a] = await Promise.all([fire(id, { course_no: 2 }), call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.server, body: { lines: [{ line_id: lineId, product_id: ids.steak, quantity: 1 }] } })]);
+    expect(f.status).toBe(200);
+    expect(a.status).toBe(200);
+    const added = (await snap(id)).lines.find((l) => l.id === lineId)!;
+    const ticketed = await ticketedLines(id);
+    if (added.status === "fired") expect(ticketed).toContain(lineId);
+    else {
+      expect(added.status).toBe("pending");
+      expect(ticketed).not.toContain(lineId);
+    }
+    await close(id);
+  });
+
+  it("a stale version on fire or hold is refused as a version conflict, and nothing moves", async () => {
+    const { id, s } = await threeCourses();
+    await add(id, [{ product_id: ids.bread }]); // someone else's change
+    const [f, h] = await Promise.all([fire(id, { course_no: 2, expected_version: s.version }), hold(id, 3, { expected_version: s.version })]);
+    expect([f.body.code, h.body.code]).toEqual(["version_conflict", "version_conflict"]);
+    expect(statuses(await snap(id)).every(([, st]) => st === "pending")).toBe(true);
+    await close(id);
+  });
+});
+
+describe("rounds.accept with hold_later", () => {
+  it("sends the round's lowest course and its lines with no course, and holds the later courses as the order's own", async () => {
+    const table = tableFor();
+    const id = await openOrder("dine_in", table);
+    const roundId = await waitingRound(table, [{ product_id: ids.soup }, { product_id: ids.steak }, { product_id: ids.cake }, { product_id: ids.bread }]);
+    const r = await call<Res>("POST", `/v1/rounds/${roundId}/accept`, { token: w.pins.server, body: { hold_later: true } });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(statuses(r.body.data)).toEqual([["soup", "fired"], ["steak", "held"], ["cake", "held"], ["bread", "fired"]]);
+    expect(eventTypes(r)).toEqual(["round.accepted", "course.held", "course.held"]); // the send's own events go to the log, as an accept's always have
+    expect((await payloads(r)).slice(1)).toEqual([{ course_no: 2, line_ids: [r.body.data.lines[1]!.id] }, { course_no: 3, line_ids: [r.body.data.lines[2]!.id] }]);
+    // Accepted, the held lines are part of the order: priced, counted in their course, and sent by course.
+    expect(r.body.data.courses!.map((c) => [c.course_no, c.state])).toEqual([[1, "sent"], [2, "held"], [3, "held"]]);
+    expect(r.body.data.lines.every((l) => l.amounts.total! > 0)).toBe(true);
+    expect(statuses((await fire(id, { course_no: 2 })).body.data)[1]).toEqual(["steak", "fired"]);
+    await close(id);
+  });
+
+  it("holds every course of the round when the order's own lower course is still unsent", async () => {
+    const table = tableFor();
+    const id = await openOrder("dine_in", table);
+    await add(id, [{ product_id: ids.soup }]);
+    const roundId = await waitingRound(table, [{ product_id: ids.steak }, { product_id: ids.bread }]);
+    const r = await call<Res>("POST", `/v1/rounds/${roundId}/accept`, { token: w.pins.server, body: { hold_later: true } });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(statuses(r.body.data)).toEqual([["soup", "pending"], ["steak", "held"], ["bread", "fired"]]);
+    await close(id);
+  });
+
+  it("without hold_later sends the whole round, as before", async () => {
+    const table = tableFor();
+    const id = await openOrder("dine_in", table);
+    const roundId = await waitingRound(table, [{ product_id: ids.soup }, { product_id: ids.steak }]);
+    const r = await call<Res>("POST", `/v1/rounds/${roundId}/accept`, { token: w.pins.server, body: {} });
+    expect(statuses(r.body.data)).toEqual([["soup", "fired"], ["steak", "fired"]]);
+    await close(id);
+  });
+});
+
+describe("a merchant with no course names", () => {
+  it("refuses courses.hold, course_no and hold_later in words, and the plain send works as before", async () => {
+    // Every order of this file is closed by now, so the list can be emptied.
+    expect((await setNames([])).status).toBe(200);
+    try {
+      const table = tableFor();
+      const id = await openOrder("dine_in", table);
+      const s = await add(id, [{ product_id: ids.soup }, { product_id: ids.steak }]);
+      expect(s.lines[0]).not.toHaveProperty("course_no");
+      for (const r of [await hold(id, 1), await release(id, 1), await fire(id, { course_no: 1 }), await fire(id, { hold_later: true })]) {
+        expect(r.status).toBe(400);
+        expect(r.body.message).toBe("Courses are off: this merchant has no course names");
+      }
+      const roundId = await waitingRound(table, [{ product_id: ids.cake }]);
+      const accept = await call<Res>("POST", `/v1/rounds/${roundId}/accept`, { token: w.pins.server, body: { hold_later: true } });
+      expect(accept.status).toBe(400);
+      expect(accept.body.message).toBe("Courses are off: this merchant has no course names");
+      expect(await ticketCount(id)).toBe(0);
+      const plain = await fire(id);
+      expect(plain.status).toBe(200);
+      expect(Object.keys((await payloads(plain, "order.fired"))[0]!).sort()).toEqual(["line_ids", "round", "station_id"]);
+      expect(statuses(plain.body.data)).toEqual([["soup", "fired"], ["steak", "fired"], ["cake", "held"]]);
+      expect((await call("POST", `/v1/rounds/${roundId}/accept`, { token: w.pins.server, body: {} })).status).toBe(200);
+      await close(id);
+    } finally {
+      expect((await setNames(NAMES)).status).toBe(200);
+    }
+  });
+});
+
+/** Make the kitchen step of one order's fire fail, to prove the send and its holds commit together or not at all. */
+let failFireFor: string | null = null;
+onFire(async ({ order }) => {
+  if (order.id === failFireFor) throw new Error("printer exploded");
+  return [];
+});
