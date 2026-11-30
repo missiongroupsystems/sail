@@ -570,3 +570,51 @@ onFire(async ({ order }) => {
   if (order.id === failFireFor) throw new Error("printer exploded");
   return [];
 });
+
+const accept = (roundId: string, body: Record<string, unknown> = {}, opts: { key?: string } = {}) => call<Res>("POST", `/v1/rounds/${roundId}/accept`, { token: w.pins.server, body, idempotencyKey: opts.key });
+const reject = (roundId: string) => call<Res>("POST", `/v1/rounds/${roundId}/reject`, { token: w.pins.server, body: { reason: "Guest left" } });
+/** The order's events of one type in the outlet's log. */
+const logged = async (orderId: string, type: string) => (await must<{ data: Ev[] }>("GET", `/v1/outlets/${w.m.outletId}/events?limit=1000&aggregate_id=${orderId}`, admin())).data.filter((e) => e.type === type);
+
+describe("two decisions of one QR round at once", () => {
+  it("two accepts, one with hold_later: one is taken, the other is refused, and one ticket is made", async () => {
+    for (let i = 0; i < 3; i++) {
+      const table = tableFor();
+      const id = await openOrder("dine_in", table);
+      const roundId = await waitingRound(table, [{ product_id: ids.soup }, { product_id: ids.steak }, { product_id: ids.cake }]);
+      const [a, b] = await Promise.all([accept(roundId, { hold_later: true }), accept(roundId)]);
+      expect([a.status, b.status].sort(), JSON.stringify([a.body, b.body])).toEqual([200, 409]);
+      const loser = a.status === 409 ? a : b;
+      expect(loser.body.code).toBe("state_conflict");
+      expect(loser.body.message).toMatch(/^This QR order is already (accepted|fired)$/);
+      expect(await ticketCount(id)).toBe(1);
+      expect(await logged(id, "round.accepted")).toHaveLength(1);
+      // The winner decides what is sent: with hold_later only Starters; without it the whole round.
+      const after = await snap(id);
+      if (a.status === 200) expect(statuses(after)).toEqual([["soup", "fired"], ["steak", "held"], ["cake", "held"]]);
+      else expect(statuses(after)).toEqual([["soup", "fired"], ["steak", "fired"], ["cake", "fired"]]);
+      await close(id);
+    }
+  });
+
+  it("an accept racing a reject: one wins, and a line already sent is never voided", async () => {
+    for (let i = 0; i < 3; i++) {
+      const table = tableFor();
+      const id = await openOrder("dine_in", table);
+      await add(id, [{ product_id: ids.bread }]); // keeps the order open whichever wins
+      const roundId = await waitingRound(table, [{ product_id: ids.soup }, { product_id: ids.steak }]);
+      const [a, r] = await Promise.all([accept(roundId), reject(roundId)]);
+      expect([a.status, r.status].sort(), JSON.stringify([a.body, r.body])).toEqual([200, 409]);
+      expect((a.status === 409 ? a : r).body.message).toMatch(/^This QR order is already (accepted|fired|rejected)$/);
+      const round = (await snap(id)).lines.filter((l) => l.product_id !== ids.bread);
+      if (a.status === 200) {
+        expect(round.map((l) => l.status)).toEqual(["fired", "fired"]);
+        expect(await logged(id, "line.voided")).toHaveLength(0);
+      } else {
+        expect(round.map((l) => l.status)).toEqual(["voided", "voided"]);
+        expect(await ticketCount(id)).toBe(0);
+      }
+      await close(id);
+    }
+  });
+});
