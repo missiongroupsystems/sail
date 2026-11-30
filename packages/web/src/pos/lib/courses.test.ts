@@ -107,6 +107,9 @@ test("a guest round offers accept with hold only when its own lines span more th
   assert.deepEqual(acceptFirstCourse({ courses: [course(1, "Starters", { pending: 1 })], lines: withStarter }, ["g-main", "g-dessert"], NAMES), { course_no: 1, name: "Starters" });
   // A course only held by staff is never next.
   assert.deepEqual(acceptFirstCourse({ courses: [course(1, "Starters", { held: 1 })], lines: withStarter }, ["g-main", "g-dessert"], NAMES), { course_no: 2, name: "Mains" });
+  // The round's Main joins Mains held by staff (the register keeps it held), so Desserts is next.
+  const heldMains = [line("staff-main", "held", 2), line("g-main", "held", 2), line("g-dessert", "held", 3)];
+  assert.deepEqual(acceptFirstCourse({ courses: [course(2, "Mains", { held: 1 })], lines: heldMains }, ["g-main", "g-dessert"], NAMES), { course_no: 3, name: "Desserts" });
 });
 
 const refused = (status: number, code: string, details?: Record<string, unknown>) => new ApiError({ code, message: "The register's words", details }, status);

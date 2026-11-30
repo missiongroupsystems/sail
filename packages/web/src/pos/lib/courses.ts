@@ -70,6 +70,16 @@ export function groupByCourse<L extends Line>(order: { courses?: OrderCourse[]; 
   return { loose: loose.sort(byPlace), groups: courses.map((course) => ({ course, lines: (of.get(course.course_no) ?? []).sort(byPlace) })), removed };
 }
 
+/**
+ * A line added to, or moved into, `courseNo` of a dine-in order starts held when that course already has a held line:
+ * the register's rule (`heldCourses` on the server), so a line on its way shows held under its course, never as a new
+ * line the dock would send alone. The counts leave out a guest round waiting for staff, as the register's do.
+ */
+export function joinsHeldCourse(order: { order_type: string; courses?: OrderCourse[] } | undefined, courseNo: number | null | undefined): boolean {
+  if (!order || order.order_type !== "dine_in" || courseNo == null) return false;
+  return (order.courses ?? []).some((c) => c.course_no === courseNo && c.counts.held > 0);
+}
+
 export type CourseChip = { label: "Not sent" | "Held" | "Sent" | "Late" | "Ready"; tone: PillTone };
 
 /**
@@ -151,7 +161,8 @@ export const acceptHoldLaterBody = () => ({ hold_later: true as const });
 
 /**
  * A guest round's accept with hold: offered when the round's own lines span more than one course. It names the course
- * the register will send: the lowest with a pending line on the order or a line of the round (`nextCourseNo`).
+ * the register will send: the lowest with a pending line on the order or a line of the round (`nextCourseNo`). A line of
+ * the round whose course the order holds (a held line in its counts) stays held with that course, so it does not count.
  */
 export function acceptFirstCourse(order: { courses?: OrderCourse[]; lines: Line[] }, roundLineIds: readonly string[], names: ReadonlyMap<number, string>): { course_no: number; name: string } | null {
   const ids = new Set(roundLineIds);
@@ -159,8 +170,13 @@ export function acceptFirstCourse(order: { courses?: OrderCourse[]; lines: Line[
   const roundCourses = new Set(roundLines.map((l) => l.course_no).filter((n): n is number => n != null && names.has(n)));
   if (roundCourses.size < 2) return null;
   const pending = new Map<number, number>();
-  for (const c of order.courses ?? []) pending.set(c.course_no, c.counts.pending);
-  for (const n of roundCourses) pending.set(n, (pending.get(n) ?? 0) + roundLines.filter((l) => l.course_no === n).length);
+  const held = new Set<number>();
+  for (const c of order.courses ?? []) {
+    pending.set(c.course_no, c.counts.pending);
+    if (c.counts.held > 0) held.add(c.course_no);
+  }
+  // The round's lines of a course the order holds join it, held: they never make that course next.
+  for (const n of roundCourses) if (!held.has(n)) pending.set(n, (pending.get(n) ?? 0) + roundLines.filter((l) => l.course_no === n).length);
   const next = nextCourseNo([...pending].map(([course_no, n]) => ({ course_no, counts: { pending: n } })));
   return next != null && names.has(next) ? { course_no: next, name: names.get(next)! } : null;
 }

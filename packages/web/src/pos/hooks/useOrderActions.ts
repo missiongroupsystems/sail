@@ -8,7 +8,7 @@ import { OP_MIN_ROLE } from "@/lib/op-roles";
 import * as reg from "../api/register";
 import { reportUnreachable } from "../events/stream";
 import type { CheckPayment, CheckSnapshot, CompiledProduct, ManualRule, MutationResult, OrderSnapshot, OrderType, OverrideAction, OverrideSubject, PaymentIntent, PaymentResult, ReceiptChannel, RefundRequest, RefundResult, Role, SnapshotLine } from "../api/types";
-import { acceptHoldLaterBody, courseRefusal, courseWriteStep, fireCourseBody, fireHoldLaterBody } from "../lib/courses";
+import { acceptHoldLaterBody, courseRefusal, courseWriteStep, fireCourseBody, fireHoldLaterBody, joinsHeldCourse } from "../lib/courses";
 import { releasableHeldIds } from "../lib/waiting-lines";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
@@ -189,6 +189,9 @@ export function useOrderActions(orderId: string) {
       const lineId = idempotencyKey();
       const idem = idempotencyKey();
       const now = new Date().toISOString();
+      const courseNo = input.product.default_course_no !== undefined && input.orderType === "dine_in" ? input.product.default_course_no : undefined;
+      // A line that joins a held course is held by the register: it shows held from the tap (`joinsHeldCourse`).
+      const held = input.hold === true || (input.hold === undefined && joinsHeldCourse(snapshot(), courseNo));
       const optimistic: SnapshotLine = {
         id: lineId,
         product_id: input.product.id,
@@ -203,10 +206,10 @@ export function useOrderActions(orderId: string) {
         seat_no: input.seat ?? null,
         // Where the register will put it (the product's course, else its section's): only for where the line shows while
         // its add is on the wire. The request leaves the course out, so the register applies its own default.
-        ...(input.product.default_course_no !== undefined && input.orderType === "dine_in" ? { course_no: input.product.default_course_no } : {}),
+        ...(courseNo !== undefined ? { course_no: courseNo } : {}),
         source: "pos",
         round_id: null,
-        status: input.hold ? "held" : "pending",
+        status: held ? "held" : "pending",
         fire_round: null,
         fired_at: null,
         voided_at: null,
@@ -230,7 +233,8 @@ export function useOrderActions(orderId: string) {
         modifiers: input.modifiers?.map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: m.quantity ?? 1 })),
         notes: input.notes ?? null,
         seat_no: input.seat ?? null,
-        hold: input.hold ?? false,
+        // Left out unless asked for: the register then holds a line that joins a held course.
+        ...(input.hold !== undefined ? { hold: input.hold } : {}),
         open_price: input.openPrice ?? null,
       };
       const label = `Added ${input.product.name}${input.quantity > 1 ? ` ×${input.quantity}` : ""}`;
@@ -346,7 +350,7 @@ export function useOrderActions(orderId: string) {
         releasePendingLine(orderId, lineId);
       }
     },
-    [api, fail, key, money, notify, orderId, qc, run, showUndo, withApproval],
+    [api, fail, key, money, notify, orderId, qc, run, showUndo, snapshot, withApproval],
   );
 
   const patchLine = useCallback(
@@ -356,7 +360,9 @@ export function useOrderActions(orderId: string) {
         const snap = await run((expected) => reg.updateLine(api, orderId, lineId, patch, { expectedVersion: expected }));
         if (snap && undoLabel && before) {
           const revert: reg.LinePatch = {};
-          if (patch.hold !== undefined) revert.hold = before.status === "held";
+          // A move into a held course holds the line too (the register's rule): Undo puts its status back with it.
+          const after = snap.lines.find((l) => l.id === lineId);
+          if (patch.hold !== undefined || (after && after.status !== before.status)) revert.hold = before.status === "held";
           if (patch.quantity !== undefined) revert.quantity = before.quantity;
           if (patch.seat_no !== undefined) revert.seat_no = before.seat_no;
           if (patch.notes !== undefined) revert.notes = before.notes;
