@@ -347,6 +347,14 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     const soldOut = [...new Set(soldOutIds)];
     if (soldOut.length && !(p.type === "staff" && roleAtLeast(p.role, "cashier"))) throw AppError.permission("cashier", false, "stock.mark_sold_out");
     const order = await lockOrder(round.orderId);
+    // Read again under the order lock: another decision of this round that took the lock first has committed by now, and
+    // acting on the status read above would send what it kept held, or void what it sent.
+    const [locked] = await db().select({ status: guestRounds.status }).from(guestRounds).where(eq(guestRounds.id, roundId)).limit(1);
+    if (locked?.status !== "pending") throw AppError.state(`This QR order is already ${locked?.status ?? "gone"}`, []);
+    const decided = async (set: Partial<typeof guestRounds.$inferInsert>) => {
+      const rows = await db().update(guestRounds).set(set).where(and(eq(guestRounds.id, roundId), eq(guestRounds.status, "pending"))).returning({ id: guestRounds.id });
+      if (rows.length === 0) throw AppError.state("This QR order is already decided", []);
+    };
     const bd = await businessDayInputs(order.merchantId, order.outletId);
     const now = new Date();
     const events: AppendedEvent[] = [];
@@ -358,7 +366,7 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     if (action === "accept") {
       const names = holdLater ? await courseNamesFor(order.merchantId) : [];
       if (holdLater) assertCoursesOn(names, "hold_later");
-      await db().update(guestRounds).set({ status: "accepted", decidedAt: now, decidedBy: p.type === "staff" ? p.id : null, decidedByName: "name" in p ? p.name : null }).where(eq(guestRounds.id, roundId));
+      await decided({ status: "accepted", decidedAt: now, decidedBy: p.type === "staff" ? p.id : null, decidedByName: "name" in p ? p.name : null });
       if (holdLater && order.orderType === "dine_in") {
         // Worked out once the round is accepted, so its lines count as the order's own and other waiting rounds do not.
         // The round's lines wait as held; those of a course after the order's lowest unsent one simply stay held.
@@ -379,7 +387,7 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
         await releaseDailyCap(order.outletId, l.productId, l.quantity, today);
         await db().update(orderLines).set({ status: "voided", voidedAt: now, voidReason: `QR order rejected: ${reason}`, voidedBy: p.type === "staff" ? p.id : null, baseAmount: 0, discountAmount: 0, netAmount: 0, feeAmount: 0, taxAmount: 0, taxes: [], total: 0 }).where(eq(orderLines.id, l.id));
       }
-      await db().update(guestRounds).set({ status: "rejected", decidedAt: now, decidedBy: p.type === "staff" ? p.id : null, decidedByName: "name" in p ? p.name : null, rejectReason: reason ?? null }).where(eq(guestRounds.id, roundId));
+      await decided({ status: "rejected", decidedAt: now, decidedBy: p.type === "staff" ? p.id : null, decidedByName: "name" in p ? p.name : null, rejectReason: reason ?? null });
       cancelled = await cancelIfEmptyAfterReject(order, now);
     }
     await recordAudit(p, { action: `rounds.${action}`, targetKind: "order", targetId: order.id, outletId: order.outletId, reason: reason ?? null, details: { round_id: roundId, ...(cancelled ? { order_cancelled: true } : {}) } });
