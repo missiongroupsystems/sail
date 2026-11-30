@@ -10570,6 +10570,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "course_no": {
+          "name": "course_no",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "course_name": {
+          "name": "course_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "source": {
           "name": "source",
           "type": "text",
