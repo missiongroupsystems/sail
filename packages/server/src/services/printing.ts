@@ -269,7 +269,8 @@ export type ExpiredJob = { id: string; merchantId: string; outletId: string; ord
  * Worker, one batch in the caller's transaction: up to `limit` jobs still queued PRINT_JOB_MAX_AGE_HOURS after they
  * were made, oldest first, are marked expired, not failed: nothing went wrong with the printer, they were simply never
  * printed in time (a relay offline overnight). They are not printed when the relay comes back, so yesterday's kitchen
- * tickets do not print during service. A reason already on the job (a stale claim) is kept, with the expiry after it.
+ * tickets do not print during service. A reason already on the job (a stale claim) is kept, with the expiry after it
+ * (its own closing full stop dropped, so the two read as two sentences).
  *
  * Bounded so a backlog (retired relays, demo prints, a lowered limit) never holds locks for long: rows another
  * transaction holds are skipped (`skip locked`), and each outlet gets one `print_job.expired` event per batch, with the
@@ -290,13 +291,11 @@ export async function expireOldJobs(opts: { hours?: number; limit?: number } = {
       limit ${limit}
       for update skip locked
     )
-    update print_jobs j set status = 'expired', expired_at = now(), last_error = concat_ws('. ', j.last_error, ${note}::text)
+    update print_jobs j set status = 'expired', expired_at = now(), last_error = concat_ws('. ', nullif(rtrim(j.last_error, '. '), ''), ${note}::text)
     from old where j.id = old.id
     returning j.id, j.merchant_id, j.outlet_id, j.order_id, j.kind`;
   const expired = rows.map((r) => ({ id: r.id, merchantId: r.merchant_id, outletId: r.outlet_id, orderId: r.order_id, kind: r.kind }));
-  const byOutlet = new Map<string, ExpiredJob[]>();
-  for (const r of expired) (byOutlet.get(r.outletId) ?? byOutlet.set(r.outletId, []).get(r.outletId)!).push(r);
-  for (const [outletId, jobs] of byOutlet) {
+  for (const [outletId, jobs] of byOutletInLockOrder(expired)) {
     await appendEvent({
       merchantId: jobs[0]!.merchantId,
       outletId,
@@ -308,6 +307,16 @@ export async function expireOldJobs(opts: { hours?: number; limit?: number } = {
     });
   }
   return expired;
+}
+
+/**
+ * The expired jobs grouped by outlet, in outlet id order: each group's event locks that outlet's sequence row, and two
+ * workers that take the locks in the same order cannot deadlock on them (one waits for the other instead).
+ */
+export function byOutletInLockOrder<J extends { outletId: string }>(jobs: J[]): [string, J[]][] {
+  const byOutlet = new Map<string, J[]>();
+  for (const j of jobs) (byOutlet.get(j.outletId) ?? byOutlet.set(j.outletId, []).get(j.outletId)!).push(j);
+  return [...byOutlet].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /**

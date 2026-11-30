@@ -4,7 +4,7 @@ import "../src/modules.js";
 import { buildApp } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
-import { EXPIRED_IDS_NAMED, expireOldJobs, expireOldJobsRun } from "../src/services/printing.js";
+import { byOutletInLockOrder, EXPIRED_IDS_NAMED, expireOldJobs, expireOldJobsRun } from "../src/services/printing.js";
 import { appendEvent } from "../src/lib/events.js";
 import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
 
@@ -200,6 +200,24 @@ describe("expiry at scale, on the database's clock, and the tickets it leaves fo
     await age(jobId, 13);
     await withTransaction(() => expireOldJobs());
     expect((await job(jobId)).last_error).toBe("claim went stale; re-queued. Not printed within 12 hours");
+  });
+
+  it("a reason that already ends with a full stop is not given a second one", async () => {
+    const { jobId } = await sendOrder(null);
+    await db.sql`update print_jobs set last_error = 'Printer out of paper.' where id = ${jobId}`;
+    await age(jobId, 13);
+    await withTransaction(() => expireOldJobs());
+    expect((await job(jobId)).last_error).toBe("Printer out of paper. Not printed within 12 hours");
+  });
+
+  it("the outlets' events are appended in outlet id order, so two workers take the outlets' locks in the same order", () => {
+    const jobs = [
+      { id: "j1", outletId: "c0000000-0000-4000-8000-000000000000" },
+      { id: "j2", outletId: "a0000000-0000-4000-8000-000000000000" },
+      { id: "j3", outletId: "c0000000-0000-4000-8000-000000000000" },
+      { id: "j4", outletId: "b0000000-0000-4000-8000-000000000000" },
+    ];
+    expect(byOutletInLockOrder(jobs).map(([o, js]) => [o[0], js.map((j) => j.id)])).toEqual([["a", ["j2"]], ["b", ["j4"]], ["c", ["j1", "j3"]]]);
   });
 
   it("the worker's scan and the reprint check have indexes of their own", async () => {
