@@ -17,7 +17,7 @@ import { asSystem } from "../services/guest.js";
 import { orderTaxRates, orderTaxSettings, usedTaxClasses } from "../services/tax.js";
 import { assertAdjustmentUnlocked, assertLineUnlocked } from "../services/checks.js";
 import { requireRoleOrOverride } from "../services/overrides.js";
-import { maybeComplete } from "../services/payments.js";
+import { completeIfPaid, settleWithNothingUnsent } from "../services/payments.js";
 import { adoptLegacyMobile, merchantLocale } from "./customers.js";
 import { createProposal, toProposal } from "../services/agents.js";
 import { activeRules, ruleOrLastVersion } from "../services/pricing-rules.js";
@@ -46,7 +46,7 @@ registerOperations({
   "lines.update": op({ op: "lines.update", summary: "Update an unsent line", description: "Quantity, notes, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen: a sent line is refused with 409 `state_conflict`, \"A sent line cannot be changed\" and `details.reason: \"line_sent\"`. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A pending line moved into a course that already has a held unsent line is held with it, unless the request says `hold`; a held line moved out keeps its status. Caps are re-checked on a quantity increase. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.", emits: ["line.updated", "order.repriced"] }),
   "courses.hold": op({ op: "courses.hold", summary: "Hold a course", description: "Holds every pending line of one course of a dine-in order, all or none: the next plain send leaves them. A sent line is never held. Nothing to hold returns the order unchanged, with no event. A guest's QR round waiting for staff is not touched. Held lines stay on the bill and still stop the order completing. Refused (400 `validation`) while the merchant has no course names (`details.reason: \"courses_off\"`), for a number beyond its list (`no_such_course`) and on an order that is not dine-in (`not_dine_in`).", emits: ["course.held", "order.repriced"] }),
   "courses.release": op({ op: "courses.release", summary: "Release a held course", description: "Puts every held line of one course of a dine-in order back to pending, all or none, without sending them (orders.fire with course_no sends a held course). Nothing held returns the order unchanged, with no event. A guest's QR round waiting for staff is not touched. Refused as courses.hold is, with the same `details.reason` (`courses_off`, `no_such_course` or `not_dine_in`).", emits: ["course.released", "order.repriced"] }),
-  "lines.void": op({ op: "lines.void", summary: "Remove or void a line", description: "A reason is required. Before sending: Server+ and the daily cap is released. After sending: Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment. Not on an item of a guest's QR order waiting for staff (409 `state_conflict`, `details.waiting_round`): reject the QR order to remove its items, or accept it first.", tier: "T1", overrideAllowed: true, reasonRequired: true, emits: ["line.voided", "order.repriced", "print_job.created"] }),
+  "lines.void": op({ op: "lines.void", summary: "Remove or void a line", description: "A reason is required. Before sending: Server+ and the daily cap is released. After sending: Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment. Not on an item of a guest's QR order waiting for staff (409 `state_conflict`, `details.waiting_round`): reject the QR order to remove its items, or accept it first. Removing the last unsent (pending or held) line settles an order that waited only for it: paid in full, a dine-in or takeaway order completes (`order.completed`), as sending its last item would; else, once every display ticket it sent is bumped, it turns ready (`order.status_changed`), as the last bump would.", tier: "T1", overrideAllowed: true, reasonRequired: true, emits: ["line.voided", "order.repriced", "print_job.created", "order.completed", "order.status_changed"] }),
   "adjustments.apply_manual": op({ op: "adjustments.apply_manual", summary: "Apply a manual pricing rule", description: "Applies a manual discount or waiver (for example staff meal, % off item, service-charge waiver) with its entered value and lines. The rule's own minimum role, override and reason settings apply. Automatic rules never need applying. `line_ids` naming an item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`).", tier: "T2", overrideAllowed: true, emits: ["adjustment.applied", "order.repriced"] }),
   "adjustments.remove": op({ op: "adjustments.remove", summary: "Remove a manual pricing rule from an order", description: "Blocked when the adjustment is frozen by a payment.", tier: "T2", emits: ["adjustment.removed", "order.repriced"] }),
   "floor.snapshot": op({ op: "floor.snapshot", summary: "Floor plan snapshot", description: "Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the business date new orders are dated on, and `day_closed` once the clock's business day was closed early.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
@@ -150,8 +150,13 @@ async function customerFromRef(merchantId: string, ref: { name?: string; mobile?
   return cust && !cust.archivedAt ? cust.id : null;
 }
 
-async function finish(c: Ctx, p: Principal, orderId: string, pending: PendingEvent[], warnings: string[] = []): Promise<Response> {
+/**
+ * `settle` runs once the order is repriced, before its version and snapshot: a write whose effect depends on the new
+ * totals (the last unsent line removed, `settleWithNothingUnsent`). Its events follow the mutation's own.
+ */
+async function finish(c: Ctx, p: Principal, orderId: string, pending: PendingEvent[], warnings: string[] = [], settle?: () => Promise<PendingEvent[]>): Promise<Response> {
   const result = await repriceOrder(orderId);
+  if (settle) pending = [...pending, ...(await settle())];
   const version = await bumpVersion(orderId);
   const o = { ...(await loadSnapshot(orderId)), version };
   await settleInvariants();
@@ -186,6 +191,13 @@ function assertNoFrozenShare(o: typeof orders.$inferSelect, lineId: string) {
 async function todayFor(merchantId: string, outletId: string) {
   const bd = await businessDayInputs(merchantId, outletId);
   return businessDateFor(new Date(), bd.cutoff, bd.timeZone);
+}
+
+/** The events of `settleWithNothingUnsent`: `order.completed`, or `order.status_changed` from fired to ready. */
+function settledEvents(c: Ctx, p: Principal, o: typeof orders.$inferSelect, settled: "completed" | "ready" | null): PendingEvent[] {
+  if (settled === "completed") return [() => emit(c, p, o, "order.completed", { order_no: o.orderNo })];
+  if (settled === "ready") return [() => emit(c, p, o, "order.status_changed", { from: "fired", to: "ready", note: null })];
+  return [];
 }
 
 /* ---- Routes -------------------------------------------------------------- */
@@ -542,7 +554,9 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       for (const hook of voidHooks) await hook({ order: o, line, quantity: qty, fired, principal: p, correlationId: c.get("correlationId") });
       return null;
     });
-    return finish(c, p, id, pending);
+    // The last unsent line gone: an order that waited only for it completes (paid) or turns ready (its kitchen done),
+    // judged on the totals repriced without the line.
+    return finish(c, p, id, pending, [], fired ? undefined : async () => settledEvents(c, p, o, await settleWithNothingUnsent(o, now)));
   });
 
   /**
@@ -627,8 +641,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     await db().update(orders).set({ roundCount: round, status: o.status === "open" || o.status === "ready" ? "fired" : o.status, firstFiredAt: o.firstFiredAt ?? now }).where(eq(orders.id, id));
     // Paid before sending (a takeaway paid at the counter, a pay-before-sending station): sending the last item completes it,
     // exactly as a payment that settles an order whose items are all sent does.
-    // Pickup and delivery keep their own steps (ready, collected or out for delivery), so only dine-in and takeaway complete here.
-    const completed = (o.orderType === "dine_in" || o.orderType === "takeaway") && (await paidTotal(id)) > 0 && (await maybeComplete(id, now));
+    const completed = await completeIfPaid(o, now);
     const warnings: string[] = [];
     const pending: PendingEvent[] = [
       ...held.map((h) => () => emit(c, p, o, "course.held", h)),

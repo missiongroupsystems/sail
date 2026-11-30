@@ -333,6 +333,32 @@ async function ticketOutlet(ticketId: string): Promise<string> {
 }
 
 /**
+ * The order follows its kitchen: a sent order is ready once every display ticket it sent is bumped (cancelled ones
+ * aside), at least one was, and nothing is left to send (no pending or held line, a guest round waiting for staff
+ * included). Moves it from fired to ready and says whether it did. A bump runs it, and so does a write that takes away
+ * the last unsent line (`lines.void` before sending, `rounds.reject`), so an order the kitchen has finished never waits
+ * for a line that is gone. An order whose lines reached no display is never made ready here. Call it with the order
+ * row locked. `bumpVersion` for a caller that does not bump the order's version itself (the bump does not).
+ */
+export async function readyIfKitchenDone(orderId: string, now: Date, opts: { bumpVersion?: boolean } = {}): Promise<boolean> {
+  const [o] = await db().select({ status: orders.status }).from(orders).where(eq(orders.id, orderId)).limit(1);
+  if (o?.status !== "fired") return false;
+  const [k] = await db()
+    .select({ left: sql<number>`count(*) filter (where ${kitchenTickets.bumpedAt} is null and ${kitchenTickets.status} <> 'cancelled')::int`, bumped: sql<number>`count(*) filter (where ${kitchenTickets.bumpedAt} is not null)::int` })
+    .from(kitchenTickets)
+    .where(eq(kitchenTickets.orderId, orderId));
+  if ((k?.left ?? 0) > 0 || (k?.bumped ?? 0) === 0) return false;
+  const [unsent] = await db().select({ n: sql<number>`count(*)::int` }).from(orderLines).where(and(eq(orderLines.orderId, orderId), inArray(orderLines.status, ["pending", "held"])));
+  if ((unsent?.n ?? 0) > 0) return false;
+  const moved = await db()
+    .update(orders)
+    .set({ status: "ready", readyAt: now, ...(opts.bumpVersion && { version: sql`${orders.version} + 1` }), updatedAt: now })
+    .where(and(eq(orders.id, orderId), eq(orders.status, "fired")))
+    .returning({ id: orders.id });
+  return moved.length > 0;
+}
+
+/**
  * Start, bump or recall one ticket. The update is conditional on the state it
  * leaves, so of two taps (or two displays) racing on one ticket the first moves
  * it and the second finds it already moved and returns it unchanged, with no
@@ -373,11 +399,11 @@ export async function actOnTicket(action: TicketAction, ticketId: string, p: Pri
     // The order row is locked first, so two displays bumping its last two tickets, or a payment completing it, are taken
     // one after the other and each sees the other's write.
     const [o] = await tx()<{ status: string }[]>`select status from orders where id = ${row.orderId} for update`;
-    const [left] = await db().select({ n: sql<number>`count(*)::int` }).from(kitchenTickets).where(and(eq(kitchenTickets.orderId, row.orderId), isNull(kitchenTickets.bumpedAt), ne(kitchenTickets.status, "cancelled")));
-    const [unsent] = await db().select({ n: sql<number>`count(*)::int` }).from(orderLines).where(and(eq(orderLines.orderId, row.orderId), inArray(orderLines.status, ["pending", "held"])));
-    if (action === "bump" && o?.status === "fired" && (left?.n ?? 0) === 0 && (unsent?.n ?? 0) === 0) progress = { from: "fired", to: "ready" };
-    if (action === "recall" && o?.status === "ready") progress = { from: "ready", to: "fired" };
-    if (progress) await db().update(orders).set({ status: progress.to as "ready" | "fired", readyAt: progress.to === "ready" ? now : null, version: sql`${orders.version} + 1`, updatedAt: now }).where(and(eq(orders.id, row.orderId), eq(orders.status, progress.from as "ready" | "fired")));
+    if (action === "bump" && (await readyIfKitchenDone(row.orderId, now, { bumpVersion: true }))) progress = { from: "fired", to: "ready" };
+    if (action === "recall" && o?.status === "ready") {
+      progress = { from: "ready", to: "fired" };
+      await db().update(orders).set({ status: "fired", readyAt: null, version: sql`${orders.version} + 1`, updatedAt: now }).where(and(eq(orders.id, row.orderId), eq(orders.status, "ready")));
+    }
   }
   const bd = await ticketBusinessDay(row.outletId);
   const ctxFor = { principal: p, correlationId: ctx.correlationId, idempotencyKey: ctx.idempotencyKey, operationId: `kitchen_tickets.${action}`, bd };

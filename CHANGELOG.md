@@ -54,6 +54,8 @@ A dine-in order can be sent to the kitchen one course at a time: the starters no
   | `line.updated` | `lines.update` | `{ line_id, ...body }`: the request body as sent, so `course_no` (a number, or null to clear it) only when it was sent |
   | `menu.updated` | `merchants.update_settings` when the course names change, one per live outlet (`aggregate_kind: "merchant"`) | `{ course_names }` |
   | `order.repriced` | `rounds.accept` (new emitter) | `{ totals, adjustments: [{ rule_key, total }] }` |
+  | `order.status_changed` | `lines.void` and `rounds.reject` (new emitters), when the last unsent line goes and every display ticket is bumped | `{ from: "fired", to: "ready", note: null }` |
+  | `order.completed` | `lines.void` (new emitter), when the last unsent line of an order paid in full goes | `{ order_no }` |
   | `order.kitchen_progress` | `kitchen_tickets.bump` and `.recall` (unchanged) | `{ order_id, ticket_id, round_no, action, status_from, status_to }`, the last two only when the order moved between fired and ready; now also the signal that a course's state changed |
 
 **Changes for every merchant, with courses or without.** Four behaviours change for anyone with QR ordering or an API client, whether or not they use courses:
@@ -61,11 +63,12 @@ A dine-in order can be sent to the kitchen one course at a time: the starters no
 - **One of two decisions of a round wins.** Two decisions of one QR round at once (two accepts, or an accept and a reject) no longer both run: the second is refused with 409 "This QR order is already accepted" (or fired, or rejected).
 - **A staff dry run of `rounds.accept` or `rounds.reject` no longer commits.** It used to accept or reject the round; now it answers what would happen and changes nothing.
 - **"Nothing to send" carries a reason.** A send with nothing to send is still 409 `state_conflict`, now with `details.reason: "nothing_to_send"`.
+- **Removing the last item still to send settles the order.** An order that waited only for its unsent (pending or held) lines, a line held by hand included, used to stay open in `fired` when the last of them was removed: with nothing to pay it never completed, and with every ticket bumped it never read Ready. Now `lines.void` on an unsent line and `rounds.reject` re-run the rules a send and a bump run: a dine-in or takeaway order paid in full completes (`order.completed`), and an order whose display tickets are all bumped turns ready (`order.status_changed`, `fired` to `ready`). An order whose lines reached no display is not made ready. A line on a paid bill still cannot be removed (refund the bill first), as before.
 
 **Known limits.**
 - The display's held line sits on an open ticket. When every ticket of an order at a destination is bumped, that display shows no held line for the order until its next course is sent, though the POS still shows the course held.
 - A course with only held lines is never the "next" course: Send and hold the rest, `orders.fire` `hold_later` without `course_no` and `rounds.accept` `hold_later` skip it. It goes out only when it is named (its header's Send, or `course_no`). This keeps a second tap or a replay from sending the course after the one the table is on.
-- A guest round submitted on a QR link that does not hold orders for staff is sent whole, as before, with no course pacing.
+- A guest round submitted on a QR link that does not hold orders for staff is sent whole, as before, with no course pacing, except its items for a course the table's order holds: they wait with that course.
 - The kitchen display judges its own tickets late on its own clock, as before; the POS judges Late on the register's clock. A display whose clock is wrong can turn a ticket red at a different moment from the POS's Late.
 - The products export does not write the `course` column yet, so an export restored into a new merchant loses its course defaults: set them again, or add a `course` column to the file before the import.
 
