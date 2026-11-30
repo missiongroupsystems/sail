@@ -38,7 +38,7 @@ registerOperations({
   "orders.attach_customer": op({ op: "orders.attach_customer", summary: "Attach a customer", description: "Customer-group conditions re-evaluate; frozen order-level results stay frozen.", emits: ["order.customer_attached", "order.repriced"] }),
   "orders.detach_customer": op({ op: "orders.detach_customer", summary: "Detach the customer", description: "Removes the customer; group discounts re-evaluate.", emits: ["order.customer_detached", "order.repriced"] }),
   "orders.move_table": op({ op: "orders.move_table", summary: "Move an order to another table", description: "The target table must have no open order. The order's kitchen tickets show the new table.", emits: ["order.moved"] }),
-  "orders.fire": op({ op: "orders.fire", summary: "Send lines to the kitchen", description: "Fires the given lines (default: every pending, unheld line). Creates one print job per target printer in the same transaction. On a pay-before-firing station, blocked until the balance is 0. A dine-in or takeaway order already paid in full completes when its last item is sent, by the same rule as a payment that settles a sent order; a ready order sent another round is back to fired. By course (dine-in, while the merchant has course names; not with line_ids or include_held): `course_no` sends that course's unsent lines, pending or held, with every pending line that has no course, and is refused when the course has nothing to send; `hold_later` sends `course_no`, or with none the next course (the lowest course with a pending line; a course with only held lines goes only when it is named), the same way, and holds the pending lines of every later course, in the same transaction. With no course pending, `hold_later` sends only the pending lines with no course, so a repeat sends nothing new. On an order that is not dine-in, `course_no` is refused and `hold_later` does nothing. A guest's QR round waiting for staff is never sent.", tier: "T2", emits: ["order.fired", "course.held", "print_job.created", "order.completed"], mcp: { expose: true, toolsets: ["pos.order", "kitchen"] } }),
+  "orders.fire": op({ op: "orders.fire", summary: "Send lines to the kitchen", description: "Fires the given lines (default: every pending, unheld line). Creates one print job per target printer in the same transaction. On a pay-before-firing station, blocked until the balance is 0. A dine-in or takeaway order already paid in full completes when its last item is sent, by the same rule as a payment that settles a sent order; a ready order sent another round is back to fired. By course (dine-in, while the merchant has course names; not with line_ids or include_held): `course_no` sends that course's unsent lines, pending or held, with every pending line that has no course, and is refused when the course has nothing to send (409 `state_conflict` with `details: { reason: \"nothing_to_send\", course_no }`); `hold_later` sends `course_no`, or with none the next course (the lowest course with a pending line; a course with only held lines goes only when it is named), the same way, and holds the pending lines of every later course, in the same transaction. With no course pending, `hold_later` sends only the pending lines with no course, so a repeat sends nothing new. Any send with nothing to send is refused with 409 `state_conflict` and `details.reason: \"nothing_to_send\"` (with `course_no`, null when none, on a send by course): the send it repeats is done, and a queue may drop it. On an order that is not dine-in, `course_no` is refused and `hold_later` does nothing. A guest's QR round waiting for staff is never sent.", tier: "T2", emits: ["order.fired", "course.held", "print_job.created", "order.completed"], mcp: { expose: true, toolsets: ["pos.order", "kitchen"] } }),
   "orders.mark_ready": op({ op: "orders.mark_ready", summary: "Mark an order ready", description: "From fired to ready (pickup and delivery lists).", emits: ["order.status_changed"], mcp: { expose: true, toolsets: ["pos.order", "kitchen"] } }),
   "orders.mark_out_for_delivery": op({ op: "orders.mark_out_for_delivery", summary: "Mark a delivery order out for delivery", description: "Delivery orders only, from ready.", emits: ["order.status_changed"] }),
   "orders.cancel": op({ op: "orders.cancel", summary: "Cancel an order", description: "Only with no payments and no fired lines (void fired lines first, which needs Manager+). Releases daily caps.", tier: "T2", reasonRequired: true, emits: ["order.cancelled"] }),
@@ -189,6 +189,12 @@ async function todayFor(merchantId: string, outletId: string) {
 }
 
 /* ---- Routes -------------------------------------------------------------- */
+
+/**
+ * `details.reason` of a send refused because there is nothing to send (by course or plain): the send it repeats is
+ * already done, so an offline queue may drop it. Other state conflicts carry no reason.
+ */
+const NOTHING_TO_SEND = "nothing_to_send";
 
 export function orderRoutes(app: OpenAPIHono<AppEnv>) {
   defineOp(app, { op: "orders.open", method: "post", path: "/v1/orders", tags: ["orders"], request: { body: jsonBody(OpenBody) }, responses: { 201: jsonResponse(OrderMutationResponse), ...errorResponses } }, async (c) => {
@@ -565,7 +571,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     // Courses are for dine-in orders: elsewhere `hold_later` does nothing (`course_no` was refused above) and the send is the plain one.
     const unsent = byCourse && o.orderType === "dine_in" ? await unsentCourseLines(o, names) : null;
     const plan = unsent ? coursePlan(unsent, b.course_no ?? null, b.hold_later === true) : null;
-    if (unsent && b.course_no != null && !courseCanSend(unsent, b.course_no)) throw AppError.state(`Nothing to send in ${names[b.course_no - 1]}`, [], "That course is already sent, or has no items yet.");
+    if (unsent && b.course_no != null && !courseCanSend(unsent, b.course_no)) throw new AppError("state_conflict", `Nothing to send in ${names[b.course_no - 1]}`, { remedy: "That course is already sent, or has no items yet.", details: { allowed_transitions: [], reason: NOTHING_TO_SEND, course_no: b.course_no } });
     let toFire: (typeof orderLines.$inferSelect)[];
     if (plan) toFire = plan.fire.map((u) => u.line);
     else {
@@ -577,7 +583,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
         .from(orderLines)
         .where(and(...conds));
     }
-    if (toFire.length === 0) throw AppError.state("Nothing to send", ["add lines first"], "Add items, or release held items, then send.");
+    if (toFire.length === 0) throw new AppError("state_conflict", "Nothing to send", { remedy: "Add items, or release held items, then send.", details: { allowed_transitions: ["add lines first"], reason: NOTHING_TO_SEND, ...(plan && { course_no: plan.course }) } });
     const round = o.roundCount + 1;
     const now = new Date();
     // The later courses are held in the same transaction as the send: the order never ends half held and half sent.

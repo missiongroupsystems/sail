@@ -288,6 +288,7 @@ describe("orders.fire with course_no", () => {
     expect(again.status).toBe(409);
     expect(again.body.code).toBe("state_conflict");
     expect(again.body.message).toBe("Nothing to send in Starters");
+    expect(again.body.details).toMatchObject({ reason: "nothing_to_send", course_no: 1 });
     expect(await ticketCount(id)).toBe(tickets);
     expect(await printJobCount(id)).toBe(jobs);
     expect(statuses(await snap(id)).at(-1)).toEqual(["bread", "pending"]);
@@ -333,6 +334,30 @@ describe("orders.fire with course_no", () => {
     const held = await hold(id, 2, {}, { token: agent });
     expect(held.status, JSON.stringify(held.body)).toBe(200);
     expect((await release(id, 2, {}, { token: agent })).status).toBe(200);
+    await close(id);
+  });
+});
+
+describe("a refusal with nothing to send", () => {
+  it("says why in details, so an offline queue can drop a send that is already done without reading the words", async () => {
+    const { id } = await threeCourses();
+    expect((await fire(id, { hold_later: true })).status).toBe(200);
+    const later = await fire(id, { hold_later: true });
+    expect(later.status).toBe(409);
+    expect(later.body.code).toBe("state_conflict");
+    expect(later.body.details).toMatchObject({ reason: "nothing_to_send", course_no: null });
+    const plain = await fire(id);
+    expect(plain.status).toBe(409);
+    expect(plain.body.message).toBe("Nothing to send");
+    expect(plain.body.details).toMatchObject({ reason: "nothing_to_send" });
+    expect(plain.body.details).not.toHaveProperty("course_no");
+    // Another state conflict carries no such reason.
+    const takeaway = await openOrder("takeaway");
+    await add(takeaway, [{ product_id: ids.bread }]);
+    await close(takeaway);
+    const closed = await fire(takeaway);
+    expect(closed.status).toBe(409);
+    expect(closed.body.details?.reason).toBeUndefined();
     await close(id);
   });
 });
