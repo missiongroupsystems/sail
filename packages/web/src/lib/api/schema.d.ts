@@ -1895,7 +1895,7 @@ export interface paths {
         head?: never;
         /**
          * Update an unsent line
-         * @description Quantity, notes, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen. Caps are re-checked on a quantity increase.
+         * @description Quantity, notes, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen. Caps are re-checked on a quantity increase. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.
          */
         patch: operations["lines.update"];
         trace?: never;
@@ -1911,7 +1911,7 @@ export interface paths {
         put?: never;
         /**
          * Remove or void a line
-         * @description A reason is required. Before sending: Server+ and the daily cap is released. After sending: Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment.
+         * @description A reason is required. Before sending: Server+ and the daily cap is released. After sending: Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment. Not on an item of a guest's QR order waiting for staff (409 `state_conflict`, `details.waiting_round`): reject the QR order to remove its items, or accept it first.
          */
         post: operations["lines.void"];
         delete?: never;
@@ -1971,7 +1971,7 @@ export interface paths {
         put?: never;
         /**
          * Send lines to the kitchen
-         * @description Fires the given lines (default: every pending, unheld line). Creates one print job per target printer in the same transaction. On a pay-before-firing station, blocked until the balance is 0. A dine-in or takeaway order already paid in full completes when its last item is sent, by the same rule as a payment that settles a sent order; a ready order sent another round is back to fired. By course (dine-in, while the merchant has course names; not with line_ids or include_held): `course_no` sends that course's unsent lines, pending or held, with every pending line that has no course, and is refused when the course has nothing to send; `hold_later` sends the lowest unsent course (or `course_no`) the same way and holds the pending lines of every later course, in the same transaction. On an order that is not dine-in, `course_no` is refused and `hold_later` does nothing. A guest's QR round waiting for staff is never sent.
+         * @description Fires the given lines (default: every pending, unheld line). Creates one print job per target printer in the same transaction. On a pay-before-firing station, blocked until the balance is 0. A dine-in or takeaway order already paid in full completes when its last item is sent, by the same rule as a payment that settles a sent order; a ready order sent another round is back to fired. By course (dine-in, while the merchant has course names; not with line_ids or include_held): `course_no` sends that course's unsent lines, pending or held, with every pending line that has no course, and is refused when the course has nothing to send (409 `state_conflict` with `details: { reason: "nothing_to_send", course_no }`); `hold_later` sends `course_no`, or with none the next course (the lowest course with a pending line; a course with only held lines goes only when it is named), the same way, and holds the pending lines of every later course, in the same transaction. With no course pending, `hold_later` sends only the pending lines with no course, so a repeat sends nothing new. Any send with nothing to send is refused with 409 `state_conflict` and `details.reason: "nothing_to_send"` (with `course_no`, null when none, on a send by course): the send it repeats is done, and a queue may drop it. On an order that is not dine-in, `course_no` is refused and `hold_later` does nothing. A guest's QR round waiting for staff is never sent: `include_held` leaves its lines, and `line_ids` naming one is refused (409 `state_conflict`, `details.waiting_round`).
          */
         post: operations["orders.fire"];
         delete?: never;
@@ -2051,7 +2051,7 @@ export interface paths {
         put?: never;
         /**
          * Apply a manual pricing rule
-         * @description Applies a manual discount or waiver (for example staff meal, % off item, service-charge waiver) with its entered value and lines. The rule's own minimum role, override and reason settings apply. Automatic rules never need applying.
+         * @description Applies a manual discount or waiver (for example staff meal, % off item, service-charge waiver) with its entered value and lines. The rule's own minimum role, override and reason settings apply. Automatic rules never need applying. `line_ids` naming an item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`).
          */
         post: operations["adjustments.apply_manual"];
         delete?: never;
@@ -2827,7 +2827,7 @@ export interface paths {
         put?: never;
         /**
          * Move or share items between bills
-         * @description Put each listed item wholly on one bill, or share it equally between the listed bills (a bottle three ways). A paid bill's allocations are locked.
+         * @description Put each listed item wholly on one bill, or share it equally between the listed bills (a bottle three ways). A paid bill's allocations are locked. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.
          */
         post: operations["checks.allocate"];
         delete?: never;
@@ -3127,7 +3127,7 @@ export interface paths {
         put?: never;
         /**
          * Accept a held QR round
-         * @description Fires the round's lines and prints kitchen tickets. With `hold_later` (dine-in, while the merchant has course names), the round's lines of the order's lowest unsent course and its lines with no course are sent, and its lines of every later course stay held as the order's own held lines, in the same transaction; refused while the merchant has no course names. The accepted lines are priced either way.
+         * @description Fires the round's lines and prints kitchen tickets. With `hold_later` (dine-in, while the merchant has course names), the round's lines of the next course (the lowest course with a pending line, the round's own lines counting as pending; a course only held by staff is not next) and its lines with no course are sent, and its lines of every later course stay held as the order's own held lines, in the same transaction (no `course.held`: those lines were held while the round waited and their status does not change); refused while the merchant has no course names. The accepted lines are priced either way (`order.repriced`). The round reads `fired` once any of its lines is sent: a round kept wholly held stays `accepted` until a send by course sends one of its lines.
          */
         post: operations["rounds.accept"];
         delete?: never;
@@ -23041,7 +23041,7 @@ export interface operations {
                     include_held?: boolean;
                     /** @description Dine-in only, while the merchant has course names: send this course's unsent lines, pending or held, with every pending line that has no course. Not with line_ids or include_held. */
                     course_no?: number;
-                    /** @description Send the lowest unsent course (or course_no) as course_no does, and hold the pending lines of every later course, in the same transaction. Does nothing on an order that is not dine-in. Not with line_ids or include_held. */
+                    /** @description Send course_no, or with none the lowest course with a pending line (a course with only held lines goes only when named), as course_no does, and hold the pending lines of every later course, in the same transaction. Does nothing on an order that is not dine-in. Not with line_ids or include_held. */
                     hold_later?: boolean;
                 };
             };
@@ -31988,7 +31988,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description Dine-in, while the merchant has course names: send the round's lines of the order's lowest unsent course and its lines with no course, and keep its lines of every later course held. */
+                    dry_run?: boolean;
+                    /** @description Dine-in, while the merchant has course names: send the round's lines of the lowest course with a pending line (the round's own lines counting as pending) and its lines with no course, and keep its lines of every later course held. */
                     hold_later?: boolean;
                 } & {
                     [key: string]: unknown;
@@ -32134,6 +32135,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    dry_run?: boolean;
                     reason: string;
                     /** @description Products in this round to mark sold out for today with the reject (Cashier or above) */
                     sold_out_product_ids?: string[];
