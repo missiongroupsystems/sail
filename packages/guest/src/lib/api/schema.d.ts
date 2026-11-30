@@ -639,7 +639,7 @@ export interface paths {
         put?: never;
         /**
          * Create a product
-         * @description Create a product
+         * @description Creates a product. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).
          */
         post: operations["products.create"];
         delete?: never;
@@ -667,7 +667,7 @@ export interface paths {
         head?: never;
         /**
          * Update a product
-         * @description Changes a product, its prices per order type, tags, tax class, deposit flag or attached modifier groups; archive by setting archived.
+         * @description Changes a product, its prices per order type, tags, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).
          */
         patch: operations["products.update"];
         trace?: never;
@@ -755,7 +755,7 @@ export interface paths {
         put?: never;
         /**
          * Create a menu
-         * @description Create a menu
+         * @description Creates a menu with its sections and item placements. A section's `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).
          */
         post: operations["menus.create"];
         delete?: never;
@@ -783,7 +783,7 @@ export interface paths {
         head?: never;
         /**
          * Update a menu
-         * @description Renames or archives a menu, and replaces its sections and item placements when `sections` is given (drag-and-drop ordering saves through this).
+         * @description Renames or archives a menu, and replaces its sections and item placements when `sections` is given (drag-and-drop ordering saves through this). A section's `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).
          */
         patch: operations["menus.update"];
         trace?: never;
@@ -1741,7 +1741,7 @@ export interface paths {
         };
         /**
          * Get an order snapshot
-         * @description The priced order: lines, adjustments, totals, checks, payments and balance. Amounts come from the register; never recompute them.
+         * @description The priced order: lines, adjustments, totals, checks, payments and balance. Amounts come from the register; never recompute them. While the merchant has course names, each line has `course_no` and a dine-in order has `courses` (`OrderCourse` in @sail/shared: `state`, `fired_at`, `ready_at` and `counts`). A course's `sent` and `ready` states, its counts and `ready_at` follow the kitchen display, so they change on `kitchen_ticket.bumped`, `kitchen_ticket.recalled` and `order.kitchen_progress` without a new order version (a bump or recall changes the version only when it moves the order between fired and ready): a client that shows courses refetches the order on those events.
          */
         get: operations["orders.get"];
         put?: never;
@@ -1787,7 +1787,7 @@ export interface paths {
         put?: never;
         /**
          * Quote an order with the full pricing trace
-         * @description Re-runs the pricing pipeline on the order's current lines (optionally with hypothetical extra lines) and returns totals with every step. Pure: writes nothing.
+         * @description Re-runs the pricing pipeline on the order's current lines (optionally with hypothetical extra lines) and returns totals with every step. Pure: writes nothing. An extra line's `course_no` is checked as lines.add checks it (400, `details.reason` `courses_off`, `no_such_course` or `not_dine_in`) and never changes a price.
          */
         post: operations["orders.quote"];
         delete?: never;
@@ -1871,7 +1871,7 @@ export interface paths {
         put?: never;
         /**
          * Add lines to an order
-         * @description All-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). A dine-in line takes a course: the one given, else the product's default course, else its menu section's, else none. Returns the re-priced snapshot.
+         * @description All-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). A dine-in line takes a course: the one given, else the product's default course, else its menu section's, else none. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). Returns the re-priced snapshot.
          */
         post: operations["lines.add"];
         delete?: never;
@@ -1895,7 +1895,7 @@ export interface paths {
         head?: never;
         /**
          * Update an unsent line
-         * @description Quantity, notes, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen. Caps are re-checked on a quantity increase. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.
+         * @description Quantity, notes, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen: a sent line is refused with 409 `state_conflict`, "A sent line cannot be changed" and `details.reason: "line_sent"`. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). Caps are re-checked on a quantity increase. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.
          */
         patch: operations["lines.update"];
         trace?: never;
@@ -1931,7 +1931,7 @@ export interface paths {
         put?: never;
         /**
          * Hold a course
-         * @description Holds every pending line of one course of a dine-in order, all or none: the next plain send leaves them. A sent line is never held. Nothing to hold returns the order unchanged, with no event. A guest's QR round waiting for staff is not touched. Held lines stay on the bill and still stop the order completing. Refused while the merchant has no course names, for a number beyond its list, and on an order that is not dine-in.
+         * @description Holds every pending line of one course of a dine-in order, all or none: the next plain send leaves them. A sent line is never held. Nothing to hold returns the order unchanged, with no event. A guest's QR round waiting for staff is not touched. Held lines stay on the bill and still stop the order completing. Refused (400 `validation`) while the merchant has no course names (`details.reason: "courses_off"`), for a number beyond its list (`no_such_course`) and on an order that is not dine-in (`not_dine_in`).
          */
         post: operations["courses.hold"];
         delete?: never;
@@ -1951,7 +1951,7 @@ export interface paths {
         put?: never;
         /**
          * Release a held course
-         * @description Puts every held line of one course of a dine-in order back to pending, all or none, without sending them (orders.fire with course_no sends a held course). Nothing held returns the order unchanged, with no event. A guest's QR round waiting for staff is not touched. Refused as courses.hold is.
+         * @description Puts every held line of one course of a dine-in order back to pending, all or none, without sending them (orders.fire with course_no sends a held course). Nothing held returns the order unchanged, with no event. A guest's QR round waiting for staff is not touched. Refused as courses.hold is, with the same `details.reason` (`courses_off`, `no_such_course` or `not_dine_in`).
          */
         post: operations["courses.release"];
         delete?: never;
@@ -1971,7 +1971,7 @@ export interface paths {
         put?: never;
         /**
          * Send lines to the kitchen
-         * @description Fires the given lines (default: every pending, unheld line). Creates one print job per target printer in the same transaction. On a pay-before-firing station, blocked until the balance is 0. A dine-in or takeaway order already paid in full completes when its last item is sent, by the same rule as a payment that settles a sent order; a ready order sent another round is back to fired. By course (dine-in, while the merchant has course names; not with line_ids or include_held): `course_no` sends that course's unsent lines, pending or held, with every pending line that has no course, and is refused when the course has nothing to send (409 `state_conflict` with `details: { reason: "nothing_to_send", course_no }`); `hold_later` sends `course_no`, or with none the next course (the lowest course with a pending line; a course with only held lines goes only when it is named), the same way, and holds the pending lines of every later course, in the same transaction. With no course pending, `hold_later` sends only the pending lines with no course, so a repeat sends nothing new. Any send with nothing to send is refused with 409 `state_conflict` and `details.reason: "nothing_to_send"` (with `course_no`, null when none, on a send by course): the send it repeats is done, and a queue may drop it. On an order that is not dine-in, `course_no` is refused and `hold_later` does nothing. A guest's QR round waiting for staff is never sent: `include_held` leaves its lines, and `line_ids` naming one is refused (409 `state_conflict`, `details.waiting_round`).
+         * @description Fires the given lines (default: every pending, unheld line). Creates one print job per target printer in the same transaction. On a pay-before-firing station, blocked until the balance is 0. A dine-in or takeaway order already paid in full completes when its last item is sent, by the same rule as a payment that settles a sent order; a ready order sent another round is back to fired. By course (dine-in, while the merchant has course names; not with line_ids or include_held): `course_no` sends that course's unsent lines, pending or held, with every pending line that has no course, and is refused when the course has nothing to send (409 `state_conflict` with `details: { reason: "nothing_to_send", course_no }`). `hold_later` sends `course_no`, or with none the next course, the same way, and holds the pending lines of every later course, in the same transaction; pending lines of an earlier course are left as they are. The next course is the lowest course with a pending line (`nextCourseNo` in @sail/shared): a course with only held lines is never next and goes out only when it is named. With no course pending, `hold_later` sends only the pending lines with no course, so a repeat sends nothing new. A POS should always send `course_no` with `hold_later`, the course its screen shows, so the register sends that course even if another device changed the order meanwhile. Any send with nothing to send is refused with 409 `state_conflict` and `details.reason: "nothing_to_send"` (with `course_no`, null when none, on a send by course): the send it repeats is done, and a queue may drop it. On an order that is not dine-in, `course_no` is refused and `hold_later` does nothing. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A guest's QR round waiting for staff is never sent: `include_held` leaves its lines, and `line_ids` naming one is refused (409 `state_conflict`, `details.waiting_round`).
          */
         post: operations["orders.fire"];
         delete?: never;
@@ -3105,7 +3105,7 @@ export interface paths {
         };
         /**
          * QR rounds of an outlet
-         * @description Pending rounds waiting for acceptance, and recent decided ones.
+         * @description Pending rounds waiting for acceptance, and recent decided ones. While the merchant has course names, each line has `course_no`, read as on the order (null for none, for a number beyond the list and on an order that is not dine-in), so a POS can label an accept by course.
          */
         get: operations["rounds.list"];
         put?: never;
@@ -3127,7 +3127,7 @@ export interface paths {
         put?: never;
         /**
          * Accept a held QR round
-         * @description Fires the round's lines and prints kitchen tickets. With `hold_later` (dine-in, while the merchant has course names), the round's lines of the next course (the lowest course with a pending line, the round's own lines counting as pending; a course only held by staff is not next) and its lines with no course are sent, and its lines of every later course stay held as the order's own held lines, in the same transaction (no `course.held`: those lines were held while the round waited and their status does not change); refused while the merchant has no course names. The accepted lines are priced either way (`order.repriced`). The round reads `fired` once any of its lines is sent: a round kept wholly held stays `accepted` until a send by course sends one of its lines.
+         * @description Fires the round's lines and prints kitchen tickets. With `hold_later` (dine-in, while the merchant has course names), the next course is the lowest course with a pending line or a line of the round being accepted (a course with only held lines, such as one held by staff, is never next). The round's lines of that course and its lines with no course are sent, and only the round's own lines of later courses stay held, as the order's own held lines, in the same transaction (no `course.held`: those lines were held while the round waited and their status does not change). The order's other lines stay as they are, pending lines of an earlier course included. Send a later course by name afterwards with orders.fire and its `course_no`. `hold_later` is refused while the merchant has no course names (400, `details.reason: "courses_off"`). The body takes no course field: `course_no` (with or without `hold_later`) or any other field whose name starts with `course` is refused (400 `validation`, `details.field`), never ignored. The accepted lines are priced either way (`order.repriced`). The round reads `fired` once any of its lines is sent: a round kept wholly held stays `accepted` until a send by course sends one of its lines. On the guest's phone a round is done once none of its lines is pending or held and every line it sent is bumped, so a round whose held lines staff all removed reads done, not accepted for ever.
          */
         post: operations["rounds.accept"];
         delete?: never;
@@ -3597,7 +3597,7 @@ export interface paths {
         };
         /**
          * Kitchen display tickets of an outlet
-         * @description Tickets still on the kitchen display (not bumped), oldest fire first, with their lines (voided quantities struck), order, table and the `changed` flag, plus the most recently bumped ticket for Recall. With `order_id`, every ticket of that order in any state (the POS shows a line as ready once its tickets are bumped). A display station sees only its assigned destinations. Tickets left from an earlier business day (the order finished or its day closed) are not on the board; `earlier` counts them, and `earlier=true` lists them instead. `done=true` lists today's bumped tickets instead, the latest first, so any of them can be recalled. While the merchant has course names (dine-in only), each line has the course it was sent with (`course_no`, and `course_name` as it was then) and each ticket has `held_courses`: the order's courses still held, counting only held items that would route to that ticket's destination (a guest's round still waiting for staff is not held). `held_courses` is read live, not kept on the ticket, so it changes without any `kitchen_ticket.*` event: when a line is added, held, released, sent, voided or moved to another course, a course is held or released, a guest's round is accepted, the order changes type, or the course names change. A display that shows it refetches on these events of the orders on its board: `course.held` and `course.released`, `order.fired` and `order.type_changed`, `line.*` and `round.*`; and on `menu.updated` (the course names). The shape is `HeldCourse` in `@sail/shared`. With no course names these fields are absent. Never changes anything.
+         * @description Tickets still on the kitchen display (not bumped), oldest fire first, with their lines (voided quantities struck), order, table and the `changed` flag, plus the most recently bumped ticket for Recall. With `order_id`, every ticket of that order in any state (the POS shows a line as ready once its tickets are bumped). A display station sees only its assigned destinations. Tickets left from an earlier business day (the order finished or its day closed) are not on the board; `earlier` counts them, and `earlier=true` lists them instead. `done=true` lists today's bumped tickets instead, the latest first, so any of them can be recalled. While the merchant has course names (dine-in only), each line has the course it was sent with (`course_no`, and `course_name` as it was then) and each ticket has `held_courses`: the order's courses still held, counting only held items that would route to that ticket's destination (a guest's round still waiting for staff is not held). `held_courses` is read live, not kept on the ticket, so it changes without any `kitchen_ticket.*` event: when a line is added, held, released, sent, voided or moved to another course, a course is held or released, a guest's round is accepted, the order changes type, or the course names change. A display that shows it refetches on these events of the orders on its board: `course.held` and `course.released`, `order.fired` and `order.type_changed`, `line.*` and `round.*`; and on `menu.updated` (the course names). The shape is `HeldCourse` in `@sail/shared`: its `quantity` counts items, where an order's course `counts` count lines. Every ticket of one order at one destination carries the same `held_courses`, so a display shows it once per order per destination: on the open ticket with the highest round, never on a done or recalled ticket. With no course names these fields are absent. Never changes anything.
          */
         get: operations["kitchen_tickets.list"];
         put?: never;

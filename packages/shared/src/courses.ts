@@ -5,8 +5,10 @@ import { CourseNoSchema } from "./domain.js";
  * Courses: the shapes the register returns, all from this one module (and `MAX_COURSES` and `CourseNoSchema`, the
  * course number, from domain.ts), each type with its run-time schema beside it. A merchant lists up to six course
  * names in serving order; course number N is the Nth name, so a name is only a label for a position. With no names,
- * courses are off and none of these fields is present anywhere (not even empty): an order, a line, the menu and a
- * kitchen ticket read exactly as they did before courses existed.
+ * courses are off and none of the fields below is present (not even empty): an order, a line, the menu, a QR round's
+ * lines and a kitchen ticket read exactly as they did before courses existed. The settings themselves are always
+ * present, for every merchant: the merchant's settings carry `course_names` (`[]` with courses off), and products and
+ * menu sections carry `default_course_no` (`null` for none).
  *
  * Where each shape is read:
  * - `MenuCourse` (`MenuCourseSchema`): the compiled menu's `courses`, with each product's `default_course_no`
@@ -50,6 +52,11 @@ export const COURSE_STATES = ["unsent", "held", "sent", "ready"] as const;
  * - `sent`: nothing to send, something sent, and some of it not ready (`pending = 0`, `sent > 0`).
  * - `ready`: nothing to send, something sent, and all of it ready (`pending = 0`, `sent = 0`, `ready > 0`).
  * A held remainder beside a sent part reads `sent` or `ready` with `counts.held > 0`.
+ *
+ * `sent` and `ready`, the `sent` and `ready` counts and `ready_at` follow the kitchen display, so they change on
+ * `kitchen_ticket.bumped`, `kitchen_ticket.recalled` and `order.kitchen_progress` WITHOUT a new order version (a bump or
+ * recall changes the version only when it moves the order between fired and ready). A client showing courses
+ * refetches the order (`orders.get`) on those events, not only on a new version.
  */
 export type CourseState = (typeof COURSE_STATES)[number];
 
@@ -92,9 +99,16 @@ export function courseHasUnsent(c: { counts: Pick<CourseCounts, "pending" | "hel
 }
 
 /**
- * The course a send by course that names none sends next (`orders.fire` and `rounds.accept` with `hold_later` and no
- * `course_no`): the lowest course with a pending line. A course with only held lines is never next: it goes out only
- * when it is named. Null when no course has a pending line. The register decides with this same function.
+ * The course a send by course that names none sends next, from the counts given: the lowest course with a pending line.
+ * - `orders.fire` with `hold_later` and no `course_no`: the counts are the order's own, so the next course is the lowest
+ *   with a pending line.
+ * - `rounds.accept` with `hold_later`: the round's own lines count as pending, so it is the lowest course with a pending
+ *   line or a line of the round being accepted.
+ * A course with only held lines is never next: it goes out only when it is named (`orders.fire` `course_no`). Null
+ * when no course has a pending line. `hold_later` leaves the pending lines of an earlier course as they are, and on an
+ * accept holds only the round's own lines of later courses. A POS should always send `course_no` with `hold_later` on
+ * `orders.fire`, the course its screen shows, so the send never depends on what another device did meanwhile. The
+ * register decides with this same function.
  */
 export function nextCourseNo(courses: readonly { course_no: number; counts: Pick<CourseCounts, "pending"> }[]): number | null {
   let next: number | null = null;
