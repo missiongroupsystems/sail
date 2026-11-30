@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { localParts, type ChannelType, type OrderType } from "@sail/shared";
+import { localParts, type ChannelType, type MenuCoursesFields, type OrderType } from "@sail/shared";
 import { db } from "../db/client.js";
 import { availabilityRules, brands, channelLinks, menuItems, menuSections, menus, merchantSettings, modifierGroups, modifierOptions, outlets, productModifierGroups, productPrices, products, reportCategories, stockStatus } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -26,6 +26,9 @@ export type CompiledMenu = {
   compiled_at: string;
   version: string;
 };
+/** The compiled menu carries the course fields the shared contract names (a compile-time check, nothing at run time). */
+export const menuCourses = (m: CompiledMenu): MenuCoursesFields => m;
+
 export type CompiledProduct = {
   id: string;
   name: string;

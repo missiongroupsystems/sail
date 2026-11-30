@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { MAX_AMOUNT, price, PricingContextSchema, sumCents, sumTaxBreakdowns, type Adjustment, type ManualApplication, type OrderType, type PricedLine, type PricingContext, type PricingLineInput, type PricingResult, type PricingRule, type TaxBreakdown, type TaxRate, ORDER_NUMBER_PREFIX, type ChannelType } from "@sail/shared";
+import { MAX_AMOUNT, price, PricingContextSchema, sumCents, sumTaxBreakdowns, type Adjustment, type ManualApplication, type OrderType, type PricedLine, type PricingContext, type PricingLineInput, type PricingResult, type PricingRule, type TaxBreakdown, type TaxRate, ORDER_NUMBER_PREFIX, type ChannelType, type OrderCoursesFields } from "@sail/shared";
 import { assertNotSettled, db, maybeTx, tx } from "../db/client.js";
 import { checkAllocations, checks, customerGroupMembers, guestRounds, kitchenTicketLines, kitchenTickets, orderAdjustmentLines, orderAdjustments, orderLines, orderManualApplications, orders, tables } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -58,6 +58,8 @@ export type OrderSnapshot = {
   refunded_total: number;
   balance: number;
 };
+/** The snapshot carries the course fields the shared contract names (a compile-time check, nothing at run time). */
+export const snapshotCourses = (s: OrderSnapshot): OrderCoursesFields => s;
 export type SnapshotLine = {
   id: string;
   product_id: string;

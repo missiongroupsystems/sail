@@ -1,4 +1,4 @@
-import { courseState, type CourseCounts, type MenuCourse, type OrderCourse } from "@sail/shared";
+import { courseHasUnsent, courseState, nextCourseNo, type CourseCounts, type MenuCourse, type OrderCourse } from "@sail/shared";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { merchantSettings, orderLines, orders } from "../db/schema/index.js";
@@ -203,16 +203,37 @@ export async function unsentCourseLines(order: { id: string; orderType: string }
 }
 
 /**
+ * Each course's unsent lines of the order, counted (`pending` and `held` only), in course order: what `nextCourseNo` and
+ * `courseHasUnsent` from @sail/shared decide on, so the register and the screens apply one rule. `asPending` says which
+ * lines count as pending (by default those stored pending; `rounds.accept` counts the round's own lines too).
+ */
+export function unsentCounts(unsent: UnsentCourseLine[], asPending: (u: UnsentCourseLine) => boolean = (u) => u.line.status === "pending"): { course_no: number; counts: Pick<CourseCounts, "pending" | "held"> }[] {
+  const by = new Map<number, { course_no: number; counts: { pending: number; held: number } }>();
+  for (const u of unsent) {
+    if (u.course == null) continue;
+    const c = by.get(u.course) ?? { course_no: u.course, counts: { pending: 0, held: 0 } };
+    if (asPending(u)) c.counts.pending++;
+    else c.counts.held++;
+    by.set(u.course, c);
+  }
+  return [...by.values()].sort((a, b) => a.course_no - b.course_no);
+}
+
+/** The course has something to send (`courseHasUnsent`): what `orders.fire {course_no}` checks before it sends. */
+export const courseCanSend = (unsent: UnsentCourseLine[], courseNo: number) => unsentCounts(unsent).some((c) => c.course_no === courseNo && courseHasUnsent(c));
+
+/**
  * What a send by course does, worked out from the order's unsent lines (`unsentCourseLines`):
- * - the course sent is `courseNo`, or with none given the lowest course that has an unsent line;
+ * - the course sent is `courseNo`, or with none given `nextCourseNo`: the lowest course with a pending line (by
+ *   `asPending`). A course with only held lines is sent only when named, so a repeat of a send that names no course
+ *   never sends the next, held course; with no pending course the course is null and only lines with no course go;
  * - it sends that course's lines, pending or held, and the pending lines with no course (a held line with no course
  *   stays held, as a plain send leaves it);
  * - with `holdLater`, it holds the pending lines of every later course; lines of an earlier course are left as they are.
  * A number beyond the list, or any number on an order that is not dine-in, reads as no course.
  */
-export function coursePlan(unsent: UnsentCourseLine[], courseNo: number | null, holdLater: boolean): { course: number | null; fire: UnsentCourseLine[]; hold: Map<number, UnsentCourseLine[]> } {
-  const coursed = unsent.flatMap((u) => (u.course == null ? [] : [u.course]));
-  const course = courseNo ?? (coursed.length ? Math.min(...coursed) : null);
+export function coursePlan(unsent: UnsentCourseLine[], courseNo: number | null, holdLater: boolean, asPending?: (u: UnsentCourseLine) => boolean): { course: number | null; fire: UnsentCourseLine[]; hold: Map<number, UnsentCourseLine[]> } {
+  const course = courseNo ?? nextCourseNo(unsentCounts(unsent, asPending));
   const fire = unsent.filter((u) => (u.course == null ? u.line.status === "pending" : u.course === course));
   const hold = new Map<number, UnsentCourseLine[]>();
   if (holdLater && course != null) {

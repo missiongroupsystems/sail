@@ -68,6 +68,11 @@ const payloads = async (r: { body: Res }, type?: string) => {
   return r.body.events.filter((e) => !type || e.type === type).map((e) => log.find((l) => l.id === (e as unknown as { id: string }).id)!.payload);
 };
 
+const accept = (roundId: string, body: Record<string, unknown> = {}, opts: { key?: string } = {}) => call<Res>("POST", `/v1/rounds/${roundId}/accept`, { token: w.pins.server, body, idempotencyKey: opts.key });
+const reject = (roundId: string) => call<Res>("POST", `/v1/rounds/${roundId}/reject`, { token: w.pins.server, body: { reason: "Guest left" } });
+/** The order's events of one type in the outlet's log. */
+const logged = async (orderId: string, type: string) => (await must<{ data: Ev[] }>("GET", `/v1/outlets/${w.m.outletId}/events?limit=1000&aggregate_id=${orderId}`, admin())).data.filter((e) => e.type === type);
+
 /** A guest's QR round on the order's table, waiting for staff (the QR link holds orders). Returns the round id. */
 async function waitingRound(table: string, lines: Record<string, unknown>[], device = `device-${randomUUID()}`): Promise<string> {
   const url = (await must<{ data: { url: string } }>("POST", `/v1/tables/${table}/qr/rotate`, admin(), {})).data.url;
@@ -99,7 +104,7 @@ beforeAll(async () => {
   await must("PATCH", `/v1/channel-links/${w.ids.posLink}`, t, { menu_id: ids.menu });
   await must("POST", "/v1/channel-links", t, { id: ids.qrLink, channel: "scan_to_order", outlet_id: w.m.outletId, brand_id: w.m.brandId, menu_id: ids.menu, hold_orders: true });
   await must("POST", "/v1/areas", t, { id: ids.area, outlet_id: w.m.outletId, name: "Main" });
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 80; i++) {
     const id = randomUUID();
     tables.push(id);
     await must("POST", "/v1/tables", t, { id, outlet_id: w.m.outletId, area_id: ids.area, name: String(i + 1) });
@@ -346,10 +351,59 @@ describe("orders.fire with hold_later", () => {
     // Then Mains alone, then Desserts alone: one ticket each.
     const mains = await fire(id, { course_no: 2 });
     expect(statuses(mains.body.data)).toEqual([["soup", "fired"], ["steak", "fired"], ["cake", "held"], ["bread", "fired"]]);
-    const next = await fire(id, { hold_later: true }); // the lowest unsent course is now Desserts, held
+    // Desserts is only held: a send that names no course never sends it, so a second tap sends nothing.
+    const again = await fire(id, { hold_later: true });
+    expect(again.status).toBe(409);
+    expect(again.body.message).toBe("Nothing to send");
+    expect(await ticketCount(id)).toBe(2);
+    const next = await fire(id, { course_no: 3 }); // named, the held course goes
     expect(statuses(next.body.data).every(([, st]) => st === "fired")).toBe(true);
     expect(await ticketCount(id)).toBe(3);
     expect(money(next.body.data)).toEqual(money(s));
+    await close(id);
+  });
+
+  it("a second send-and-hold, from another device or with a new key, sends nothing while the table is on Starters", async () => {
+    const { id } = await threeCourses();
+    expect((await fire(id, { hold_later: true }, { key: randomUUID() })).status).toBe(200);
+    const again = await fire(id, { hold_later: true }, { key: randomUUID() });
+    expect(again.status).toBe(409);
+    expect(statuses(await snap(id))).toEqual([["soup", "fired"], ["steak", "held"], ["cake", "held"], ["bread", "fired"]]);
+    expect(await ticketCount(id)).toBe(1);
+    await close(id);
+  });
+
+  it("skips a sent course's held remainder: Starters part sent with one held, Mains pending, sends Mains", async () => {
+    const id = await openOrder();
+    await add(id, [{ product_id: ids.soup }, { product_id: ids.steak }, { product_id: ids.cake }]);
+    expect((await fire(id, { course_no: 1 })).status).toBe(200);
+    const more = await add(id, [{ product_id: ids.soup, hold: true }]);
+    expect(more.courses!.find((c) => c.course_no === 1)).toMatchObject({ state: "sent", counts: { held: 1 } });
+    const r = await fire(id, { hold_later: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(statuses(r.body.data)).toEqual([["soup", "fired"], ["steak", "fired"], ["cake", "held"], ["soup", "held"]]);
+    expect((await payloads(r, "order.fired"))[0]).toMatchObject({ course_nos: [2] });
+    await close(id);
+  });
+
+  it("sends the lowest pending course past a course held by staff, and leaves the held one for its own send", async () => {
+    const { id } = await threeCourses();
+    await hold(id, 1);
+    const r = await fire(id, { hold_later: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(statuses(r.body.data)).toEqual([["soup", "held"], ["steak", "fired"], ["cake", "held"], ["bread", "fired"]]);
+    await close(id);
+  });
+
+  it("with only lines that have no course sends them as a plain send would, and a repeat is refused", async () => {
+    const id = await openOrder();
+    await add(id, [{ product_id: ids.bread }, { product_id: ids.bread }]);
+    const r = await fire(id, { hold_later: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(statuses(r.body.data)).toEqual([["bread", "fired"], ["bread", "fired"]]);
+    expect(eventTypes(r)).toEqual(["order.fired", "order.repriced"]);
+    expect((await payloads(r, "order.fired"))[0]).toMatchObject({ course_nos: [] });
+    expect((await fire(id, { hold_later: true })).status).toBe(409);
     await close(id);
   });
 
@@ -447,15 +501,16 @@ describe("two devices at once", () => {
     await close(id);
   });
 
-  it("send-and-hold twice: the second sends the next course with nothing duplicated or lost", async () => {
+  it("send-and-hold twice: the first sends Starters and holds the rest, the second finds nothing pending and is refused", async () => {
     const { id, s } = await threeCourses();
     const [a, b] = await Promise.all([fire(id, { hold_later: true }), fire(id, { hold_later: true })]);
-    expect([a.status, b.status]).toEqual([200, 200]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect((a.status === 409 ? a : b).body.message).toBe("Nothing to send");
     const after = await snap(id);
-    // The first sends Starters and bread and holds the rest; the second's lowest unsent course is Mains (held).
-    expect(statuses(after)).toEqual([["soup", "fired"], ["steak", "fired"], ["cake", "held"], ["bread", "fired"]]);
-    expect(await ticketCount(id)).toBe(2);
-    expect((await ticketedLines(id)).length).toBe(3);
+    // The table is on Starters: Mains, held by the first, is never sent by the second.
+    expect(statuses(after)).toEqual([["soup", "fired"], ["steak", "held"], ["cake", "held"], ["bread", "fired"]]);
+    expect(await ticketCount(id)).toBe(1);
+    expect((await ticketedLines(id)).length).toBe(2);
     expect(money(after)).toEqual(money(s));
     await close(id);
   });
@@ -524,6 +579,32 @@ describe("rounds.accept with hold_later", () => {
     await close(id);
   });
 
+  it("counts the round's own lines as pending: a course only held by staff is not next", async () => {
+    const table = tableFor();
+    const id = await openOrder("dine_in", table);
+    await add(id, [{ product_id: ids.soup, hold: true }]); // Starters, held by staff
+    const roundId = await waitingRound(table, [{ product_id: ids.steak }, { product_id: ids.cake }]);
+    const r = await accept(roundId, { hold_later: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    // The lowest pending course is the round's Mains: it goes, its Desserts stay held, and the staff's Starters stay held.
+    expect(statuses(r.body.data)).toEqual([["soup", "held"], ["steak", "fired"], ["cake", "held"]]);
+    await close(id);
+  });
+
+  it("an order whose Mains are held by staff, and a guest round adding a Main: the round's Main goes, the staff's stays held", async () => {
+    const table = tableFor();
+    const id = await openOrder("dine_in", table);
+    await add(id, [{ product_id: ids.soup }, { product_id: ids.steak }]);
+    expect((await fire(id, { course_no: 1 })).status).toBe(200);
+    expect((await hold(id, 2)).status).toBe(200);
+    const roundId = await waitingRound(table, [{ product_id: ids.steak }, { product_id: ids.cake }]);
+    const r = await accept(roundId, { hold_later: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(statuses(r.body.data)).toEqual([["soup", "fired"], ["steak", "held"], ["steak", "fired"], ["cake", "held"]]);
+    expect(r.body.data.courses!.find((c) => c.course_no === 2)).toMatchObject({ state: "sent", counts: { held: 1, sent: 1 } });
+    await close(id);
+  });
+
   it("without hold_later sends the whole round, as before", async () => {
     const table = tableFor();
     const id = await openOrder("dine_in", table);
@@ -571,10 +652,6 @@ onFire(async ({ order }) => {
   return [];
 });
 
-const accept = (roundId: string, body: Record<string, unknown> = {}, opts: { key?: string } = {}) => call<Res>("POST", `/v1/rounds/${roundId}/accept`, { token: w.pins.server, body, idempotencyKey: opts.key });
-const reject = (roundId: string) => call<Res>("POST", `/v1/rounds/${roundId}/reject`, { token: w.pins.server, body: { reason: "Guest left" } });
-/** The order's events of one type in the outlet's log. */
-const logged = async (orderId: string, type: string) => (await must<{ data: Ev[] }>("GET", `/v1/outlets/${w.m.outletId}/events?limit=1000&aggregate_id=${orderId}`, admin())).data.filter((e) => e.type === type);
 
 describe("two decisions of one QR round at once", () => {
   it("two accepts, one with hold_later: one is taken, the other is refused, and one ticket is made", async () => {
