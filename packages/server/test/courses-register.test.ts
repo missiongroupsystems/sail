@@ -78,13 +78,17 @@ const logged = async (orderId: string, type: string) => (await must<{ data: Ev[]
 
 /** A guest's QR round on the order's table, waiting for staff (the QR link holds orders). Returns the round id. */
 async function waitingRound(table: string, lines: Record<string, unknown>[], device = `device-${randomUUID()}`): Promise<string> {
+  return (await guestRound(table, lines, device)).roundId;
+}
+/** As `waitingRound`, with the guest's token too, to read the order as the phone does. */
+async function guestRound(table: string, lines: Record<string, unknown>[], device = `device-${randomUUID()}`): Promise<{ roundId: string; guest: string }> {
   const url = (await must<{ data: { url: string } }>("POST", `/v1/tables/${table}/qr/rotate`, admin(), {})).data.url;
   const session = await call<{ data: { guest_token: string } }>("POST", "/v1/guest/sessions", { body: { token: url.split("/t/")[1], device_id: device }, idempotencyKey: null });
   if (session.status !== 201) throw new Error(`guest session ${session.status} ${JSON.stringify(session.body)}`);
   const roundId = randomUUID();
   const r = await call("POST", "/v1/guest/rounds", { token: session.body.data.guest_token, body: { round_id: roundId, lines: lines.map((l) => ({ line_id: randomUUID(), quantity: 1, ...l })) } });
   if (r.status !== 201) throw new Error(`round ${r.status} ${JSON.stringify(r.body)}`);
-  return roundId;
+  return { roundId, guest: session.body.data.guest_token };
 }
 
 beforeAll(async () => {
@@ -728,6 +732,43 @@ describe("rounds.accept with hold_later", () => {
     const roundId = await waitingRound(table, [{ product_id: ids.soup }, { product_id: ids.steak }]);
     const r = await call<Res>("POST", `/v1/rounds/${roundId}/accept`, { token: w.pins.server, body: {} });
     expect(statuses(r.body.data)).toEqual([["soup", "fired"], ["steak", "fired"]]);
+    await close(id);
+  });
+});
+
+describe("the guest's phone after a send-and-hold accept", () => {
+  type View = { rounds: { id: string; status: string; kitchen_done: boolean }[]; lines: { id: string; status: string; round_id: string | null }[] };
+  const view = async (guest: string) => (await must<{ data: View }>("GET", "/v1/guest/order", guest)).data;
+  const roundOf = async (guest: string, roundId: string) => (await view(guest)).rounds.find((r) => r.id === roundId)!;
+  const bumpAll = async (orderId: string) => {
+    for (const t of (await ticketsOf(orderId)) as { id: string; status: string }[]) if (t.status !== "ready") await must("POST", `/v1/kitchen-tickets/${t.id}/bump`, w.pins.server, {});
+  };
+
+  it("a round is not done while one of its lines is still held: the Starter bumped, the Main still to come", async () => {
+    const table = tableFor();
+    const id = await openOrder("dine_in", table);
+    const { roundId, guest } = await guestRound(table, [{ product_id: ids.soup }, { product_id: ids.steak }]);
+    expect(statuses((await accept(roundId, { hold_later: true })).body.data)).toEqual([["soup", "fired"], ["steak", "held"]]);
+    await bumpAll(id);
+    expect(await roundOf(guest, roundId)).toMatchObject({ status: "fired", kitchen_done: false });
+    expect((await fire(id, { course_no: 2 })).status).toBe(200);
+    expect((await roundOf(guest, roundId)).kitchen_done).toBe(false);
+    await bumpAll(id);
+    expect((await roundOf(guest, roundId)).kitchen_done).toBe(true);
+    await close(id);
+  });
+
+  it("an accepted round whose lines were all held and then removed is done: nothing is left to make", async () => {
+    const table = tableFor();
+    const id = await openOrder("dine_in", table);
+    await add(id, [{ product_id: ids.soup }]); // a lower course still unsent: the whole round stays held
+    const { roundId, guest } = await guestRound(table, [{ product_id: ids.steak }]);
+    const accepted = await accept(roundId, { hold_later: true });
+    expect(statuses(accepted.body.data)).toEqual([["soup", "pending"], ["steak", "held"]]);
+    expect(await roundOf(guest, roundId)).toMatchObject({ status: "accepted", kitchen_done: false });
+    const steak = accepted.body.data.lines.find((l) => l.product_id === ids.steak)!;
+    await must("POST", `/v1/orders/${id}/lines/${steak.id}/void`, w.pins.server, { reason_text: "Guest changed their mind" });
+    expect(await roundOf(guest, roundId)).toMatchObject({ status: "accepted", kitchen_done: true });
     await close(id);
   });
 });

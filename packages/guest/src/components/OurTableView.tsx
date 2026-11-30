@@ -3,7 +3,7 @@
 import { BrandButton, Icon, InlineError, Pill, useLocale, type RoundStage } from "@sail/ui";
 import { ReceiptText, Utensils } from "lucide-react";
 import type { ApiError } from "@/lib/api";
-import { lineStatusLabel, lineStatusTone, roundStage, showsPayPrompt } from "@/lib/status";
+import { lineStatusLabel, lineStatusTone, roundStage, shownStatus, showsPayPrompt } from "@/lib/status";
 import type { GuestLine, GuestOrder, GuestSession, OrderView } from "@/lib/types";
 import { Dock, PageHeader } from "./Shell";
 import { TotalsPanel } from "./TotalsPanel";
@@ -43,7 +43,8 @@ export function OurTableView({ session, orderView, loading, error, onBack, onCal
   // "Yours" once per round: on the round's header when the round is this guest's, on a line only where the round is not (D notes).
   // A line's status pill shows only where it differs from its round's pill (removed, or done before the rest); a line
   // staff added is in no round, so it always has one.
-  const renderLine = (l: GuestLine, roundIsMine = false, roundStageOf: RoundStage | null = null) => {
+  const renderLine = (line: GuestLine, roundIsMine = false, roundStageOf: RoundStage | null = null) => {
+    const l = { ...line, status: shownStatus(line, rounds) };
     const pill = roundStageOf == null || lineStage(l, order) !== roundStageOf;
     const mark = l.mine && !roundIsMine;
     return (

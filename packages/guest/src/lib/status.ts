@@ -1,10 +1,11 @@
 import type { RoundStage } from "@sail/ui";
-import type { GuestLine, GuestOrder, GuestRound, OrderView } from "./types";
+import type { GuestLine, GuestOrder, GuestRound, LineStatus, OrderView } from "./types";
 
 /**
  * Where a round is: Sent → Accepted → Preparing → Done.
- * pending = Sent; accepted = Accepted, and Preparing once its items are sent to the kitchen; Done when the kitchen has
- * bumped every ticket of the round, at every station (the register's `kitchen_done`), or the order is completed;
+ * pending = Sent; accepted = Accepted, and Preparing once its items are sent to the kitchen; Done when nothing of the
+ * round is left to send and the kitchen has bumped every ticket of it, at every station (the register's `kitchen_done`:
+ * never while a line is held for a later course), or the order is completed;
  * rejected shows "Not accepted" with staff's reason. Each round follows its own tickets, so a second round still being
  * made does not hold back the first, and a first round already bumped does not make the next one Done: the order's
  * "ready" status speaks for the whole order, not for a round (live-test final2 C-1).
@@ -27,7 +28,18 @@ export function showsPayPrompt(view: Pick<OrderView, "order" | "rounds"> | null 
   return (view?.rounds.length ?? 0) === 0;
 }
 
-/** A word for each line on the "Our table" list (never colour alone). */
+/**
+ * The status a line reads as on the phone. The register stores a guest's lines held while their round waits for staff,
+ * and also holds lines staff keep back for a later course. Only the first is "Waiting for staff": once staff accept the
+ * round (a send-and-hold keeps its Main held, say), or when staff held a line of their own, the line is accepted and not
+ * yet sent, and reads as a pending line does.
+ */
+export function shownStatus(line: Pick<GuestLine, "status" | "round_id">, rounds: readonly Pick<GuestRound, "id" | "status">[]): LineStatus {
+  if (line.status !== "held") return line.status;
+  return line.round_id != null && rounds.find((r) => r.id === line.round_id)?.status === "pending" ? "held" : "pending";
+}
+
+/** A word for each line on the "Our table" list (never colour alone), from its `shownStatus`. */
 export function lineStatusLabel(line: Pick<GuestLine, "status"> & { kitchen_done?: boolean }, order: Pick<GuestOrder, "status"> | null | undefined): string {
   switch (line.status) {
     case "held":

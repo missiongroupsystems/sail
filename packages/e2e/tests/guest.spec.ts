@@ -109,3 +109,85 @@ test("guest: beside a waiting QR order, Release all releases only the staff's he
     await register("POST", `/v1/orders/${orderId}/cancel`, { reason: "End-to-end test" }).catch(() => undefined);
   }
 });
+
+test("guest: after a send-and-hold accept, the phone shows the held Main as accepted, and the round is Done only once the Main is made", async ({ browser, watch }) => {
+  test.setTimeout(300_000);
+  const { outletId, brandId } = devLocal();
+  const merchant = await register<{ data: { settings: { course_names: string[] } } }>("GET", "/v1/merchant");
+  const namesBefore = merchant.data.settings.course_names;
+  const products = await register<{ data: { id: string; name: string; default_course_no: number | null }[] }>("GET", "/v1/products?limit=100");
+  const kopi = products.data.find((p) => p.name === "Kopi")!;
+  const mee = products.data.find((p) => p.name === "Mee Goreng")!;
+  const floor = await register<{ data: { tables: { id: string; name: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
+  const table = floor.data.tables.find((t) => !t.order);
+  if (!table) throw new Error("No free table left in the demo outlet");
+  const orderId = crypto.randomUUID();
+  const bumpAll = async () => {
+    const tickets = await register<{ data: { id: string; order_id: string; status: string }[] }>("GET", `/v1/outlets/${outletId}/kitchen-tickets`);
+    for (const t of tickets.data.filter((x) => x.order_id === orderId && x.status !== "ready")) await register("POST", `/v1/kitchen-tickets/${t.id}/bump`, {});
+  };
+  try {
+    // Kopi is a Starter and Mee Goreng a Main, by their products' default courses (a guest cannot choose one).
+    await register("PATCH", "/v1/merchant/settings", { course_names: ["Starters", "Mains"] });
+    await register("PATCH", `/v1/products/${kopi.id}`, { default_course_no: 1 });
+    await register("PATCH", `/v1/products/${mee.id}`, { default_course_no: 2 });
+    await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
+    const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
+    const token = qr.data.url.split("/t/")[1]!;
+    const session = await fetch(`${API}/v1/guest/sessions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, device_id: `e2e-${crypto.randomUUID()}` }) });
+    const guestToken = ((await session.json()) as { data: { guest_token: string } }).data.guest_token;
+    const roundId = crypto.randomUUID();
+    const round = await fetch(`${API}/v1/guest/rounds`, { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID(), authorization: `Bearer ${guestToken}` }, body: JSON.stringify({ round_id: roundId, lines: [{ line_id: crypto.randomUUID(), product_id: kopi.id, quantity: 1 }, { line_id: crypto.randomUUID(), product_id: mee.id, quantity: 1 }] }) });
+    expect(round.status).toBe(201);
+    // Staff accept it with send-and-hold: the Kopi goes, the Mee Goreng stays held as the order's own.
+    const accepted = await register<{ data: { lines: { product_id: string; status: string }[] } }>("POST", `/v1/rounds/${roundId}/accept`, { hold_later: true });
+    expect(accepted.data.lines.map((l) => [l.product_id, l.status])).toEqual([
+      [kopi.id, "fired"],
+      [mee.id, "held"],
+    ]);
+
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    watch.attach(phone);
+    const ourTable = async () => {
+      await phone.goto(`${GUEST}/t/${token}`);
+      await phone.getByRole("button", { name: /^See what the table has ordered|^Your order/ }).click();
+      await phone.getByRole("button", { name: /^See the whole table/ }).click();
+      return phone.getByRole("region", { name: /^Order sent / });
+    };
+    const lineOf = (card: ReturnType<typeof phone.getByRole>, name: string) => card.getByRole("listitem").filter({ hasText: name });
+
+    await test.step("the held Mee Goreng reads Accepted, not Waiting for staff, and the round is Preparing", async () => {
+      const card = await ourTable();
+      await expect(card.getByText("Preparing", { exact: true })).toBeVisible();
+      await expect(lineOf(card, "Mee Goreng")).toContainText("Accepted");
+      await expect(card).not.toContainText("Waiting for staff");
+      await phone.screenshot({ path: test.info().outputPath("held-main-accepted.png") });
+    });
+
+    await test.step("the Kopi bumped: the Kopi is Done, the round is not, while the Mee Goreng is still to come", async () => {
+      await bumpAll();
+      const card = await ourTable();
+      await expect(lineOf(card, "Kopi")).toContainText("Done");
+      await expect(lineOf(card, "Mee Goreng")).toContainText("Accepted");
+      // The round's own pill: still Preparing (it read Done here before, with the Main not yet made).
+      await expect(card.getByText("Preparing", { exact: true })).toBeVisible();
+      await phone.screenshot({ path: test.info().outputPath("starter-done-main-held.png") });
+    });
+
+    await test.step("the Mains sent and bumped: the round is Done", async () => {
+      await register("POST", `/v1/orders/${orderId}/fire`, { course_no: 2 });
+      await bumpAll();
+      const card = await ourTable();
+      await expect(card.getByText("Done").first()).toBeVisible();
+      await expect(card).not.toContainText("Preparing");
+      await expect(card).not.toContainText("Accepted");
+    });
+  } finally {
+    const snap = await register<{ data: { lines: { id: string; status: string }[] } }>("GET", `/v1/orders/${orderId}`).catch(() => ({ data: { lines: [] } }));
+    for (const l of snap.data.lines.filter((x) => x.status !== "voided")) await register("POST", `/v1/orders/${orderId}/lines/${l.id}/void`, { reason_text: "End-to-end test" }).catch(() => undefined);
+    await register("POST", `/v1/orders/${orderId}/cancel`, { reason: "End-to-end test" }).catch(() => undefined);
+    await register("PATCH", `/v1/products/${kopi.id}`, { default_course_no: kopi.default_course_no }).catch(() => undefined);
+    await register("PATCH", `/v1/products/${mee.id}`, { default_course_no: mee.default_course_no }).catch(() => undefined);
+    await register("PATCH", "/v1/merchant/settings", { course_names: namesBefore }).catch(() => undefined);
+  }
+});

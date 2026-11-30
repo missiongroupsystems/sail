@@ -285,9 +285,14 @@ export async function guestOrderView(p: Extract<Principal, { type: "guest" }>) {
     return mine.length ? mine.every((t) => t.bumpedAt != null || t.status === "cancelled") : orderDone;
   };
   const lineDone = (l: typeof orderLines.$inferSelect) => l.status === "fired" && fireDone(l.fireRound);
+  // A round staff took is done once none of its lines is still to send (pending, or held for a later course) and every
+  // line it sent is done: a Starter bumped while the Main is held is not done. A round whose lines staff all removed
+  // is done too, as nothing is left to make (it would otherwise read Accepted for ever). A waiting or rejected round
+  // is never done.
   const roundDone = (r: typeof guestRounds.$inferSelect) => {
-    const mine = lines.filter((l) => r.lineIds.includes(l.id) && l.status === "fired");
-    return mine.length > 0 && mine.every(lineDone);
+    if (r.status !== "accepted" && r.status !== "fired") return false;
+    const mine = lines.filter((l) => r.lineIds.includes(l.id) && l.status !== "voided");
+    return mine.every(lineDone);
   };
   // A waiting round is on no bill yet: the phone shows its own total, as the register adds its lines, apart from the
   // table's figures (live-test final2 C-3).
