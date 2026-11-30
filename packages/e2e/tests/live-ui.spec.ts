@@ -262,6 +262,8 @@ test("guest-sizes 5–7: Check again opens a just-seated table, Send counts the 
     const open = await register<{ data: { id: string; status?: string }[] }>("GET", `/v1/outlets/${outletId}/service-requests`);
     for (const r of open.data.filter((x) => x.status !== "acknowledged")) await register("POST", `/v1/service-requests/${r.id}/acknowledge`, {}).catch(() => undefined);
   } finally {
+    // The phone first: cancelling the order ends its session, and a read the phone still had on the wire is refused.
+    await phone.close();
     await settleOrder(orderId);
   }
 });

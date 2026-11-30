@@ -10,12 +10,11 @@ test("guest: a QR order from the table arrives on the POS, is accepted, and show
   const table = await freeTable();
   const orderId = crypto.randomUUID();
   await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  watch.attach(phone);
   try {
     const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
     const token = qr.data.url.split("/t/")[1]!;
-
-    const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    watch.attach(phone);
 
     await test.step("the guest opens the menu: no open-price item, readable names", async () => {
       await phone.goto(`${GUEST}/t/${token}`);
@@ -57,6 +56,8 @@ test("guest: a QR order from the table arrives on the POS, is accepted, and show
       await expect(phone.getByRole("region", { name: "Added by staff" })).toHaveCount(0);
     });
   } finally {
+    // The phone first: paying the table ends its session, and a read the phone still had on the wire is refused.
+    await phone.close();
     await settleOrder(orderId);
   }
 });

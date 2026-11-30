@@ -343,6 +343,8 @@ test.describe("guest phone 390×844", () => {
       const send = (await page.getByRole("button", { name: /to the kitchen$|Waiting for staff/ }).boundingBox())!;
       expect(send.x + send.width).toBeLessThanOrEqual(390);
     } finally {
+      // The phone first: cancelling the order ends its session, and a read the phone still had on the wire is refused.
+      await page.close();
       await settleOrder(orderId);
     }
   });
