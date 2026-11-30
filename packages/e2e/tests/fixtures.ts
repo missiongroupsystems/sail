@@ -8,6 +8,8 @@ export const GUEST = process.env.E2E_GUEST_URL ?? "http://localhost:3001";
 /** The first-run stack: an API on an empty database and its own back office (playwright.config.ts). */
 export const SETUP_API = process.env.E2E_SETUP_API_URL ?? "http://localhost:8091";
 export const SETUP_WEB = process.env.E2E_SETUP_WEB_URL ?? "http://localhost:3002";
+/** The apps are production builds served by next start (E2E_SERVERS=production, as in CI), not development servers. */
+export const PRODUCTION = process.env.E2E_SERVERS === "production";
 
 type DemoMerchant = { merchantId: string; brandId: string; outletId: string; stationId: string };
 
@@ -129,6 +131,37 @@ export async function settleTable(name: string): Promise<void> {
 /* ------------------------------------------------------------------ fixtures */
 
 /**
+ * What the watch fixture records on the pages it is attached to: console errors, uncaught errors (React's hydration
+ * errors in a production build arrive here, through window.reportError, as "Minified React error #418"), and responses
+ * of 400 or more from the register or the apps, less those declared expected. watch.spec.ts tests it.
+ */
+export function watchPages() {
+  const problems: string[] = [];
+  const allowed: Allowed[] = [];
+  const allowedConsole: RegExp[] = [];
+  const attach = (p: Page) => {
+    p.on("console", (m) => {
+      if (m.type() !== "error") return;
+      // The browser logs every 4xx/5xx response as a console error too; the response handler judges those.
+      if (/Failed to load resource: the server responded with a status of \d+/.test(m.text())) return;
+      if (allowedConsole.some((r) => r.test(m.text()))) return;
+      problems.push(`console error on ${p.url()}: ${m.text().slice(0, 4000)}`);
+    });
+    p.on("pageerror", (e) => {
+      if (!allowedConsole.some((r) => r.test(e.message))) problems.push(`uncaught on ${p.url()}: ${e.message}`);
+    });
+    p.on("response", (r: Response) => {
+      if (r.status() < 400) return;
+      const url = r.url();
+      if (![API, WEB, GUEST, SETUP_API, SETUP_WEB].some((origin) => url.startsWith(origin))) return;
+      if (allowed.some((a) => a.status === r.status() && a.url.test(url))) return;
+      problems.push(`HTTP ${r.status()} ${r.request().method()} ${url}`);
+    });
+  };
+  return { problems, allow: (a: Allowed) => void allowed.push(a), allowConsole: (r: RegExp) => void allowedConsole.push(r), attach };
+}
+
+/**
  * Every test watches its pages: a console error, or a response of 400 or more from the register or the apps, fails
  * the test unless the test declared it expected (a wrong PIN on purpose, say). This is what catches a refused
  * permission or a duplicate payment call that the screen itself shrugs off.
@@ -152,30 +185,9 @@ export const test = base.extend<{ watch: { allow: (a: Allowed) => void; /** A co
   ],
   watch: [
     async ({ page }, use, testInfo) => {
-      const problems: string[] = [];
-      const allowed: Allowed[] = [];
-      const allowedConsole: RegExp[] = [];
-      const attach = (p: Page) => {
-        p.on("console", (m) => {
-          if (m.type() !== "error") return;
-          // The browser logs every 4xx/5xx response as a console error too; the response handler judges those.
-          if (/Failed to load resource: the server responded with a status of \d+/.test(m.text())) return;
-          if (allowedConsole.some((r) => r.test(m.text()))) return;
-          problems.push(`console error on ${p.url()}: ${m.text().slice(0, 4000)}`);
-        });
-        p.on("pageerror", (e) => {
-          if (!allowedConsole.some((r) => r.test(e.message))) problems.push(`uncaught on ${p.url()}: ${e.message}`);
-        });
-        p.on("response", (r: Response) => {
-          if (r.status() < 400) return;
-          const url = r.url();
-          if (![API, WEB, GUEST, SETUP_API, SETUP_WEB].some((origin) => url.startsWith(origin))) return;
-          if (allowed.some((a) => a.status === r.status() && a.url.test(url))) return;
-          problems.push(`HTTP ${r.status()} ${r.request().method()} ${url}`);
-        });
-      };
+      const { problems, allow, allowConsole, attach } = watchPages();
       attach(page);
-      await use({ allow: (a) => allowed.push(a), allowConsole: (r) => allowedConsole.push(r), attach });
+      await use({ allow, allowConsole, attach });
       if (testInfo.status === testInfo.expectedStatus) expect(problems, "console errors and failed requests").toEqual([]);
       else if (problems.length) await testInfo.attach("console errors and failed requests", { body: problems.join("\n"), contentType: "text/plain" });
     },

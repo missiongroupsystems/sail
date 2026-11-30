@@ -70,9 +70,10 @@ jobs:
     # page that renders the device's zone, language or clock on the server fails hydration here.
     name: End-to-end (Playwright, ${{ matrix.name }})
     runs-on: ubuntu-latest
-    # The suite takes about 35 minutes on the development servers (the role walks visit ~30 pages per role with full
-    # page loads, to catch hydration differences between the zones), plus install; a slow runner has gone past 45.
-    timeout-minutes: 75
+    # On production builds the suite takes about 17 minutes and the builds about 3 (a 4-core sandbox, which ran the old
+    # development-server suite in 54 minutes as CI did), so the job takes about 25 with install. 40 leaves room for a
+    # slow runner; a run that needs more is a regression to look at, not a limit to raise.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -97,12 +98,29 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install Chromium and WebKit
         run: pnpm --filter @sail/e2e exec playwright install --with-deps chromium webkit
+      # Production builds served by next start: the three development servers compiled every page the suite visited and
+      # kept it, the back office's alone grew to 8.8 GB, and the runner (16 GB, no swap) lost contact mid-suite. Each job
+      # builds its own (about 3 minutes, alongside the other pairing's): no artefact to pass between jobs, and the build
+      # is made in the pairing's server zone, which any page prerendered at build time would carry.
+      - name: Build the apps for the suite
+        run: pnpm --filter @sail/e2e build:apps
+        env:
+          E2E_SERVER_TZ: ${{ matrix.server_tz }}
       - name: Back office, POS and guest app in a browser
         run: pnpm test:e2e
         env:
+          E2E_SERVERS: production
           E2E_SERVER_TZ: ${{ matrix.server_tz }}
           E2E_BROWSER_TZ: ${{ matrix.browser_tz }}
           E2E_BROWSER_LOCALE: ${{ matrix.browser_locale }}
+      # Evidence for a lost runner or a slow run: memory and the largest processes as the suite ends, and any OOM kill.
+      - name: Memory at the end of the suite
+        if: always()
+        run: |
+          free -m
+          ps -eo rss=RSS_KB,etime,args --sort=-rss | awk 'NR <= 15 { print substr($0, 1, 200) }'
+          kernel=$(sudo dmesg)
+          grep -iE 'out of memory|oom-kill|killed process' <<<"$kernel" || echo "No OOM kill in the kernel log."
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
