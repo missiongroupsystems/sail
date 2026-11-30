@@ -19,8 +19,16 @@ export type LineSheetProps = {
   actions: ReturnType<typeof useOrderActions>;
 };
 
-/** An option as the sheet compares and prices it: which one, and how many of it ("2× Ondeh ondeh" is not "1×"). */
-const choiceKey = (m: { product_id: string; quantity?: number }) => `${m.product_id}×${m.quantity ?? 1}`;
+/**
+ * A line's choices as the sheet compares and prices them: each option of each group and how many of it ("2× Ondeh
+ * ondeh" is not "1×"), in no order. A saved line's choices may come in another order than the picker's (a guest's line,
+ * an older one: the picker puts required groups first); they are still the same choices.
+ */
+const choiceSet = (ms: readonly { group_id: string; product_id: string; quantity?: number }[]) =>
+  ms
+    .map((m) => `${m.group_id}:${m.product_id}×${m.quantity ?? 1}`)
+    .sort()
+    .join("|");
 
 /**
  * The line sheet: quantity, quick notes, seat, hold, and Remove
@@ -49,10 +57,15 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
   const unsent = line ? line.status !== "fired" : false;
   const product = line ? menu?.products[line.product_id] : undefined;
   const editsModifiers = Boolean(unsent && menu && product && product.modifier_groups.length > 0);
-  const chosen = editsModifiers && menu && product ? toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: m.quantity })) : null;
+  // Changed only when the picker's choices differ from the saved ones, counted as selected: an untouched line is the same
+  // line even if the menu's limits were lowered since, so its counts are never clamped by being sent again unchanged.
+  const savedChoices = line && editsModifiers ? choiceSet(line.modifiers) : null;
+  const modifiersChanged = Boolean(editsModifiers && menu && product && savedChoices !== choiceSet(toModifiers(menu, product, selection, { clamp: false })));
+  // What a save sends for the choices: only a change, and then as the picker takes them.
+  const chosen = modifiersChanged && menu && product ? toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: m.quantity })) : null;
   // The line and the order's version are in the key: a figure for another line, or for the order before it changed, never shows.
-  const savedKey = line ? priceKey(line.id, order.version, line.quantity, editsModifiers ? line.modifiers.map(choiceKey) : null) : "";
-  const currentKey = priceKey(lineId ?? "", order.version, quantity, chosen ? chosen.map(choiceKey) : null);
+  const savedKey = line ? priceKey(line.id, order.version, line.quantity, savedChoices) : "";
+  const currentKey = priceKey(lineId ?? "", order.version, quantity, chosen ? choiceSet(chosen) : savedChoices);
   const chosenJson = chosen ? JSON.stringify(chosen) : null;
   const unmetNow = editsModifiers && menu && product ? unmetRequirement(menu, product, selection) : null;
   useEffect(() => {
@@ -101,9 +114,8 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
   // Courses on and a dine-in order: an unsent line can move to another course; a sent one shows its course.
   const courses = order.order_type === "dine_in" && line.course_no !== undefined ? (menu?.courses ?? []) : [];
   const courseChanged = courses.length > 0 && !sent && course !== (line.course_no ?? null);
-  // The options on screen, each at its own count: a save sends them as they are, so "2× Ondeh ondeh" stays 2.
-  const modifiers = canEditModifiers ? toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: m.quantity })) : null;
-  const modifiersChanged = modifiers != null && JSON.stringify(modifiers.map(choiceKey)) !== JSON.stringify(line.modifiers.map(choiceKey));
+  // The options on screen, each at its own count, sent only when they changed: "2× Ondeh ondeh" stays 2.
+  const modifiers = canEditModifiers ? chosen : null;
   const changed = quantity !== line.quantity || (notes.trim() || null) !== unchangedNote || seat !== line.seat_no || courseChanged || modifiersChanged;
 
   const save = async () => {
@@ -304,6 +316,6 @@ function LineTotal({ line, taxMode }: { line: SnapshotLine; taxMode: string }) {
 }
 
 /** What a dry run priced: the quantity and, where the options can change, the options chosen. */
-function priceKey(lineId: string, version: number, quantity: number, choices: string[] | null): string {
+function priceKey(lineId: string, version: number, quantity: number, choices: string | null): string {
   return JSON.stringify([lineId, version, quantity, choices]);
 }

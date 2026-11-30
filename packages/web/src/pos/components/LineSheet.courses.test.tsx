@@ -117,6 +117,50 @@ test("a save of a line with a counted choice that changes something else keeps t
   await press(button("Increase quantity"));
   await press(button("Save changes"));
   assert.equal(patched.length, 1);
-  assert.deepEqual(patched[0]!.patch.modifiers, [{ group_id: "g", product_id: "ondeh", quantity: 2 }]);
+  // Untouched choices are left as they are: not sent, or sent at their own count, never reset to 1.
+  const sent = patched[0]!.patch.modifiers;
+  assert.ok(sent === undefined || JSON.stringify(sent) === JSON.stringify([{ group_id: "g", product_id: "ondeh", quantity: 2 }]), JSON.stringify(sent));
   assert.equal(patched[0]!.undo, undefined);
+});
+
+// A saved line's choices need not come in the picker's order (a guest's line, an older line: the picker puts required
+// groups first), nor within today's limits (the menu's maximum was lowered since). Untouched, they are the same choices.
+const sizedMenu = {
+  products: { mee: { id: "mee", name: "Mee goreng", modifier_groups: ["extras", "size"] } },
+  modifier_groups: {
+    extras: { id: "extras", name: "Extras", min_select: 0, max_select: 3, max_per_modifier: 2, options: [option("egg", "Egg"), option("prawn", "Prawn")] },
+    size: { id: "size", name: "Size", min_select: 1, max_select: 1, max_per_modifier: 1, options: [option("small", "Small"), option("large", "Large")] },
+  },
+  courses: COURSES,
+} as unknown as CompiledMenu;
+const mod = (group_id: string, product_id: string, name: string, quantity = 1) => ({ modifier_id: `${group_id}:${product_id}`, group_id, product_id, name, quantity, price: 0 });
+// Extras before Size, as the register stored them; and 3 eggs where the menu now takes at most 2.
+const guestLine = (quantity = 1) => line({ product_id: "mee", name: "Mee goreng", course_no: 2, source: "guest", modifiers: [mod("extras", "egg", "Egg", quantity), mod("size", "large", "Large")] as SnapshotLine["modifiers"] });
+const saveButton = () => button("Save changes");
+
+test("a line whose saved choices come in another order is not changed by opening it: Save stays off", async () => {
+  await open(guestLine(), sizedMenu);
+  assert.equal(saveButton().disabled || saveButton().getAttribute("aria-disabled") === "true" || saveButton().hasAttribute("data-disabled"), true, "nothing was changed");
+});
+
+test("a course move of a line whose choices come in another order sends only the course and keeps its Undo", async () => {
+  const patched = await open(guestLine(), sizedMenu);
+  await press(button("Starters", picker()!));
+  await press(saveButton());
+  assert.deepEqual(patched, [{ lineId: "line-1", patch: { course_no: 1 }, undo: "Moved Mee goreng to Starters" }]);
+});
+
+test("a line with more of a choice than the menu now allows: a course move leaves its choices as they are", async () => {
+  const moved = await open(guestLine(3), sizedMenu);
+  assert.equal(saveButton().disabled || saveButton().hasAttribute("data-disabled"), true, "an untouched line is unchanged, limits or not");
+  await press(button("Starters", picker()!));
+  await press(saveButton());
+  assert.deepEqual(moved, [{ lineId: "line-1", patch: { course_no: 1 }, undo: "Moved Mee goreng to Starters" }]);
+});
+
+test("a line with more of a choice than the menu now allows: another change does not write its choices clamped", async () => {
+  const patched = await open(guestLine(3), sizedMenu);
+  await press(button("Increase quantity"));
+  await press(saveButton());
+  assert.deepEqual(patched.map((p) => p.patch), [{ quantity: 2 }]);
 });
