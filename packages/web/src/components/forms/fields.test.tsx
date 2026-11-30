@@ -1,40 +1,94 @@
+import "../../../test/dom";
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { Checkbox } from "@sail/ui";
-import { isValidElement, type ReactElement, type ReactNode } from "react";
-import type { ControllerRenderProps, FieldValues } from "react-hook-form";
-import { RhfCheckboxGroup, RhfSelect, RhfTextField } from "./fields";
+import { afterEach, test } from "node:test";
+import { LocaleProvider, MoneyField } from "@sail/ui";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { Controller, useForm, type UseFormReturn } from "react-hook-form";
+import { RhfCheckboxGroup, RhfSelect, RhfSwitch, RhfTextField } from "./fields";
 
 /**
- * After a refused save the form asks react-hook-form to focus the refused field, which it does through `field.ref`.
- * Each adapter must hand that ref to the ui field (which gives it to its focusable element); this renders the
- * Controller's own render function with a known ref and reads where it went.
+ * After a refused save the form asks react-hook-form to focus the refused field (`setError(name, …, { shouldFocus:
+ * true })`). This renders each adapter in a real form on a real DOM and checks that the focus lands on the element a
+ * person would type in.
  */
-type Rendered = ReactElement<{ ref?: unknown; children?: ReactNode; inputRef?: unknown }>;
-const ref = () => {};
-const field = { name: "f", value: undefined, onChange: () => {}, onBlur: () => {}, disabled: false, ref } as unknown as ControllerRenderProps<FieldValues, string>;
-const fieldState = { invalid: true, isTouched: false, isDirty: false, isValidating: false, error: { type: "server", message: "Refused" } };
+type Values = { pin: string; role: string; outlets: string[]; price: number | null; open_price: boolean };
+let root: Root | undefined;
+afterEach(() => {
+  act(() => root?.unmount());
+  document.body.innerHTML = "";
+});
 
-function rendered(adapter: ReactElement): Rendered {
-  const controller = (adapter.type as (p: unknown) => ReactElement<{ render: (a: unknown) => Rendered }>)(adapter.props);
-  return controller.props.render({ field, fieldState, formState: {} });
+function mount(fields: (form: UseFormReturn<Values>) => ReactNode): UseFormReturn<Values> {
+  let form!: UseFormReturn<Values>;
+  function Form() {
+    form = useForm<Values>({ defaultValues: { pin: "", role: "", outlets: [], price: null, open_price: false } });
+    return <form>{fields(form)}</form>;
+  }
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  act(() =>
+    root!.render(
+      <LocaleProvider settings={{ currency: "SGD", currencyExponent: 2, locale: "en-SG", timeZone: "Asia/Singapore" }}>
+        <Form />
+      </LocaleProvider>,
+    ),
+  );
+  return form;
 }
-const control = {} as never;
 
-test("a text field gets the form's ref, so a refused field takes the focus", () => {
-  assert.equal(rendered(<RhfTextField control={control} name="pin" label="PIN" />).props.ref, ref);
+/** Compares by identity and reports markup: a failed comparison of DOM nodes themselves walks the whole page. */
+const assertFocused = (el: Element | null) => {
+  const show = (e: Element | null) => (e ? e.outerHTML.slice(0, 160) : String(e));
+  assert.ok(el && document.activeElement === el, `the focus is on ${show(document.activeElement)}, not ${show(el)}`);
+};
+
+const refuse = (form: UseFormReturn<Values>, name: keyof Values) => act(() => form.setError(name, { type: "server", message: "Refused" }, { shouldFocus: true }));
+
+test("a refused text field takes the focus in its input", () => {
+  const form = mount((f) => <RhfTextField control={f.control} name="pin" label="PIN" />);
+  refuse(form, "pin");
+  assertFocused(document.querySelector('input[name="pin"]'));
 });
 
-test("a select gets the form's ref", () => {
-  assert.equal(rendered(<RhfSelect control={control} name="role" label="Role" items={[]} />).props.ref, ref);
+test("a refused select takes the focus on its trigger, and its list stays closed", () => {
+  const form = mount((f) => <RhfSelect control={f.control} name="role" label="Role" items={[{ id: "a", label: "Admin" }]} />);
+  refuse(form, "role");
+  const trigger = document.querySelector('button[aria-haspopup="listbox"]');
+  assert.ok(trigger);
+  assertFocused(trigger);
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  assert.equal(document.querySelector('[role="listbox"]'), null);
 });
 
-test("a checkbox group hands the form's ref to its first box", () => {
+test("a refused checkbox group takes the focus on its first box", () => {
   const options = [
     { id: "a", label: "A" },
     { id: "b", label: "B" },
   ];
-  const boxes = ([] as ReactNode[]).concat(rendered(<RhfCheckboxGroup control={control} name="outlets" label="Outlets" options={options} />).props.children).flat();
-  const refs = boxes.filter((b): b is Rendered => isValidElement(b) && b.type === Checkbox).map((b) => b.props.inputRef);
-  assert.deepEqual(refs, [ref, undefined]);
+  const form = mount((f) => <RhfCheckboxGroup control={f.control} name="outlets" label="Outlets" options={options} />);
+  refuse(form, "outlets");
+  assertFocused(document.querySelector('input[name="outlets"][value="a"]'));
+});
+
+test("a refused price (the product sheet's MoneyField controller) takes the focus in its input", () => {
+  const form = mount((f) => (
+    <Controller
+      control={f.control}
+      name="price"
+      render={({ field, fieldState }) => <MoneyField ref={field.ref} name={field.name} label="Base price" isRequired value={field.value} onChange={field.onChange} onBlur={field.onBlur} isInvalid={!!fieldState.error} errorMessage={fieldState.error?.message} />}
+    />
+  ));
+  refuse(form, "price");
+  assertFocused(document.querySelector('input[name="price"]'));
+});
+
+test("a refused switch takes the focus in its input", () => {
+  const form = mount((f) => (
+    <RhfSwitch control={f.control} name="open_price">
+      Open price
+    </RhfSwitch>
+  ));
+  refuse(form, "open_price");
+  assertFocused(document.querySelector('input[name="open_price"]'));
 });

@@ -64,7 +64,7 @@ export function RhfSwitch<T extends FieldValues>({ control, name, ...props }: Bo
     <Controller
       control={control}
       name={name}
-      render={({ field }) => <Switch {...props} name={field.name} isSelected={Boolean(field.value)} onChange={field.onChange} onBlur={field.onBlur} />}
+      render={({ field }) => <Switch {...props} inputRef={field.ref} name={field.name} isSelected={Boolean(field.value)} onChange={field.onChange} onBlur={field.onBlur} />}
     />
   );
 }
