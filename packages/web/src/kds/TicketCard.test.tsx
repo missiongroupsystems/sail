@@ -3,20 +3,24 @@ import { test } from "node:test";
 import { LocaleProvider } from "@sail/ui";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { KitchenTicket } from "@/pos/api/types";
-import { TicketCard } from "./TicketCard";
+import { boardChange, boardRefresher, courseSections, coursesOn, heldOwners, heldText } from "./courses";
+import { TicketCard, toClear } from "./TicketCard";
 
 // The Done list's card as the kitchen display renders it (review U2): it says when it was bumped, in words, on screen
 // and to a screen reader; its Recall is quiet; a ticket with nothing left to make is shown, not offered; no Changed.
 const line = (over: Partial<KitchenTicket["lines"][number]> = {}): KitchenTicket["lines"][number] => ({ id: "l1", order_line_id: "ol1", product_id: "p1", name: "Laksa", quantity: 2, voided_quantity: 0, modifiers: [], notes: null, seat_no: null, source: "pos", ...over });
 const ticket = (over: Partial<KitchenTicket> = {}): KitchenTicket =>
   ({ id: "t1", outlet_id: "o1", destination_id: "d1", destination_name: "Hot", order_id: "ord1", order_no: "P-0007", order_type: "dine_in", table_name: "4", customer_name: null, ready_by: null, pax: 2, round_no: 1, server_name: "Sam", status: "ready", changed: true, fired_at: "2026-11-29T14:20:00.000Z", started_at: null, bumped_at: "2026-11-29T14:32:00.000Z", recalled_at: null, cancelled_at: null, lines: [line()], ...over }) as KitchenTicket;
-const render = (t: KitchenTicket, recall: boolean) =>
+const render = (t: KitchenTicket, recall: boolean, showHeld = false) =>
   renderToStaticMarkup(
     <LocaleProvider settings={{ currency: "GBP", currencyExponent: 2, locale: "en-GB", timeZone: "Europe/London" }}>
-      <TicketCard ticket={t} now={Date.parse("2026-11-29T15:00:00.000Z")} warn={8} late={15} pending={false} onBump={() => {}} recall={recall} />
+      <TicketCard ticket={t} now={Date.parse("2026-11-29T15:00:00.000Z")} warn={8} late={15} pending={false} onBump={() => {}} recall={recall} showHeld={showHeld} />
     </LocaleProvider>,
   );
 const ariaLabel = (html: string) => html.match(/aria-label="([^"]*)"/)?.[1] ?? "";
+/** The held line at a ticket's foot, as markup, and any markup's text. */
+const heldLine = (html: string) => html.match(/<span[^>]*>Held: .*?<\/span>(?=<span class="flex items-center justify-between)/)?.[0] ?? "";
+const text = (html: string) => html.replace(/<[^>]*>/g, "").replace(/&nbsp;|\u00a0/g, " ");
 
 test("a done ticket says it was bumped, and when, on screen and in its name", () => {
   const html = render(ticket(), true);
@@ -45,4 +49,170 @@ test("a done ticket whose lines were all voided is shown but not offered for rec
   assert.match(html, /\bdisabled=""/);
   assert.match(html, />Voided</);
   assert.doesNotMatch(ariaLabel(html), /^Recall/);
+});
+
+// Courses (step 5): sections by the course each line was sent with, and the held courses once per order.
+const coursed = (no: number | null, name: string | null, over: Partial<KitchenTicket["lines"][number]> = {}) => line({ course_no: no, course_name: name, ...over });
+
+test("lines group by course number, the lines with no course first under no heading, each course under its sent name", () => {
+  const sections = courseSections([coursed(3, "Desserts", { id: "a" }), coursed(1, "Starters", { id: "b" }), coursed(null, null, { id: "c" }), coursed(1, "Starters", { id: "d" }), coursed(2, "Mains", { id: "e" })]);
+  assert.deepEqual(
+    sections.map((s) => [s.course_no, s.name, s.lines.map((l) => l.id)]),
+    [
+      [null, null, ["c"]],
+      [1, "Starters", ["b", "d"]],
+      [2, "Mains", ["e"]],
+      [3, "Desserts", ["a"]],
+    ],
+  );
+});
+
+test("a course takes the first name its lines carry, not 'Course N' when only its first line has no name", () => {
+  const sections = courseSections([coursed(2, null, { id: "a" }), coursed(2, "", { id: "b" }), coursed(2, "Mains", { id: "c" }), coursed(2, "Later", { id: "d" }), coursed(4, null, { id: "e" })]);
+  assert.deepEqual(sections.map((s) => [s.course_no, s.name, s.lines.length]), [[2, "Mains", 4], [4, null, 1]]);
+});
+
+test("a course past the current list keeps its stored name; courses off is one section with no course", () => {
+  assert.deepEqual(courseSections([coursed(6, "Petits fours")]).map((s) => [s.course_no, s.name]), [[6, "Petits fours"]]);
+  const off = courseSections([line({ id: "x" }), line({ id: "y" })]);
+  assert.deepEqual(off.map((s) => [s.course_no, s.name, s.lines.length]), [[null, null, 2]]);
+});
+
+const held = [{ course_no: 2, name: "Mains", quantity: 2 }, { course_no: 3, name: "Desserts", quantity: 1 }];
+test("held courses show once per order and destination, on its open ticket with the highest round, never on a recalled one", () => {
+  const owners = heldOwners(
+    [
+      ticket({ id: "r1", round_no: 1, status: "new", held_courses: held }),
+      ticket({ id: "r2", round_no: 2, status: "in_progress", held_courses: held }),
+      ticket({ id: "cold", destination_id: "d2", round_no: 1, status: "new", held_courses: [{ course_no: 3, name: "Desserts", quantity: 1 }] }),
+      ticket({ id: "other", order_id: "ord2", round_no: 3, status: "recalled", held_courses: held }),
+      ticket({ id: "other-1", order_id: "ord2", round_no: 1, status: "new", held_courses: held }),
+      ticket({ id: "none", order_id: "ord3", round_no: 1, status: "new", held_courses: [] }),
+      ticket({ id: "off", order_id: "ord4", round_no: 1, status: "new" }),
+      ticket({ id: "voided", order_id: "ord5", round_no: 1, status: "new", held_courses: held, lines: [line({ voided_quantity: 2 })] }),
+    ],
+    toClear,
+  );
+  assert.deepEqual([...owners].sort(), ["cold", "other-1", "r2"]);
+});
+
+test("an order whose only open ticket at a destination is recalled shows its held courses there, on its highest round", () => {
+  const owners = heldOwners(
+    [
+      ticket({ id: "alone", order_id: "ord6", round_no: 1, status: "recalled", held_courses: held }),
+      ticket({ id: "older", order_id: "ord7", round_no: 1, status: "recalled", held_courses: held }),
+      ticket({ id: "newer", order_id: "ord7", round_no: 2, status: "recalled", held_courses: held }),
+      ticket({ id: "hot", order_id: "ord8", round_no: 1, status: "new", held_courses: held }),
+      ticket({ id: "cold-recalled", order_id: "ord8", destination_id: "d2", round_no: 2, status: "recalled", held_courses: held }),
+    ],
+    toClear,
+  );
+  assert.deepEqual([...owners].sort(), ["alone", "cold-recalled", "hot", "newer"]);
+});
+
+test("the held text names each course with its item count", () => {
+  assert.equal(heldText(held), "Mains 2 · Desserts 1");
+});
+
+test("the board refetches at once on ticket events, a move, new course names and course events of its own orders, and soon on their line events", () => {
+  const ev = (type: string, id = "ord1", kind = "order") => ({ type, aggregate: { kind, id, version: 1 } });
+  const on = { orderIds: new Set(["ord1"]), courses: true };
+  for (const t of ["kitchen_ticket.created", "kitchen_ticket.bumped", "order.moved"]) assert.equal(boardChange([ev(t, "elsewhere")], on), "now", t);
+  assert.equal(boardChange([ev("menu.updated", "m1", "merchant")], { orderIds: new Set(), courses: false }), "now");
+  for (const t of ["course.held", "course.released", "order.fired", "order.type_changed", "round.accepted", "round.submitted"]) {
+    assert.equal(boardChange([ev(t)], on), "now", t);
+    assert.equal(boardChange([ev(t, "ord9")], on), null, `${t} of an order not on the board`);
+    assert.equal(boardChange([ev(t)], { ...on, courses: false }), null, `${t} with courses off`);
+  }
+  for (const t of ["line.added", "line.voided", "line.updated"]) {
+    assert.equal(boardChange([ev(t)], on), "soon", t);
+    assert.equal(boardChange([ev(t, "ord9")], on), null, `${t} of an order not on the board`);
+    assert.equal(boardChange([ev(t)], { ...on, courses: false }), null, `${t} with courses off`);
+  }
+  for (const t of ["order.repriced", "payment.captured", "print_job.created"]) assert.equal(boardChange([ev(t)], on), null, t);
+  assert.equal(boardChange([ev("payment.captured"), ev("line.updated")], on), "soon", "one change in a batch is enough");
+  assert.equal(boardChange([ev("line.added"), ev("kitchen_ticket.created", "t9", "kitchen_ticket")], on), "now", "a ticket event is never delayed by a line event with it");
+});
+
+test("a burst of line events refetches the board once, 200 ms after the last; a ticket event refetches at once", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let refetched = 0;
+  const board = boardRefresher(() => refetched++);
+  for (let i = 0; i < 5; i++) {
+    board.soon();
+    t.mock.timers.tick(150);
+  }
+  assert.equal(refetched, 0, "still building the order");
+  t.mock.timers.tick(49);
+  assert.equal(refetched, 0);
+  t.mock.timers.tick(1);
+  assert.equal(refetched, 1, "one refetch for the burst");
+  t.mock.timers.tick(1000);
+  assert.equal(refetched, 1);
+
+  board.now();
+  assert.equal(refetched, 2, "a new ticket shows at once");
+  board.soon();
+  board.now();
+  assert.equal(refetched, 3);
+  t.mock.timers.tick(1000);
+  assert.equal(refetched, 3, "the refetch at once covers the line event waiting before it");
+
+  board.soon();
+  board.stop();
+  t.mock.timers.tick(1000);
+  assert.equal(refetched, 3, "nothing after the board is gone");
+});
+
+test("courses are on for the board when any of its tickets carries held_courses, even none held", () => {
+  assert.equal(coursesOn([]), false);
+  assert.equal(coursesOn([ticket(), ticket({ id: "t2" })]), false);
+  assert.equal(coursesOn([ticket(), ticket({ id: "t2", held_courses: [] })]), true);
+  assert.equal(coursesOn([ticket({ held_courses: held })]), true);
+});
+
+test("a ticket shows a heading per course, none for lines with no course, and the held line at its foot", () => {
+  const html = render(ticket({ status: "new", bumped_at: null, lines: [coursed(null, null, { id: "w", name: "Water" }), coursed(1, "Starters", { id: "s", name: "Burrata" })], held_courses: held }), false, true);
+  assert.match(html, />Starters</);
+  assert.equal(html.match(/data-course/g)?.length, 1, "one heading: no heading over the no-course lines");
+  assert.ok(html.indexOf(">Water<") < html.indexOf(">Starters<") && html.indexOf(">Starters<") < html.indexOf(">Burrata<"), html);
+  assert.match(text(heldLine(html)), /^Held: Mains 2 · Desserts 1$/);
+  assert.match(ariaLabel(html), /, held Mains 2 · Desserts 1/);
+});
+
+test("the held line wraps between courses, never truncates, and keeps each course with its count", () => {
+  const four = [{ course_no: 2, name: "Mains", quantity: 1 }, { course_no: 3, name: "Desserts", quantity: 3 }, { course_no: 4, name: "Cheese and charcuterie to share", quantity: 2 }, { course_no: 5, name: "Petits fours", quantity: 4 }];
+  const html = render(ticket({ status: "new", bumped_at: null, lines: [coursed(1, "Starters")], held_courses: four }), false, true);
+  const foot = heldLine(html);
+  assert.doesNotMatch(foot, /\btruncate\b|text-ellipsis|whitespace-nowrap|title=/, "nothing cut off, no tooltip");
+  assert.equal(text(foot), "Held: Mains 1 · Desserts 3 · Cheese and charcuterie to share 2 · Petits fours 4");
+  // Each course and its count is one unit that wraps as a whole where it fits, its count bound to its last word.
+  const units = [...foot.matchAll(/<span class="inline-block max-w-full">([^<]*)<\/span>/g)].map((m) => m[1]);
+  assert.deepEqual(units, ["Mains\u00a01\u00a0·", "Desserts\u00a03\u00a0·", "Cheese and charcuterie to share\u00a02\u00a0·", "Petits fours\u00a04"]);
+  assert.match(ariaLabel(html), /, held Mains 1 · Desserts 3 · Cheese and charcuterie to share 2 · Petits fours 4$/);
+});
+
+test("a course heading is the size of a modifier line, in the secondary ink, upper case", () => {
+  const html = render(ticket({ status: "new", bumped_at: null, lines: [coursed(1, "Starters", { modifiers: ["No egg"] })] }), false);
+  const heading = html.match(/<span data-course="true" class="([^"]*)"/)?.[1] ?? "";
+  const modifier = html.match(/<span class="([^"]*)">No egg<\/span>/)?.[1] ?? "";
+  const size = (cls: string) => cls.split(" ").filter((c) => /^(min-\[1600px\]:)?text-\[\d/.test(c)).sort();
+  assert.deepEqual(size(heading), ["min-[1600px]:text-[17px]", "text-[14.5px]"]);
+  assert.deepEqual(size(heading), size(modifier));
+  assert.match(heading, /\btext-ink-2\b/);
+  assert.match(heading, /\buppercase\b/);
+});
+
+test("a single course with no other lines still has its heading; the held line shows only where the board puts it", () => {
+  const t = ticket({ status: "new", bumped_at: null, lines: [coursed(2, "Mains")], held_courses: held });
+  assert.match(render(t, false), />Mains</);
+  assert.doesNotMatch(render(t, false), /Held:/);
+  assert.doesNotMatch(render(t, true, true), /Held:/, "never on a Done-list ticket");
+});
+
+test("with courses off a ticket renders exactly as before", () => {
+  const plain = ticket({ status: "new", bumped_at: null });
+  const empty = ticket({ status: "new", bumped_at: null, held_courses: [] });
+  assert.equal(render(empty, false, true), render(plain, false));
+  assert.doesNotMatch(render(plain, false, true), /data-course|Held:/);
 });
