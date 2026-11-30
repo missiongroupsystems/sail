@@ -1,5 +1,23 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`templates (golden text at both widths) > 58mm > a 30-character course name: the heading fits the paper on one line, every word whole 1`] = `
+"  Sail Kopitiam Tanjong Pagar
+         Sail Kopitiam
+================================
+            VOID
+================================
+P-0042                   Dine-in
+Table 12, 4 pax          Round 2
+Server: Amy
+          Station: Front counter
+4 Nov 2026, 7:42 pm Job c0a5e004
+--------------------------------
+Chef's tasting selection, part
+1  Satay
+--------------------------------
+"
+`;
+
 exports[`templates (golden text at both widths) > 58mm > kitchen ticket 1`] = `
 "  Sail Kopitiam Tanjong Pagar
          Sail Kopitiam
@@ -263,6 +281,23 @@ Server: Amy
 -- Mains --
 1  Beef rendang               S2
 --------------------------------
+"
+`;
+
+exports[`templates (golden text at both widths) > 80mm > a 30-character course name: the heading fits the paper on one line, every word whole 1`] = `
+"          Sail Kopitiam Tanjong Pagar
+                 Sail Kopitiam
+================================================
+                    VOID
+================================================
+P-0042                                   Dine-in
+Table 12, 4 pax                          Round 2
+Server: Amy               Station: Front counter
+4 Nov 2026, 7:42 pm                 Job c0a5e004
+------------------------------------------------
+-- Chef's tasting selection, part --
+1  Satay
+------------------------------------------------
 "
 `;
 

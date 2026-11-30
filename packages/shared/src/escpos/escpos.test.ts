@@ -336,6 +336,40 @@ describe("templates (golden text at both widths)", () => {
         expect(out.text.replace(/\s+/g, " ")).toContain(long.name);
       });
 
+      /** The rows between the rule under the job number and the first item: the ticket's first course heading. */
+      const headingRows = (text: string, item: string) => {
+        const rows = text.split("\n");
+        const from = rows.findIndex((r) => r.includes("Job ")) + 1;
+        return rows.slice(from + 1, rows.findIndex((r) => r.includes(item))).map((r) => r.trimEnd());
+      };
+
+      it("a 30-character course name: the heading fits the paper on one line, every word whole", () => {
+        const name = "Chef's tasting selection, part";
+        expect(name).toHaveLength(30);
+        const out = renderKitchenTicket({ ...coursedVoid, header: { ...dineInHeader, job_id: "c0a5e004" }, lines: [{ quantity: 1, name: "Satay", modifiers: [], course: { course_no: 1, name } }] }, profile);
+        // 80 mm has room for the dashes; at 58 mm "-- Name --" is 36 columns, so the name stands alone.
+        expect(headingRows(out.text, "Satay")).toEqual([cols >= 36 ? `-- ${name} --` : name]);
+        expectFrame(out.bytes, true);
+        fitsColumns(out.text);
+        expect(out.text).toMatchSnapshot();
+      });
+
+      it("a course name too wide for the dashes, in wide characters, measures by display width as item names do", () => {
+        const name = "季節のおまかせ前菜盛り合わせ特選"; // 16 characters, 32 columns
+        const out = renderKitchenTicket({ ...coursedVoid, header: { ...dineInHeader, job_id: "c0a5e005" }, lines: [{ quantity: 1, name: "Satay", modifiers: [], course: { course_no: 1, name } }] }, profile);
+        fitsColumns(out.text);
+        expect(headingRows(out.text, "Satay")).toEqual([cols >= 38 ? `-- ${name} --` : name]);
+      });
+
+      it("a course name wider than the paper wraps between words, as an item name does, and never splits a word that fits", () => {
+        const name = "Shared plates for the whole table"; // wider than 32 columns once the dashes are added, and on its own
+        const out = renderKitchenTicket({ ...coursedVoid, header: { ...dineInHeader, job_id: "c0a5e006" }, lines: [{ quantity: 1, name: "Satay", modifiers: [], course: { course_no: 1, name } }] }, profile);
+        fitsColumns(out.text);
+        const rows = headingRows(out.text, "Satay");
+        expect(rows.join(" ").replace(/^-- | --$/g, "")).toBe(name);
+        expect(rows).toEqual(cols >= 39 ? [`-- ${name} --`] : ["Shared plates for the whole", "table"]);
+      });
+
       it("receipt, GST exclusive, card", () => {
         const out = renderBill(receiptExclusive, profile);
         expect(out.text).toMatchSnapshot();

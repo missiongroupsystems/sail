@@ -5,6 +5,7 @@ import {
   DOTS_PER_LINE,
   columns,
   detailLine,
+  displayWidth,
   documentToText,
   feed,
   fit,
@@ -120,7 +121,7 @@ export function buildKitchenTicketDocument(data: KitchenTicket, cols: number): D
 
   // Items: lines with no course first, then each course under its heading, in course order.
   for (const group of byCourse(data.lines)) {
-    if (group.course) for (const t of wrap(`-- ${group.course.name} --`, cols)) doc.push(large(t, { bold: true }));
+    if (group.course) for (const t of courseHeading(group.course.name, cols)) doc.push(large(t, { bold: true }));
     for (const line of group.lines) doc.push(...kitchenItemBlock(line, cols));
   }
   doc.push(text(rule(cols)));
@@ -135,6 +136,17 @@ export function buildKitchenTicketDocument(data: KitchenTicket, cols: number): D
   }
   doc.push(feed(1));
   return doc;
+}
+
+/**
+ * A course heading that fits the paper: `-- Name --` when it fits on one line, else the name alone (a 30-character name
+ * at 58 mm), wrapped between words when it is wider than the line. Widths are display widths, so wide characters
+ * count as two columns, as in item names; only a word wider than the whole line is ever split.
+ */
+function courseHeading(name: string, cols: number): string[] {
+  const dashed = `-- ${name} --`;
+  if (displayWidth(dashed) <= cols) return [dashed];
+  return wrap(name, cols);
 }
 
 /**
