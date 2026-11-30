@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 import {
   findPosChannelLink,
   getMerchant,
@@ -29,7 +30,7 @@ import {
   quoteRefund,
 } from "../api/register";
 import type { CheckSnapshot, FloorSnapshot, OrderSnapshot, Shift, SnapshotLine } from "../api/types";
-import { onOpenTicket, registerOffset } from "../lib/courses";
+import { lateCourseNos, onOpenTicket, readsLate, registerOffset } from "../lib/courses";
 import { useNow } from "../lib/device";
 import { useApi } from "./useApi";
 
@@ -68,9 +69,9 @@ export const posKeys = {
 };
 
 /** The merchant's settings (signed in: a station without a PIN session may not read them). */
-export function useMerchant() {
+export function useMerchant(enabled = true) {
   const api = useApi();
-  return useQuery({ queryKey: posKeys.merchant, queryFn: () => getMerchant(api), staleTime: 10 * 60_000 });
+  return useQuery({ queryKey: posKeys.merchant, queryFn: () => getMerchant(api), staleTime: 10 * 60_000, enabled });
 }
 
 export function useOutlet(outletId: string | null) {
@@ -317,10 +318,26 @@ export function useBoardTickets(outletId: string | null, enabled = true) {
  * device received it, ticking every `intervalMs`. An iPad whose own clock is wrong still marks a late course right.
  */
 export function useRegisterNow(outletId: string | null, intervalMs = 5_000): number {
+  // No outlet: no floor read, and the device's own clock.
   const floor = useFloor(outletId);
   const now = useNow(intervalMs);
   const data = floor.data;
   return now + (data ? registerOffset(data.snapshot.as_of, data.receivedAt) : 0);
+}
+
+/**
+ * The order's courses that read Late (`lateCourseNos`): judged only while the order has a sent course, on the register's
+ * clock (`useRegisterNow`) against the kitchen's late minutes. Undefined while there is nothing to judge, and then the
+ * floor and the merchant are not read at all: an order screen with courses off costs what it did before courses.
+ */
+export function useLateCourses(outletId: string, orderId: string, snap: OrderSnapshot | undefined): ReadonlySet<number> | undefined {
+  // Judged on a line sent and not ready, not on the course's state: a course with a new line added reads "unsent".
+  // With none (courses off, or nothing sent yet) nothing is read: no floor observer, no merchant read.
+  const sentCourse = readsLate(snap);
+  const lateMinutes = useMerchant(sentCourse).data?.settings.kitchen_late_minutes;
+  const openTicketLines = useOpenTicketLineIds(outletId, orderId, sentCourse);
+  const registerNow = useRegisterNow(sentCourse ? outletId : null);
+  return useMemo(() => (snap && sentCourse && lateMinutes != null && openTicketLines.data ? lateCourseNos(snap, openTicketLines.data, registerNow, lateMinutes) : undefined), [snap, sentCourse, lateMinutes, openTicketLines.data, registerNow]);
 }
 
 export function useRecentPrintJobs(outletId: string | null, enabled = true) {
