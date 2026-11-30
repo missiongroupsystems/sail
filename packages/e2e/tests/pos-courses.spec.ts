@@ -11,7 +11,7 @@ type Snapshot = { id: string; order_type: string; lines: { id: string; name: str
 
 /**
  * Courses on the POS order screen, at the iPad's 1180×820: a table orders a Starter, a Main, a Dessert and a drink;
- * the Starters' ⋯ "Send and hold the rest"; the dessert moves to Mains before Mains is sent, with an Undo; a course is
+ * the Starters' ⋯ "Send and hold the rest"; another Main joins the held Mains, held; the dessert moves to Mains before Mains is sent, with an Undo; a course is
  * held and released; a Starter added after the Starters went is marked New, and the Starters go late by the kitchen's
  * own minutes with it not sent (Late with Send), say why on the Floor's Now panel, and clear once bumped; a guest's QR
  * round names its courses and is accepted with hold; and a takeaway order, and the table once courses are off, show
@@ -203,6 +203,28 @@ test.describe("courses on the POS order screen", () => {
       });
     });
 
+    await test.step("another Main added while Mains are held joins them held: under Mains from the tap, no Send on the dock", async () => {
+      const toolbar = page.getByRole("toolbar", { name: "Order actions" });
+      const added = page.waitForRequest((r) => r.url().endsWith(`/v1/orders/${orderId}/lines`) && r.method() === "POST");
+      const answered = page.waitForResponse((r) => r.url().endsWith(`/v1/orders/${orderId}/lines`) && r.request().method() === "POST");
+      await add(PRODUCTS.main);
+      // The register decides: the request leaves hold out, and a line that joins a held course starts held.
+      expect((await added).postDataJSON().lines[0]).not.toHaveProperty("hold");
+      await expect(course("Mains").getByRole("button", { name: /Hokkien Mee/ })).toHaveCount(2);
+      await expect(course("Mains")).toContainText("Held");
+      await expect(course("Mains")).not.toContainText("Not sent");
+      expect((await answered).ok()).toBe(true);
+      await expect(course("Mains")).toContainText("Held");
+      await expect(course("Mains")).not.toContainText("Not sent");
+      // Nothing new to send alone: the dock is the dock of an order whose unsent lines are all held.
+      await expect(toolbar.getByRole("button", { name: /^Send \d/ })).toHaveCount(0);
+      await expect(toolbar.getByRole("button")).toHaveText(["Discount", "Bill", /^Pay /]);
+      const snap = (await register<{ data: Snapshot }>("GET", `/v1/orders/${orderId}`)).data;
+      expect(snap.lines.filter((l) => l.name === PRODUCTS.main).map((l) => l.status)).toEqual(["held", "held"]);
+      expect(snap.courses!.find((c) => c.course_no === 2)!.counts).toMatchObject({ pending: 0, held: 2 });
+      await fits(page);
+    });
+
     await test.step("before Mains goes, the dessert moves to Mains in its line sheet; a sent line shows its course, read-only", async () => {
       await course("Starters").getByRole("button", { name: /Popiah/ }).click();
       const sent = page.getByRole("dialog", { name: "Popiah" });
@@ -296,9 +318,17 @@ test.describe("courses on the POS order screen", () => {
       await expect(now.getByText(`Table ${mine.name} · Starters late`, { exact: true })).toBeVisible();
       await expect(now.getByText(/^\d+ waiting$/)).toBeVisible();
       await shots(page, "floor-now-late");
-      // Opening the order from the row: the late course is in view.
+      // Opening the order from the row: the late course is brought into view. A round of drinks, sent, sits above the
+      // courses (lines with no course come first), so the Starters start below the sheet's fold and only a scroll shows them.
+      const drinks = Array.from({ length: 14 }, () => crypto.randomUUID());
+      await register("POST", `/v1/orders/${orderId}/lines`, { lines: drinks.map((line_id) => ({ line_id, product_id: id(PRODUCTS.drink), quantity: 1 })) });
+      await register("POST", `/v1/orders/${orderId}/fire`, { line_ids: drinks });
       await now.locator("li").filter({ hasText: `Table ${mine.name} · Starters late` }).getByRole("button", { name: "View" }).click();
       await expect(course("Starters")).toBeInViewport();
+      const list = order.locator(".overflow-y-auto").first();
+      // The sheet's list was scrolled to it, and at its top the Starters would be out of sight.
+      expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      expect(await list.evaluate((el) => el.querySelector<HTMLElement>('[role="group"][aria-label="Starters"]')!.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop > el.clientHeight)).toBe(true);
     });
 
     await test.step("the Starters sent and bumped on the kitchen display: Ready, and Late is gone", async () => {
@@ -343,7 +373,8 @@ test.describe("courses on the POS order screen", () => {
       await expect(course("Starters")).toContainText("Sent");
       await expect(course("Starters")).not.toContainText("Late");
       await fits(page);
-      await shots(page, "grouped-held-remainder");
+      // The round of drinks above the courses (the Late step) is scrolled past, to the courses this shot is of.
+      await shots(page, "grouped-held-remainder", () => course("Mains").scrollIntoViewIfNeeded());
     });
 
     await test.step("a long course name (30 characters, the most) is read whole on the iPad, beside its pill, its held count and Send", async () => {
