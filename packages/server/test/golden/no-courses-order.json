@@ -1,0 +1,316 @@
+{
+  "id": "<id:1>",
+  "order_no": "P-0001",
+  "outlet_id": "<id:2>",
+  "brand_id": "<id:3>",
+  "channel_link_id": "<id:4>",
+  "channel": "pos",
+  "order_type": "dine_in",
+  "status": "fired",
+  "version": 5,
+  "table_id": "<id:5>",
+  "pax": 2,
+  "customer_id": null,
+  "customer_ref": null,
+  "delivery_address": null,
+  "delivery_notes": null,
+  "ready_by": null,
+  "notes": null,
+  "station_id": "<id:6>",
+  "opened_by": {
+    "id": "<id:7>",
+    "name": "Sam Server"
+  },
+  "business_date": "<date>",
+  "opened_at": "<time>",
+  "first_fired_at": "<time>",
+  "ready_at": null,
+  "completed_at": null,
+  "cancelled_at": null,
+  "bill_requested_at": null,
+  "round_count": 1,
+  "pricing_status": "live",
+  "totals": {
+    "tax_mode": "exclusive",
+    "tax_rounding": "per_line",
+    "subtotal": 15380,
+    "discount_total": 0,
+    "fee_total": 1538,
+    "tax_total": 1523,
+    "taxes": [
+      {
+        "bps": 900,
+        "name": "GST 9%",
+        "amount": 1523,
+        "taxable": 16918
+      }
+    ],
+    "total": 18441
+  },
+  "lines": [
+    {
+      "id": "<id:8>",
+      "product_id": "<id:9>",
+      "name": "Laksa",
+      "kitchen_name": null,
+      "sku": null,
+      "quantity": 2,
+      "unit_price": 1600,
+      "unit_amount": 1600,
+      "open_price": null,
+      "modifiers": [],
+      "notes": "No chilli",
+      "seat_no": 1,
+      "source": "pos",
+      "round_id": null,
+      "status": "fired",
+      "fire_round": 1,
+      "fired_at": "<time>",
+      "voided_at": null,
+      "void_reason": null,
+      "amounts": {
+        "base": 3200,
+        "discount": 0,
+        "net": 3200,
+        "fee": 320,
+        "tax": 317,
+        "total": 3837
+      },
+      "taxes": [
+        {
+          "bps": 900,
+          "name": "GST 9%",
+          "amount": 317,
+          "taxable": 3520
+        }
+      ],
+      "tax_class_id": "<id:10>",
+      "tags": [
+        "kitchen"
+      ],
+      "category_id": null,
+      "sort": 0,
+      "added_by": "Sam Server",
+      "created_at": "<time>"
+    },
+    {
+      "id": "<id:11>",
+      "product_id": "<id:12>",
+      "name": "Kopi",
+      "kitchen_name": null,
+      "sku": null,
+      "quantity": 1,
+      "unit_price": 180,
+      "unit_amount": 180,
+      "open_price": null,
+      "modifiers": [],
+      "notes": null,
+      "seat_no": null,
+      "source": "pos",
+      "round_id": null,
+      "status": "fired",
+      "fire_round": 1,
+      "fired_at": "<time>",
+      "voided_at": null,
+      "void_reason": null,
+      "amounts": {
+        "base": 180,
+        "discount": 0,
+        "net": 180,
+        "fee": 18,
+        "tax": 18,
+        "total": 216
+      },
+      "taxes": [
+        {
+          "bps": 900,
+          "name": "GST 9%",
+          "amount": 18,
+          "taxable": 198
+        }
+      ],
+      "tax_class_id": "<id:10>",
+      "tags": [
+        "kitchen"
+      ],
+      "category_id": null,
+      "sort": 1,
+      "added_by": "Sam Server",
+      "created_at": "<time>"
+    },
+    {
+      "id": "<id:13>",
+      "product_id": "<id:14>",
+      "name": "Shiraz bottle",
+      "kitchen_name": null,
+      "sku": null,
+      "quantity": 1,
+      "unit_price": 12000,
+      "unit_amount": 12000,
+      "open_price": null,
+      "modifiers": [],
+      "notes": null,
+      "seat_no": null,
+      "source": "pos",
+      "round_id": null,
+      "status": "held",
+      "fire_round": null,
+      "fired_at": null,
+      "voided_at": null,
+      "void_reason": null,
+      "amounts": {
+        "base": 12000,
+        "discount": 0,
+        "net": 12000,
+        "fee": 1200,
+        "tax": 1188,
+        "total": 14388
+      },
+      "taxes": [
+        {
+          "bps": 900,
+          "name": "GST 9%",
+          "amount": 1188,
+          "taxable": 13200
+        }
+      ],
+      "tax_class_id": "<id:10>",
+      "tags": [
+        "kitchen"
+      ],
+      "category_id": null,
+      "sort": 2,
+      "added_by": "Sam Server",
+      "created_at": "<time>"
+    }
+  ],
+  "adjustments": [
+    {
+      "id": "<id:15>",
+      "rule_key": "seed:service-charge",
+      "rule_version": 1,
+      "name": "Service charge 10%",
+      "kind": "fee",
+      "level": "line",
+      "report_class": "service_charge",
+      "tax_class_id": "<id:10>",
+      "total": 1538,
+      "tax_total": 139,
+      "capped": false,
+      "frozen": false,
+      "manual_application_id": null,
+      "entered_value": null,
+      "applied_by": null,
+      "approved_by": null,
+      "reason": null,
+      "lines": [
+        {
+          "line_id": "<id:8>",
+          "amount": 320,
+          "tax_amount": 29
+        },
+        {
+          "line_id": "<id:11>",
+          "amount": 18,
+          "tax_amount": 2
+        },
+        {
+          "line_id": "<id:13>",
+          "amount": 1200,
+          "tax_amount": 108
+        }
+      ]
+    }
+  ],
+  "manual_applications": [],
+  "checks": [
+    {
+      "id": "<id:16>",
+      "index": 1,
+      "label": "Bill 1",
+      "status": "open",
+      "seat_no": null,
+      "totals": {
+        "subtotal": 15380,
+        "discount_total": 0,
+        "fee_total": 1538,
+        "tax_total": 1523,
+        "taxes": [
+          {
+            "bps": 900,
+            "name": "GST 9%",
+            "amount": 1523
+          }
+        ],
+        "total": 18441
+      },
+      "paid_total": 0,
+      "rounding_total": 0,
+      "tip_total": 0,
+      "charged_total": 0,
+      "refunded_total": 0,
+      "balance": 18441,
+      "locked": false,
+      "invoice_no": null,
+      "cancelled_invoices": [],
+      "tax_note": null,
+      "allocations": [
+        {
+          "line_id": "<id:8>",
+          "share": "1",
+          "base": 3200,
+          "discount": 0,
+          "fee": 320,
+          "tax": 317,
+          "taxes": [
+            {
+              "bps": 900,
+              "name": "GST 9%",
+              "amount": 317
+            }
+          ],
+          "total": 3837,
+          "refunded_quantity": 0
+        },
+        {
+          "line_id": "<id:11>",
+          "share": "1",
+          "base": 180,
+          "discount": 0,
+          "fee": 18,
+          "tax": 18,
+          "taxes": [
+            {
+              "bps": 900,
+              "name": "GST 9%",
+              "amount": 18
+            }
+          ],
+          "total": 216,
+          "refunded_quantity": 0
+        },
+        {
+          "line_id": "<id:13>",
+          "share": "1",
+          "base": 12000,
+          "discount": 0,
+          "fee": 1200,
+          "tax": 1188,
+          "taxes": [
+            {
+              "bps": 900,
+              "name": "GST 9%",
+              "amount": 1188
+            }
+          ],
+          "total": 14388,
+          "refunded_quantity": 0
+        }
+      ],
+      "payments": []
+    }
+  ],
+  "paid_total": 0,
+  "refunded_total": 0,
+  "balance": 18441
+}

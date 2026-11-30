@@ -1,0 +1,26 @@
+[
+  {
+    "id": "<id:1>",
+    "outlet_id": "<id:2>",
+    "printer_id": "<id:3>",
+    "kind": "kitchen",
+    "order_id": "<id:4>",
+    "check_id": null,
+    "status": "queued",
+    "attempts": 0,
+    "copy_no": 1,
+    "copies": 1,
+    "claimed_by": null,
+    "claimed_at": null,
+    "printed_at": null,
+    "expired_at": null,
+    "last_error": null,
+    "reprint_of": null,
+    "rerouted_to": null,
+    "rerouted_from": null,
+    "created_at": "<time>",
+    "age_seconds": "<seconds>",
+    "round_no": 1,
+    "text": "                 Alpha Outlet 1\n                  Alpha Brand\n------------------------------------------------\nP-0001                                   Dine-in\nTable 12, 2 pax                          Round 1\nServer: Sam Server                Station: Floor\n<date>, <clock>\n        Job <id:1>\n------------------------------------------------\n2  Laksa                                      S1\n   * NO CHILLI\n1  Kopi\n------------------------------------------------\n                  Copy 1 of 1\n"
+  }
+]

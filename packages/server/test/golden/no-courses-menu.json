@@ -1,0 +1,150 @@
+{
+  "channel_link": {
+    "id": "<id:1>",
+    "channel": "pos",
+    "outlet_id": "<id:2>",
+    "brand_id": "<id:3>",
+    "menu_id": "<id:4>",
+    "hold_orders": true,
+    "open_on_first_scan": false,
+    "service_requests": []
+  },
+  "brand": {
+    "id": "<id:3>",
+    "name": "Alpha Brand",
+    "accent_color": null,
+    "display_font": null,
+    "logo_url": null
+  },
+  "outlet": {
+    "id": "<id:2>",
+    "name": "Alpha Outlet 1",
+    "phone": null
+  },
+  "menu": {
+    "id": "<id:4>",
+    "name": "M",
+    "sections": [
+      {
+        "id": "<id:5>",
+        "name": "All",
+        "parent_id": null,
+        "sort": 0,
+        "available_now": true,
+        "items": [
+          {
+            "product_id": "<id:6>",
+            "sort": 0
+          },
+          {
+            "product_id": "<id:7>",
+            "sort": 1
+          },
+          {
+            "product_id": "<id:8>",
+            "sort": 2
+          },
+          {
+            "product_id": "<id:9>",
+            "sort": 3
+          }
+        ]
+      }
+    ]
+  },
+  "products": {
+    "<id:7>": {
+      "id": "<id:7>",
+      "name": "Kopi",
+      "kitchen_name": null,
+      "sku": null,
+      "description": null,
+      "price": 180,
+      "prices_by_order_type": {},
+      "category_id": null,
+      "parent_category_id": null,
+      "tags": [
+        "kitchen"
+      ],
+      "has_deposit": false,
+      "tax_class_id": "<id:10>",
+      "open_price": false,
+      "modifier_groups": [],
+      "available_now": true,
+      "unavailable_reason": null,
+      "sold_out": false,
+      "sold_out_until": null,
+      "cap_remaining": null
+    },
+    "<id:6>": {
+      "id": "<id:6>",
+      "name": "Laksa",
+      "kitchen_name": null,
+      "sku": null,
+      "description": null,
+      "price": 1600,
+      "prices_by_order_type": {},
+      "category_id": null,
+      "parent_category_id": null,
+      "tags": [
+        "kitchen"
+      ],
+      "has_deposit": false,
+      "tax_class_id": "<id:10>",
+      "open_price": false,
+      "modifier_groups": [],
+      "available_now": true,
+      "unavailable_reason": null,
+      "sold_out": false,
+      "sold_out_until": null,
+      "cap_remaining": null
+    },
+    "<id:9>": {
+      "id": "<id:9>",
+      "name": "Open item",
+      "kitchen_name": null,
+      "sku": null,
+      "description": null,
+      "price": 0,
+      "prices_by_order_type": {},
+      "category_id": null,
+      "parent_category_id": null,
+      "tags": [],
+      "has_deposit": false,
+      "tax_class_id": "<id:10>",
+      "open_price": true,
+      "modifier_groups": [],
+      "available_now": true,
+      "unavailable_reason": null,
+      "sold_out": false,
+      "sold_out_until": null,
+      "cap_remaining": null
+    },
+    "<id:8>": {
+      "id": "<id:8>",
+      "name": "Shiraz bottle",
+      "kitchen_name": null,
+      "sku": null,
+      "description": null,
+      "price": 12000,
+      "prices_by_order_type": {},
+      "category_id": null,
+      "parent_category_id": null,
+      "tags": [
+        "kitchen"
+      ],
+      "has_deposit": false,
+      "tax_class_id": "<id:10>",
+      "open_price": false,
+      "modifier_groups": [],
+      "available_now": true,
+      "unavailable_reason": null,
+      "sold_out": false,
+      "sold_out_until": null,
+      "cap_remaining": null
+    }
+  },
+  "modifier_groups": {},
+  "compiled_at": "<time>",
+  "version": "<time>"
+}
