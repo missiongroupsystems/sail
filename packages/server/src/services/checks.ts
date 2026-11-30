@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
 import { allocateLine, currencyExponent, ownBillTax, resolveTaxRate, settleSplit, sumTaxes, type BaseRow, type BillTaxItem, type TaxSlot, type BillDocument, type Share, type TaxAmount, type TaxRate } from "@sail/shared";
-import { assertNotSettled, db } from "../db/client.js";
+import { asSystem, assertNotSettled, db, tx } from "../db/client.js";
 import { brands, checkAllocations, checks, invoiceCancellations, merchantSettings, orderAdjustmentLines, orderAdjustments, orderLines, orders, outlets, payments, refundLines, refunds, tables } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
+import { modifierLabel } from "../lib/modifier-label.js";
 import { waitingLineIds } from "./orders.js";
 
 /**
@@ -19,6 +20,13 @@ export type CheckRow = typeof checks.$inferSelect;
 export async function checksFor(orderId: string): Promise<CheckRow[]> {
   return db().select().from(checks).where(eq(checks.orderId, orderId)).orderBy(asc(checks.index));
 }
+
+/**
+ * The number a new bill takes: one after the highest on the order, never a count. Closing an order drops an empty bill
+ * and the others keep their numbers (a pre-bill may already have been printed with one), so Bill 1 and Bill 3 can be
+ * all that is left, and a count would give a number already in use.
+ */
+export const nextBillIndex = (chks: readonly { index: number }[]): number => chks.reduce((n, c) => Math.max(n, c.index), 0) + 1;
 
 export async function ensureFirstCheck(order: { id: string; merchantId: string; outletId: string }): Promise<CheckRow[]> {
   const existing = await checksFor(order.id);
@@ -70,11 +78,13 @@ export async function syncAllocations(orderId: string, opts: { sharesByLine?: Ma
   // Lines whose allocations include a locked check are fixed.
   const fixedLines = new Set(existing.filter((a) => lockedIds.has(a.checkId)).map((a) => a.orderLineId));
 
-  // Target for lines with no allocations: the first unlocked check, else a new one.
-  let target = chks.find((c) => !c.lockedAt);
+  // Target for lines with no allocations: the first open, unlocked check, else a new one. A bill the order's close
+  // marked paid without a payment (one kept for its digital receipt, or one whose items came to nothing) is listed but not
+  // payable, so a line there could be neither paid nor moved once a void reopens the order.
+  let target = chks.find((c) => !c.lockedAt && c.status === "open");
   const unallocated = comps.filter((l) => !existing.some((a) => a.orderLineId === l.id) && !opts.sharesByLine?.has(l.id));
   if (unallocated.length && !target) {
-    const index = chks.length + 1;
+    const index = nextBillIndex(chks);
     const [row] = await db().insert(checks).values({ id: randomUUID(), merchantId: order.merchantId, outletId: order.outletId, orderId, index, label: `Bill ${index}` }).returning();
     chks = [...chks, row!];
     target = row!;
@@ -178,6 +188,54 @@ export async function syncAllocations(orderId: string, opts: { sharesByLine?: Ma
   return refreshed;
 }
 
+/**
+ * Which of these bills a digital receipt names. Read as the register in the request's own transaction (as a re-split
+ * moves receipts, splits.ts): an agent's database role has no access to receipts (a receipt's link is a credential),
+ * and only the ids of bills the caller already reads are asked about.
+ */
+async function billsWithReceipts(ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await asSystem(() => tx()<{ check_id: string }[]>`select distinct check_id from digital_receipts where check_id in ${tx()(ids)}`);
+  return new Set(rows.map((r) => r.check_id));
+}
+
+/**
+ * An empty bill holds no line and never took a payment: By item or Add a bill made it and nothing was moved onto it,
+ * or its lines were moved off. It is a place to move lines to while the order is open, never a bill to pay, so the
+ * order closes without it: the register drops it rather than record it as paid at 0. A bill with a document behind it
+ * (an invoice, a cancelled one, a digital receipt) is kept, and so is the order's lowest-numbered bill when every bill is
+ * empty. A print job does not keep it: a job carries its own copy of the bill it printed (the label too), which reprints
+ * and reroutes use, and nothing reads the bill back by the job's `check_id`.
+ */
+export async function dropEmptyBills(orderId: string): Promise<void> {
+  let empty = await db()
+    .select({ id: checks.id })
+    .from(checks)
+    .where(
+      and(
+        eq(checks.orderId, orderId),
+        isNull(checks.invoiceNo),
+        sql`not exists (select 1 from check_allocations a where a.check_id = ${checks.id})`,
+        sql`not exists (select 1 from payments p where p.check_id = ${checks.id})`,
+        sql`not exists (select 1 from invoice_cancellations x where x.check_id = ${checks.id})`,
+      ),
+    )
+    .orderBy(asc(checks.index));
+  const receipted = await billsWithReceipts(empty.map((c) => c.id));
+  empty = empty.filter((c) => !receipted.has(c.id));
+  if (empty.length === 0) return;
+  const [all] = await db().select({ n: sql<number>`count(*)::int` }).from(checks).where(eq(checks.orderId, orderId));
+  const ids = empty.map((c) => c.id).slice(empty.length === (all?.n ?? 0) ? 1 : 0);
+  if (ids.length) await db().delete(checks).where(inArray(checks.id, ids));
+}
+
+/**
+ * A closed bill with no line, no payment and no document: an empty bill an older register closed as paid at 0 (one
+ * kept at close because a print job named it, or from before empty bills were dropped). It is not shown. A bill with an invoice, a cancelled one or a digital
+ * receipt is always shown, as `dropEmptyBills` always keeps it.
+ */
+const isClosedEmptyBill = (c: CheckRow, allocated: ReadonlySet<string>, paidOn: ReadonlySet<string>, documented: ReadonlySet<string>) => c.status !== "open" && !allocated.has(c.id) && !paidOn.has(c.id) && !documented.has(c.id) && !c.invoiceNo && c.paidTotal === 0 && c.refundedTotal === 0;
+
 /** Apply a split's moved tax cents to a line (its order and its other figures are unchanged; the order's tax still adds up). */
 async function moveLineTax(lineId: string, byKey: Map<string, number>, taxAdds: boolean, bySlot: { group: string; d: number }[]) {
   const [l] = await db().select().from(orderLines).where(eq(orderLines.id, lineId)).limit(1);
@@ -246,10 +304,10 @@ export type CheckSnapshot = {
 };
 
 export async function checkSnapshots(orderId: string): Promise<CheckSnapshot[]> {
-  const chks = await checksFor(orderId);
-  if (chks.length === 0) return [];
-  const ids = chks.map((c) => c.id);
-  const refundedIds = chks.filter((c) => c.refundedTotal > 0).map((c) => c.id);
+  const stored = await checksFor(orderId);
+  if (stored.length === 0) return [];
+  const ids = stored.map((c) => c.id);
+  const refundedIds = stored.filter((c) => c.refundedTotal > 0).map((c) => c.id);
   const [allocs, pays, refunded, cancelled] = await Promise.all([
     db().select().from(checkAllocations).where(inArray(checkAllocations.checkId, ids)),
     db().select().from(payments).where(inArray(payments.checkId, ids)).orderBy(asc(payments.createdAt)),
@@ -258,6 +316,15 @@ export async function checkSnapshots(orderId: string): Promise<CheckSnapshot[]> 
       : Promise.resolve([]),
     db().select({ id: invoiceCancellations.id, checkId: invoiceCancellations.checkId, invoiceNo: invoiceCancellations.invoiceNo, creditNoteNo: invoiceCancellations.creditNoteNo, createdAt: invoiceCancellations.createdAt }).from(invoiceCancellations).where(inArray(invoiceCancellations.checkId, ids)).orderBy(asc(invoiceCancellations.createdAt)),
   ]);
+  // An empty bill closed as paid at 0 (stored before the register dropped empty bills at close) loads, and is left out.
+  const allocated = new Set(allocs.map((a) => a.checkId));
+  const paidOn = new Set(pays.map((p) => p.checkId));
+  const cancelledOn = new Set(cancelled.map((x) => x.checkId));
+  const candidates = stored.filter((c) => isClosedEmptyBill(c, allocated, paidOn, cancelledOn));
+  // Receipts are asked about only for a bill that would otherwise be left out (rare: one stored by an older version).
+  const receipted = await billsWithReceipts(candidates.map((c) => c.id));
+  const kept = stored.filter((c) => !candidates.includes(c) || receipted.has(c.id));
+  const chks = kept.length ? kept : stored;
   const recorded = (checkId: string) => pays.filter((p) => p.checkId === checkId && p.status === "recorded");
   // The same note the printed bill and the invoice carry, so the POS Bill screen says it too (review 2, N2).
   const [order] = chks.length > 1 ? await db().select({ id: orders.id, taxRounding: orders.taxRounding, taxMode: orders.taxMode, taxRates: orders.taxRates, outletId: orders.outletId, orderType: orders.orderType }).from(orders).where(eq(orders.id, orderId)).limit(1) : [];
@@ -303,6 +370,10 @@ export async function billDocumentFor(checkId: string, kind: "prebill" | "receip
   const pays = await db().select().from(payments).where(and(eq(payments.checkId, checkId), eq(payments.status, "recorded"))).orderBy(asc(payments.createdAt));
   const allChecks = await checksFor(o.id);
   const orderAllocs = allChecks.length > 1 ? await db().select({ checkId: checkAllocations.checkId, orderLineId: checkAllocations.orderLineId }).from(checkAllocations).where(inArray(checkAllocations.checkId, allChecks.map((x) => x.id))) : [];
+  // "Bill 2 of 3" counts the bills the order lists that have something on them: an empty bill (a place to move items
+  // to, or one closed at 0 and not listed) is not one of the bills the guests pay.
+  const paidOn = allChecks.length > 1 ? new Set((await db().select({ checkId: payments.checkId }).from(payments).where(eq(payments.orderId, o.id))).map((p) => p.checkId)) : new Set<string>();
+  const counted = allChecks.filter((x) => x.id === checkId || paidOn.has(x.id) || orderAllocs.some((a) => a.checkId === x.id));
 
   const adjustmentTotals = new Map<string, number>();
   for (const a of allocs) for (const [adjId, v] of Object.entries(a.adjustments)) adjustmentTotals.set(adjId, (adjustmentTotals.get(adjId) ?? 0) + v.amount);
@@ -326,10 +397,11 @@ export async function billDocumentFor(checkId: string, kind: "prebill" | "receip
     kind,
     currency: settings.currency,
     currency_exponent: currencyExponent(settings.currency),
-    check_label: allChecks.length > 1 ? `${c.label} of ${allChecks.length}` : c.label,
+    // "Bill 2 of 3" only while the numbers run 1 to N: after an empty bill was dropped (Bill 1, Bill 3) a count would not match them.
+    check_label: counted.length > 1 && counted.every((x, i) => x.index === i + 1) ? `${c.label} of ${counted.length}` : c.label,
     lines: lines.map((l) => {
       const a = allocs.find((x) => x.orderLineId === l.id)!;
-      return { quantity: l.quantity, name: l.name, unit_price: l.unitPrice, amount: a.base, modifiers: l.modifiers.map((m) => ({ name: m.quantity > 1 ? `${m.quantity}× ${m.name}` : m.name, price: m.price * m.quantity * l.quantity, unit_price: m.price * m.quantity })), seat_no: l.seatNo ?? undefined, share: a.shareNum === a.shareDen ? undefined : `${a.shareNum}/${a.shareDen}` };
+      return { quantity: l.quantity, name: l.name, unit_price: l.unitPrice, amount: a.base, modifiers: l.modifiers.map((m) => ({ name: modifierLabel(m), price: m.price * m.quantity * l.quantity, unit_price: m.price * m.quantity })), seat_no: l.seatNo ?? undefined, share: a.shareNum === a.shareDen ? undefined : `${a.shareNum}/${a.shareDen}` };
     }),
     adjustments: adjs.filter((a) => (adjustmentTotals.get(a.id) ?? 0) !== 0).map((a) => ({ name: a.name, amount: adjustmentTotals.get(a.id)!, kind: a.kind as "fee" | "discount" })),
     totals: { subtotal: c.subtotal, discount_total: c.discountTotal, fee_total: c.feeTotal, tax_total: c.taxTotal, taxes: c.taxes, total: c.total, tax_mode: o.taxMode as "inclusive" | "exclusive" },

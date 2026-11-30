@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Button, FieldText, InlineError, Sheet, Switch, TextField, FieldsLocked } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { greyPill, greyPillAlert, SheetSection } from "@/components/office/parts";
@@ -106,8 +106,17 @@ export function OutletSheet({ state, onClose }: { state: OutletSheetState; onClo
   useRecheckErrors(form);
 
   const reset = form.reset;
+  // Opening the sheet starts the form afresh. A default that loads after it opened (the only brand, the hours from the
+  // outlet list) fills only the fields nobody has changed: a name already typed stays.
+  const openedFor = useRef<OutletSheetState>(null);
   useEffect(() => {
-    if (state) reset(defaults(state.mode === "edit" ? state.outlet : null, onlyBrand, startHours));
+    if (!state) {
+      openedFor.current = null;
+      return;
+    }
+    const opened = openedFor.current !== state;
+    openedFor.current = state;
+    reset(defaults(state.mode === "edit" ? state.outlet : null, onlyBrand, startHours), { keepDirtyValues: !opened });
   }, [state, reset, onlyBrand, startHours]);
 
   const settle = async () => {

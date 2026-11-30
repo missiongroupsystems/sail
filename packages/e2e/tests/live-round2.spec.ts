@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, devLocal, expect, GUEST, keyIn, pairAndSignIn, register, SG_ADMIN, signInToken, test, WEB } from "./fixtures";
+import { API, devLocal, expect, freeTable, GUEST, keyIn, pairAndSignIn, register, settleOrder, SG_ADMIN, signInToken, test, WEB } from "./fixtures";
 
 /**
  * The second live test's findings that show on screen: each test holds a fix to the behaviour it gives. The finding's
@@ -231,10 +231,9 @@ test("D-N2, D-N3, D-N1: the review has a 44px Edit, flags a sold-out item and ke
   test.setTimeout(300_000);
   watch.allow({ status: 401, url: /\/v1\/(guest\/|channel-links\/)/, why: "the table's code is rotated on purpose" });
   const { outletId, brandId } = devLocal();
-  const floor = await register<{ data: { tables: { id: string; name: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-  const table = floor.data.tables.find((t) => !t.order);
-  if (!table) throw new Error("No free table left in the demo outlet");
-  await register("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
+  const table = await freeTable();
+  const orderId = crypto.randomUUID();
+  await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
   const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
   const token = qr.data.url.split("/t/")[1]!;
   const products = await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?limit=50");
@@ -265,5 +264,6 @@ test("D-N2, D-N3, D-N1: the review has a 44px Edit, flags a sold-out item and ke
   } finally {
     await register("POST", "/v1/stock/restore", { outlet_id: outletId, product_id: kopi.id }).catch(() => undefined);
     await phone.close();
+    await settleOrder(orderId);
   }
 });

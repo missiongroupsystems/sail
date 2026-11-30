@@ -51,12 +51,105 @@ export async function signInToken(api: string, email: string, password: string):
 
 type Allowed = { status: number; url: RegExp; why: string };
 
+/* ------------------------------------------------------------------ tables */
+
+/** A table on the demo outlet's floor, with the open order holding it, if any. */
+export type FloorTable = { id: string; name: string; area_id: string; order: { id: string; order_no: string } | null };
+
+/** The test that opened each order still holding a table, as the tables fixture saw it. */
+const openedBy = new Map<string, string>();
+
+export async function floorTables(outletId = devLocal().outletId): Promise<FloorTable[]> {
+  return (await register<{ data: { tables: FloorTable[] } }>("GET", `/v1/outlets/${outletId}/floor`)).data.tables;
+}
+
+function holders(tables: FloorTable[]): string {
+  return tables
+    .filter((t) => t.order)
+    .map((t) => `Table ${t.name} (${t.order!.order_no}, opened by ${openedBy.get(t.order!.id) ?? "a test before this run's tracking, or the POS"})`)
+    .join("; ");
+}
+
+/** How often freeTable has handed out each table in this run. */
+const handedOut = new Map<string, number>();
+
+/**
+ * A free table on the demo outlet, of `areaId` (by default the first area, the one the POS floor opens on) when one is
+ * free there, and only there with `inArea`. Of those, the one handed out least so far: a floor is used table by table,
+ * and the register limits guest sign-ins per table per hour. The specs share one floor, so when none is free this says
+ * which tests left the tables occupied rather than handing back nothing.
+ */
+export async function freeTable(areaId?: string, opts: { inArea?: boolean } = {}): Promise<FloorTable> {
+  const all = await floorTables();
+  const area = areaId ?? all[0]?.area_id;
+  const tables = opts.inArea ? all.filter((t) => t.area_id === area) : all;
+  const free = tables.filter((t) => !t.order);
+  const preferred = free.filter((t) => t.area_id === area);
+  const table = (preferred.length ? preferred : free).reduce<FloorTable | undefined>((best, t) => (!best || (handedOut.get(t.id) ?? 0) < (handedOut.get(best.id) ?? 0) ? t : best), undefined);
+  if (!table) throw new Error(`no free table${opts.inArea ? " in the area" : ""}: ${tables.length} tables, ${tables.filter((t) => t.order).length} open orders, opened by ${holders(tables)}`);
+  handedOut.set(table.id, (handedOut.get(table.id) ?? 0) + 1);
+  return table;
+}
+
+type OpenOrder = { id: string; status: string; totals: { total: number }; checks: { id: string; balance: number }[]; lines: { status: string }[] };
+
+/**
+ * Leave a table free again: the guests' waiting rounds rejected, unsent lines sent, then the order paid by hand (or
+ * cancelled when there is nothing to pay), and its kitchen tickets bumped. Throws when the order is still open after.
+ */
+export async function settleOrder(orderId: string, adminEmail = SG_ADMIN): Promise<void> {
+  const call = <T>(method: string, path: string, body?: unknown) => register<T>(method, path, body, adminEmail);
+  const get = async () => (await call<{ data: OpenOrder & { outlet_id: string } }>("GET", `/v1/orders/${orderId}`)).data;
+  let o = await get();
+  if (o.status !== "completed" && o.status !== "cancelled") {
+    const rounds = await call<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${o.outlet_id}/rounds?status=pending`);
+    for (const r of rounds.data.filter((x) => x.order_id === orderId)) await call("POST", `/v1/rounds/${r.id}/reject`, { reason: "Test over" });
+    o = await get();
+    if (o.lines.some((l) => l.status === "pending" || l.status === "held")) await call("POST", `/v1/orders/${orderId}/fire`, {});
+    o = await get();
+    if (o.totals.total === 0) await call("POST", `/v1/orders/${orderId}/cancel`, { reason: "Test over" });
+    else {
+      const tenders = await call<{ data: { id: string; is_cash: boolean; provider?: string | null }[] }>("GET", "/v1/tender-types");
+      const byHand = tenders.data.find((t) => !t.is_cash && !t.provider)!.id;
+      for (const c of o.checks.filter((x) => x.balance > 0)) await call("POST", `/v1/checks/${c.id}/payments`, { payment_id: crypto.randomUUID(), tender_type_id: byHand, amount: c.balance });
+    }
+    o = await get();
+    if (o.status !== "completed" && o.status !== "cancelled") throw new Error(`order ${orderId} is still ${o.status} after settling: its table stays occupied`);
+  }
+  const tickets = await call<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${o.outlet_id}/kitchen-tickets`);
+  for (const t of tickets.data.filter((x) => x.order_id === orderId)) await call("POST", `/v1/kitchen-tickets/${t.id}/bump`, {});
+}
+
+/** Settle whatever order holds the demo outlet's table of this name (one the POS seated, say). */
+export async function settleTable(name: string): Promise<void> {
+  const order = (await floorTables()).find((t) => t.name === name)?.order;
+  if (order) await settleOrder(order.id);
+}
+
+/* ------------------------------------------------------------------ fixtures */
+
 /**
  * Every test watches its pages: a console error, or a response of 400 or more from the register or the apps, fails
  * the test unless the test declared it expected (a wrong PIN on purpose, say). This is what catches a refused
  * permission or a duplicate payment call that the screen itself shrugs off.
  */
-export const test = base.extend<{ watch: { allow: (a: Allowed) => void; /** A console error or uncaught error the test expects, by its text. */ allowConsole: (text: RegExp) => void; attach: (page: Page) => void } }>({
+export const test = base.extend<{ watch: { allow: (a: Allowed) => void; /** A console error or uncaught error the test expects, by its text. */ allowConsole: (text: RegExp) => void; attach: (page: Page) => void }; tables: void }>({
+  /**
+   * The specs share the demo outlet's floor, so a test that seats a table frees it before it ends (settleOrder in a
+   * finally). A passing test that leaves one occupied fails here, by name; the tables a failing test leaves are noted
+   * so that freeTable can say who holds them.
+   */
+  tables: [
+    async ({}, use, testInfo) => {
+      const before = new Set((await floorTables()).flatMap((t) => (t.order ? [t.order.id] : [])));
+      await use();
+      const left = (await floorTables()).filter((t) => t.order && !before.has(t.order.id));
+      const who = `${testInfo.project.name} ${testInfo.file.split("/").pop()}:${testInfo.line} "${testInfo.title}"`;
+      for (const t of left) openedBy.set(t.order!.id, who);
+      if (left.length && testInfo.status === testInfo.expectedStatus) throw new Error(`this test left ${left.length} table(s) occupied: ${left.map((t) => `Table ${t.name} (${t.order!.order_no})`).join(", ")}; settle each order it opens in a finally (settleOrder)`);
+    },
+    { auto: true },
+  ],
   watch: [
     async ({ page }, use, testInfo) => {
       const problems: string[] = [];

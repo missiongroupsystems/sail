@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { devLocal, expect, GUEST, pairAndSignIn, register, SG_ADMIN, test, WEB } from "./fixtures";
+import { devLocal, expect, freeTable, GUEST, pairAndSignIn, register, SG_ADMIN, test, WEB } from "./fixtures";
 
 /**
  * The polish round before the first pilot outlet is set up: what the team hit in the walkthrough of 18 November.
@@ -448,9 +448,7 @@ test.describe("back office and POS together", () => {
     const setLink = (enabled: boolean) => register("PATCH", `/v1/channel-links/${link.id}`, { enabled });
 
     // A seated table and the code printed for it.
-    const floor = await register<{ data: { tables: { id: string; name: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-    const table = floor.data.tables.find((t) => !t.order);
-    if (!table) throw new Error("No free table left in the demo outlet");
+    const table = await freeTable();
     const orderId = crypto.randomUUID();
     await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
     opened.push(orderId);

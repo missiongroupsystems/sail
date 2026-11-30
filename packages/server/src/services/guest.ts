@@ -1,8 +1,9 @@
 import { createHmac, randomUUID } from "node:crypto";
+import { modifierLabel } from "../lib/modifier-label.js";
 import { PDFDocument, rgb } from "pdf-lib";
 import QRCode from "qrcode";
 import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { db, tx, withOwnTransaction } from "../db/client.js";
+import { asSystem, db, tx, withOwnTransaction } from "../db/client.js";
 import { brands, channelLinks, guestRounds, guestSessions, kitchenTickets, orderAdjustments, orderLines, orders, outlets, serviceRequests, tableQrTokens, tables } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { sha256, signSailToken } from "../auth/tokens.js";
@@ -66,16 +67,7 @@ export async function recordHit(merchantId: string, key: string, limit: readonly
   await hitWindow(merchantId, key, [Number.MAX_SAFE_INTEGER, limit[1]], true);
 }
 
-/** Run `fn` as the register (app_authenticated) inside a guest or agent request, then drop back to the caller's role. */
-export async function asSystem<T>(fn: () => Promise<T>): Promise<T> {
-  const [me] = await tx()<{ role: string }[]>`select current_user as role`;
-  await tx().unsafe("set local role app_authenticated");
-  try {
-    return await fn();
-  } finally {
-    await tx().unsafe(`set local role "${me!.role}"`);
-  }
-}
+export { asSystem } from "../db/client.js";
 
 /* ---- Table QR tokens ---- */
 
@@ -256,7 +248,7 @@ export async function guestOrderView(p: Extract<Principal, { type: "guest" }>) {
   const requests = await db().select().from(serviceRequests).where(eq(serviceRequests.guestSessionId, p.sessionId)).orderBy(serviceRequests.createdAt);
   const canOrder = !!link?.enabled && (orderId != null || !!link.openOnFirstScan);
   const tax = await guestTax(p.merchantId, p.outletId);
-  const toLine = (l: typeof orderLines.$inferSelect) => ({ id: l.id, name: l.name, quantity: l.quantity, modifiers: l.modifiers.map((m) => m.name), notes: l.notes, seat_no: l.seatNo, status: l.status, source: l.source, round_id: l.roundId, mine: rounds.some((r) => r.lineIds.includes(l.id)), amount: l.status === "held" && l.roundId && l.baseAmount === 0 ? waitingAmount(l) : l.baseAmount });
+  const toLine = (l: typeof orderLines.$inferSelect) => ({ id: l.id, name: l.name, quantity: l.quantity, modifiers: l.modifiers.map(modifierLabel), notes: l.notes, seat_no: l.seatNo, status: l.status, source: l.source, round_id: l.roundId, mine: rounds.some((r) => r.lineIds.includes(l.id)), amount: l.status === "held" && l.roundId && l.baseAmount === 0 ? waitingAmount(l) : l.baseAmount });
   if (!orderId) {
     // A rejection that closed the order (M2) leaves this phone unbound: it still shows what its turned-down rounds held, struck through.
     const rejectedIds = rounds.filter((r) => r.status === "rejected").flatMap((r) => r.lineIds);

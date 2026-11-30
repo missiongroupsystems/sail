@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, Button, DescriptionList, InlineError, Money, MoneyField, Sheet, Steps, Switch, taxRows, TextField, cx, useLocale, refundableQuantity } from "@sail/ui";
+import { Badge, Button, DescriptionList, InlineError, Money, MoneyField, Sheet, Steps, Switch, taxRows, TextField, cx, useLocale, refundableQuantity, modifierLabel } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { label } from "@/components/backoffice/labels";
@@ -290,7 +290,7 @@ export function RefundSheet({ order, checks, initialCheckId, isOpen, onClose }: 
                             {line!.quantity}× · <Money cents={alloc.total} size="caption" /> on this bill{alloc.share !== "1" && alloc.share !== "1/1" ? ` · share ${alloc.share}` : ""}
                             {refunded > 0 ? ` · ${refunded} already refunded` : ""}
                           </span>
-                          {line!.modifiers.length ? <span className="block text-caption text-ink-2">{line!.modifiers.map((m) => m.name).join(", ")}</span> : null}
+                          {line!.modifiers.length ? <span className="block text-caption text-ink-2">{line!.modifiers.map(modifierLabel).join(", ")}</span> : null}
                         </span>
                         <span className="inline-flex items-center gap-1" role="group" aria-label={`Quantity of ${line!.name} to refund`}>
                           <Button variant="quiet" iconOnly aria-label="Fewer" isDisabled={q <= 0} onPress={() => setQty({ ...qty, [alloc.line_id]: q - 1 })} className="min-h-9 min-w-9 max-sm:min-h-11 max-sm:min-w-11">

@@ -6,7 +6,7 @@ import { AppError } from "../lib/errors.js";
 import type { Principal } from "../auth/principal.js";
 import { orderClosed, repriceOrder, waitingLineIds } from "./orders.js";
 import { activeRules } from "./pricing-rules.js";
-import { syncAllocations } from "./checks.js";
+import { dropEmptyBills, syncAllocations } from "./checks.js";
 import { assertBusinessDayOpen, currentBusinessDate } from "./business-day.js";
 import { cancelInvoicesOfReversedBills } from "./documents.js";
 
@@ -203,6 +203,8 @@ export async function maybeComplete(orderId: string, now = new Date()): Promise<
   if (!chks.every((c) => c.total - c.paidTotal <= 0)) return false;
   const [pending] = await db().select({ n: sql<number>`count(*)::int` }).from(orderLines).where(and(eq(orderLines.orderId, orderId), sql`${orderLines.status} in ('pending','held')`));
   if ((pending?.n ?? 0) > 0) return false;
+  // An empty bill is a place to move lines to, never a bill: the order closes without it, not with it paid at 0.
+  await dropEmptyBills(orderId);
   await db().update(checks).set({ status: "paid", paidAt: now }).where(and(eq(checks.orderId, orderId), eq(checks.status, "open")));
   await db().update(orders).set({ status: "completed", completedAt: now, updatedAt: now }).where(eq(orders.id, orderId));
   await orderClosed(orderId);

@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { uuid, type GuestApi } from "@/lib/api";
 import { Label, TextArea, TextField as AriaTextField } from "react-aria-components";
 import type { BasketItem } from "@/lib/basket";
-import { childGroup, defaultSelection, ruleText, selectionFromModifiers, setGroupValue, toModifiers, topGroups, unmetRequirement, type Selection } from "@/lib/modifiers";
+import { childGroup, defaultSelection, ruleText, selectionFromModifiers, setGroupValue, toModifiers, topGroups, unitsIn, unmetRequirement, type Selection } from "@/lib/modifiers";
 import type { CompiledGroup, CompiledMenu, CompiledProduct } from "@/lib/types";
 import { roundLines, useQuote } from "./useQuote";
 
@@ -54,7 +54,7 @@ export function ItemSheet({ isOpen, onOpenChange, menu, product, editing, groupE
 
   const renderGroup = (g: CompiledGroup, parentLabel?: string) => {
     const value = selection[g.id] ?? [];
-    const met = value.length >= g.min_select;
+    const met = unitsIn(value) >= g.min_select;
     const isTarget = (groupError && !showErrorFor && !met) || showErrorFor === g.id;
     // The id lets the Add button scroll to and focus an unmet group, nested ones included.
     return (

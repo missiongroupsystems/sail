@@ -1,6 +1,6 @@
 "use client";
 
-import { BrandButton, GuestStepper, Icon, InlineError, Money } from "@sail/ui";
+import { BrandButton, GuestStepper, Icon, InlineError, Money, modifierLabel } from "@sail/ui";
 import { Pencil, ShoppingBag, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button as AriaButton, Input, Label, Text, TextField as AriaTextField } from "react-aria-components";
@@ -116,8 +116,7 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
                         <ul className="flex flex-col" aria-label="Choices">
                           {item.modifiers.map((m) => (
                             <li key={`${m.group_id}:${m.product_id}`} className="text-[14px] leading-snug text-ink-2 wrap-anywhere">
-                              {m.quantity > 1 ? `${m.quantity}× ` : ""}
-                              {m.name}
+                              {modifierLabel(m)}
                               {m.price ? (
                                 <>
                                   {" "}
