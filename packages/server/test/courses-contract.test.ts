@@ -295,7 +295,7 @@ describe("new course names reach the menu's clients", () => {
     }
     // The same names again (trimmed, they are the same), or another setting: nothing for the menu.
     expect((await setNames([" Starters", "Mains", "Puddings "])).body.events.map((e) => e.type)).toEqual(["merchant.settings_updated"]);
-    expect((await call<{ events: { type: string }[] }>("PATCH", "/v1/merchant/settings", { token: admin(), body: { receipt_footer: "Thank you" } })).body.events.map((e) => e.type)).toEqual(["merchant.settings_updated"]);
+    expect((await call<{ events: { type: string }[] }>("PATCH", "/v1/merchant/settings", { token: admin(), body: { receipt_footer: "Thank you" } })).body.events.map((e) => e.type).filter((t) => t === "menu.updated")).toEqual([]);
     expect((await Promise.all(outlets.map((o) => outletEvents(o, "menu.updated")))).map((e) => e.length)).toEqual(after.map((e) => e.length));
     expect((await setNames(NAMES)).status).toBe(200);
   });

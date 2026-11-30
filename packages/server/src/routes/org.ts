@@ -313,8 +313,20 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
             return out;
           })
         : [];
+      // The event above is the merchant's own, on no outlet's stream. A station reads the settings (the kitchen's late
+      // minutes, tips, cash) and keeps them for minutes, so each live outlet hears that they were saved: the names of
+      // the fields only, never their values. Course names alone have their menu.updated above.
+      const fields = Object.keys(patch).filter((k) => k !== "course_names");
+      const outletEvents = fields.length
+        ? await withEveryOutlet(async () => {
+            const live = await db().select({ id: outlets.id }).from(outlets).where(and(eq(outlets.merchantId, p.merchantId), isNull(outlets.archivedAt))).orderBy(asc(outlets.id));
+            const out = [];
+            for (const o of live) out.push(await appendEvent({ merchantId: p.merchantId, outletId: o.id, type: "merchant.settings_updated", aggregate: { kind: "merchant", id: p.merchantId }, operationId: "merchants.update_settings", payload: { fields }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p));
+            return out;
+          })
+        : [];
       await recordAudit(p, { action: "merchants.update_settings", targetKind: "merchant", targetId: p.merchantId, details: patch });
-      return c.json({ data: { id: m.id, name: m.name, settings: toSettings(s) }, events: [ev, ...menuEvents], warnings: [] }, 200);
+      return c.json({ data: { id: m.id, name: m.name, settings: toSettings(s) }, events: [ev, ...menuEvents, ...outletEvents], warnings: [] }, 200);
     },
   );
 
