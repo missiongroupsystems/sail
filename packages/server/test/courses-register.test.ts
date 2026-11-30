@@ -418,6 +418,10 @@ describe("orders.fire with course_no", () => {
     expect(await ticketCount(id)).toBe(0);
     const held = await hold(id, 2, {}, { token: agent });
     expect(held.status, JSON.stringify(held.body)).toBe(200);
+    // An agent's line write takes the course-list lock too (as the system role: an agent's own role may not lock the row).
+    const line = await call<Res>("POST", `/v1/orders/${id}/lines`, { token: agent, body: { lines: [{ line_id: randomUUID(), product_id: ids.cake, quantity: 1, course_no: 3 }] } });
+    expect(line.status, JSON.stringify(line.body)).toBe(200);
+    expect((await call<Res>("PATCH", `/v1/orders/${id}/lines/${line.body.data.lines.at(-1)!.id}`, { token: agent, body: { course_no: 2 } })).status).toBe(200);
     expect((await release(id, 2, {}, { token: agent })).status).toBe(200);
     await close(id);
   });

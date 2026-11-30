@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { guestRounds, merchantSettings, orderLines, orders } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
+import { asSystem } from "./guest.js";
 import { OPEN_STATUSES, waitingLineIds } from "./orders.js";
 
 /**
@@ -21,21 +22,24 @@ export async function courseNamesFor(merchantId: string): Promise<string[]> {
 
 /**
  * The merchant's course names, read under a KEY SHARE lock on its settings row held to commit: take it before a line's
- * course is resolved or checked (lines.add, lines.update, rounds.submit). merchants.update_settings takes FOR UPDATE on
- * the row before it checks a shortening, so a line write and a shortening take turns: a line never gets a course the
- * list loses at the same moment, and the shortening counts the lines written before it. A line write takes the order
- * lock first and this one second; update_settings takes no order lock, so the two cannot deadlock. Other settings writes
- * take no FOR UPDATE and never wait for it.
+ * course is resolved or checked (lines.add, lines.update, rounds.submit), and before anything else that request locks
+ * but the order. merchants.update_settings takes FOR UPDATE on the row before it checks a shortening, so a line write and
+ * a shortening take turns: a line never gets a course the list loses at the same moment, and the shortening counts the
+ * lines written before it. update_settings takes no order lock, and KEY SHARE locks never wait for one another, so the
+ * two cannot deadlock. Other settings writes take no FOR UPDATE and never wait for it, and a merchant with courses off
+ * takes no lock (an empty list cannot be shortened). A row lock needs a role that may update the row, so it is taken as
+ * the system role (`asSystem`), as the guest paths read across roles.
  */
 export async function lockCourseList(merchantId: string): Promise<string[]> {
-  const [s] = await db().select({ names: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, merchantId)).limit(1).for("key share");
-  if (!s) throw AppError.notFound("merchant settings", merchantId);
-  return s.names;
+  if ((await courseNamesFor(merchantId)).length === 0) return [];
+  return settingsRowLocked(merchantId, "key share");
 }
 
 /** Lock the settings row for a change of the course list (see `lockCourseList`), and return the list as it now is. */
-export async function lockCourseListForChange(merchantId: string): Promise<string[]> {
-  const [s] = await db().select({ names: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, merchantId)).limit(1).for("update");
+export const lockCourseListForChange = (merchantId: string): Promise<string[]> => settingsRowLocked(merchantId, "update");
+
+async function settingsRowLocked(merchantId: string, mode: "key share" | "update"): Promise<string[]> {
+  const [s] = await asSystem(() => db().select({ names: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, merchantId)).limit(1).for(mode));
   if (!s) throw AppError.notFound("merchant settings", merchantId);
   return s.names;
 }
