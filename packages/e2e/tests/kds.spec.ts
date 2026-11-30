@@ -256,11 +256,13 @@ test.describe("kitchen display with courses", () => {
       await kds.getByRole("button", { name: "Back to the board" }).click();
     });
 
-    await test.step("recalled, the ticket is back with its sections but never the held line", async () => {
+    await test.step("recalled, the ticket is back with its sections and, the order's only ticket here, the held line", async () => {
       await kds.getByRole("button", { name: `Recall Table ${table.name}` }).click();
       await expect(starters).toContainText("Recalled");
       await expect(starters.locator("[data-course]")).toHaveText(["Starters"]);
-      await expect(starters).not.toContainText("Held:");
+      // Nothing else of the order is open here, so the recalled ticket says what is still held rather than no ticket.
+      await expect(starters.getByText("Held: Mains 2 · Desserts 1", { exact: true })).toBeVisible();
+      await expect(starters).toHaveAccessibleName(/, held Mains 2 · Desserts 1$/);
       await starters.click();
       await expect(starters).toHaveCount(0);
     });

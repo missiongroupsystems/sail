@@ -50,7 +50,8 @@ export function TicketCard({ ticket: t, now, warn, late, pending, onBump, recall
   // In the Done list a ticket with nothing left to make is shown, not offered: recalling it would put nothing on the board.
   const inert = recall && clear;
   // The Done list shows the courses as sent, but never what is still held: that may no longer be true.
-  const held = showHeld && !recall && t.held_courses?.length ? heldText(t.held_courses) : null;
+  const heldCourses = showHeld && !recall && t.held_courses?.length ? t.held_courses : null;
+  const held = heldCourses ? heldText(heldCourses) : null;
   const state = recall ? (inert ? { label: cancelled ? "Cancelled" : "Voided", tone: "neutral" as const, icon: Ban } : null) : cancelled ? { label: "Cancelled", tone: "alert" as const, icon: Ban } : voided ? { label: "Voided", tone: "alert" as const, icon: Ban } : t.status === "recalled" ? { label: "Recalled", tone: "seated" as const, icon: RotateCcw } : t.status === "in_progress" ? { label: "In progress", tone: "sent" as const, icon: Flame } : null;
   return (
     <AriaButton
@@ -92,9 +93,9 @@ export function TicketCard({ ticket: t, now, warn, late, pending, onBump, recall
       <span className="flex flex-1 flex-col gap-2 border-t border-rule px-4 py-3">
         {courseSections(t.lines).map((s, i) => (
           <Fragment key={s.course_no ?? "none"}>
-            {/* A course's heading, in the size and colour of the ticket's own secondary line; the lines with no course have none. */}
+            {/* A course's heading, at a modifier line's size in the secondary ink, so it reads from across the kitchen; the lines with no course have none. */}
             {s.course_no != null ? (
-              <span data-course className={cx("block text-[13px] leading-[1.25] font-semibold tracking-[0.04em] text-ink-2 uppercase break-words min-[1600px]:text-[15px]", i > 0 && "pt-1.5")}>
+              <span data-course className={cx("block text-[14.5px] leading-[1.25] font-semibold tracking-[0.04em] text-ink-2 uppercase break-words min-[1600px]:text-[17px]", i > 0 && "pt-1.5")}>
                 {s.name ?? `Course ${s.course_no}`}
               </span>
             ) : null}
@@ -104,9 +105,16 @@ export function TicketCard({ ticket: t, now, warn, late, pending, onBump, recall
           </Fragment>
         ))}
       </span>
-      {held ? (
-        <span className="block truncate border-t border-rule px-4 py-2.5 text-[14.5px] leading-[1.3] text-ink-2 min-[1600px]:text-[17px]" title={`Held: ${held}`}>
-          {`Held: ${held}`}
+      {/* Every held course, wrapping between courses: each course stays with its count (and its separator) where it fits. */}
+      {heldCourses ? (
+        <span className="block border-t border-rule px-4 py-2.5 text-[14.5px] leading-[1.3] text-ink-2 break-words min-[1600px]:text-[17px]">
+          {"Held: "}
+          {heldCourses.map((h, i) => (
+            <Fragment key={h.course_no}>
+              {i > 0 ? " " : null}
+              <span className="inline-block max-w-full">{`${h.name}\u00a0${h.quantity}${i < heldCourses.length - 1 ? "\u00a0·" : ""}`}</span>
+            </Fragment>
+          ))}
         </span>
       ) : null}
       <span className="flex items-center justify-between gap-2 border-t border-rule px-3 py-2.5">

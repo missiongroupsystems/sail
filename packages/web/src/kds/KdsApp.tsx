@@ -15,7 +15,7 @@ import { useNow } from "@/pos/lib/device";
 import { useThemeScheduler } from "@/pos/lib/theme";
 import { PairingScreen } from "@/pos/screens/PairingScreen";
 import { useThemeStore, type ThemeMode } from "@/pos/state/ui";
-import { boardChanged, heldOwners } from "./courses";
+import { boardChange, boardRefresher, coursesOn, heldOwners } from "./courses";
 import { useDisplayStore } from "./state";
 import { DONE_LIMIT, TicketCard, ticketTitle, toClear } from "./TicketCard";
 
@@ -89,34 +89,39 @@ type BoardOrders = { orderIds: ReadonlySet<string>; courses: boolean };
 
 /**
  * Live updates: the outlet stream signals, events.list catches up (also after a reconnect), and the ticket queries
- * refetch, once for each batch of events however many of them change the board.
+ * refetch, once for each batch of events however many of them change the board, and once for a burst of line events.
  */
 function useTicketStream(outletId: string, board: RefObject<BoardOrders>): ConnectionStatus {
   const qc = useQueryClient();
   const [status, setStatus] = useState<ConnectionStatus>("reconnecting");
   useEffect(() => {
     const api = kdsApi();
-    const refresh = () => {
+    const refresh = boardRefresher(() => {
       void qc.invalidateQueries({ queryKey: keys.tickets });
       void qc.invalidateQueries({ queryKey: keys.allDay });
-    };
+    });
     const stream = new OutletStream({
       baseUrl: POS_API_URL,
       outletId,
       getToken: () => useDisplayStore.getState().token,
       fetchEvents: (after) => listEvents(api, outletId, after),
       // Tickets keep the order as it was sent, so ticket events and a move (the table) change the board, and while
-      // courses are on, whatever changes the held courses of an order on it (boardChanged).
+      // courses are on, whatever changes the held courses of an order on it: a burst of line events once (boardChange).
       onEvents: (events) => {
-        if (boardChanged(events, board.current)) refresh();
+        const change = boardChange(events, board.current);
+        if (change === "now") refresh.now();
+        else if (change === "soon") refresh.soon();
       },
       onStatus: (s) => setStatus(s),
       onConnected: (first) => {
-        if (!first) refresh();
+        if (!first) refresh.now();
       },
     });
     stream.start();
-    return () => stream.stop();
+    return () => {
+      stream.stop();
+      refresh.stop();
+    };
   }, [outletId, qc, board]);
   return status;
 }
@@ -150,7 +155,7 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
   useEffect(() => {
     if (view !== "board" || !tickets.data) return;
     const data = tickets.data.data;
-    boardOrders.current = { orderIds: new Set(data.map((t) => t.order_id)), courses: data.some((t) => t.held_courses !== undefined) };
+    boardOrders.current = { orderIds: new Set(data.map((t) => t.order_id)), courses: coursesOn(data) };
   }, [view, tickets.data]);
   // The button pressed is replaced by Back (or Back by it): focus follows to the button now in its place, so a keyboard
   // or switch user is not dropped at the top of the page.
