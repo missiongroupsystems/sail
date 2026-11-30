@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ApiError } from "@/lib/api";
+import { CourseList, SectionCourseSelect } from "./CourseList";
+
+const NAMES = ["Starters", "Mains", "Desserts"];
+const render = (names: string[], extra: Partial<Parameters<typeof CourseList>[0]> = {}) => renderToStaticMarkup(<CourseList names={names} onChange={() => {}} disabled={false} {...extra} />);
+const button = (html: string, label: string) => html.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`))?.[0] ?? null;
+const disabled = (tag: string | null) => !!tag && /\sdisabled=""/.test(tag);
+const addButton = (html: string) => html.match(/<button[^>]*>(?:(?!<\/button>).)*Add course<\/button>/)?.[0] ?? null;
+
+test("courses off: only Add course, no list", () => {
+  const html = render([]);
+  assert.ok(!html.includes("<ol"), html);
+  assert.ok(addButton(html), html);
+  assert.ok(!disabled(addButton(html)));
+});
+
+test("each name is a field in order; only the last can be removed; the ends cannot move past the ends", () => {
+  const html = render(NAMES);
+  assert.deepEqual([...html.matchAll(/<input[^>]*aria-label="(Course \d)"[^>]*value="([^"]*)"/g)].map((m) => [m[1], m[2]]), [["Course 1", "Starters"], ["Course 2", "Mains"], ["Course 3", "Desserts"]]);
+  assert.equal(button(html, "Remove Starters"), null);
+  assert.equal(button(html, "Remove Mains"), null);
+  assert.ok(button(html, "Remove Desserts"));
+  assert.ok(disabled(button(html, "Move Starters up")));
+  assert.ok(!disabled(button(html, "Move Starters down")));
+  assert.ok(disabled(button(html, "Move Desserts down")));
+});
+
+test("six names: Add course is off", () => {
+  assert.ok(disabled(addButton(render(["A", "B", "C", "D", "E", "F"]))));
+  assert.ok(!disabled(addButton(render(["A", "B", "C", "D", "E"]))));
+});
+
+test("the register's refusal shows beside the list in its own words", () => {
+  const refused = new ApiError({ code: "state_conflict", message: "Course 3 (Desserts) is still on unsent lines of 2 open orders", remedy: "Send those lines or move them to course 2 or lower first, or keep course 3 in the list." }, 409);
+  const html = render(["Starters", "Mains"], { error: refused });
+  assert.ok(html.includes('role="alert"'), html);
+  assert.ok(html.includes("Course 3 (Desserts) is still on unsent lines of 2 open orders"), html);
+  assert.ok(html.includes("keep course 3 in the list."), html);
+  assert.ok(render(["Starters", ""], { invalid: "Name each course" }).includes(">Name each course<"));
+});
+
+test("a section's course picker shows only when the merchant has course names", () => {
+  assert.equal(renderToStaticMarkup(<SectionCourseSelect sectionName="Soups" names={[]} value="none" onChange={() => {}} disabled={false} />), "");
+  const html = renderToStaticMarkup(<SectionCourseSelect sectionName="Soups" names={NAMES} value="1" onChange={() => {}} disabled={false} />);
+  assert.ok(html.includes("Course for Soups"), html);
+  assert.ok(html.includes("Starters"), html);
+});

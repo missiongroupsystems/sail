@@ -23,6 +23,8 @@ import { keys } from "@/lib/query";
 import { categoryLabels } from "./ProductsView";
 import { useFreshErrors } from "@/lib/fresh-errors";
 import { useCan } from "@/lib/can";
+import { courseItems, coursePick, defaultCoursePatch } from "@/components/backoffice/courses";
+import { useCourseNames } from "@/components/backoffice/use-course-names";
 
 export type ProductSheetState = { mode: "create" } | { mode: "edit"; product: Product } | null;
 
@@ -44,10 +46,12 @@ const Schema = z.object({
   has_deposit: z.boolean(),
   open_price: z.boolean(),
   modifier_group_ids: z.array(z.string()),
+  /** The default course's number, or NO_COURSE. */
+  course: z.string(),
 });
 type Values = z.infer<typeof Schema>;
 
-function defaults(p: Product | null): Values {
+function defaults(p: Product | null, courses: string[]): Values {
   const by = p?.prices_by_order_type ?? {};
   return {
     name: p?.name ?? "",
@@ -64,10 +68,11 @@ function defaults(p: Product | null): Values {
     has_deposit: p?.has_deposit ?? false,
     open_price: p?.open_price ?? false,
     modifier_group_ids: p?.modifier_group_ids ?? [],
+    course: coursePick(p?.default_course_no, courses),
   };
 }
 
-function toBody(v: Values): Omit<ProductCreate, "id"> {
+function toBody(v: Values, p: Product | null, courses: string[]): Omit<ProductCreate, "id"> {
   const by: PricesByOrderType = {};
   for (const t of ORDER_TYPES) {
     const value = v.prices[t];
@@ -88,6 +93,8 @@ function toBody(v: Values): Omit<ProductCreate, "id"> {
     has_deposit: v.has_deposit,
     open_price: v.open_price,
     modifier_group_ids: v.modifier_group_ids,
+    // Left out unless changed, so a product saved as it was keeps its course, even one beyond the list.
+    ...defaultCoursePatch(v.course, p?.default_course_no, courses),
   };
 }
 
@@ -95,7 +102,12 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
   const confirm = useConfirm();
   const qc = useQueryClient();
   const product = state?.mode === "edit" ? state.product : null;
-  const form = useForm<Values>({ resolver: zodResolver(Schema), defaultValues: defaults(product) });
+  // Kept by value, so a refetch of the same names does not reset the form; names that arrive after the sheet opens
+  // (or change) set the picker.
+  const courseNames = useCourseNames(state !== null);
+  const coursesKey = courseNames.join("\n");
+  const courses = useMemo(() => (coursesKey ? coursesKey.split("\n") : []), [coursesKey]);
+  const form = useForm<Values>({ resolver: zodResolver(Schema), defaultValues: defaults(product, courses) });
   // A second product of the same name is allowed but said, rather than saved silently (live-test E-L15).
   const all = useAllProducts({ include_archived: "false" }, state !== null);
   const typedName = (useWatch({ control: form.control, name: "name" }) ?? "").trim();
@@ -104,10 +116,10 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
   const reset = form.reset;
   useEffect(() => {
     if (state) {
-      reset(defaults(state.mode === "edit" ? state.product : null));
+      reset(defaults(state.mode === "edit" ? state.product : null, courses));
       setWarnings([]);
     }
-  }, [state, reset]);
+  }, [state, reset, courses]);
 
   const groups = useQuery({
     queryKey: keys.modifierGroups,
@@ -130,7 +142,7 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
 
   const save = useMutation<{ data: Product; warnings: string[] }, ApiError, Values>({
     mutationFn: async (values) => {
-      const body = toBody(values);
+      const body = toBody(values, product, courses);
       return product ? req(api.PATCH("/v1/products/{id}", { params: { path: { id: product.id } }, body })) : req(api.POST("/v1/products", { body }));
     },
     onSuccess: (res) => settle(res.warnings),
@@ -197,6 +209,8 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
               label="Category"
               items={[{ id: NONE, label: "No category" }, ...categories.filter((c) => !c.archived).map((c) => ({ id: c.id, label: catLabel.get(c.id) ?? c.name }))]}
             />
+            {/* Only for a merchant with course names: otherwise there is nothing to choose. */}
+            {courses.length ? <RhfSelect control={form.control} name="course" label="Course" items={courseItems(courses)} /> : null}
           </div>
         </SheetSection>
 

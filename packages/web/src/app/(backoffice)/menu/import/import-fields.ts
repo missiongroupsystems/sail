@@ -5,7 +5,7 @@ import type { ImportEntity } from "@/lib/api/types";
  * job translates the legacy export's columns to these names, so the importer
  * needs no code change when the real exports arrive.
  */
-export type ImportField = { name: string; required?: boolean; hint?: string };
+export type ImportField = { name: string; required?: boolean; hint?: string; /** Offered only while the merchant has course names. */ courses?: boolean };
 
 export const ENTITY_ORDER: ImportEntity[] = ["brands", "outlets", "categories", "products", "modifier_groups", "modifier_options", "menus", "menu_sections", "menu_items", "areas", "tables", "tender_types", "void_reasons", "staff", "customers", "layouts"];
 
@@ -49,7 +49,7 @@ export const FIELDS: Record<ImportEntity, ImportField[]> = {
     { name: "has_deposit", hint: "1/true/yes" },
     { name: "open_price", hint: "1/true/yes" },
     { name: "kitchen_name" },
-    { name: "course", hint: "Course name or number; blank for no course" },
+    { name: "course", hint: "Course name or number", courses: true },
     { name: "archived", hint: "1/true/yes" },
     { name: "price_dine_in" },
     { name: "price_takeaway" },
@@ -91,6 +91,11 @@ export const FIELDS: Record<ImportEntity, ImportField[]> = {
     { name: "access_level", hint: "everyone, cashier, manager or admin" },
   ],
 };
+
+/** An entity's fields for this merchant: the course field only while it has course names. */
+export function fieldsFor(entity: ImportEntity, hasCourses: boolean): ImportField[] {
+  return hasCourses ? FIELDS[entity] : FIELDS[entity].filter((f) => !f.courses);
+}
 
 /** Guess an entity from a file name: "products.csv", "menu-items-export.csv". */
 export function guessEntity(fileName: string): ImportEntity | null {

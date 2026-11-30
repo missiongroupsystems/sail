@@ -11,7 +11,8 @@ import { api } from "@/lib/api.browser";
 import type { ImportEntity, ImportJob, ImportJobSummary, ImportMapping, ImportReport } from "@/lib/api/types";
 import { keys } from "@/lib/query";
 import { useSession } from "@/lib/session-context";
-import { autoMap, csvHeader, csvRowCount, ENTITY_LABEL, ENTITY_ORDER, FIELDS, guessEntity } from "./import-fields";
+import { autoMap, csvHeader, csvRowCount, ENTITY_LABEL, ENTITY_ORDER, fieldsFor, guessEntity } from "./import-fields";
+import { useCourseNames } from "@/components/backoffice/use-course-names";
 import { useCan } from "@/lib/can";
 
 type Upload = { name: string; text: string; headers: string[]; rows: number; entity: ImportEntity | null; columns: Record<string, string> };
@@ -84,6 +85,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
     if (finished) void qc.invalidateQueries({ queryKey: keys.imports, exact: true });
   }, [finished, qc]);
 
+  const hasCourses = useCourseNames().length > 0;
   const addFiles = async (files: FileList | null) => {
     if (!files) return;
     setReadError(null);
@@ -93,7 +95,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
         const text = await readText(f);
         const headers = csvHeader(text);
         const entity = guessEntity(f.name);
-        next.push({ name: f.name, text, headers, rows: csvRowCount(text), entity, columns: entity ? autoMap(FIELDS[entity], headers) : {} });
+        next.push({ name: f.name, text, headers, rows: csvRowCount(text), entity, columns: entity ? autoMap(fieldsFor(entity, hasCourses), headers) : {} });
       }
       // One file per entity: a file chosen for an entity already here replaces the earlier one (final2 A P-A6).
       setUploads((prev) => [...prev.filter((u) => !next.some((n) => n.name === u.name || (n.entity && n.entity === u.entity))), ...next]);
@@ -112,10 +114,10 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
       const first = uploads.find((x) => x.entity && x.entity === u.entity);
       if (first && first !== u) out.push(`${first.name} and ${u.name} both hold ${ENTITY_LABEL[u.entity!].toLowerCase()}: keep one.`);
       if (!u.entity) out.push(`${u.name}: choose what the file contains.`);
-      else for (const f of FIELDS[u.entity]) if (f.required && !u.columns[f.name]) out.push(`${u.name}: map the required field "${f.name}".`);
+      else for (const f of fieldsFor(u.entity, hasCourses)) if (f.required && !u.columns[f.name]) out.push(`${u.name}: map the required field "${f.name}".`);
     }
     return out;
-  }, [uploads]);
+  }, [uploads, hasCourses]);
 
   const mapping = (): ImportMapping => ({
     files: uploads.map((u) => ({ name: u.name, entity: u.entity!, columns: u.columns })),
@@ -190,7 +192,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
                 selectedKey={u.entity}
                 onSelectionChange={(k) => {
                   const entity = (k as ImportEntity | null) ?? null;
-                  update(u.name, { entity, columns: entity ? autoMap(FIELDS[entity], u.headers) : {} });
+                  update(u.name, { entity, columns: entity ? autoMap(fieldsFor(entity, hasCourses), u.headers) : {} });
                 }}
                 placeholder="What does this file contain?"
                 items={ENTITY_ORDER.map((e) => ({ id: e, label: ENTITY_LABEL[e] }))}
@@ -201,7 +203,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
             </div>
             {u.entity ? (
               <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
-                {FIELDS[u.entity].map((f) => (
+                {fieldsFor(u.entity, hasCourses).map((f) => (
                   <div key={f.name} className="grid grid-cols-[minmax(120px,1fr)_minmax(140px,1.2fr)] items-center gap-3 py-1">
                     <span className="min-w-0">
                       <span className="font-mono text-[12.5px] text-ink">{f.name}</span>
