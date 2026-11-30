@@ -186,15 +186,19 @@ test.describe("courses in the back office", () => {
       const pick = page.getByRole("button", { name: "Course for Sides" });
       await expect(pick).toBeVisible({ timeout: 120_000 });
       await expect(pick).toHaveText("No course");
+      // The options of one section's menu: a menu still closing from the last pick is not this one.
+      const option = (section: string, name: string) => page.getByRole("menu", { name: `Course for ${section}` }).getByRole("menuitemradio", { name, exact: true });
       await expect(async () => {
         await pick.click({ timeout: 5_000 });
-        await expect(page.getByRole("menuitemradio", { name: "Starters", exact: true })).toBeVisible({ timeout: 5_000 });
+        await expect(option("Sides", "Starters")).toBeVisible({ timeout: 5_000 });
       }).toPass({ timeout: 60_000 });
-      await page.getByRole("menuitemradio", { name: "Starters", exact: true }).click();
+      await option("Sides", "Starters").click();
+      await expect(page.getByRole("menu")).toHaveCount(0);
       await expect(pick).toHaveText("Starters");
       // Drinks takes Desserts; its sub-section Hot, with none of its own, reads as Desserts until it is given one.
       await page.getByRole("button", { name: "Course for Drinks" }).click();
-      await page.getByRole("menuitemradio", { name: "Desserts", exact: true }).click();
+      await option("Drinks", "Desserts").click();
+      await expect(page.getByRole("menu")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Course for Hot" })).toHaveText("Desserts");
       await page.getByRole("button", { name: "Save menu order" }).click();
       await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
