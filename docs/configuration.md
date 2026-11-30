@@ -29,6 +29,20 @@ Kitchen screens are set up in two places. On Printing > Printers, under Kitchen 
 
 The elapsed-time colours come from `kitchen_warn_minutes` and `kitchen_late_minutes` in the merchant settings (API only for now: `PATCH /v1/merchant/settings`).
 
+## Courses
+
+Courses let a dine-in table get its food in stages: the starters now, the mains when the table is ready for them. They are off until you name them, and with no names nothing changes on any screen, ticket or print.
+
+**Turning them on.** In Settings > Merchant, under Courses, add up to 6 names in the order they are served (for example Starters, Mains, Desserts) and save. You can rename a course or add one at the end at any time. Only the last course can be removed, and not while it is on unsent items of an open table; there is no reordering, because a course is its place in the list. Remove every name to turn courses off. API: `course_names` in `PATCH /v1/merchant/settings`.
+
+**Defaults on products and sections.** Once courses are on, Menu > Products and Menus & sections each have a course choice. A new item takes its product's course, else its menu section's (a sub-section with none takes its parent's), else no course. Items with no course, such as drinks, go out with whatever is sent next. The products import takes a `course` column with a course name or number.
+
+**What the cashier sees.** On a dine-in order the POS groups the items under a header per course, with items in no course first. Each header shows where the course is (Not sent, Held, Sent, Late or Ready), its own Send, and a ⋯ menu: Send and hold the rest (send this course now and keep the later ones back), Hold and Release. Tap an item before it is sent to move it to another course. The order's own Send still sends everything waiting. A course reads Late when one of its tickets has been on the kitchen display longer than `kitchen_late_minutes`, and the Floor lists the table in Now. Takeaway and delivery orders have no courses.
+
+**What the kitchen sees.** A kitchen display ticket lists its items under a heading per course, and the table's newest ticket says what is still to come: "Held: Mains 1 · Desserts 1". A printed kitchen ticket uses `-- Mains --` headings and ends with `Held: Mains, Desserts`. Nothing is printed or shown for a course until it is sent. A bar display or printer only hears of held items it would make.
+
+**What the guest sees.** Guests cannot choose a course: their items take the defaults. When staff accept a QR order with "Accept, send Starters, hold the rest", the guest's held items read Accepted, and the order reads Done only once all of it has been sent and made. On a QR link that sends orders straight to the kitchen, without staff accepting them, a guest's order goes out whole.
+
 ## Region presets
 
 A preset is plain data in `packages/shared/src/presets.ts`. The engine and the server never branch on which one was picked. It sets the currency, locale, a suggested time zone, tax mode and rounding, tax classes and rates, an optional service charge and deposit rule, the manual discount presets, tenders, cash denominations, the variance threshold and the registration labels.
