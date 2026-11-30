@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { POS_API_URL } from "../api/client";
 import { listEvents } from "../api/register";
@@ -18,6 +18,16 @@ const ORDER_TYPES = new Set(["order", "order_line"]);
 const FLOOR_KINDS = new Set(["table", "area"]);
 const MENU_KINDS = new Set(["product", "menu", "modifier_group", "stock", "availability_rule", "channel_link"]);
 const ORDER_PREFIXES = ["order.", "line.", "adjustment.", "payment.", "check.", "refund.", "invoice.", "receipt."];
+
+/** A merchant's own event on the outlet's stream: what this station reads again. */
+export function onMerchantEvent(qc: QueryClient, e: Pick<OutletEvent, "type" | "aggregate">) {
+  if (e.aggregate.kind !== "merchant") return;
+  // The course names changed (turned on, renamed or off): an order's courses and their names change with no new
+  // order version, so the orders on screen are read again.
+  if (e.type === "menu.updated") void qc.invalidateQueries({ queryKey: ["pos", "order"] });
+  // A settings save (the kitchen's late minutes, tips, cash): the settings are kept ten minutes, so they are read again.
+  if (e.type === "merchant.settings_updated") void qc.invalidateQueries({ queryKey: posKeys.merchant });
+}
 
 /**
  * The outlet event store: one SSE stream per station that patches
@@ -58,10 +68,9 @@ export function useOutletStream(outletId: string | null, enabled: boolean, stati
         else if (MENU_KINDS.has(kind) || e.type.startsWith("stock.") || e.type.startsWith("product.") || e.type.startsWith("menu.")) {
           menu = true;
           if (e.type.startsWith("stock.")) void qc.invalidateQueries({ queryKey: posKeys.stock(outletId) });
-          // The course names changed (turned on, renamed or off): an order's courses and their names change with no new
-          // order version, so the orders on screen are read again.
-          if (e.type === "menu.updated" && kind === "merchant") void qc.invalidateQueries({ queryKey: ["pos", "order"] });
-        } else if (kind === "layout") layout = true;
+          onMerchantEvent(qc, e);
+        } else if (kind === "merchant") onMerchantEvent(qc, e);
+        else if (kind === "layout") layout = true;
         else if (kind === "station") void qc.invalidateQueries({ queryKey: posKeys.stations(outletId) });
         if (e.type.startsWith("round.") || e.type.startsWith("service_request.") || e.type.startsWith("guest_session.")) {
           now = true;
