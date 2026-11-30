@@ -33,18 +33,25 @@ test("kitchen display: pair a screen, see a sent order, bump it to ready on the 
     await expect(kds.getByText(display.name)).toBeVisible();
   });
 
-  // The tables the POS seats here, settled at the end so the floor is free for the specs after this one.
-  const seated: string[] = [];
+  // Two tables of this test's own, in an area of its own: the display names a ticket by its table, and the shared
+  // tables have had other tests' tickets today. Settled and archived at the end.
+  const key = Math.random().toString(36).slice(2, 5);
+  const areaName = `Pass ${key}`;
+  const area = await register<{ data: { id: string } }>("POST", "/v1/areas", { outlet_id: outletId, name: areaName, sort: 70 });
+  const own: { id: string; name: string }[] = [];
+  for (const [i, name] of [`K${key}1`, `K${key}2`].entries()) own.push({ name, id: (await register<{ data: { id: string } }>("POST", "/v1/tables", { outlet_id: outletId, area_id: area.data.id, name, x: i * 3, y: 0, w: 2, h: 2 })).data.id });
+  const seat = async (name: string) => {
+    await page.getByRole("group", { name: "Areas" }).getByRole("button", { name: areaName }).click();
+    await page.getByRole("button", { name: new RegExp(`^Table ${name}, Free`) }).click();
+    await page.getByRole("button", { name: "2 guests", exact: true }).click();
+  };
   try {
     let table = "";
     await test.step("the POS seats a table and sends Mee Goreng and Char Kway Teow", async () => {
       await pairAndSignIn(page, MANAGER_PIN);
       await page.getByRole("button", { name: "Floor", exact: true }).click();
-      const free = page.getByRole("button", { name: /^Table \d+, Free/ }).first();
-      table = /^Table (\d+)/.exec((await free.getAttribute("aria-label")) ?? "")![1]!;
-      seated.push(table);
-      await free.click();
-      await page.getByRole("button", { name: "2 guests", exact: true }).click();
+      table = own[0]!.name;
+      await seat(table);
       await page.getByRole("button", { name: /^Mee Goreng,/ }).click();
       await expect(page.getByRole("button", { name: "Send 1 to kitchen" })).toBeVisible();
       await page.getByRole("button", { name: /^Char Kway Teow,/ }).click();
@@ -94,11 +101,8 @@ test("kitchen display: pair a screen, see a sent order, bump it to ready on the 
     await test.step("Done lists the bumped tickets, latest first, and recalls any of them, not only the last", async () => {
       // A second table's ticket, bumped after the first: the bar's Recall now names it.
       await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Floor", exact: true }).click();
-      const free = page.getByRole("button", { name: /^Table \d+, Free/ }).first();
-      const other = /^Table (\d+)/.exec((await free.getAttribute("aria-label")) ?? "")![1]!;
-      seated.push(other);
-      await free.click();
-      await page.getByRole("button", { name: "2 guests", exact: true }).click();
+      const other = own[1]!.name;
+      await seat(other);
       await page.getByRole("button", { name: /^Mee Goreng,/ }).click();
       await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
       const second = tickets.getByRole("button", { name: new RegExp(`^Bump Table ${other},`) });
@@ -130,6 +134,9 @@ test("kitchen display: pair a screen, see a sent order, bump it to ready on the 
 
     await kdsContext.close();
   } finally {
-    for (const name of seated) await settleTable(name);
+    for (const t of own) {
+      await settleTable(t.name);
+      await register("PATCH", `/v1/tables/${t.id}`, { archived: true });
+    }
   }
 });

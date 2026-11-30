@@ -51,11 +51,6 @@ export async function signInToken(api: string, email: string, password: string):
 
 type Allowed = { status: number; url: RegExp; why: string };
 
-/**
- * Every test watches its pages: a console error, or a response of 400 or more from the register or the apps, fails
- * the test unless the test declared it expected (a wrong PIN on purpose, say). This is what catches a refused
- * permission or a duplicate payment call that the screen itself shrugs off.
- */
 /* ------------------------------------------------------------------ tables */
 
 /** A table on the demo outlet's floor, with the open order holding it, if any. */
@@ -133,6 +128,11 @@ export async function settleTable(name: string): Promise<void> {
 
 /* ------------------------------------------------------------------ fixtures */
 
+/**
+ * Every test watches its pages: a console error, or a response of 400 or more from the register or the apps, fails
+ * the test unless the test declared it expected (a wrong PIN on purpose, say). This is what catches a refused
+ * permission or a duplicate payment call that the screen itself shrugs off.
+ */
 export const test = base.extend<{ watch: { allow: (a: Allowed) => void; /** A console error or uncaught error the test expects, by its text. */ allowConsole: (text: RegExp) => void; attach: (page: Page) => void }; tables: void }>({
   /**
    * The specs share the demo outlet's floor, so a test that seats a table frees it before it ends (settleOrder in a
