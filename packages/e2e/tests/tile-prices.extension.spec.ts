@@ -21,7 +21,7 @@ async function signIn(page: Page) {
   await page.context().addCookies([{ name: "sail_session", value: session, url: WEB, httpOnly: true, sameSite: "Lax" }]);
 }
 
-type Measured = { id: string; width: number; choiceMark: boolean; height: number; outside: string[]; price: string; priceTop: number; count: string | null; countTop: number | null; nameLines: number; keyRole: string };
+type Measured = { id: string; width: number; choiceMark: boolean; height: number; outside: string[]; price: string; priceTop: number; count: string | null; countTop: number | null; rowWidth: number | null; besideNeeds: number | null; nameLines: number; keyRole: string };
 
 async function measure(page: Page): Promise<Measured[]> {
   return page.locator("[data-tile]").evaluateAll((cells) =>
@@ -47,6 +47,23 @@ async function measure(page: Page): Promise<Measured[]> {
       const count = leaves.find((s) => /left/.test(s.textContent!));
       const name = tile.querySelector<HTMLElement>(":scope > span > span")!;
       const key = tile.querySelector("svg.lucide-key-round")?.parentElement;
+      // What "· 3 left" beside the price takes in the price row (the dot, the price, the count and their gaps), from a
+      // copy of the count laid out outside the row, so the test knows whether it fits whatever the fonts make of it.
+      const dot = tile.querySelector<HTMLElement>("span.size-2");
+      let rowWidth: number | null = null;
+      let besideNeeds: number | null = null;
+      if (dot && count) {
+        const row = dot.parentElement!;
+        const probe = count.cloneNode() as HTMLElement;
+        probe.textContent = `· ${count.textContent!.replace(/^· /, "")}`;
+        probe.style.position = "absolute";
+        probe.style.visibility = "hidden";
+        inner.append(probe);
+        const countWidth = probe.getBoundingClientRect().width;
+        probe.remove();
+        rowWidth = row.getBoundingClientRect().width;
+        besideNeeds = dot.getBoundingClientRect().width + dot.nextElementSibling!.getBoundingClientRect().width + countWidth + 2 * parseFloat(getComputedStyle(row).columnGap);
+      }
       return {
         id: (cell as HTMLElement).dataset.tile!,
         width: t.width,
@@ -57,6 +74,8 @@ async function measure(page: Page): Promise<Measured[]> {
         priceTop: price ? Math.round(price.getBoundingClientRect().top) : 0,
         count: count?.textContent ?? null,
         countTop: count ? Math.round(count.getBoundingClientRect().top) : null,
+        rowWidth,
+        besideNeeds,
         nameLines: Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)),
         keyRole: key?.textContent ?? "",
       };
@@ -129,6 +148,24 @@ function expectReadable(all: Measured[], where: string) {
   }
 }
 
+/**
+ * "3 left" is beside the price exactly when it fits there, and otherwise on the row above: a fixed outcome near the
+ * edge would test the fonts (at 820x1180 "$16.00 · 3 left" missed its row by 1.4px in one Chromium build and fitted it in
+ * another). The tile rounds the widths it compares, so within a pixel of the edge either row is right; whole either way.
+ */
+function expectCountBesideWhenItFits(all: Measured[], where: string) {
+  for (const m of all) {
+    if (m.besideNeeds == null) continue;
+    const at = `${m.id} (${where}): "· 3 left" needs ${m.besideNeeds.toFixed(2)}px of a ${m.rowWidth!.toFixed(2)}px row`;
+    if (m.count!.startsWith("· ")) {
+      expect(m.besideNeeds, `${at}, but it is beside`).toBeLessThanOrEqual(m.rowWidth! + 1);
+    } else {
+      expect(m.besideNeeds, `${at}, but it moved up`).toBeGreaterThan(m.rowWidth! - 1);
+      expect(m.countTop!, at).toBeLessThan(m.priceTop - 10);
+    }
+  }
+}
+
 const shortLow = (all: Measured[]) => all.filter((m) => m.id.startsWith("short|") && m.id.endsWith("|low"));
 
 test("a tile re-measures its price row when its cell narrows: nothing is cut at 136px, then at 120px", async ({ page }) => {
@@ -150,8 +187,8 @@ test("a tile re-measures its price row when its cell narrows: nothing is cut at 
   const narrow = await settledWhole(page, "120px");
   for (const m of narrow) expect(m.width, m.id).toBe(120);
   expectReadable(narrow, "120px");
-  // "$16.00 · 3 left" no longer fits beside: the count moves up, whole.
-  for (const m of shortLow(narrow)) expect([m.count, m.countTop! < m.priceTop - 10], m.id).toEqual(["3 left", true]);
+  // The count moves up wherever it no longer fits beside ("$16.00 · 3 left" in the Chromium builds measured so far).
+  expectCountBesideWhenItFits(narrow, "120px");
   await page.locator("[data-grid]").screenshot({ path: test.info().outputPath("tile-prices-120px.png") });
 });
 
@@ -172,7 +209,7 @@ test("on an iPad turned to portrait and back, the catalogue's tiles stay whole a
   const portrait = await settledWhole(page, "820x1180");
   for (const m of portrait) expect(m.width, m.id).toBeLessThan(124);
   expectReadable(portrait, "820x1180");
-  for (const m of shortLow(portrait)) expect(m.count, m.id).toBe("3 left");
+  expectCountBesideWhenItFits(portrait, "820x1180");
   await page.screenshot({ path: test.info().outputPath("tile-prices-820x1180.png") });
 
   // Turned back, the cells widen again and a short price has its count beside it once more.
