@@ -75,16 +75,24 @@ function holders(tables: FloorTable[]): string {
     .join("; ");
 }
 
+/** How often freeTable has handed out each table in this run. */
+const handedOut = new Map<string, number>();
+
 /**
- * A free table on the demo outlet, of `areaId` when one is free there (and only there with `inArea`). The specs share
- * one floor, so when none is free this says which tests left the tables occupied rather than handing back nothing.
+ * A free table on the demo outlet, of `areaId` (by default the first area, the one the POS floor opens on) when one is
+ * free there, and only there with `inArea`. Of those, the one handed out least so far: a floor is used table by table,
+ * and the register limits guest sign-ins per table per hour. The specs share one floor, so when none is free this says
+ * which tests left the tables occupied rather than handing back nothing.
  */
 export async function freeTable(areaId?: string, opts: { inArea?: boolean } = {}): Promise<FloorTable> {
   const all = await floorTables();
-  const tables = opts.inArea ? all.filter((t) => t.area_id === areaId) : all;
+  const area = areaId ?? all[0]?.area_id;
+  const tables = opts.inArea ? all.filter((t) => t.area_id === area) : all;
   const free = tables.filter((t) => !t.order);
-  const table = free.find((t) => t.area_id === areaId) ?? free[0];
+  const preferred = free.filter((t) => t.area_id === area);
+  const table = (preferred.length ? preferred : free).reduce<FloorTable | undefined>((best, t) => (!best || (handedOut.get(t.id) ?? 0) < (handedOut.get(best.id) ?? 0) ? t : best), undefined);
   if (!table) throw new Error(`no free table${opts.inArea ? " in the area" : ""}: ${tables.length} tables, ${tables.filter((t) => t.order).length} open orders, opened by ${holders(tables)}`);
+  handedOut.set(table.id, (handedOut.get(table.id) ?? 0) + 1);
   return table;
 }
 

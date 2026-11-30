@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, devLocal, expect, GUEST, keyIn, pairAndSignIn, register, SG_ADMIN, shot, test, WEB } from "./fixtures";
+import { API, devLocal, expect, floorTables, freeTable, GUEST, keyIn, pairAndSignIn, register, SG_ADMIN, shot, test, WEB } from "./fixtures";
 
 /**
  * Second review round, front (`fix/review2-front`): the guest phone's round stages and totals, what the phone says when
@@ -28,9 +28,7 @@ async function products(): Promise<Record<string, string>> {
 /** A dine-in order on a free table, its QR code, and a phone session on it (made through the API: the phone page opens it after). */
 async function seatedTable() {
   const { outletId, brandId } = devLocal();
-  const floor = await register<{ data: { tables: { id: string; name: string; area_id: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-  const area = floor.data.tables[0]!.area_id;
-  const table = floor.data.tables.find((t) => !t.order && t.area_id === area) ?? floor.data.tables.find((t) => !t.order)!;
+  const table = await freeTable((await floorTables())[0]!.area_id);
   const order = await register<{ data: { id: string; order_no: string } }>("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
   const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
   return { order: order.data, table, token: qr.data.url.split("/t/")[1]! };

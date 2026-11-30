@@ -395,8 +395,7 @@ test.describe("guest phone", () => {
   test("a round whose every item staff removed keeps its head and Removed pill on the status screen", async ({ page }) => {
     test.setTimeout(240_000);
     const { outletId, brandId } = devLocal();
-    const floor = await register<{ data: { tables: { id: string; name: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-    const table = floor.data.tables.find((t) => !t.order)!;
+    const table = await freeTable();
     const orderId = crypto.randomUUID();
     await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 1, outlet_id: outletId, brand_id: brandId });
     try {

@@ -1,4 +1,4 @@
-import { devLocal, expect, GUEST, register, shot, test } from "./fixtures";
+import { devLocal, expect, freeTable, GUEST, register, settleOrder, shot, test } from "./fixtures";
 
 /**
  * Paying the table ends its guest sessions. The phone already said "This table session has ended.", but it learned
@@ -13,6 +13,7 @@ test("paying the table ends the phone's session without a refused request", asyn
   const link = links.data.find((l) => l.channel === "scan_to_order" && l.outlet_id === outletId)!;
   await register("PATCH", `/v1/channel-links/${link.id}`, { open_on_first_scan: true });
   // The next specs expect the default (a phone at an unseated table cannot open an order): put it back.
+  let orderId = "";
   try {
     const tenders = await register<{ data: { id: string; is_cash: boolean; provider?: string | null }[] }>("GET", "/v1/tender-types");
     const byHand = tenders.data.find((t) => !t.is_cash && !t.provider)!;
@@ -27,8 +28,7 @@ test("paying the table ends the phone's session without a refused request", asyn
       if (r.url().includes("/v1/guest/")) guestCalls.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`);
       if (r.status() >= 400) problems.push(`HTTP ${r.status()} ${r.request().method()} ${r.url()}`);
     });
-    const floor = await register<{ data: { tables: { id: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-    const table = floor.data.tables.find((t) => !t.order)!;
+    const table = await freeTable();
     const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
     await phone.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
     await phone.getByRole("button", { name: /^Kopi,/ }).click();
@@ -38,7 +38,7 @@ test("paying the table ends the phone's session without a refused request", asyn
     await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();
 
     const seated = await register<{ data: { tables: { id: string; order: { id: string } | null }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-    const orderId = seated.data.tables.find((t) => t.id === table.id)!.order!.id;
+    orderId = seated.data.tables.find((t) => t.id === table.id)!.order!.id;
     const rounds = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${outletId}/rounds?status=pending`);
     const round = rounds.data.find((r) => r.order_id === orderId);
     // The phone is live on the order's stream before the round is decided and the table is paid.
@@ -67,5 +67,7 @@ test("paying the table ends the phone's session without a refused request", asyn
     await phone.close();
   } finally {
     await register("PATCH", `/v1/channel-links/${link.id}`, { open_on_first_scan: link.open_on_first_scan });
+    // Paid is not done for the kitchen: its ticket is bumped too, or it stays on the display for a later table 1.
+    if (orderId) await settleOrder(orderId);
   }
 });

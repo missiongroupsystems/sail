@@ -1,5 +1,5 @@
 import type { Page, Route } from "@playwright/test";
-import { API, devLocal, expect, GUEST, keyIn, pairAndSignIn, register, shot, test, WEB } from "./fixtures";
+import { API, devLocal, expect, floorTables, freeTable, GUEST, keyIn, pairAndSignIn, register, shot, test, WEB } from "./fixtures";
 
 /**
  * Fourth review round, front (`fix/review4-front`): a POS action whose answer is lost never spins without end (the
@@ -53,9 +53,7 @@ async function settle(orderId: string) {
 /** A dine-in order on a free table and its QR code. */
 async function seatedTable() {
   const { outletId, brandId } = devLocal();
-  const floor = await register<{ data: { tables: { id: string; name: string; area_id: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-  const area = floor.data.tables[0]!.area_id;
-  const table = floor.data.tables.find((t) => !t.order && t.area_id === area) ?? floor.data.tables.find((t) => !t.order)!;
+  const table = await freeTable((await floorTables())[0]!.area_id);
   const order = await register<{ data: { id: string; order_no: string } }>("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
   const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
   return { order: order.data, table, token: qr.data.url.split("/t/")[1]! };

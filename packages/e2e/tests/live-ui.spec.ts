@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, devLocal, expect, GUEST, keyIn, pairAndSignIn, register, settleOrder, SG_ADMIN, signInToken, test, WEB } from "./fixtures";
+import { API, devLocal, expect, freeTable, GUEST, keyIn, pairAndSignIn, register, settleOrder, SG_ADMIN, signInToken, test, WEB } from "./fixtures";
 
 /**
  * Screen findings from the live test of the deployed demo (testers A–F), each held to the behaviour the fix gives.
@@ -233,8 +233,7 @@ test("guest-sizes 5–7: Check again opens a just-seated table, Send counts the 
   test.setTimeout(300_000);
   watch.allow({ status: 409, url: /\/v1\/guest\/stream/, why: "the table has no open order until staff seat it (D-14)" });
   const { outletId, brandId } = devLocal();
-  const floor = await register<{ data: { tables: { id: string; name: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-  const table = floor.data.tables.filter((t) => !t.order).at(-1)!;
+  const table = await freeTable();
   const orderId = crypto.randomUUID();
   const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });

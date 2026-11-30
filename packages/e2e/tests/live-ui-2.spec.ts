@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { devLocal, expect, GUEST, keyIn, pairAndSignIn, register, settleOrder, test } from "./fixtures";
+import { devLocal, expect, freeTable, GUEST, keyIn, pairAndSignIn, register, settleOrder, test } from "./fixtures";
 
 /**
  * Round two of the live-test and comparison findings: each test holds a fix to the behaviour it gives. The finding's
@@ -146,8 +146,7 @@ test("C-4: the close checklist says where the open orders are and View opens the
 test("guest 3–5, D-1: steppers in the cart, the sent banner and the table's totals; a long note never widens the page", async ({ browser }) => {
   test.setTimeout(300_000);
   const { outletId, brandId } = devLocal();
-  const floor = await register<{ data: { tables: { id: string; name: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-  const table = floor.data.tables.filter((t) => !t.order).at(-2)!;
+  const table = await freeTable();
   const orderId = crypto.randomUUID();
   await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
   const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});

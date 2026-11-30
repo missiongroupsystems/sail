@@ -354,8 +354,8 @@ test.describe("back office 1440×900", () => {
   test("downloading the QR sheet leaves the codes on the tables working; rotating them all asks first", async ({ page, watch }) => {
     test.setTimeout(300_000);
     const { outletId } = devLocal();
-    const floor = await register<{ data: { tables: { id: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-    const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${floor.data.tables[0]!.id}/qr/rotate`, {});
+    const table = await freeTable();
+    const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
     const token = qr.data.url.split("/t/")[1]!;
     await signInBackOffice(page, watch);
     await goTo(page, "/floor");
