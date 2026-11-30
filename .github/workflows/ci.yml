@@ -119,10 +119,15 @@ jobs:
         run: |
           free -m
           ps -eo rss=RSS_KB,etime,args --sort=-rss | awk 'NR <= 15 { print substr($0, 1, 200) }'
-          kernel=$(sudo dmesg)
-          grep -iE 'out of memory|oom-kill|killed process' <<<"$kernel" || echo "No OOM kill in the kernel log."
+          # A kernel log that cannot be read is said so, and does not fail a job whose suite passed.
+          if kernel=$(sudo dmesg 2>&1); then
+            grep -iE 'out of memory|oom-kill|killed process' <<<"$kernel" || echo "No OOM kill in the kernel log."
+          else
+            echo "Could not read the kernel log: $kernel"
+          fi
+      # Also when the job is cancelled at its time limit: that run's traces and server logs are the ones to read.
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() || cancelled()
         with:
           name: playwright-results-${{ strategy.job-index }}
           path: packages/e2e/test-results
