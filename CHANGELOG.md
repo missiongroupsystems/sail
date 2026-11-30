@@ -4,6 +4,12 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Courses: the back office
+- **Settings > Merchant** has a Courses list: add up to 6 names, rename them, move them up and down, and remove the last. Saving with no names turns courses off. A save that would drop a course still on unsent lines of an open dine-in order shows the register's refusal beside the list, and nothing is saved. A save that does not change the list does not send it.
+- **Menu > Products** and **Menus & sections** have a default course choice (No course, then the names), shown only while the merchant has course names. A default the form leaves as it opened is not sent, so a product or section saved as it was keeps its course, even one beyond the current list (which reads as none).
+- **Orders:** the drawer shows a line's course beside it while the order carries courses.
+- **Import:** the products file takes a `course` column: a course name (any case) or its number; blank is no course, and a file without the column keeps the stored one. A course the merchant does not have, or any course while courses are off, refuses the row with the reason. The products export does not write the column yet.
+
 ### Courses: the data
 - **Upgrade notes.** Run migration 0062 before the new API starts: the new API reads the new columns on every order, menu and settings read. 0062 adds `order_lines.course_no`, `products.default_course_no` and `menu_sections.default_course_no` (all `integer`, null) and `merchant_settings.course_names` (`text[]`, default empty), with `NOT VALID` checks (1 to 6, at most 6 names) that check new rows and scan nothing. No table is rewritten, but each `ALTER TABLE` takes an `ACCESS EXCLUSIVE` lock that is held until the set commits. The set locks the busiest table first and the one every request reads last (`order_lines`, `products`, `menu_sections`, then `merchant_settings`), so while it waits for a busy `order_lines` it holds nothing else, and it sets `lock_timeout` to 2 seconds: on a busy database it fails and rolls back instead of holding up service, so run it again in a quieter minute. An older API ignores the new columns and writes null, which means no course.
 - Settings, product and menu-section reads now carry `course_names` (settings) and `default_course_no` (products and sections) for every merchant, with or without courses: an empty list and null when courses are off.
