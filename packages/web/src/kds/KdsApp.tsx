@@ -3,7 +3,7 @@
 import { Button, ConnectionIndicator, deviceLocale, deviceTimeZone, Icon, InlineError, LocaleProvider, Pill, SegmentedControl, useLocale, type ConnectionStatus, type LocaleSettings } from "@sail/ui";
 import { Check, ChefHat, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject, type ReactNode, type Ref } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { ApiError, idempotencyKey, onOutcomeUnknown } from "@/lib/api";
 import { merchantLocale } from "@/lib/locale";
@@ -15,6 +15,7 @@ import { useNow } from "@/pos/lib/device";
 import { useThemeScheduler } from "@/pos/lib/theme";
 import { PairingScreen } from "@/pos/screens/PairingScreen";
 import { useThemeStore, type ThemeMode } from "@/pos/state/ui";
+import { boardChanged, heldOwners } from "./courses";
 import { useDisplayStore } from "./state";
 import { DONE_LIMIT, TicketCard, ticketTitle, toClear } from "./TicketCard";
 
@@ -83,8 +84,14 @@ function Unpaired({ error }: { error: unknown }) {
   );
 }
 
-/** Live updates: the outlet stream signals, events.list catches up (also after a reconnect), and the ticket queries refetch. */
-function useTicketStream(outletId: string): ConnectionStatus {
+/** What the board holds, for the stream to tell which order events change it. */
+type BoardOrders = { orderIds: ReadonlySet<string>; courses: boolean };
+
+/**
+ * Live updates: the outlet stream signals, events.list catches up (also after a reconnect), and the ticket queries
+ * refetch, once for each batch of events however many of them change the board.
+ */
+function useTicketStream(outletId: string, board: RefObject<BoardOrders>): ConnectionStatus {
   const qc = useQueryClient();
   const [status, setStatus] = useState<ConnectionStatus>("reconnecting");
   useEffect(() => {
@@ -98,9 +105,10 @@ function useTicketStream(outletId: string): ConnectionStatus {
       outletId,
       getToken: () => useDisplayStore.getState().token,
       fetchEvents: (after) => listEvents(api, outletId, after),
-      // Tickets keep the order as it was sent, so only ticket events change the board, and a move, which changes the table.
+      // Tickets keep the order as it was sent, so ticket events and a move (the table) change the board, and while
+      // courses are on, whatever changes the held courses of an order on it (boardChanged).
       onEvents: (events) => {
-        if (events.some((e) => e.type.startsWith("kitchen_ticket.") || e.type === "order.moved")) refresh();
+        if (boardChanged(events, board.current)) refresh();
       },
       onStatus: (s) => setStatus(s),
       onConnected: (first) => {
@@ -109,7 +117,7 @@ function useTicketStream(outletId: string): ConnectionStatus {
     });
     stream.start();
     return () => stream.stop();
-  }, [outletId, qc]);
+  }, [outletId, qc, board]);
   return status;
 }
 
@@ -128,7 +136,8 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
   const setMode = useThemeStore((s) => s.setMode);
   // A display station cannot read the outlet record, so the schedule uses the default service hours; the switch overrides it.
   useThemeScheduler(null);
-  const status = useTicketStream(station.outlet_id);
+  const boardOrders = useRef<BoardOrders>({ orderIds: new Set(), courses: false });
+  const status = useTicketStream(station.outlet_id, boardOrders);
   // Tickets left from an earlier business day are off the board; the bar says how many, and this view clears them (round 8, 10).
   // Done lists today's bumped tickets, the latest first, and a tap on one recalls it.
   const [view, setView] = useState<"board" | "earlier" | "done">("board");
@@ -136,6 +145,13 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
   const doneView = view === "done";
   const tickets = useQuery({ queryKey: [...keys.tickets, view], queryFn: () => listKitchenTickets(api, station.outlet_id, earlierView ? { earlier: "true" } : doneView ? { done: "true" } : {}) });
   const earlierCount = tickets.data?.earlier ?? 0;
+  // The orders on the board and whether courses are on (the tickets carry held_courses), kept from the board's own
+  // list, so the stream refetches for them whichever view is open.
+  useEffect(() => {
+    if (view !== "board" || !tickets.data) return;
+    const data = tickets.data.data;
+    boardOrders.current = { orderIds: new Set(data.map((t) => t.order_id)), courses: data.some((t) => t.held_courses !== undefined) };
+  }, [view, tickets.data]);
   // The button pressed is replaced by Back (or Back by it): focus follows to the button now in its place, so a keyboard
   // or switch user is not dropped at the top of the page.
   const doneRef = useRef<HTMLButtonElement>(null);
@@ -173,7 +189,9 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
   });
   const pendingId = act.isPending ? act.variables?.id : null;
   const board = useBoardPages(tickets.data);
-  const open = tickets.data?.data ?? [];
+  const open = useMemo(() => tickets.data?.data ?? [], [tickets.data]);
+  // The one ticket of each order's tickets here that says which courses are still held: on the board only.
+  const showsHeld = useMemo(() => (view === "board" ? heldOwners(open, toClear) : new Set<string>()), [view, open]);
   const last = tickets.data?.last_bumped ?? null;
   const lateCount = doneView ? 0 : open.filter((t) => !toClear(t) && (now - new Date(t.fired_at).getTime()) / 1000 >= late * 60).length;
 
@@ -250,7 +268,7 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
                 doneView ? (
                   <TicketCard key={t.id} ticket={t} now={now} warn={warn} late={late} pending={pendingId === t.id} recall onBump={() => act.mutate({ id: t.id, action: "recall", key: idempotencyKey(), done: `${ticketTitle(t)} recalled` })} />
                 ) : (
-                  <TicketCard key={t.id} ticket={t} now={now} warn={warn} late={late} pending={pendingId === t.id} onBump={() => act.mutate({ id: t.id, action: "bump", key: idempotencyKey(), done: `${ticketTitle(t)} ${toClear(t) ? "cleared" : "bumped"}` })} />
+                  <TicketCard key={t.id} ticket={t} now={now} warn={warn} late={late} pending={pendingId === t.id} showHeld={showsHeld.has(t.id)} onBump={() => act.mutate({ id: t.id, action: "bump", key: idempotencyKey(), done: `${ticketTitle(t)} ${toClear(t) ? "cleared" : "bumped"}` })} />
                 ),
               )}
             </div>
