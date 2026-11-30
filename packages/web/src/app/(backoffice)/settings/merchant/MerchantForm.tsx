@@ -5,7 +5,7 @@ import { Button, InlineError, TagsField, useLocale, type LocaleFormat, FieldsLoc
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { SheetSection } from "@/components/office/parts";
@@ -35,7 +35,8 @@ function isLocale(tag: string): boolean {
   }
 }
 
-const Schema = z.object({
+/** The form's rules. `merchantLocale` is the stored locale: course names are told apart in it, as the importer does. */
+const schemaFor = (merchantLocale: () => string) => z.object({
   name: z.string().trim().min(1, "Enter the merchant's name"),
   tax_mode: z.enum(["inclusive", "exclusive"]),
   tax_rounding: z.enum(["per_line", "per_rate"]),
@@ -50,11 +51,11 @@ const Schema = z.object({
   tax_registration_label: z.string().trim().min(1, "Enter a label"),
   receipt_footer: z.string(),
   course_names: z.array(z.string()).superRefine((names, ctx) => {
-    const message = courseNamesError(names);
+    const message = courseNamesError(names, merchantLocale());
     if (message) ctx.addIssue({ code: "custom", message });
   }),
 });
-type Values = z.infer<typeof Schema>;
+type Values = z.infer<ReturnType<typeof schemaFor>>;
 
 function toValues(m: Merchant, moneyText: LocaleFormat["moneyText"]): Values {
   return {
@@ -101,7 +102,10 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
   // The settings are an Admin's: a role below reads them, with Save off and the reason (R new 1).
   const mayEdit = useCan("merchants.update_settings");
   const merchant = useQuery({ queryKey: keys.merchant, queryFn: () => req(api.GET("/v1/merchant")).then((r) => r.data), initialData: initialMerchant });
-  const form = useForm<Values>({ resolver: zodResolver(Schema), defaultValues: toValues(merchant.data, moneyText) });
+  const storedLocale = useRef(merchant.data.settings.locale);
+  storedLocale.current = merchant.data.settings.locale;
+  const schema = useMemo(() => schemaFor(() => storedLocale.current), []);
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: toValues(merchant.data, moneyText) });
   const reset = form.reset;
   useEffect(() => reset(toValues(merchant.data, moneyText)), [merchant.data, moneyText, reset]);
 
@@ -219,7 +223,19 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
         <Controller
           control={form.control}
           name="course_names"
-          render={({ field, fieldState }) => <CourseList names={field.value} onChange={field.onChange} disabled={!mayEdit.ok} invalid={fieldState.error?.message} error={courseError} />}
+          render={({ field, fieldState }) => (
+            <CourseList
+              names={field.value}
+              onChange={(names) => {
+                field.onChange(names);
+                // The refusal was about the list as it was sent: once the list changes it no longer applies.
+                if (courseError) save.reset();
+              }}
+              disabled={!mayEdit.ok}
+              invalid={fieldState.error?.message}
+              error={courseError}
+            />
+          )}
         />
       </SheetSection>
 

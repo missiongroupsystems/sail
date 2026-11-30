@@ -3,7 +3,9 @@ import type { ApiError } from "@/lib/api";
 
 /**
  * Courses in the back office. A merchant lists up to six names in serving order; course N is the Nth name, so the list
- * is edited by position: add at the end, rename in place, move, and remove only the last. An empty list is courses off.
+ * is edited by position: add at the end, rename in place, and remove only the last. There is no reordering: moving a
+ * name would silently relabel every product and section default and every unsent line on that course. An empty list is
+ * courses off.
  */
 
 /** The picker's key for no course. */
@@ -12,22 +14,18 @@ export const NO_COURSE = "none";
 export const addCourse = (list: string[]): string[] => (list.length >= MAX_COURSES ? list : [...list, ""]);
 export const renameCourse = (list: string[], i: number, name: string): string[] => list.map((n, j) => (j === i ? name : n));
 export const removeLastCourse = (list: string[]): string[] => list.slice(0, -1);
-export function moveCourse(list: string[], i: number, d: -1 | 1): string[] {
-  const j = i + d;
-  if (j < 0 || j >= list.length) return list;
-  const next = [...list];
-  [next[i], next[j]] = [next[j]!, next[i]!];
-  return next;
-}
 
-/** The register's rules for the names, said before the save: each filled, at most 30 characters, no two the same. */
-export function courseNamesError(list: string[]): string | null {
+/**
+ * The register's rules for the names, said before the save: each filled, at most 30 characters, no two the same. Two
+ * names are the same in the merchant's language, as the importer matches a file's course to them.
+ */
+export function courseNamesError(list: string[], locale?: string): string | null {
   const trimmed = list.map((n) => n.trim());
   if (trimmed.some((n) => n === "")) return "Name each course";
   if (trimmed.some((n) => n.length > 30)) return "Keep each course name to 30 characters";
   const seen = new Set<string>();
   for (const n of trimmed) {
-    const k = n.toLocaleLowerCase();
+    const k = n.toLocaleLowerCase(locale);
     if (seen.has(k)) return `The course name ${n} is listed twice`;
     seen.add(k);
   }
@@ -47,10 +45,16 @@ export function courseRefusal(error: ApiError | null, sentNames: boolean): ApiEr
   return field === undefined || field === "course_names" ? error : null;
 }
 
-/** The default course picker's choices: No course and the names. None while courses are off, so no picker shows. */
-export function courseItems(names: string[]): { id: string; label: string }[] {
-  return names.length ? [{ id: NO_COURSE, label: "No course" }, ...names.map((name, i) => ({ id: String(i + 1), label: name }))] : [];
+/**
+ * The default course picker's choices: the unset choice (No course, or what it falls back to) and the names. None while
+ * courses are off, so no picker shows.
+ */
+export function courseItems(names: string[], unset = "No course"): { id: string; label: string }[] {
+  return names.length ? [{ id: NO_COURSE, label: unset }, ...names.map((name, i) => ({ id: String(i + 1), label: name }))] : [];
 }
+
+/** A stored default as a form holds it: as stored, even beyond the list (that shows as unset, and can still be cleared). */
+export const courseValue = (stored: number | null | undefined): string => (stored == null ? NO_COURSE : String(stored));
 
 /** The picker's choice for a stored default. One beyond the current list reads as no course, as the register reads it. */
 export function coursePick(stored: number | null | undefined, names: string[]): string {
@@ -58,12 +62,24 @@ export function coursePick(stored: number | null | undefined, names: string[]): 
 }
 
 /**
- * The default course for a product or section body. Left out when the choice is what the form opened with, so a form
- * saved as it was keeps the stored value (even one beyond the list) and never needs courses to be on.
+ * The default course for a product or section body. Left out while the control is untouched, so a form saved as it was
+ * keeps the stored value (even one beyond the list) and never needs courses to be on. Once touched it is sent as
+ * picked: the number, or null for none. Comparing the pick with what showed would lose a clear: a stored 5 with three
+ * names shows as none, so picking none again would send nothing and the 5 would come back with a longer list.
  */
-export function defaultCoursePatch(pick: string, stored: number | null | undefined, names: string[]): { default_course_no?: number | null } {
-  if (pick === coursePick(stored, names)) return {};
-  return { default_course_no: pick === NO_COURSE ? null : Number(pick) };
+export function defaultCoursePatch(touchedPick: string | undefined): { default_course_no?: number | null } {
+  if (touchedPick === undefined) return {};
+  return { default_course_no: touchedPick === NO_COURSE ? null : Number(touchedPick) };
+}
+
+/**
+ * The course a sub-section takes from its parent while it has none of its own in the list (the register's fallback),
+ * by name; null when it has its own, or the parent has none.
+ */
+export function inheritedCourseName(ownPick: string, parentPick: string | undefined, names: string[]): string | null {
+  const inList = (pick: string | undefined) => pick !== undefined && pick !== NO_COURSE && Number(pick) >= 1 && Number(pick) <= names.length;
+  if (inList(ownPick) || !inList(parentPick)) return null;
+  return names[Number(parentPick) - 1] ?? null;
 }
 
 /**

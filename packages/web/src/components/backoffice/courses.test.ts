@@ -2,18 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApiError } from "@/lib/api";
 import { fieldsFor, FIELDS } from "@/app/(backoffice)/menu/import/import-fields";
-import { addCourse, courseItems, courseNamesError, courseNamesPatch, coursePick, courseRefusal, defaultCoursePatch, lineCourseName, moveCourse, NO_COURSE, removeLastCourse, renameCourse } from "./courses";
+import { addCourse, courseItems, courseNamesError, courseNamesPatch, coursePick, courseRefusal, courseValue, defaultCoursePatch, inheritedCourseName, lineCourseName, NO_COURSE, removeLastCourse, renameCourse } from "./courses";
 
 const NAMES = ["Starters", "Mains", "Desserts"];
 
-test("the list adds up to six names, renames in place, moves within bounds and removes only the last", () => {
+test("the list adds up to six names, renames in place and removes only the last", () => {
   let list: string[] = [];
   for (let i = 0; i < 8; i++) list = addCourse(list);
   assert.equal(list.length, 6, "six at most");
   assert.deepEqual(renameCourse(NAMES, 1, "Mains course"), ["Starters", "Mains course", "Desserts"]);
-  assert.deepEqual(moveCourse(NAMES, 2, -1), ["Starters", "Desserts", "Mains"]);
-  assert.deepEqual(moveCourse(NAMES, 0, -1), NAMES, "the first cannot move up");
-  assert.deepEqual(moveCourse(NAMES, 2, 1), NAMES, "the last cannot move down");
   assert.deepEqual(removeLastCourse(NAMES), ["Starters", "Mains"]);
   assert.deepEqual(removeLastCourse([]), []);
   // The edits never change the list they were given.
@@ -26,6 +23,12 @@ test("names are checked as the register checks them: filled, at most 30 characte
   assert.equal(courseNamesError(["Starters", " "]), "Name each course");
   assert.equal(courseNamesError(["x".repeat(31)]), "Keep each course name to 30 characters");
   assert.equal(courseNamesError(["Mains", " mains "]), "The course name mains is listed twice");
+});
+
+test("two names are the same in the merchant's language, as the importer matches them", () => {
+  // In Turkish the capital of i is İ, so these two are one name; in English they are two.
+  assert.equal(courseNamesError(["İçecek", "içecek"], "tr-TR"), "The course name içecek is listed twice");
+  assert.equal(courseNamesError(["İçecek", "içecek"], "en-GB"), null);
 });
 
 test("the save sends the trimmed names only when they changed", () => {
@@ -45,16 +48,32 @@ test("the picker offers No course and the names; a stored default beyond the lis
   assert.equal(coursePick(2, []), NO_COURSE, "courses off");
 });
 
-test("a default sent back unchanged is left out, so a form saved as it was always saves", () => {
-  // Unchanged: nothing is sent, so the stored value stays, even one beyond the list.
-  assert.deepEqual(defaultCoursePatch(coursePick(5, NAMES), 5, NAMES), {});
-  assert.deepEqual(defaultCoursePatch(coursePick(2, NAMES), 2, NAMES), {});
-  assert.deepEqual(defaultCoursePatch(NO_COURSE, null, []), {}, "courses off: nothing new in the body");
-  assert.deepEqual(defaultCoursePatch(NO_COURSE, undefined, NAMES), {}, "a new product with no course");
-  // Changed: the number, or null for No course.
-  assert.deepEqual(defaultCoursePatch("3", 2, NAMES), { default_course_no: 3 });
-  assert.deepEqual(defaultCoursePatch(NO_COURSE, 2, NAMES), { default_course_no: null });
-  assert.deepEqual(defaultCoursePatch("1", undefined, NAMES), { default_course_no: 1 });
+test("a default course is sent only once its control was touched, then as the number or null", () => {
+  // Untouched: nothing is sent, so the stored value stays, even one beyond the list.
+  assert.deepEqual(defaultCoursePatch(undefined), {});
+  // Touched: what was picked, even when it reads the same as what showed.
+  assert.deepEqual(defaultCoursePatch("3"), { default_course_no: 3 });
+  assert.deepEqual(defaultCoursePatch(NO_COURSE), { default_course_no: null });
+});
+
+test("the form holds a stored default as stored, so a stored 5 with three names can be cleared", () => {
+  assert.equal(courseValue(5), "5");
+  assert.equal(courseValue(2), "2");
+  assert.equal(courseValue(null), NO_COURSE);
+  assert.equal(courseValue(undefined), NO_COURSE);
+});
+
+test("a sub-section with no course of its own shows its parent's, while the parent's is in the list", () => {
+  assert.equal(inheritedCourseName(NO_COURSE, "2", NAMES), "Mains");
+  assert.equal(inheritedCourseName("5", "1", NAMES), "Starters", "its own is beyond the list, so the parent's counts");
+  assert.equal(inheritedCourseName("3", "1", NAMES), null, "its own course");
+  assert.equal(inheritedCourseName(NO_COURSE, NO_COURSE, NAMES), null);
+  assert.equal(inheritedCourseName(NO_COURSE, "5", NAMES), null, "the parent's is beyond the list");
+  assert.equal(inheritedCourseName(NO_COURSE, undefined, NAMES), null, "a top-level section");
+});
+
+test("the unset choice can be named for what it falls back to", () => {
+  assert.deepEqual(courseItems(NAMES, "From its section")[0], { id: NO_COURSE, label: "From its section" });
 });
 
 test("an order's line shows its course only when the order carries courses", () => {

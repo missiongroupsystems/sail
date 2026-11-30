@@ -1,13 +1,13 @@
 "use client";
 
 import { MAX_COURSES } from "@sail/shared";
-import { Button, Icon, InlineError, Select, TextField, type InlineErrorSource } from "@sail/ui";
-import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
-import { addCourse, courseItems, moveCourse, removeLastCourse, renameCourse } from "./courses";
+import { Button, Icon, InlineError, Menu, MenuItem, MenuTrigger, TextField, type InlineErrorSource } from "@sail/ui";
+import { ChevronDown, Plus, X } from "lucide-react";
+import { addCourse, courseItems, NO_COURSE, removeLastCourse, renameCourse } from "./courses";
 
 /**
- * The merchant's course names in serving order, edited by position like the attached modifier groups: rename in place,
- * Move up and Move down, and remove only the last (a course is its position). An empty list is courses off.
+ * The merchant's course names in serving order, edited by position: rename in place, add at the end and remove only the
+ * last. A course is its position, so there is no reordering. An empty list is courses off.
  */
 export function CourseList({ names, onChange, disabled, invalid, error }: { names: string[]; onChange: (names: string[]) => void; disabled: boolean; invalid?: string; error?: InlineErrorSource | null }) {
   return (
@@ -18,19 +18,13 @@ export function CourseList({ names, onChange, disabled, invalid, error }: { name
             <li key={i} className="flex items-center gap-2 border-b border-rule-subtle py-1.5 pr-2 pl-4 last:border-b-0">
               <span className="w-6 shrink-0 text-[13px] text-ink-3 tabular">{i + 1}.</span>
               <TextField aria-label={`Course ${i + 1}`} size="sm" value={name} onChange={(v) => onChange(renameCourse(names, i, v))} isDisabled={disabled} className="min-w-0 flex-1" />
-              <Button variant="quiet" iconOnly aria-label={`Move ${name || `course ${i + 1}`} up`} onPress={() => onChange(moveCourse(names, i, -1))} isDisabled={i === 0 || disabled}>
-                <Icon icon={ArrowUp} size={16} />
-              </Button>
-              <Button variant="quiet" iconOnly aria-label={`Move ${name || `course ${i + 1}`} down`} onPress={() => onChange(moveCourse(names, i, 1))} isDisabled={i === names.length - 1 || disabled}>
-                <Icon icon={ArrowDown} size={16} />
-              </Button>
               {/* Only the last goes: taking out one in the middle would move every course after it. */}
               {i === names.length - 1 ? (
                 <Button variant="quiet" iconOnly aria-label={`Remove ${name || `course ${i + 1}`}`} onPress={() => onChange(removeLastCourse(names))} isDisabled={disabled}>
                   <Icon icon={X} size={16} />
                 </Button>
               ) : (
-                <span aria-hidden className="w-11 shrink-0" />
+                <span aria-hidden className="size-11 shrink-0" />
               )}
             </li>
           ))}
@@ -38,18 +32,46 @@ export function CourseList({ names, onChange, disabled, invalid, error }: { name
       ) : null}
       {invalid ? <p className="text-caption text-status-alert">{invalid}</p> : null}
       <InlineError error={error ?? null} />
-      <div>
-        <Button variant="quiet" onPress={() => onChange(addCourse(names))} isDisabled={disabled || names.length >= MAX_COURSES}>
-          <Icon icon={Plus} size={16} /> Add course
-        </Button>
-      </div>
+      <Button onPress={() => onChange(addCourse(names))} isDisabled={disabled || names.length >= MAX_COURSES} className="self-start">
+        <Icon icon={Plus} size={16} /> Add course
+      </Button>
     </div>
   );
 }
 
-/** A quiet default course choice for a menu section; nothing while the merchant has no course names. */
-export function SectionCourseSelect({ sectionName, names, value, onChange, disabled }: { sectionName: string; names: string[]; value: string; onChange: (pick: string) => void; disabled: boolean }) {
-  const items = courseItems(names);
+/**
+ * A menu section's default course, as a quiet menu button among the header's actions; nothing while the merchant has no
+ * course names. Unset reads in the muted ink: as No course, or for a sub-section as the parent's course it takes.
+ */
+export function SectionCourseSelect({ sectionName, names, value, inherited, onChange, disabled }: { sectionName: string; names: string[]; value: string; /** The parent's course a sub-section takes while it has none of its own. */ inherited?: string | null; onChange: (pick: string) => void; disabled: boolean }) {
+  const items = courseItems(names, inherited ? "Same as section" : undefined);
   if (!items.length) return null;
-  return <Select aria-label={`Course for ${sectionName}`} variant="toolbar" size="sm" selectedKey={value} onSelectionChange={(k) => k && onChange(String(k))} items={items} isDisabled={disabled} />;
+  const own = value === NO_COURSE ? undefined : names[Number(value) - 1];
+  // A stored default beyond the list is none to the register and reads as unset, but nothing is ticked: choosing the
+  // unset choice must still clear it.
+  const selected = own || value === NO_COURSE ? [value] : [];
+  return (
+    <MenuTrigger>
+      <Button variant="quiet" size="sm" aria-label={`Course for ${sectionName}`} isDisabled={disabled}>
+        <span className={own ? undefined : "text-ink-3"}>{own ?? inherited ?? "No course"}</span>
+        <Icon icon={ChevronDown} size={16} className="text-ink-3" />
+      </Button>
+      <Menu
+        minWidth={200}
+        selectionMode="single"
+        disallowEmptySelection
+        selectedKeys={selected}
+        onSelectionChange={(keys) => {
+          const [k] = keys === "all" ? [] : [...keys];
+          if (k !== undefined) onChange(String(k));
+        }}
+      >
+        {items.map((item) => (
+          <MenuItem key={item.id} id={item.id} detail={item.id === NO_COURSE && inherited ? inherited : undefined}>
+            {item.label}
+          </MenuItem>
+        ))}
+      </Menu>
+    </MenuTrigger>
+  );
 }

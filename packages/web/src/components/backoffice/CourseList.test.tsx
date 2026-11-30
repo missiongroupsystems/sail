@@ -17,15 +17,12 @@ test("courses off: only Add course, no list", () => {
   assert.ok(!disabled(addButton(html)));
 });
 
-test("each name is a field in order; only the last can be removed; the ends cannot move past the ends", () => {
+test("each name is a field in order; only the last can be removed", () => {
   const html = render(NAMES);
   assert.deepEqual([...html.matchAll(/<input[^>]*aria-label="(Course \d)"[^>]*value="([^"]*)"/g)].map((m) => [m[1], m[2]]), [["Course 1", "Starters"], ["Course 2", "Mains"], ["Course 3", "Desserts"]]);
   assert.equal(button(html, "Remove Starters"), null);
   assert.equal(button(html, "Remove Mains"), null);
   assert.ok(button(html, "Remove Desserts"));
-  assert.ok(disabled(button(html, "Move Starters up")));
-  assert.ok(!disabled(button(html, "Move Starters down")));
-  assert.ok(disabled(button(html, "Move Desserts down")));
 });
 
 test("six names: Add course is off", () => {
@@ -47,4 +44,14 @@ test("a section's course picker shows only when the merchant has course names", 
   const html = renderToStaticMarkup(<SectionCourseSelect sectionName="Soups" names={NAMES} value="1" onChange={() => {}} disabled={false} />);
   assert.ok(html.includes("Course for Soups"), html);
   assert.ok(html.includes("Starters"), html);
+});
+
+test("a section's picker reads its course in the normal ink, and unset in the muted ink", () => {
+  const label = (value: string, inherited?: string | null) => renderToStaticMarkup(<SectionCourseSelect sectionName="Soups" names={NAMES} value={value} inherited={inherited} onChange={() => {}} disabled={false} />).match(/<button[^>]*>(<span[^>]*>[^<]*<\/span>)/)?.[1];
+  assert.equal(label("2"), "<span>Mains</span>");
+  assert.equal(label("none"), '<span class="text-ink-3">No course</span>');
+  assert.equal(label("5"), '<span class="text-ink-3">No course</span>', "a stored default beyond the list is none");
+  // A sub-section with none of its own takes its parent's, said as that course in the muted ink.
+  assert.equal(label("none", "Starters"), '<span class="text-ink-3">Starters</span>');
+  assert.equal(label("3", "Starters"), "<span>Desserts</span>");
 });

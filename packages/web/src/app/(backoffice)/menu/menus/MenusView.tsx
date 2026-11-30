@@ -22,33 +22,41 @@ import { keys } from "@/lib/query";
 import { greyPill } from "@/components/office/parts";
 import { useCan } from "@/lib/can";
 import { SectionCourseSelect } from "@/components/backoffice/CourseList";
-import { coursePick, defaultCoursePatch } from "@/components/backoffice/courses";
+import { coursePick, defaultCoursePatch, inheritedCourseName } from "@/components/backoffice/courses";
 import { useCourseNames } from "@/components/backoffice/use-course-names";
 
 /**
  * Local editing shape: one level of sub-sections, items in order. `stored_course` is the default course as read;
- * `course` is the picker's choice once changed.
+ * `course` is the picker's choice once touched (absent until then).
  */
 type Draft = { id: string; name: string; parent_id: string | null; items: string[]; stored_course: number | null; course?: string };
 
-function toDraft(sections: MenuSection[], locale: string): Draft[] {
+export function toDraft(sections: MenuSection[], locale: string): Draft[] {
   return sections
     .slice()
     .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, locale))
     .map((s) => ({ id: s.id, name: s.name, parent_id: s.parent_id, items: s.items.slice().sort((a, b) => a.sort - b.sort).map((i) => i.product_id), stored_course: s.default_course_no ?? null }));
 }
 
-/** A section's default course goes in the body only when it was changed: one saved as it was keeps what is stored. */
-const courseOf = (d: Draft, names: string[]) => (d.course === undefined ? {} : defaultCoursePatch(d.course, d.stored_course, names));
+/**
+ * A section's default course goes in the body only once its picker was touched: one saved as it was keeps what is
+ * stored. Once touched it is sent as picked, so a stored course beyond the list can be cleared.
+ */
+const courseOf = (d: Draft) => defaultCoursePatch(d.course);
+/** What a section's picker shows: the choice once touched, else the stored course. */
+const coursePickOf = (d: Draft, names: string[]) => d.course ?? coursePick(d.stored_course, names);
 
-function toInput(drafts: Draft[], names: string[]): MenuSectionInput[] {
+/** A section's course picked: it is touched from now on, so it is sent even if it reads as before. */
+export const withCourse = (drafts: Draft[], id: string, course: string): Draft[] => drafts.map((d) => (d.id === id ? { ...d, course } : d));
+
+export function toInput(drafts: Draft[]): MenuSectionInput[] {
   const tops = drafts.filter((d) => !d.parent_id);
   const out: MenuSectionInput[] = [];
   tops.forEach((t, i) => {
-    out.push({ id: t.id, name: t.name, parent_id: null, sort: i, items: t.items.map((product_id, j) => ({ product_id, sort: j })), ...courseOf(t, names) });
+    out.push({ id: t.id, name: t.name, parent_id: null, sort: i, items: t.items.map((product_id, j) => ({ product_id, sort: j })), ...courseOf(t) });
     drafts
       .filter((d) => d.parent_id === t.id)
-      .forEach((c, j) => out.push({ id: c.id, name: c.name, parent_id: t.id, sort: j, items: c.items.map((product_id, k) => ({ product_id, sort: k })), ...courseOf(c, names) }));
+      .forEach((c, j) => out.push({ id: c.id, name: c.name, parent_id: t.id, sort: j, items: c.items.map((product_id, k) => ({ product_id, sort: k })), ...courseOf(c) }));
   });
   return out;
 }
@@ -234,7 +242,7 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
   };
 
   const save = useMutation<{ data: Menu; warnings: string[] }, ApiError, void>({
-    mutationFn: () => req(api.PATCH("/v1/menus/{id}", { params: { path: { id: summary.id } }, body: { sections: toInput(sections, courseNames) } })),
+    mutationFn: () => req(api.PATCH("/v1/menus/{id}", { params: { path: { id: summary.id } }, body: { sections: toInput(sections) } })),
     onSuccess: async (r) => {
       setWarnings(r.warnings);
       setDirty(false);
@@ -270,7 +278,7 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
     });
   };
   const rename = (id: string, name: string) => edit((prev) => prev.map((s) => (s.id === id ? { ...s, name } : s)));
-  const setCourse = (id: string, course: string) => edit((prev) => prev.map((s) => (s.id === id ? { ...s, course } : s)));
+  const setCourse = (id: string, course: string) => edit((prev) => withCourse(prev, id, course));
   const addItem = (id: string, product_id: string) => edit((prev) => prev.map((s) => (s.id === id && !s.items.includes(product_id) ? { ...s, items: [...s.items, product_id] } : s)));
   const removeItem = (id: string, product_id: string) => edit((prev) => prev.map((s) => (s.id === id ? { ...s, items: s.items.filter((p) => p !== product_id) } : s)));
 
@@ -389,6 +397,7 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
                                     placedIn={placedIn(c.id)}
                                     sub
                                     courseNames={courseNames}
+                                    inheritedCourse={inheritedCourseName(coursePickOf(c, courseNames), coursePickOf(s, courseNames), courseNames)}
                                     onCourse={(k) => setCourse(c.id, k)}
                                     onRename={(n) => rename(c.id, n)}
                                     onRemove={() => removeSection(c.id)}
@@ -450,6 +459,7 @@ function SectionBlock({
   placedIn,
   sub,
   courseNames,
+  inheritedCourse,
   onCourse,
   onRename,
   onRemove,
@@ -465,6 +475,8 @@ function SectionBlock({
   placedIn: Map<string, string>;
   sub?: boolean;
   courseNames: string[];
+  /** For a sub-section: the parent's course it takes while it has none of its own. */
+  inheritedCourse?: string | null;
   onCourse: (pick: string) => void;
   onRename: (name: string) => void;
   onRemove: () => void;
@@ -510,10 +522,13 @@ function SectionBlock({
             <Badge>{section.items.length}</Badge>
           </>
         )}
-        <SectionCourseSelect sectionName={section.name} names={courseNames} value={section.course ?? coursePick(section.stored_course, courseNames)} onChange={onCourse} disabled={readOnly} />
-        {/* On a phone the actions take their own line, tighter, so the × stays inside the card. */}
-        {readOnly ? null : (
+        {/* On a phone the actions take their own line, tighter, so the × stays inside the card. The default course leads
+            them, quiet, so it never competes with the section's name. */}
+        {readOnly && !courseNames.length ? null : (
         <span className="flex min-w-0 items-center gap-0.5 max-sm:w-full max-sm:[&>button]:px-2! sm:ml-auto sm:justify-end">
+          <SectionCourseSelect sectionName={section.name} names={courseNames} value={coursePickOf(section, courseNames)} inherited={inheritedCourse} onChange={onCourse} disabled={readOnly} />
+          {readOnly ? null : (
+            <>
           {onAddSub ? (
             <Button variant="quiet" onPress={onAddSub}>
               <Icon icon={Plus} size={16} /> Sub-section
@@ -525,6 +540,8 @@ function SectionBlock({
           <Button variant="quiet" iconOnly aria-label={`Remove ${section.name}`} onPress={onRemove} className="max-sm:ml-auto">
             <Icon icon={X} size={16} />
           </Button>
+            </>
+          )}
         </span>
         )}
       </div>
