@@ -15,7 +15,7 @@ import { applyRls } from "../middleware/pipeline.js";
 import { serveStream } from "../sse/stream.js";
 import { compileMenu } from "../services/menu.js";
 import { buildLines, type LineInput } from "../services/lines.js";
-import { assertCoursesOn, courseNamesFor, coursePlan, unsentCourseLines } from "../services/courses.js";
+import { assertCoursesOn, courseNamesFor, coursePlan, inList, lockCourseList, unsentCourseLines } from "../services/courses.js";
 import { maybeComplete } from "../services/payments.js";
 import { bumpVersion, loadSnapshot, lockOrder, nextOrderNo, orderClosed, paidTotal, pricingLineOf, registerOrderClosedHook, repriceOrder } from "../services/orders.js";
 import { orderTaxSettings } from "../services/tax.js";
@@ -201,6 +201,10 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
       if (!["open", "fired", "ready"].includes(order.status)) throw new AppError("state_conflict", "This table's order is closed", { remedy: "Ask a member of staff." });
       const [maxRow] = await db().select({ max: sql<number>`coalesce(max(${orderLines.sort}), -1)` }).from(orderLines).where(eq(orderLines.orderId, orderId));
       const built = await buildLines(menu, b.lines as LineInput[], { orderType: order.orderType, outletId: p.outletId, today, source: "guest", addedBy: null, addedByName: b.guest_name ?? session!.guestName ?? "Guest", allowOpenPrice: false, startSort: Number(maxRow?.max ?? -1) + 1 });
+      // The menu was compiled before the order lock; the course list is locked after it, as every line write takes them
+      // (lockCourseList). A course the list lost in between is refused, and the phone sends the round again.
+      const names = await lockCourseList(p.merchantId);
+      if (built.some((l) => l.courseNo != null && !inList(l.courseNo, names))) throw new AppError("state_conflict", "The menu changed while you were ordering", { remedy: "Please send your order again.", details: { menu_changed: true } });
       // Hold orders off: a new phone's first round still waits for staff, so a photo of the table's code cannot order on its own.
       const hold = link.holdOrders || !(await phoneAdmitted(orderId, session!.deviceHash));
       await db().insert(orderLines).values(built.map((l) => ({ ...l, orderId, merchantId: p.merchantId, outletId: p.outletId, roundId: b.round_id, status: (hold ? "held" : "pending") as "held" | "pending" })));

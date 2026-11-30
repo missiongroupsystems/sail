@@ -744,6 +744,63 @@ describe("rounds.accept with hold_later", () => {
   });
 });
 
+describe("shortening the course list", () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const settledAfter = async (p: Promise<unknown>, ms: number) => {
+    let done = false;
+    void p.then(() => (done = true), () => (done = true));
+    await sleep(ms);
+    return done;
+  };
+
+  it("names a waiting QR order in words staff can act on, not 'send those lines'", async () => {
+    const table = tableFor();
+    const id = await openOrder("dine_in", table);
+    await add(id, [{ product_id: ids.bread }]);
+    await waitingRound(table, [{ product_id: ids.cake }]);
+    const r = await setNames(["Starters", "Mains"]);
+    expect(r.status).toBe(409);
+    expect(r.body.message).toBe("Course 3 (Desserts) is on a QR order waiting for staff");
+    expect(r.body.remedy).toBe("Accept or reject the waiting QR order first, or keep course 3 in the list.");
+    expect(r.body.details).toMatchObject({ allowed_transitions: ["rounds.accept", "rounds.reject"] });
+    await close(id);
+  });
+
+  it("waits for a line write that holds the list: a course it gave a line counts", async () => {
+    const id = await openOrder();
+    const s = await add(id, [{ product_id: ids.soup }]);
+    let patch!: Promise<{ status: number; body: Res }>;
+    await db.sql.begin(async (t) => {
+      // What lines.add and lines.update hold while they write a line's course.
+      await t`select 1 from merchant_settings where merchant_id = ${w.m.merchantId} for key share`;
+      patch = setNames(["Starters", "Mains"]);
+      expect(await settledAfter(patch, 500)).toBe(false); // waits for the line write
+      await t`update order_lines set course_no = 3 where id = ${s.lines[0]!.id}`;
+    });
+    const r = await patch;
+    expect(r.status, JSON.stringify(r.body)).toBe(409);
+    expect(r.body.message).toBe("Course 3 (Desserts) is still on unsent lines of 1 open order");
+    await close(id);
+  });
+
+  it("makes a line add wait for a shortening in flight, which then refuses the course it took away", async () => {
+    const id = await openOrder();
+    let added!: Promise<{ status: number; body: Res }>;
+    await db.sql.begin(async (t) => {
+      // What merchants.update_settings holds while it shortens the list.
+      await t`select 1 from merchant_settings where merchant_id = ${w.m.merchantId} for update`;
+      added = call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.server, body: { lines: [{ line_id: randomUUID(), product_id: ids.cake, quantity: 1, course_no: 3 }] } });
+      expect(await settledAfter(added, 500)).toBe(false);
+      await t`update merchant_settings set course_names = ${["Starters", "Mains"]} where merchant_id = ${w.m.merchantId}`;
+    });
+    const r = await added;
+    expect(r.status, JSON.stringify(r.body)).toBe(400);
+    expect(r.body.message).toBe("There is no course 3: the courses are 1 to 2 (Starters, Mains)");
+    expect((await setNames(NAMES)).status).toBe(200);
+    await close(id);
+  });
+});
+
 describe("a merchant with no course names", () => {
   it("refuses courses.hold, course_no and hold_later in words, and the plain send works as before", async () => {
     // Every order of this file is closed by now, so the list can be emptied.

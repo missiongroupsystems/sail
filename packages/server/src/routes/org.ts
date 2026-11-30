@@ -11,7 +11,7 @@ import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listRes
 import { appendEvent } from "../lib/events.js";
 import { recordAudit } from "../lib/audit.js";
 import { brandScopeFor, outletScopeFor, outletVisible } from "../auth/principal.js";
-import { assertCanShorten, validCourseNames } from "../services/courses.js";
+import { assertCanShorten, lockCourseListForChange, validCourseNames } from "../services/courses.js";
 import { isCashRoundingIncrement, isValidLocale, isValidTimeZone, validDenominations } from "../lib/locale.js";
 
 /* ---- Schemas ----------------------------------------------------------- */
@@ -261,7 +261,8 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
       const courseNames = patch.course_names === undefined ? undefined : validCourseNames(patch.course_names, MAX_COURSES);
       const coursesChanged = courseNames !== undefined && (courseNames.length !== current.courseNames.length || courseNames.some((n, i) => n !== current.courseNames[i]));
       // Orders at every outlet count, whatever outlets the caller sees: the list is the whole merchant's.
-      if (coursesChanged) await withEveryOutlet(() => assertCanShorten(p.merchantId, current.courseNames, courseNames));
+      // The settings row is locked first, so a line write that resolves a course waits, or is counted (see lockCourseList).
+      if (coursesChanged) await withEveryOutlet(async () => assertCanShorten(p.merchantId, await lockCourseListForChange(p.merchantId), courseNames));
       const { name, ...settings } = patch;
       if (name) await db().update(merchants).set({ name }).where(eq(merchants.id, p.merchantId));
       const [s] = await db()

@@ -11,7 +11,7 @@ import { recordAudit } from "../lib/audit.js";
 import { outletVisible, principalRole, type Principal } from "../auth/principal.js";
 import { compileMenu } from "../services/menu.js";
 import { buildLines, resolveModifiers, type LineInput } from "../services/lines.js";
-import { assertCourseNo, assertCoursesOn, courseCanSend, courseNamesFor, coursePlan, unsentCourseLines } from "../services/courses.js";
+import { assertCourseNo, assertCoursesOn, courseCanSend, courseNamesFor, coursePlan, lockCourseList, unsentCourseLines } from "../services/courses.js";
 import { assertNotWaiting, bumpVersion, getOrderRow, loadSnapshot, lockOrder, nextOrderNo, OPEN_STATUSES, openOrderForTable, orderClosed, paidTotal, pricingContextOf, pricingLineOf, repriceOrder, resolveUnitPrice, tableExists, waitingLineIds, type OrderSnapshot } from "../services/orders.js";
 import { asSystem } from "../services/guest.js";
 import { orderTaxRates, orderTaxSettings, usedTaxClasses } from "../services/tax.js";
@@ -427,6 +427,8 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       const perm = PERMISSIONS["lines.add_open_price"];
       approval = await requireRoleOrOverride(p, role, perm.minRole, { action: "lines.add_open_price", targetId: id, args: { lines: b.lines.filter((l) => l.open_price != null).map((l) => ({ line_id: l.line_id, product_id: l.product_id, quantity: l.quantity, open_price: l.open_price })) }, overrideId: b.override_id, overrideAllowed: perm.overrideAllowed });
     }
+    // The course list stays as read until commit: a shortening waits for this write, or this one for it (lockCourseList).
+    await lockCourseList(o.merchantId);
     const menu = await compileMenu(o.channelLinkId, new Date());
     const [maxRow] = await db().select({ max: sql<number>`coalesce(max(${orderLines.sort}), -1)` }).from(orderLines).where(eq(orderLines.orderId, id));
     const max = Number(maxRow?.max ?? -1);
@@ -459,7 +461,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
         if (!cap.ok) throw new AppError("unavailable", `${line.name}: only ${cap.remaining} more available today`, { details: { cap_remaining: cap.remaining } });
       } else await releaseDailyCap(o.outletId, line.productId, line.quantity - b.quantity, today);
     }
-    if (b.course_no != null) assertCourseNo(b.course_no, await courseNamesFor(o.merchantId), "course_no", o.orderType);
+    if (b.course_no != null) assertCourseNo(b.course_no, await lockCourseList(o.merchantId), "course_no", o.orderType);
     let modifiers = line.modifiers;
     if (b.modifiers) {
       const menu = await compileMenu(o.channelLinkId, new Date());

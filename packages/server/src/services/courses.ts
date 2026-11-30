@@ -1,7 +1,7 @@
 import { courseHasUnsent, courseState, nextCourseNo, type CourseCounts, type MenuCourse, type OrderCourse } from "@sail/shared";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
-import { merchantSettings, orderLines, orders } from "../db/schema/index.js";
+import { guestRounds, merchantSettings, orderLines, orders } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { OPEN_STATUSES, waitingLineIds } from "./orders.js";
 
@@ -15,6 +15,27 @@ export type Course = MenuCourse;
 
 export async function courseNamesFor(merchantId: string): Promise<string[]> {
   const [s] = await db().select({ names: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, merchantId)).limit(1);
+  if (!s) throw AppError.notFound("merchant settings", merchantId);
+  return s.names;
+}
+
+/**
+ * The merchant's course names, read under a KEY SHARE lock on its settings row held to commit: take it before a line's
+ * course is resolved or checked (lines.add, lines.update, rounds.submit). merchants.update_settings takes FOR UPDATE on
+ * the row before it checks a shortening, so a line write and a shortening take turns: a line never gets a course the
+ * list loses at the same moment, and the shortening counts the lines written before it. A line write takes the order
+ * lock first and this one second; update_settings takes no order lock, so the two cannot deadlock. Other settings writes
+ * take no FOR UPDATE and never wait for it.
+ */
+export async function lockCourseList(merchantId: string): Promise<string[]> {
+  const [s] = await db().select({ names: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, merchantId)).limit(1).for("key share");
+  if (!s) throw AppError.notFound("merchant settings", merchantId);
+  return s.names;
+}
+
+/** Lock the settings row for a change of the course list (see `lockCourseList`), and return the list as it now is. */
+export async function lockCourseListForChange(merchantId: string): Promise<string[]> {
+  const [s] = await db().select({ names: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, merchantId)).limit(1).for("update");
   if (!s) throw AppError.notFound("merchant settings", merchantId);
   return s.names;
 }
@@ -116,22 +137,31 @@ export function assertDefaultCourse(next: number | null | undefined, stored: num
 /**
  * Refuse to shorten the list below a course that an open dine-in order's unsent (pending or held) line still carries:
  * those lines would lose their course before they are sent. Sent lines do not count (their course is history), nor do
- * other order types (they show no course). Renaming and lengthening are always allowed.
+ * other order types (they show no course). A guest's QR round waiting for staff is named apart, since staff cannot send
+ * its lines: they accept or reject it. Renaming and lengthening are always allowed. Call it with the settings row
+ * locked (`lockCourseListForChange`).
  */
 export async function assertCanShorten(merchantId: string, current: string[], next: string[]) {
   if (next.length >= current.length) return;
+  const waitingRound = sql<boolean>`exists (select 1 from ${guestRounds} where ${guestRounds.id} = ${orderLines.roundId} and ${guestRounds.status} = 'pending')`;
   const rows = await db()
-    .select({ courseNo: orderLines.courseNo, orders: sql<number>`count(distinct ${orderLines.orderId})::int` })
+    .select({ courseNo: orderLines.courseNo, waiting: waitingRound, orders: sql<number>`count(distinct ${orderLines.orderId})::int` })
     .from(orderLines)
     .innerJoin(orders, eq(orders.id, orderLines.orderId))
     .where(and(eq(orders.merchantId, merchantId), inArray(orders.status, [...OPEN_STATUSES]), eq(orders.orderType, "dine_in"), inArray(orderLines.status, ["pending", "held"]), sql`${orderLines.courseNo} > ${next.length}`))
-    .groupBy(orderLines.courseNo)
+    .groupBy(orderLines.courseNo, waitingRound)
     .orderBy(sql`${orderLines.courseNo} desc`);
-  const top = rows[0];
-  if (!top || top.courseNo == null) return;
-  const name = current[top.courseNo - 1];
-  const n = top.orders;
-  throw AppError.state(`Course ${top.courseNo}${name ? ` (${name})` : ""} is still on unsent lines of ${n} open ${n === 1 ? "order" : "orders"}`, ["send those lines", "move them to another course"], next.length === 0 ? "Send those lines or take them off their course first, or keep the courses on." : `Send those lines or move them to course ${next.length} or lower first, or keep course ${top.courseNo} in the list.`);
+  const course = (n: number) => `Course ${n}${current[n - 1] ? ` (${current[n - 1]})` : ""}`;
+  const own = rows.find((r) => !r.waiting);
+  if (own?.courseNo != null) {
+    const n = own.orders;
+    throw AppError.state(`${course(own.courseNo)} is still on unsent lines of ${n} open ${n === 1 ? "order" : "orders"}`, ["send those lines", "move them to another course"], next.length === 0 ? "Send those lines or take them off their course first, or keep the courses on." : `Send those lines or move them to course ${next.length} or lower first, or keep course ${own.courseNo} in the list.`);
+  }
+  const waiting = rows.find((r) => r.waiting);
+  if (waiting?.courseNo != null) {
+    const n = waiting.orders;
+    throw AppError.state(`${course(waiting.courseNo)} is on ${n === 1 ? "a QR order" : `QR orders at ${n} tables`} waiting for staff`, ["rounds.accept", "rounds.reject"], `Accept or reject the waiting QR ${n === 1 ? "order" : "orders"} first, or ${next.length === 0 ? "keep the courses on" : `keep course ${waiting.courseNo} in the list`}.`);
+  }
 }
 
 /** Course names a merchant may save: at most six, each 1 to 30 characters after trimming, no two the same. */
