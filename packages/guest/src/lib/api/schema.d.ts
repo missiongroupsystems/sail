@@ -3557,7 +3557,7 @@ export interface paths {
         };
         /**
          * Kitchen display tickets of an outlet
-         * @description Tickets still on the kitchen display (not bumped), oldest fire first, with their lines (voided quantities struck), order, table and the `changed` flag, plus the most recently bumped ticket for Recall. With `order_id`, every ticket of that order in any state (the POS shows a line as ready once its tickets are bumped). A display station sees only its assigned destinations. Tickets left from an earlier business day (the order finished or its day closed) are not on the board; `earlier` counts them, and `earlier=true` lists them instead. `done=true` lists today's bumped tickets instead, the latest first, so any of them can be recalled. Never changes anything.
+         * @description Tickets still on the kitchen display (not bumped), oldest fire first, with their lines (voided quantities struck), order, table and the `changed` flag, plus the most recently bumped ticket for Recall. With `order_id`, every ticket of that order in any state (the POS shows a line as ready once its tickets are bumped). A display station sees only its assigned destinations. Tickets left from an earlier business day (the order finished or its day closed) are not on the board; `earlier` counts them, and `earlier=true` lists them instead. `done=true` lists today's bumped tickets instead, the latest first, so any of them can be recalled. While the merchant has course names (dine-in only), each line has the course it was sent with (`course_no`, and `course_name` as it was then) and each ticket has `held_courses`: the order's courses still held, counting only held items that would route to that ticket's destination (a guest's round still waiting for staff is not held). With no course names these fields are absent. Never changes anything.
          */
         get: operations["kitchen_tickets.list"];
         put?: never;
@@ -35397,7 +35397,14 @@ export interface operations {
                                 modifiers: string[];
                                 notes: string | null;
                                 seat_no: number | null;
+                                course_no?: number | null;
+                                course_name?: string | null;
                                 source: string;
+                            }[];
+                            held_courses?: {
+                                course_no: number;
+                                name: string;
+                                quantity: number;
                             }[];
                         }[];
                         next_cursor: string | null;
@@ -35433,7 +35440,14 @@ export interface operations {
                                 modifiers: string[];
                                 notes: string | null;
                                 seat_no: number | null;
+                                course_no?: number | null;
+                                course_name?: string | null;
                                 source: string;
+                            }[];
+                            held_courses?: {
+                                course_no: number;
+                                name: string;
+                                quantity: number;
                             }[];
                         } | null;
                         earlier: number;
@@ -35733,7 +35747,14 @@ export interface operations {
                                 modifiers: string[];
                                 notes: string | null;
                                 seat_no: number | null;
+                                course_no?: number | null;
+                                course_name?: string | null;
                                 source: string;
+                            }[];
+                            held_courses?: {
+                                course_no: number;
+                                name: string;
+                                quantity: number;
                             }[];
                         };
                         events: {
@@ -35908,7 +35929,14 @@ export interface operations {
                                 modifiers: string[];
                                 notes: string | null;
                                 seat_no: number | null;
+                                course_no?: number | null;
+                                course_name?: string | null;
                                 source: string;
+                            }[];
+                            held_courses?: {
+                                course_no: number;
+                                name: string;
+                                quantity: number;
                             }[];
                         };
                         events: {
@@ -36083,7 +36111,14 @@ export interface operations {
                                 modifiers: string[];
                                 notes: string | null;
                                 seat_no: number | null;
+                                course_no?: number | null;
+                                course_name?: string | null;
                                 source: string;
+                            }[];
+                            held_courses?: {
+                                course_no: number;
+                                name: string;
+                                quantity: number;
                             }[];
                         };
                         events: {
