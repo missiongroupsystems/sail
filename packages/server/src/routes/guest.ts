@@ -342,8 +342,13 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     return c.json({ data: rows.map((r) => ({ ...toRound(r), table_name: tableRows.find((t) => t.id === r.tableId)?.name ?? null, lines: r.lineIds.flatMap((lid) => lines.filter((l) => l.id === lid)).map((l) => ({ id: l.id, product_id: l.productId, name: l.name, quantity: l.quantity, modifiers: l.modifiers.map((m) => m.name), notes: l.notes, status: l.status })) })), next_cursor: null }, 200);
   });
 
-  const decide = async (c: Parameters<Parameters<typeof defineOp>[2]>[0], roundId: string, action: "accept" | "reject", reason?: string, soldOutIds: string[] = [], holdLater = false) => {
+  const decide = async (c: Parameters<Parameters<typeof defineOp>[2]>[0], roundId: string, action: "accept" | "reject", reason?: string, soldOutIds: string[] = [], holdLater = false, dryRun = false) => {
     const p = c.get("principal");
+    // A dry run answers as the decision would and rolls back (staff calls reach the handler directly, so it marks it here).
+    if (dryRun) {
+      markDryRun();
+      c.set("dryRun", true);
+    }
     const [round] = await db().select().from(guestRounds).where(eq(guestRounds.id, roundId)).limit(1);
     if (!round) throw AppError.notFound("QR order", roundId);
     if (round.status !== "pending") throw AppError.state(`This QR order is already ${round.status}`, []);
@@ -417,8 +422,8 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     }
     return c.json({ data: { ...(await loadSnapshot(order.id)), version }, events, warnings }, 200);
   };
-  defineOp(app, { op: "rounds.accept", method: "post", path: "/v1/rounds/{id}/accept", tags: ["guest"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(z.object({ hold_later: z.boolean().optional().describe("Dine-in, while the merchant has course names: send the round's lines of the lowest course with a pending line (the round's own lines counting as pending) and its lines with no course, and keep its lines of every later course held.") }).passthrough()) }, responses: { 200: jsonResponse(mutationResponse(z.record(z.string(), z.unknown()))), ...errorResponses } }, (c) => decide(c, c.req.valid("param").id, "accept", undefined, [], c.req.valid("json").hold_later === true));
-  defineOp(app, { op: "rounds.reject", method: "post", path: "/v1/rounds/{id}/reject", tags: ["guest"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(z.object({ reason: untrusted(z.string().min(1).max(200), "reason", "reject_reason"), sold_out_product_ids: z.array(z.uuid()).max(50).optional().describe("Products in this round to mark sold out for today with the reject (Cashier or above)") })) }, responses: { 200: jsonResponse(mutationResponse(z.record(z.string(), z.unknown()))), ...errorResponses } }, (c) => decide(c, c.req.valid("param").id, "reject", c.req.valid("json").reason, c.req.valid("json").sold_out_product_ids));
+  defineOp(app, { op: "rounds.accept", method: "post", path: "/v1/rounds/{id}/accept", tags: ["guest"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(z.object({ dry_run: z.boolean().optional(), hold_later: z.boolean().optional().describe("Dine-in, while the merchant has course names: send the round's lines of the lowest course with a pending line (the round's own lines counting as pending) and its lines with no course, and keep its lines of every later course held.") }).passthrough()) }, responses: { 200: jsonResponse(mutationResponse(z.record(z.string(), z.unknown()))), ...errorResponses } }, (c) => decide(c, c.req.valid("param").id, "accept", undefined, [], c.req.valid("json").hold_later === true, c.req.valid("json").dry_run === true));
+  defineOp(app, { op: "rounds.reject", method: "post", path: "/v1/rounds/{id}/reject", tags: ["guest"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(z.object({ dry_run: z.boolean().optional(), reason: untrusted(z.string().min(1).max(200), "reason", "reject_reason"), sold_out_product_ids: z.array(z.uuid()).max(50).optional().describe("Products in this round to mark sold out for today with the reject (Cashier or above)") })) }, responses: { 200: jsonResponse(mutationResponse(z.record(z.string(), z.unknown()))), ...errorResponses } }, (c) => decide(c, c.req.valid("param").id, "reject", c.req.valid("json").reason, c.req.valid("json").sold_out_product_ids, false, c.req.valid("json").dry_run === true));
 
   defineOp(app, { op: "service_requests.list", method: "get", path: "/v1/outlets/{id}/service-requests", tags: ["guest"], request: { params: z.object({ id: z.uuid() }), query: z.object({ status: z.enum(["open", "acknowledged"]).optional() }) }, responses: { 200: jsonResponse(listResponse(z.record(z.string(), z.unknown()))), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
