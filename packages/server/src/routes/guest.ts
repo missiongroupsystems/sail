@@ -37,7 +37,7 @@ registerOperations({
   "service_requests.create": op({ op: "service_requests.create", summary: "Call staff", description: "One of the channel's configured requests or `call_for_bill`, which also marks the table as bill requested. Rate-limited.", emits: ["service_request.created", "order.bill_requested"] }),
   "guest.stream": op({ op: "guest.stream", summary: "Guest live-update stream (SSE)", description: "Signals changes to the table's order (round accepted, order ready). Poll guest.order when there is no order yet.", tier: "T0", mcp: { expose: false, toolsets: [] } }),
   "rounds.list": op({ op: "rounds.list", summary: "QR rounds of an outlet", description: "Pending rounds waiting for acceptance, and recent decided ones.", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
-  "rounds.accept": op({ op: "rounds.accept", summary: "Accept a held QR round", description: "Fires the round's lines and prints kitchen tickets. With `hold_later` (dine-in, while the merchant has course names), the round's lines of the next course (the lowest course with a pending line, the round's own lines counting as pending; a course only held by staff is not next) and its lines with no course are sent, and its lines of every later course stay held as the order's own held lines, in the same transaction; refused while the merchant has no course names. The accepted lines are priced either way.", tier: "T2", minRole: "server", dryRun: true, principals: ["staff", "agent"], emits: ["round.accepted", "course.held", "order.fired", "print_job.created"], mcp: { expose: true, toolsets: ["pos.order"] } }),
+  "rounds.accept": op({ op: "rounds.accept", summary: "Accept a held QR round", description: "Fires the round's lines and prints kitchen tickets. With `hold_later` (dine-in, while the merchant has course names), the round's lines of the next course (the lowest course with a pending line, the round's own lines counting as pending; a course only held by staff is not next) and its lines with no course are sent, and its lines of every later course stay held as the order's own held lines, in the same transaction (no `course.held`: those lines were held while the round waited and their status does not change); refused while the merchant has no course names. The accepted lines are priced either way (`order.repriced`). The round reads `fired` once any of its lines is sent: a round kept wholly held stays `accepted` until a send by course sends one of its lines.", tier: "T2", minRole: "server", dryRun: true, principals: ["staff", "agent"], emits: ["round.accepted", "order.fired", "print_job.created", "order.repriced"], mcp: { expose: true, toolsets: ["pos.order"] } }),
   "rounds.reject": op({ op: "rounds.reject", summary: "Reject a held QR round", description: "Removes the round's lines with the given reason and releases daily caps. When the round's guest opened the order and nothing else is on it (no other item, nothing sent, no payment), the order is cancelled (\"QR order rejected\") and the table freed; the guest's phone keeps its session. An order paid while the round waited completes. `sold_out_product_ids` (staff, Cashier or above) marks those of the round's products sold out for today in the same request, so a lost reply never leaves the round rejected and the item still on sale.", tier: "T2", minRole: "server", reasonRequired: true, dryRun: true, principals: ["staff", "agent"], emits: ["round.rejected", "line.voided", "order.cancelled", "order.completed", "stock.sold_out"], mcp: { expose: true, toolsets: ["pos.order"] } }),
   "service_requests.list": op({ op: "service_requests.list", summary: "Table requests of an outlet", description: "Open and recently acknowledged requests.", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
   "service_requests.acknowledge": op({ op: "service_requests.acknowledge", summary: "Acknowledge a table request", description: "Marks the request done. An agent may acknowledge at most 60 an hour.", agentPerHour: 60, minRole: "server", principals: ["staff", "agent"], emits: ["service_request.acknowledged"], mcp: { expose: true, toolsets: ["pos.order"] } }),
@@ -361,8 +361,10 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     let warnings: string[] = [];
     let cancelled = false;
     const marked: Awaited<ReturnType<typeof markSoldOutUntil>>[] = [];
-    // Accepted with hold_later: the round's lines of courses after the next one (see coursePlan) stay held, now as the order's own.
-    let keepHeld: { course_no: number; line_ids: string[] }[] = [];
+    // Accepted with hold_later: the round's lines of courses after the next one (see coursePlan) stay held, now as the
+    // order's own. They were held while the round waited and still are, so no course.held is emitted for them: a client
+    // reads the course counts from the snapshot the accept answers with.
+    let keepHeld = new Set<string>();
     if (action === "accept") {
       const names = holdLater ? await courseNamesFor(order.merchantId) : [];
       if (holdLater) assertCoursesOn(names, "hold_later");
@@ -373,9 +375,7 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
         // The round's own lines count as pending: the course is the lowest with a pending line or a line of this round.
         const unsent = await unsentCourseLines(order, names);
         const { course } = coursePlan(unsent, null, true, (u) => u.line.status === "pending" || u.line.roundId === roundId);
-        const groups = new Map<number, string[]>();
-        for (const u of unsent) if (u.line.roundId === roundId && u.course != null && course != null && u.course > course) groups.set(u.course, [...(groups.get(u.course) ?? []), u.line.id]);
-        keepHeld = [...groups].sort(([a], [b]) => a - b).map(([course_no, line_ids]) => ({ course_no, line_ids }));
+        keepHeld = new Set(unsent.filter((u) => u.line.roundId === roundId && u.course != null && course != null && u.course > course).map((u) => u.line.id));
       }
     } else {
       const lines = await db().select().from(orderLines).where(and(inArray(orderLines.id, round.lineIds), sql`${orderLines.status} <> 'voided'`));
@@ -395,7 +395,7 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     for (const s of marked) await recordAudit(p, { action: "stock.mark_sold_out", targetKind: "product", targetId: s.product_id, outletId: order.outletId, details: { until: "today", round_id: roundId } });
     if (cancelled) await recordAudit(p, { action: "orders.cancel", targetKind: "order", targetId: order.id, outletId: order.outletId, reason: REJECTED_CANCEL_REASON, details: { round_id: roundId } });
     // Price and check first; events (and the kitchen tickets of an accepted round) last, so the outlet's sequence lock is held briefly.
-    await repriceOrder(order.id);
+    const priced = await repriceOrder(order.id);
     // A table paid while the round waited is settled once the round is rejected.
     const completed = action === "reject" && !cancelled && (await paidTotal(order.id)) > 0 && (await maybeComplete(order.id, now));
     const version = await bumpVersion(order.id);
@@ -403,8 +403,9 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     if (completed) events.push(await appendEvent({ merchantId: order.merchantId, outletId: order.outletId, type: "order.completed", aggregate: { kind: "order", id: order.id, version: order.version }, operationId: "rounds.reject", payload: { order_no: order.orderNo }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: bd }, p));
     if (action === "accept") {
       events.push(await appendEvent({ merchantId: order.merchantId, outletId: order.outletId, type: "round.accepted", aggregate: { kind: "order", id: order.id, version: order.version }, operationId: "rounds.accept", payload: { round_id: roundId }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: bd }, p));
-      for (const h of keepHeld) events.push(await appendEvent({ merchantId: order.merchantId, outletId: order.outletId, type: "course.held", aggregate: { kind: "order", id: order.id, version: order.version }, operationId: "rounds.accept", payload: h, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: bd }, p));
-      warnings = await fireRound(c.get("correlationId"), p, order, roundId, bd, "rounds.accept", new Set(keepHeld.flatMap((h) => h.line_ids))); // statuses only, no amounts
+      warnings = await fireRound(c.get("correlationId"), p, order, roundId, bd, "rounds.accept", keepHeld); // statuses only, no amounts
+      // The accept prices the round's lines: order.repriced, as every order write that prices sends.
+      events.push(await appendEvent({ merchantId: order.merchantId, outletId: order.outletId, type: "order.repriced", aggregate: { kind: "order", id: order.id, version }, operationId: "rounds.accept", payload: { totals: priced.totals, adjustments: priced.adjustments.map((a) => ({ rule_key: a.rule_id, total: a.total })) }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: bd }, p));
     } else {
       events.push(await appendEvent({ merchantId: order.merchantId, outletId: order.outletId, type: "round.rejected", aggregate: { kind: "order", id: order.id, version: order.version }, operationId: "rounds.reject", payload: { round_id: roundId, line_ids: round.lineIds }, reason: { text: reason }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: bd }, p));
       if (cancelled) events.push(await appendEvent({ merchantId: order.merchantId, outletId: order.outletId, type: "order.cancelled", aggregate: { kind: "order", id: order.id, version: order.version }, operationId: "rounds.reject", payload: { reason: REJECTED_CANCEL_REASON, round_id: roundId }, reason: { text: REJECTED_CANCEL_REASON }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: bd }, p));

@@ -2,7 +2,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { AmountSchema, CourseNoSchema, MAX_COURSES, toE164, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
 import { db, markDryRun, settleInvariants, tx } from "../db/client.js";
-import { areas, channelLinks, customerGroupMembers, customers, kitchenTickets, orderLines, orderManualApplications, orders, outlets, stations, tables, voidReasons } from "../db/schema/index.js";
+import { areas, channelLinks, customerGroupMembers, customers, guestRounds, kitchenTickets, orderLines, orderManualApplications, orders, outlets, stations, tables, voidReasons } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import type { AppContext, AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutationResponse, z, untrusted } from "../lib/openapi.js";
@@ -599,6 +599,9 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       .update(orderLines)
       .set({ status: "fired", firedAt: now, fireRound: round, firedBy: p.type === "staff" ? p.id : null, firedFromStationId: station?.id ?? null, updatedAt: now })
       .where(inArray(orderLines.id, toFire.map((l) => l.id)));
+    // A QR round accepted with its lines kept held (rounds.accept with hold_later) reads fired once one of them is sent.
+    const roundLines = toFire.filter((l) => l.roundId != null).map((l) => sql`${l.id}::uuid`);
+    if (roundLines.length) await db().update(guestRounds).set({ status: "fired" }).where(and(eq(guestRounds.orderId, id), eq(guestRounds.status, "accepted"), sql`${guestRounds.lineIds} && array[${sql.join(roundLines, sql`, `)}]`));
     // A new round puts a ready order back in the kitchen's hands until its tickets are bumped too.
     await db().update(orders).set({ roundCount: round, status: o.status === "open" || o.status === "ready" ? "fired" : o.status, firstFiredAt: o.firstFiredAt ?? now }).where(eq(orders.id, id));
     // Paid before sending (a takeaway paid at the counter, a pay-before-sending station): sending the last item completes it,

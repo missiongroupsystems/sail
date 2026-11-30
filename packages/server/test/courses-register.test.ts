@@ -669,8 +669,11 @@ describe("rounds.accept with hold_later", () => {
     const r = await call<Res>("POST", `/v1/rounds/${roundId}/accept`, { token: w.pins.server, body: { hold_later: true } });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(statuses(r.body.data)).toEqual([["soup", "fired"], ["steak", "held"], ["cake", "held"], ["bread", "fired"]]);
-    expect(eventTypes(r)).toEqual(["round.accepted", "course.held", "course.held"]); // the send's own events go to the log, as an accept's always have
-    expect((await payloads(r)).slice(1)).toEqual([{ course_no: 2, line_ids: [r.body.data.lines[1]!.id] }, { course_no: 3, line_ids: [r.body.data.lines[2]!.id] }]);
+    // The accept prices the round (order.repriced, as every order write does); the lines kept held were held while the
+    // round waited, so no course.held: their status did not change. The send's own events go to the log, as before.
+    expect(eventTypes(r)).toEqual(["round.accepted", "order.repriced"]);
+    expect((await payloads(r, "order.repriced"))[0]).toMatchObject({ totals: { total: r.body.data.totals.total } });
+    expect(await logged(id, "course.held")).toHaveLength(0);
     // Accepted, the held lines are part of the order: priced, counted in their course, and sent by course.
     expect(r.body.data.courses!.map((c) => [c.course_no, c.state])).toEqual([[1, "sent"], [2, "held"], [3, "held"]]);
     expect(r.body.data.lines.every((l) => l.amounts.total! > 0)).toBe(true);
@@ -712,6 +715,22 @@ describe("rounds.accept with hold_later", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(statuses(r.body.data)).toEqual([["soup", "fired"], ["steak", "held"], ["steak", "fired"], ["cake", "held"]]);
     expect(r.body.data.courses!.find((c) => c.course_no === 2)).toMatchObject({ state: "sent", counts: { held: 1, sent: 1 } });
+    await close(id);
+  });
+
+  it("a round kept wholly held reads accepted, and fired once one of its lines is sent", async () => {
+    const table = tableFor();
+    const id = await openOrder("dine_in", table);
+    await add(id, [{ product_id: ids.soup }]);
+    const roundId = await waitingRound(table, [{ product_id: ids.steak }]);
+    const r = await accept(roundId, { hold_later: true });
+    expect(statuses(r.body.data)).toEqual([["soup", "pending"], ["steak", "held"]]);
+    const roundStatus = async () => (await db.sql<{ status: string }[]>`select status from guest_rounds where id = ${roundId}`)[0]!.status;
+    expect(await roundStatus()).toBe("accepted");
+    expect((await fire(id, { course_no: 1 })).status).toBe(200);
+    expect(await roundStatus()).toBe("accepted"); // nothing of the round went
+    expect((await fire(id, { course_no: 2 })).status).toBe(200);
+    expect(await roundStatus()).toBe("fired");
     await close(id);
   });
 
