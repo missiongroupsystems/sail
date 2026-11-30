@@ -764,7 +764,7 @@ describe("rounds.accept with hold_later", () => {
     await close(id);
   });
 
-  it("an order whose Mains are held by staff, and a guest round adding a Main: the round's Main goes, the staff's stays held", async () => {
+  it("an order whose Mains are held by staff, and a guest round adding a Main: the round's Main joins the held Mains, and a held course is never next", async () => {
     const table = tableFor();
     const id = await openOrder("dine_in", table);
     await add(id, [{ product_id: ids.soup }, { product_id: ids.steak }]);
@@ -773,8 +773,10 @@ describe("rounds.accept with hold_later", () => {
     const roundId = await waitingRound(table, [{ product_id: ids.steak }, { product_id: ids.cake }]);
     const r = await accept(roundId, { hold_later: true });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(statuses(r.body.data)).toEqual([["soup", "fired"], ["steak", "held"], ["steak", "fired"], ["cake", "held"]]);
-    expect(r.body.data.courses!.find((c) => c.course_no === 2)).toMatchObject({ state: "sent", counts: { held: 1, sent: 1 } });
+    // The round's Main is held with the staff's (`heldCourses`), so the next course is Desserts, as a staff send with
+    // hold_later and no course would pick with the same lines.
+    expect(statuses(r.body.data)).toEqual([["soup", "fired"], ["steak", "held"], ["steak", "held"], ["cake", "fired"]]);
+    expect(r.body.data.courses!.find((c) => c.course_no === 2)).toMatchObject({ counts: { held: 2, sent: 0 } });
     await close(id);
   });
 

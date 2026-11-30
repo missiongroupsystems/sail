@@ -241,6 +241,19 @@ export async function unsentCourseLines(order: { id: string; orderType: string }
 }
 
 /**
+ * The courses of an order that are held: each with at least one of the order's own unsent lines held (a guest's QR round
+ * still waiting for staff is already left out by `unsentCourseLines`). An unsent line that enters one starts held with
+ * it, so a plain send never takes it to the kitchen alone while the rest of its course waits: a line added by staff
+ * (`lines.add`), one moved into it (`lines.update` with `course_no`) and a guest round's line accepted or sent at once.
+ * An explicit `hold` in the request wins. `except` leaves lines out of the count, such as the line being moved or the
+ * round being taken. The register does not record why a line is held, so a line moved out of a held course keeps its
+ * status: a line held by hand looks the same as one held with its course.
+ */
+export function heldCourses(unsent: UnsentCourseLine[], except: (u: UnsentCourseLine) => boolean = () => false): Set<number> {
+  return new Set(unsent.flatMap((u) => (u.course != null && u.line.status === "held" && !except(u) ? [u.course] : [])));
+}
+
+/**
  * Each course's unsent lines of the order, counted (`pending` and `held` only), in course order: what `nextCourseNo` and
  * `courseHasUnsent` from @sail/shared decide on, so the register and the screens apply one rule. `asPending` says which
  * lines count as pending (by default those stored pending; `rounds.accept` counts the round's own lines too).

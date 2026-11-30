@@ -16,7 +16,7 @@ import { applyRls } from "../middleware/pipeline.js";
 import { serveStream } from "../sse/stream.js";
 import { compileMenu } from "../services/menu.js";
 import { buildLines, type LineInput } from "../services/lines.js";
-import { assertCoursesOn, courseNamesFor, coursePlan, presentedCourseNo, unsentCourseLines } from "../services/courses.js";
+import { assertCoursesOn, courseNamesFor, coursePlan, heldCourses, presentedCourseNo, unsentCourseLines, type UnsentCourseLine } from "../services/courses.js";
 import { maybeComplete } from "../services/payments.js";
 import { bumpVersion, loadSnapshot, lockOrder, nextOrderNo, orderClosed, paidTotal, pricingLineOf, registerOrderClosedHook, repriceOrder } from "../services/orders.js";
 import { orderTaxSettings } from "../services/tax.js";
@@ -33,12 +33,12 @@ const op = (o: Partial<OperationSpec> & { op: string; summary: string; descripti
 registerOperations({
   "guest_sessions.create": op({ op: "guest_sessions.create", summary: "Start a guest session from a table QR code", description: "Exchanges the table token for a short-lived guest token scoped to the table and its open order. Rate-limited per device and per table. Ordering is possible only while the table has an open order, unless the channel allows opening on first scan.", tier: "T0", principals: [], mcp: { expose: false, toolsets: [] } }),
   "guest.order": op({ op: "guest.order", summary: "What the table has ordered", description: "The table's lines (menu prices only, no fees or totals), round statuses, the guest's requests, and whether ordering is possible (`can_order`). A session started before the table was seated is bound to the table's order here, so no new session is needed.", tier: "T0" }),
-  "rounds.submit": op({ op: "rounds.submit", summary: "Send a round to the table's order", description: "Lines in the same shape as lines.add, validated against the channel menu, availability and caps. With hold orders on, the round waits for staff acceptance. With it off, it fires and prints straight away from the seating's first phone and from a phone staff have accepted a round from; another phone's round waits for staff acceptance first. Never takes payment.", emits: ["round.submitted", "line.added", "order.repriced", "order.fired"] }),
+  "rounds.submit": op({ op: "rounds.submit", summary: "Send a round to the table's order", description: "Lines in the same shape as lines.add, validated against the channel menu, availability and caps. With hold orders on, the round waits for staff acceptance. With it off, it fires and prints straight away from the seating's first phone and from a phone staff have accepted a round from; another phone's round waits for staff acceptance first. A line of a round sent at once whose course the order holds (dine-in, a held unsent line in that course) is held with it, as on rounds.accept. Never takes payment.", emits: ["round.submitted", "line.added", "order.repriced", "order.fired"] }),
   "rounds.quote": op({ op: "rounds.quote", summary: "Price a round before it is sent", description: "Prices the given lines (the same shape as rounds.submit) against the channel menu as the register would: each line's amount (menu price and choices, before discounts) and the round's total of those amounts, which are the amounts the table's order then shows for them. Pure: writes nothing and reserves no daily cap.", tier: "T0" }),
   "service_requests.create": op({ op: "service_requests.create", summary: "Call staff", description: "One of the channel's configured requests or `call_for_bill`, which also marks the table as bill requested. Rate-limited.", emits: ["service_request.created", "order.bill_requested"] }),
   "guest.stream": op({ op: "guest.stream", summary: "Guest live-update stream (SSE)", description: "Signals changes to the table's order (round accepted, order ready). Poll guest.order when there is no order yet.", tier: "T0", mcp: { expose: false, toolsets: [] } }),
   "rounds.list": op({ op: "rounds.list", summary: "QR rounds of an outlet", description: "Pending rounds waiting for acceptance, and recent decided ones. While the merchant has course names, each line has `course_no`, read as on the order (null for none, for a number beyond the list and on an order that is not dine-in), so a POS can label an accept by course.", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
-  "rounds.accept": op({ op: "rounds.accept", summary: "Accept a held QR round", description: "Fires the round's lines and prints kitchen tickets. With `hold_later` (dine-in, while the merchant has course names), the next course is the lowest course with a pending line or a line of the round being accepted (a course with only held lines, such as one held by staff, is never next). The round's lines of that course and its lines with no course are sent, and only the round's own lines of later courses stay held, as the order's own held lines, in the same transaction (no `course.held`: those lines were held while the round waited and their status does not change). The order's other lines stay as they are, pending lines of an earlier course included. Send a later course by name afterwards with orders.fire and its `course_no`. `hold_later` is refused while the merchant has no course names (400, `details.reason: \"courses_off\"`). The body takes no course field: `course_no` (with or without `hold_later`) or any other field whose name starts with `course` is refused (400 `validation`, `details.field`), never ignored. The accepted lines are priced either way (`order.repriced`). The round reads `fired` once any of its lines is sent: a round kept wholly held stays `accepted` until a send by course sends one of its lines. On the guest's phone a round is done once none of its lines is pending or held and every line it sent is bumped, so a round whose held lines staff all removed reads done, not accepted for ever.", tier: "T2", minRole: "server", dryRun: true, principals: ["staff", "agent"], emits: ["round.accepted", "order.fired", "print_job.created", "order.repriced"], mcp: { expose: true, toolsets: ["pos.order"] } }),
+  "rounds.accept": op({ op: "rounds.accept", summary: "Accept a held QR round", description: "Fires the round's lines and prints kitchen tickets. With `hold_later` (dine-in, while the merchant has course names), the next course is the lowest course with a pending line or a line of the round being accepted (a course with only held lines, such as one held by staff, is never next). The round's lines of that course and its lines with no course are sent, and only the round's own lines of later courses stay held, as the order's own held lines, in the same transaction (no `course.held`: those lines were held while the round waited and their status does not change). The order's other lines stay as they are, pending lines of an earlier course included. With or without `hold_later`, a line of the round whose course the order already holds (it has a held unsent line) stays held with that course, as a line staff add there would, and that course is never the next one. Send a later course by name afterwards with orders.fire and its `course_no`. `hold_later` is refused while the merchant has no course names (400, `details.reason: \"courses_off\"`). The body takes no course field: `course_no` (with or without `hold_later`) or any other field whose name starts with `course` is refused (400 `validation`, `details.field`), never ignored. The accepted lines are priced either way (`order.repriced`). The round reads `fired` once any of its lines is sent: a round kept wholly held stays `accepted` until a send by course sends one of its lines. On the guest's phone a round is done once none of its lines is pending or held and every line it sent is bumped, so a round whose held lines staff all removed reads done, not accepted for ever.", tier: "T2", minRole: "server", dryRun: true, principals: ["staff", "agent"], emits: ["round.accepted", "order.fired", "print_job.created", "order.repriced"], mcp: { expose: true, toolsets: ["pos.order"] } }),
   "rounds.reject": op({ op: "rounds.reject", summary: "Reject a held QR round", description: "Removes the round's lines with the given reason and releases daily caps. When the round's guest opened the order and nothing else is on it (no other item, nothing sent, no payment), the order is cancelled (\"QR order rejected\") and the table freed; the guest's phone keeps its session. An order paid while the round waited completes. `sold_out_product_ids` (staff, Cashier or above) marks those of the round's products sold out for today in the same request, so a lost reply never leaves the round rejected and the item still on sale.", tier: "T2", minRole: "server", reasonRequired: true, dryRun: true, principals: ["staff", "agent"], emits: ["round.rejected", "line.voided", "order.cancelled", "order.completed", "stock.sold_out"], mcp: { expose: true, toolsets: ["pos.order"] } }),
   "service_requests.list": op({ op: "service_requests.list", summary: "Table requests of an outlet", description: "Open and recently acknowledged requests.", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
   "service_requests.acknowledge": op({ op: "service_requests.acknowledge", summary: "Acknowledge a table request", description: "Marks the request done. An agent may acknowledge at most 60 an hour.", agentPerHour: 60, minRole: "server", principals: ["staff", "agent"], emits: ["service_request.acknowledged"], mcp: { expose: true, toolsets: ["pos.order"] } }),
@@ -213,7 +213,7 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
       const events: AppendedEvent[] = [];
       events.push(await appendEvent({ merchantId: p.merchantId, outletId: p.outletId, type: "round.submitted", aggregate: { kind: "order", id: orderId, version: order.version }, operationId: "rounds.submit", payload: { round_id: b.round_id, line_ids: built.map((l) => l.id), held: hold, guest_name: b.guest_name ?? null }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: bd }, p));
       let warnings: string[] = [];
-      if (!hold) warnings = await fireRound(c.get("correlationId"), p, order, b.round_id, bd);
+      if (!hold) warnings = await fireRound(c.get("correlationId"), p, order, b.round_id, bd, "rounds.submit", (await roundJoiningHeld(order, b.round_id)).keep);
       events.push(await appendEvent({ merchantId: p.merchantId, outletId: p.outletId, type: "order.repriced", aggregate: { kind: "order", id: orderId, version }, operationId: "rounds.submit", payload: { source: "guest" }, correlationId: c.get("correlationId"), businessDay: bd }, p));
       return { orderId, openedNow, hold, warnings };
     });
@@ -377,16 +377,18 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     // reads the course counts from the snapshot the accept answers with.
     let keepHeld = new Set<string>();
     if (action === "accept") {
-      const names = holdLater ? await courseNamesFor(order.merchantId) : [];
-      if (holdLater) assertCoursesOn(names, "hold_later");
+      if (holdLater) assertCoursesOn(await courseNamesFor(order.merchantId), "hold_later");
       await decided({ status: "accepted", decidedAt: now, decidedBy: p.type === "staff" ? p.id : null, decidedByName: "name" in p ? p.name : null });
-      if (holdLater && order.orderType === "dine_in") {
-        // Worked out once the round is accepted, so its lines count as the order's own and other waiting rounds do not.
-        // The round's lines wait as held; those of a course after that one simply stay held.
-        // The round's own lines count as pending: the course is the lowest with a pending line or a line of this round.
-        const unsent = await unsentCourseLines(order, names);
-        const { course } = coursePlan(unsent, null, true, (u) => u.line.status === "pending" || u.line.roundId === roundId);
-        keepHeld = new Set(unsent.filter((u) => u.line.roundId === roundId && u.course != null && course != null && u.course > course).map((u) => u.line.id));
+      // Worked out once the round is accepted, so its lines count as the order's own and other waiting rounds do not.
+      // The round's lines wait as held; those that join a course the order holds stay held (`heldCourses`), with or
+      // without hold_later.
+      const joining = await roundJoiningHeld(order, roundId);
+      keepHeld = joining.keep;
+      if (holdLater && joining.unsent) {
+        // The round's other lines count as pending: the course is the lowest with a pending line or a line of this round
+        // that is to go. Those of a course after that one simply stay held.
+        const { course } = coursePlan(joining.unsent, null, true, (u) => u.line.status === "pending" || (u.line.roundId === roundId && !keepHeld.has(u.line.id)));
+        for (const u of joining.unsent) if (u.line.roundId === roundId && u.course != null && course != null && u.course > course) keepHeld.add(u.line.id);
       }
     } else {
       const lines = await db().select().from(orderLines).where(and(inArray(orderLines.id, round.lineIds), sql`${orderLines.status} <> 'voided'`));
@@ -492,10 +494,25 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
 }
 
 /**
+ * The lines of a guest's round that join a course the order holds (`heldCourses`): they stay held when the round is
+ * accepted or sent at once, as a line staff add there would. Dine-in only, while the merchant has course names (`unsent`
+ * is null otherwise). Call it under the order lock, once the round is no longer waiting.
+ */
+async function roundJoiningHeld(order: typeof orders.$inferSelect, roundId: string): Promise<{ unsent: UnsentCourseLine[] | null; keep: Set<string> }> {
+  const names = order.orderType === "dine_in" ? await courseNamesFor(order.merchantId) : [];
+  if (names.length === 0) return { unsent: null, keep: new Set() };
+  const unsent = await unsentCourseLines(order, names);
+  const held = heldCourses(unsent, (u) => u.line.roundId === roundId);
+  return { unsent, keep: new Set(unsent.filter((u) => u.line.roundId === roundId && u.course != null && held.has(u.course)).map((u) => u.line.id)) };
+}
+
+/**
  * Fire a round's lines and print kitchen tickets (used by immediate rounds and by acceptance). Like a staff send, it
  * takes a `ready` order back to `fired`: the order is ready only when every ticket it sent is bumped.
  */
 async function fireRound(correlationId: string, p: Principal, order: typeof orders.$inferSelect, roundId: string, bd: { cutoff: string; timeZone: string }, operationId: "rounds.submit" | "rounds.accept" = "rounds.submit", keepHeld: Set<string> = new Set()): Promise<string[]> {
+  // Lines kept back wait held (a round sent at once stored them pending).
+  if (keepHeld.size) await db().update(orderLines).set({ status: "held", updatedAt: new Date() }).where(and(inArray(orderLines.id, [...keepHeld]), eq(orderLines.status, "pending")));
   const lines = (await db().select().from(orderLines).where(and(eq(orderLines.roundId, roundId), inArray(orderLines.status, ["pending", "held"])))).filter((l) => !keepHeld.has(l.id));
   if (lines.length === 0) return [];
   const now = new Date();
