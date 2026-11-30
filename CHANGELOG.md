@@ -4,6 +4,13 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Courses: the data
+- **Upgrade notes.** 0062 adds `merchant_settings.course_names` (`text[]`, default empty), `order_lines.course_no`, `products.default_course_no` and `menu_sections.default_course_no` (all `integer`, null), with `NOT VALID` checks (1 to 6, at most 6 names) that check new rows and scan nothing. Each `ADD COLUMN` takes a brief exclusive lock; the set sets `lock_timeout` to 5 seconds, so on a busy database it fails and rolls back instead of holding up service: run it again in a quieter minute. An older API ignores the new columns and writes null, which means no course.
+- A merchant lists up to 6 course names in order (`merchants.update_settings` `course_names`; course 1 is the first). With no names, courses are off and nothing changes: the order, the menu, kitchen tickets and prints read exactly as before (golden tests hold them), and any non-null course is refused.
+- `lines.add` takes `course_no` on a dine-in line: left out, the line takes the product's `default_course_no`, else that of the first menu section holding it that has one (a sub-section falls back to its parent's), else none; `null` means no course. A course beyond the list is refused. Guests cannot choose one: their lines take the default. `lines.update` takes `course_no` on an unsent line (left out keeps it, `null` clears it).
+- With course names set, each line in the order snapshot has `course_no`, and the snapshot has `courses` (`course_no`, `name`, `state` (`unsent`, `held`, `sent` or `ready`), `fired_at`). The compiled menu has `courses` and each product's resolved `default_course_no`. `products` and `menus` (sections) take and return `default_course_no`; a section saved without it keeps its course.
+- A course never changes a price and never reaches a bill, a receipt or an invoice. Holding, releasing and sending a course, and courses on kitchen tickets and prints, come in later steps.
+
 ### Back office and kitchen display walk fixes
 - **Upgrade notes.** Run the migrations before the new API starts, and deploy the API and the migrations together: an API from before 0060 that reroutes an expired job is refused by the database's transition guard with a generic `invariant_violation` (422) and changes nothing.
   - 0058 adds `staff.last_scope` (the remembered back-office brand and outlet). Additive.
