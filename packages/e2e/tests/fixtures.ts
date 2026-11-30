@@ -257,25 +257,28 @@ export function keepsAppCookies(page: Page): boolean {
 }
 
 /**
- * Sign in to the back office and open Today: through the sign-in form, so that Chromium always and WebKit on the
- * development servers sign in as a person does. Where the browser drops the session cookie the form's answer sets
- * (keepsAppCookies is false: WebKit on production builds), it is given the register's token for the same person as a
- * cookie without Secure instead, and no remembered scope: the pages then start on the merchant's first brand and outlets.
+ * Sign in to the back office and open `path` (Today by default): through the sign-in form, so that Chromium always and
+ * WebKit on the development servers sign in as a person does, the form sending them on to `path` as a link to a page
+ * behind sign-in would. Where the browser drops the session cookie the form's answer sets (keepsAppCookies is false:
+ * WebKit on production builds), it is given the register's token for the same person as a cookie without Secure
+ * instead, and no remembered scope: the pages then start on the merchant's first brand and outlets. Either way the page
+ * opened is `path` itself, so a test for another page does not pass through Today and leave it loading (WebKit reports
+ * the rail's prefetches that a navigation cuts short as console errors).
  */
-export async function signInBackOffice(page: Page, email: string, password: string): Promise<void> {
+export async function signInBackOffice(page: Page, email: string, password: string, path = "/today"): Promise<void> {
   if (!keepsAppCookies(page)) {
     const token = await signInToken(API, email, password);
     await page.context().addCookies([{ name: "sail_session", value: token, url: WEB, httpOnly: true, sameSite: "Lax" }]);
-    await page.goto(`${WEB}/today`);
-    await expect(page).toHaveURL(`${WEB}/today`);
+    await page.goto(`${WEB}${path}`);
+    await expect(page).toHaveURL(`${WEB}${path}`);
     return;
   }
-  await page.goto(`${WEB}/login`);
+  await page.goto(path === "/today" ? `${WEB}/login` : `${WEB}/login?next=${encodeURIComponent(path)}`);
   const signIn = async () => {
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click({ timeout: 10_000 });
-    await page.waitForURL(`${WEB}/today`, { timeout: 30_000 });
+    await page.waitForURL(`${WEB}${path}`, { timeout: 30_000 });
   };
   // A development server can cut the first sign-in short while it compiles Today, so there it is tried until it
   // lands. A production build compiles nothing: one try, so a sign-in that cannot work fails at once, not after minutes.

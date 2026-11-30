@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, expect, register, signInBackOffice, test, WEB } from "./fixtures";
+import { API, expect, register, signInBackOffice, test } from "./fixtures";
 
 /**
  * A tile's price is never cut, and neither is "3 left": at 136px "$1,234.50", "Rp 45.000" or "125.000 ₫" leave no room
@@ -8,7 +8,7 @@ import { API, expect, register, signInBackOffice, test, WEB } from "./fixtures";
  * state, in the Day and Service themes, on the test extension's page of tiles (packages/web/test/extension/TilePrices.tsx).
  */
 
-async function signIn(page: Page) {
+async function signIn(page: Page, path: string) {
   const suffix = `tiles${String(Date.now()).slice(-6)}`;
   const email = `${suffix}@sail.local`;
   const password = `quiet harbour lantern ${String(Date.now()).slice(-4)} round`;
@@ -17,7 +17,7 @@ async function signIn(page: Page) {
   const token = new URL(link.data.url!).hash.replace(/^#token=/, "");
   await fetch(`${API}/v1/auth/links/accept`, { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ token, password }) });
   // Through the form, or in WebKit by cookie: this config serves a production build (signInBackOffice).
-  await signInBackOffice(page, email, password);
+  await signInBackOffice(page, email, password, path);
 }
 
 type Measured = { id: string; width: number; choiceMark: boolean; height: number; outside: string[]; price: string; priceTop: number; count: string | null; countTop: number | null; rowWidth: number | null; besideNeeds: number | null; nameLines: number; keyRole: string };
@@ -84,8 +84,7 @@ async function measure(page: Page): Promise<Measured[]> {
 
 test("a tile's long price is never cut, and \"3 left\" moves above it, whole, in every combination", async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 1400 });
-  await signIn(page);
-  await page.goto(`${WEB}/x/tile-prices`);
+  await signIn(page, "/x/tile-prices");
   await expect(page.locator("[data-tile]")).toHaveCount(48);
   await page.evaluate(() => document.fonts.ready);
   // The server draws the count beside the price; once the page is live each tile measures its row.
@@ -169,8 +168,7 @@ const shortLow = (all: Measured[]) => all.filter((m) => m.id.startsWith("short|"
 
 test("a tile re-measures its price row when its cell narrows: nothing is cut at 136px, then at 120px", async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 1400 });
-  await signIn(page);
-  await page.goto(`${WEB}/x/tile-prices`);
+  await signIn(page, "/x/tile-prices");
   await expect(page.locator("[data-tile]")).toHaveCount(48);
   await page.evaluate(() => document.fonts.ready);
   await expect(page.locator('[data-tile="usd|-|-|low"]')).toContainText(/^Laksa lemak3 left/);
@@ -193,8 +191,7 @@ test("a tile re-measures its price row when its cell narrows: nothing is cut at 
 
 test("on an iPad turned to portrait and back, the catalogue's tiles stay whole and the count comes back beside a short price", async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 820 });
-  await signIn(page);
-  await page.goto(`${WEB}/x/tile-prices?grid=catalogue`);
+  await signIn(page, "/x/tile-prices?grid=catalogue");
   await expect(page.locator('[data-grid="catalogue"]')).toBeVisible();
   await expect(page.locator("[data-tile]")).toHaveCount(48);
   await page.evaluate(() => document.fonts.ready);
