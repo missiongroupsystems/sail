@@ -100,3 +100,13 @@ test("the dock is the dock without courses: Hold first, one tap holds all", asyn
   assert.deepEqual(dock(root), ["Hold", "Discount", "Bill", "Send 2"]);
   assert.equal(root.querySelector('[aria-label="Hold, or send one course and hold the rest"]'), null);
 });
+
+test("a choice counted twice reads 2× Name on its line under its course header", async () => {
+  const box = line("m1", "Kueh box", "pending", 2, { modifiers: [{ modifier_id: "g:ondeh", group_id: "g", product_id: "ondeh", name: "Ondeh ondeh", quantity: 2, price: 0 }, { modifier_id: "g:pandan", group_id: "g", product_id: "pandan", name: "Pandan", quantity: 1, price: 0 }] } as Partial<SnapshotLine>);
+  const root = await render(order([line("s1", "Popiah", "fired", 1), box], [course(1, { sent: 1 }), course(2, { pending: 1 })]));
+  assert.deepEqual(outline(root), ["# Starters", "Popiah", "# Mains", "Kueh box"]);
+  const row = [...root.querySelectorAll<HTMLElement>("button")].find((b) => b.querySelector(".truncate")?.textContent === "Kueh box")!;
+  assert.match(row.textContent ?? "", /2× Ondeh ondeh/);
+  assert.match(row.textContent ?? "", /Pandan/);
+  assert.doesNotMatch(row.textContent ?? "", /1× Pandan/);
+});
