@@ -118,3 +118,24 @@ test("names that arrive after the sheet opens do not wipe what was typed", async
   assert.ok(!("default_course_no" in body));
   await s.view.unmount();
 });
+
+test("a course the register refuses is said under the Course picker, which takes the focus", async () => {
+  const f = await open(1, ["Starters", "Mains", "Desserts"]);
+  const refusal = { code: "validation", message: "There is no course 3: the courses are 1 to 2 (Starters, Mains)", remedy: "Choose a course from 1 to 2.", details: { field: "default_course_no", course_count: 2, reason: "no_such_course" } };
+  const stubbed = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(String(input), init);
+    if (request.method === "PATCH") return new Response(JSON.stringify(refusal), { status: 400, headers: { "content-type": "application/json" } });
+    return stubbed(input, init);
+  }) as typeof fetch;
+  await f.pick("Desserts");
+  await press(button("Save changes", document.querySelector<HTMLElement>('[role="dialog"]')!));
+  await settle(50);
+  const trigger = f.courseTrigger()!;
+  // The picker's own box: the nearest one around its trigger that holds a message, and no other picker.
+  let field: Element | null = trigger.parentElement;
+  while (field && !field.querySelector('[slot="errorMessage"]')) field = field.parentElement;
+  assert.equal(field?.querySelectorAll('button[aria-haspopup="listbox"]').length, 1, "the message is in the picker's own box");
+  assert.equal(field?.querySelector('[slot="errorMessage"]')?.textContent, refusal.message, "the message is under the picker");
+  assert.ok(document.activeElement === trigger, `the focus is on ${document.activeElement?.outerHTML.slice(0, 120)}`);
+});

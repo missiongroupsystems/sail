@@ -147,8 +147,9 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
       return product ? req(api.PATCH("/v1/products/{id}", { params: { path: { id: product.id } }, body })) : req(api.POST("/v1/products", { body }));
     },
     onSuccess: (res) => settle(res.warnings),
-    // A refusal that names a field shows under it; the message also stays at the foot of the form.
-    onError: (e) => applyServerErrors(form.setError, e, Object.keys(form.getValues())),
+    // A refusal that names a field shows under it; the message also stays at the foot of the form. The register names
+    // the course `default_course_no`; the sheet's field is `course`.
+    onError: (e) => applyServerErrors(form.setError, e, Object.keys(form.getValues()), { default_course_no: "course" }),
   });
   const archive = useMutation<{ data: Product; warnings: string[] }, ApiError, boolean>({
     mutationFn: (archived) => req(api.PATCH("/v1/products/{id}", { params: { path: { id: product!.id } }, body: { archived } })),
