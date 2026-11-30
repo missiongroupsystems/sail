@@ -110,3 +110,36 @@ test("a choice counted twice reads 2× Name on its line under its course header"
   assert.match(row.textContent ?? "", /Pandan/);
   assert.doesNotMatch(row.textContent ?? "", /1× Pandan/);
 });
+
+test("a late course is kept in view while the order fills in after it opens, until the list is touched", async () => {
+  const scrolled: string[] = [];
+  const original = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+    scrolled.push(this.getAttribute("data-course") ?? "?");
+  };
+  try {
+    const starters = [line("s1", "Popiah", "fired", 1)];
+    const courses = [course(1, { sent: 1 })];
+    const late = new Set([1]);
+    const props = (o: OrderSnapshot): OrderSheetProps => ({ order: o, actions: {} as never, rules: undefined, activeSeat: null, onSeat: noop, onLine: noop, onDiscount: noop, onBill: noop, onPay: noop, onReprintRound: noop, pendingRounds: [], onAcceptRound: noop, onRejectRound: noop, jobs: [], lateJobIds: new Set(), lateCourses: late, onReopen: noop, onRefund: noop });
+    const sheet = (o: OrderSnapshot) => (
+      <LocaleProvider settings={{ currency: "SGD", currencyExponent: 2, locale: "en-SG", timeZone: "Asia/Singapore" }}>
+        <PosProvider value={pos}>
+          <OrderSheet {...props(o)} />
+        </PosProvider>
+      </LocaleProvider>
+    );
+    const view = await mount(sheet(order(starters, courses)));
+    assert.deepEqual(scrolled, ["1"], "brought into view on opening");
+    // The order read afresh: drinks added on another station come above the courses and push the Starters down.
+    const drinks = Array.from({ length: 12 }, (_, i) => line(`d${i}`, "Canned drink", "fired", null));
+    await view.rerender(sheet(order([...drinks, ...starters], courses)));
+    assert.deepEqual(scrolled, ["1", "1"], "kept in view as the order fills in");
+    // Once the person touches the list, it stays where they put it.
+    view.container.querySelector<HTMLElement>(".overflow-y-auto")!.dispatchEvent(new Event("pointerdown"));
+    await view.rerender(sheet(order([...drinks, line("d-new", "Teh", "fired", null), ...starters], courses)));
+    assert.deepEqual(scrolled, ["1", "1"]);
+  } finally {
+    HTMLElement.prototype.scrollIntoView = original;
+  }
+});

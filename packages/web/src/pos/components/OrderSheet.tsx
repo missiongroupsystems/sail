@@ -186,19 +186,32 @@ export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, 
   const looseNew = [...(byCourse?.loose.filter((l) => l.fire_round == null && l.status === "pending") ?? [])].reverse();
   const looseHeld = byCourse?.loose.filter((l) => l.fire_round == null && l.status === "held") ?? [];
 
-  // Opening an order with a late course: that course is brought into view once, so it is never left scrolled away. A
-  // course that turns late later, while someone works on the order, leaves the list where it is.
+  // Opening an order with a late course: that course is brought into view, so it is never left scrolled away. The order
+  // on screen may first be the one this station had (lines added elsewhere since come a moment later and push the
+  // course down), so for its first seconds the course is kept in view as the order fills in, until the person touches
+  // or scrolls the list. A course that turns late later, while someone works on the order, leaves the list where it is.
   const scroller = useRef<HTMLDivElement>(null);
-  const opened = useRef<{ id: string; at: number; done: boolean } | null>(null);
-  if (opened.current?.id !== order.id) opened.current = { id: order.id, at: Date.now(), done: false };
+  const opened = useRef<{ id: string; at: number; touched: boolean } | null>(null);
+  if (opened.current?.id !== order.id) opened.current = { id: order.id, at: Date.now(), touched: false };
   const firstLate = byCourse ? (byCourse.groups.find((g) => lateCourses.has(g.course.course_no))?.course.course_no ?? null) : null;
   useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const touched = () => {
+      if (opened.current) opened.current.touched = true;
+    };
+    const events = ["pointerdown", "wheel", "touchstart", "keydown"] as const;
+    for (const e of events) el.addEventListener(e, touched, { passive: true });
+    return () => {
+      for (const e of events) el.removeEventListener(e, touched);
+    };
+  }, []);
+  const lineCount = order.lines.length;
+  useEffect(() => {
     const o = opened.current!;
-    if (firstLate == null || o.done) return;
-    o.done = true;
-    if (Date.now() - o.at > LATE_SCROLL_MS) return;
+    if (firstLate == null || o.touched || Date.now() - o.at > LATE_SCROLL_MS) return;
     scroller.current?.querySelector<HTMLElement>(`[data-course="${firstLate}"]`)?.scrollIntoView?.({ block: "nearest" });
-  }, [firstLate, order.id]);
+  }, [firstLate, order.id, lineCount, pendingRounds.length]);
 
   return (
     <section className={PANEL + " flex h-full w-[400px] shrink-0 flex-col overflow-hidden max-[1100px]:w-[360px] max-[900px]:w-[340px]"} aria-label="Order">
