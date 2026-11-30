@@ -21,25 +21,42 @@ import type { Scope } from "@/lib/cookies";
 import { keys } from "@/lib/query";
 import { greyPill } from "@/components/office/parts";
 import { useCan } from "@/lib/can";
+import { SectionCourseSelect } from "@/components/backoffice/CourseList";
+import { coursePick, defaultCoursePatch, inheritedCourseName } from "@/components/backoffice/courses";
+import { useCourseNames } from "@/components/backoffice/use-course-names";
 
-/** Local editing shape: one level of sub-sections, items in order. */
-type Draft = { id: string; name: string; parent_id: string | null; items: string[] };
+/**
+ * Local editing shape: one level of sub-sections, items in order. `stored_course` is the default course as read;
+ * `course` is the picker's choice once touched (absent until then).
+ */
+type Draft = { id: string; name: string; parent_id: string | null; items: string[]; stored_course: number | null; course?: string };
 
-function toDraft(sections: MenuSection[], locale: string): Draft[] {
+export function toDraft(sections: MenuSection[], locale: string): Draft[] {
   return sections
     .slice()
     .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, locale))
-    .map((s) => ({ id: s.id, name: s.name, parent_id: s.parent_id, items: s.items.slice().sort((a, b) => a.sort - b.sort).map((i) => i.product_id) }));
+    .map((s) => ({ id: s.id, name: s.name, parent_id: s.parent_id, items: s.items.slice().sort((a, b) => a.sort - b.sort).map((i) => i.product_id), stored_course: s.default_course_no ?? null }));
 }
 
-function toInput(drafts: Draft[]): MenuSectionInput[] {
+/**
+ * A section's default course goes in the body only once its picker was touched: one saved as it was keeps what is
+ * stored. Once touched it is sent as picked, so a stored course beyond the list can be cleared.
+ */
+const courseOf = (d: Draft) => defaultCoursePatch(d.course);
+/** What a section's picker shows: the choice once touched, else the stored course. */
+const coursePickOf = (d: Draft, names: string[]) => d.course ?? coursePick(d.stored_course, names);
+
+/** A section's course picked: it is touched from now on, so it is sent even if it reads as before. */
+export const withCourse = (drafts: Draft[], id: string, course: string): Draft[] => drafts.map((d) => (d.id === id ? { ...d, course } : d));
+
+export function toInput(drafts: Draft[]): MenuSectionInput[] {
   const tops = drafts.filter((d) => !d.parent_id);
   const out: MenuSectionInput[] = [];
   tops.forEach((t, i) => {
-    out.push({ id: t.id, name: t.name, parent_id: null, sort: i, items: t.items.map((product_id, j) => ({ product_id, sort: j })) });
+    out.push({ id: t.id, name: t.name, parent_id: null, sort: i, items: t.items.map((product_id, j) => ({ product_id, sort: j })), ...courseOf(t) });
     drafts
       .filter((d) => d.parent_id === t.id)
-      .forEach((c, j) => out.push({ id: c.id, name: c.name, parent_id: t.id, sort: j, items: c.items.map((product_id, k) => ({ product_id, sort: k })) }));
+      .forEach((c, j) => out.push({ id: c.id, name: c.name, parent_id: t.id, sort: j, items: c.items.map((product_id, k) => ({ product_id, sort: k })), ...courseOf(c) }));
   });
   return out;
 }
@@ -182,6 +199,7 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
   }, [menu.data, dirty, locale]);
 
   const products = useAllProducts({ brand_id: undefined, include_archived: "true" });
+  const courseNames = useCourseNames();
   const confirm = useConfirm();
   const sections = draft ?? [];
   // Where else in this menu each product already sits, for the open search lists (round 8 S-6).
@@ -241,7 +259,7 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
     },
   });
 
-  const addSection = (parent_id: string | null) => edit((prev) => [...prev, { id: crypto.randomUUID(), name: parent_id ? "New sub-section" : "New section", parent_id, items: [] }]);
+  const addSection = (parent_id: string | null) => edit((prev) => [...prev, { id: crypto.randomUUID(), name: parent_id ? "New sub-section" : "New section", parent_id, items: [], stored_course: null }]);
   const dropSection = (id: string) => edit((prev) => prev.filter((s) => s.id !== id && s.parent_id !== id));
   // A section that holds products or sub-sections asks once; an empty one goes at once (round 8 S-6).
   const removeSection = (id: string) => {
@@ -260,6 +278,7 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
     });
   };
   const rename = (id: string, name: string) => edit((prev) => prev.map((s) => (s.id === id ? { ...s, name } : s)));
+  const setCourse = (id: string, course: string) => edit((prev) => withCourse(prev, id, course));
   const addItem = (id: string, product_id: string) => edit((prev) => prev.map((s) => (s.id === id && !s.items.includes(product_id) ? { ...s, items: [...s.items, product_id] } : s)));
   const removeItem = (id: string, product_id: string) => edit((prev) => prev.map((s) => (s.id === id ? { ...s, items: s.items.filter((p) => p !== product_id) } : s)));
 
@@ -357,6 +376,8 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
                       handle={handle}
                       byId={products.byId}
                       placedIn={placedIn(s.id)}
+                      courseNames={courseNames}
+                      onCourse={(k) => setCourse(s.id, k)}
                       onRename={(n) => rename(s.id, n)}
                       onRemove={() => removeSection(s.id)}
                       onAddItem={(pid) => addItem(s.id, pid)}
@@ -375,6 +396,9 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
                                     byId={products.byId}
                                     placedIn={placedIn(c.id)}
                                     sub
+                                    courseNames={courseNames}
+                                    inheritedCourse={inheritedCourseName(coursePickOf(c, courseNames), coursePickOf(s, courseNames), courseNames)}
+                                    onCourse={(k) => setCourse(c.id, k)}
                                     onRename={(n) => rename(c.id, n)}
                                     onRemove={() => removeSection(c.id)}
                                     onAddItem={(pid) => addItem(c.id, pid)}
@@ -434,6 +458,9 @@ function SectionBlock({
   byId,
   placedIn,
   sub,
+  courseNames,
+  inheritedCourse,
+  onCourse,
   onRename,
   onRemove,
   onAddItem,
@@ -447,6 +474,10 @@ function SectionBlock({
   /** Products already in another section of this menu, with that section's name. */
   placedIn: Map<string, string>;
   sub?: boolean;
+  courseNames: string[];
+  /** For a sub-section: the parent's course it takes while it has none of its own. */
+  inheritedCourse?: string | null;
+  onCourse: (pick: string) => void;
   onRename: (name: string) => void;
   onRemove: () => void;
   onAddItem: (productId: string) => void;
@@ -491,9 +522,13 @@ function SectionBlock({
             <Badge>{section.items.length}</Badge>
           </>
         )}
-        {/* On a phone the actions take their own line, tighter, so the × stays inside the card. */}
-        {readOnly ? null : (
+        {/* On a phone the actions take their own line, tighter, so the × stays inside the card. The default course leads
+            them, quiet, so it never competes with the section's name. */}
+        {readOnly && !courseNames.length ? null : (
         <span className="flex min-w-0 items-center gap-0.5 max-sm:w-full max-sm:[&>button]:px-2! sm:ml-auto sm:justify-end">
+          <SectionCourseSelect sectionName={section.name} names={courseNames} value={coursePickOf(section, courseNames)} inherited={inheritedCourse} onChange={onCourse} disabled={readOnly} />
+          {readOnly ? null : (
+            <>
           {onAddSub ? (
             <Button variant="quiet" onPress={onAddSub}>
               <Icon icon={Plus} size={16} /> Sub-section
@@ -505,6 +540,8 @@ function SectionBlock({
           <Button variant="quiet" iconOnly aria-label={`Remove ${section.name}`} onPress={onRemove} className="max-sm:ml-auto">
             <Icon icon={X} size={16} />
           </Button>
+            </>
+          )}
         </span>
         )}
       </div>

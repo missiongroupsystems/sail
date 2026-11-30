@@ -23,6 +23,8 @@ import { keys } from "@/lib/query";
 import { categoryLabels } from "./ProductsView";
 import { useFreshErrors } from "@/lib/fresh-errors";
 import { useCan } from "@/lib/can";
+import { courseItems, courseValue, defaultCoursePatch } from "@/components/backoffice/courses";
+import { useCourseNames } from "@/components/backoffice/use-course-names";
 
 export type ProductSheetState = { mode: "create" } | { mode: "edit"; product: Product } | null;
 
@@ -44,6 +46,8 @@ const Schema = z.object({
   has_deposit: z.boolean(),
   open_price: z.boolean(),
   modifier_group_ids: z.array(z.string()),
+  /** The default course's number as stored (even beyond the list), or NO_COURSE. */
+  course: z.string(),
 });
 type Values = z.infer<typeof Schema>;
 
@@ -64,10 +68,11 @@ function defaults(p: Product | null): Values {
     has_deposit: p?.has_deposit ?? false,
     open_price: p?.open_price ?? false,
     modifier_group_ids: p?.modifier_group_ids ?? [],
+    course: courseValue(p?.default_course_no),
   };
 }
 
-function toBody(v: Values): Omit<ProductCreate, "id"> {
+function toBody(v: Values, courseTouched: boolean): Omit<ProductCreate, "id"> {
   const by: PricesByOrderType = {};
   for (const t of ORDER_TYPES) {
     const value = v.prices[t];
@@ -88,6 +93,8 @@ function toBody(v: Values): Omit<ProductCreate, "id"> {
     has_deposit: v.has_deposit,
     open_price: v.open_price,
     modifier_group_ids: v.modifier_group_ids,
+    // Left out until the picker is touched, so a product saved as it was keeps its course, even one beyond the list.
+    ...defaultCoursePatch(courseTouched ? v.course : undefined),
   };
 }
 
@@ -95,7 +102,13 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
   const confirm = useConfirm();
   const qc = useQueryClient();
   const product = state?.mode === "edit" ? state.product : null;
+  // The form holds the stored course as stored, so names that arrive after the sheet opens only label the picker: they
+  // never reset the form.
+  const courses = useCourseNames(state !== null);
   const form = useForm<Values>({ resolver: zodResolver(Schema), defaultValues: defaults(product) });
+  // Read while rendering, so the form tracks it. Dirty is against the stored value (not what showed), so a stored 5
+  // with three names, picked as unset, is sent as null; picked back to what is stored, nothing is sent.
+  const courseTouched = !!form.formState.dirtyFields.course;
   // A second product of the same name is allowed but said, rather than saved silently (live-test E-L15).
   const all = useAllProducts({ include_archived: "false" }, state !== null);
   const typedName = (useWatch({ control: form.control, name: "name" }) ?? "").trim();
@@ -128,9 +141,9 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
     else onClose();
   };
 
-  const save = useMutation<{ data: Product; warnings: string[] }, ApiError, Values>({
-    mutationFn: async (values) => {
-      const body = toBody(values);
+  const save = useMutation<{ data: Product; warnings: string[] }, ApiError, { values: Values; courseTouched: boolean }>({
+    mutationFn: async ({ values, courseTouched }) => {
+      const body = toBody(values, courseTouched);
       return product ? req(api.PATCH("/v1/products/{id}", { params: { path: { id: product.id } }, body })) : req(api.POST("/v1/products", { body }));
     },
     onSuccess: (res) => settle(res.warnings),
@@ -169,7 +182,7 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
         </>
       }
     >
-      <form id="product-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} className="flex flex-col gap-7">
+      <form id="product-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate({ values: v, courseTouched }))} className="flex flex-col gap-7">
         <SheetSection title="Details">
           <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
             <RhfTextField control={form.control} name="name" label="Name" isRequired placeholder="Iced tea" autoFocus={!product} description={sameName ? `Another product is already called ${sameName}. Two items of one name are hard to tell apart on the POS.` : undefined} />
@@ -197,6 +210,9 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
               label="Category"
               items={[{ id: NONE, label: "No category" }, ...categories.filter((c) => !c.archived).map((c) => ({ id: c.id, label: catLabel.get(c.id) ?? c.name }))]}
             />
+            {/* Only for a merchant with course names: otherwise there is nothing to choose. Unset, a product takes the
+                course of its section; it can sit in several, so none is named. */}
+            {courses.length ? <RhfSelect control={form.control} name="course" label="Course" items={courseItems(courses, "From its section")} placeholder="From its section" /> : null}
           </div>
         </SheetSection>
 

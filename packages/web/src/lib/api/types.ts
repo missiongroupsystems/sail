@@ -1,6 +1,7 @@
 import type { ClientPathsWithMethod, MethodResponse } from "openapi-fetch";
 import type { ApiClient } from "../api";
 import type { paths } from "./schema";
+import type { OrderCourse } from "@sail/shared";
 
 /**
  * Response types come through openapi-fetch's `MethodResponse`, so they match what
@@ -131,6 +132,8 @@ export type OrderLine = {
   modifiers: { modifier_id: string; product_id: string; name: string; quantity: number; price: number; group_id: string }[];
   notes: string | null;
   seat_no: number | null;
+  /** Present only while the merchant has courses (absent is courses off); null is no course. */
+  course_no?: number | null;
   source: string;
   round_id: string | null;
   status: string;
@@ -200,6 +203,8 @@ export type OrderSnapshot = {
   pricing_status: "live" | "frozen";
   totals: { tax_mode: string; tax_rounding: string; subtotal: number; discount_total: number; fee_total: number; tax_total: number; taxes: TaxBreakdown[]; total: number };
   lines: OrderLine[];
+  /** Present only while the merchant has courses: absent is courses off. */
+  courses?: OrderCourse[];
   adjustments: OrderAdjustment[];
   manual_applications: { id: string; rule_key: string; entered_value: number | null; line_ids: string[] | null; applied_by: string | null; approved_by?: string | null; reason: string | null }[];
   checks: unknown[];

@@ -130,7 +130,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
   let sql = t.sql;
   const legacy: Record<string, Map<string, string>> = {}; // entity → legacy_id → our id
   const skuToProduct = new Map<string, string>();
-  const [settings] = await sql<{ currency: string; locale: string }[]>`select currency, locale from merchant_settings where merchant_id = ${merchantId}`;
+  const [settings] = await sql<{ currency: string; locale: string; course_names: string[] }[]>`select currency, locale, course_names from merchant_settings where merchant_id = ${merchantId}`;
   if (!settings) throw new Error("merchant settings not found");
   const exponent = currencyExponent(settings.currency);
   /** A non-empty amount cell, in minor units; a row whose cell is not an amount is refused, never read as "no amount". */
@@ -139,6 +139,16 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
     if (c == null) throw new Error(/^\s*[-−]/.test(value) ? `${field} "${value}" cannot be negative` : `${field} "${value}" is not an amount: write it like 4.50`);
     if (c > MAX_AMOUNT) throw new Error(`${field} "${value}" is above the largest amount the register accepts`);
     return c;
+  };
+  /** A product's `course` cell: a course name (any case) or its number. Courses are positions, so the number is stored. */
+  const courseCell = (value: string): number => {
+    const names = settings.course_names;
+    if (names.length === 0) throw new Error(`course "${value}": courses are off, so add course names in Settings > Merchant first`);
+    const byName = names.findIndex((n) => n.toLocaleLowerCase(settings.locale) === value.toLocaleLowerCase(settings.locale));
+    if (byName >= 0) return byName + 1;
+    const n = /^\d+$/.test(value) ? Number(value) : 0;
+    if (n >= 1 && n <= names.length) return n;
+    throw new Error(`course "${value}" is not one of the courses: ${names.join(", ")}`);
   };
   // Products name their tax class by name; blank is the merchant's default class.
   const taxClasses = new Map((await sql<{ id: string; name: string }[]>`select id, name from tax_classes where merchant_id = ${merchantId} and archived_at is null`).map((c) => [c.name.toLowerCase(), c.id]));
@@ -330,9 +340,11 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
                 if (!v) return mapped(`price_${ot}`) ? [{ ot, price: null as number | null }] : [];
                 return check(() => [{ ot, price: amountCell(`price_${ot}`, v) as number | null }], []);
               });
+              // A blank cell is no course; a file without the column keeps the stored one.
+              const courseNo = check(() => opt(row, "course", courseCell, null), null);
               if (errors.length) throw new Error(errors.join("; "));
               const text = (f: string) => opt(row, f, (v) => v, null);
-              const values = { name, sku: given("sku", sku), description: text("description"), price: priceCents, category_id: categoryId, brand_id: brandId, tags: opt(row, "tags", (v) => v.split(/[;|]/).map((s) => s.trim()).filter(Boolean), []), has_deposit: opt(row, "has_deposit", bool, false), tax_class_id: taxClassId, open_price: opt(row, "open_price", bool, false), kind: given("kind", kind), kitchen_name: text("kitchen_name"), archived_at: opt(row, "archived", (v) => (bool(v) ? new Date().toISOString() : null), null) };
+              const values = { name, sku: given("sku", sku), description: text("description"), price: priceCents, category_id: categoryId, brand_id: brandId, tags: opt(row, "tags", (v) => v.split(/[;|]/).map((s) => s.trim()).filter(Boolean), []), has_deposit: opt(row, "has_deposit", bool, false), tax_class_id: taxClassId, open_price: opt(row, "open_price", bool, false), kind: given("kind", kind), kitchen_name: text("kitchen_name"), default_course_no: courseNo, archived_at: opt(row, "archived", (v) => (bool(v) ? new Date().toISOString() : null), null) };
               const [bySailId] = sailId ? await sql<{ id: string }[]>`select id from products where merchant_id = ${merchantId} and id = ${sailId} limit 1` : [];
               // A Sail id from another business or database names nothing here: without a SKU or legacy id the row would
               // create a new copy on every run, so it is refused instead.
