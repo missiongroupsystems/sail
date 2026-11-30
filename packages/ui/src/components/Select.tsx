@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChevronDown } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import {
   Button,
   FieldError,
@@ -47,6 +47,8 @@ export type SelectProps = {
   variant?: "field" | "toolbar";
   /** `sm` is the 36px back-office trigger for filter rows; the default `md` is 44px. Not for the POS. */
   size?: FieldSize;
+  /** Reaches the trigger button, so a form can move the focus to the field (a refused field after a save). */
+  ref?: Ref<HTMLButtonElement>;
 };
 
 export const listBoxClass = "max-h-[min(50vh,360px)] overflow-auto p-1 outline-none";
@@ -69,6 +71,7 @@ export function Select({
   className,
   variant = "field",
   size = "md",
+  ref,
   ...rest
 }: SelectProps) {
   const isDisabled = useLockedDisabled(rest.isDisabled);
@@ -91,6 +94,7 @@ export function Select({
       ) : null}
       {/* The trigger takes the Select's invalid state, so it wears the same red border as an invalid text field. */}
       <Button
+        ref={ref}
         data-invalid={rest.isInvalid || undefined}
         className={cx(
           size === "sm" ? fieldControlSm : fieldControl,

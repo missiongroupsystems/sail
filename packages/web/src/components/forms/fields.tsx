@@ -20,6 +20,8 @@ export function RhfTextField<T extends FieldValues>({
       render={({ field, fieldState }) => (
         <TextField
           {...props}
+          // The ref lets the form move the focus here when the register refuses this field.
+          ref={field.ref}
           name={field.name}
           value={(field.value as string | undefined) ?? ""}
           onChange={field.onChange}
@@ -44,6 +46,7 @@ export function RhfSelect<T extends FieldValues>({
       render={({ field, fieldState }) => (
         <Select
           {...props}
+          ref={field.ref}
           name={field.name}
           // A value that is none of the items (a choice not made yet) shows the placeholder.
           selectedKey={props.items.some((i) => i.id === field.value) ? (field.value as string) : null}
@@ -89,8 +92,9 @@ export function RhfCheckboxGroup<T extends FieldValues>({
           errorMessage={fieldState.error?.message}
         >
           {options.length === 0 ? <p className="py-2 text-caption text-ink-2">{emptyHint ?? "Nothing to choose from yet."}</p> : null}
-          {options.map((o) => (
-            <Checkbox key={o.id} value={o.id} description={o.description}>
+          {/* The first box takes the focus when the register refuses the group. */}
+          {options.map((o, i) => (
+            <Checkbox key={o.id} value={o.id} description={o.description} inputRef={i === 0 ? field.ref : undefined}>
               {o.label}
             </Checkbox>
           ))}

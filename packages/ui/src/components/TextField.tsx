@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import {
   FieldError,
   Input,
@@ -36,6 +36,8 @@ export type TextFieldProps = Omit<AriaTextFieldProps, "className" | "children"> 
   suffix?: ReactNode;
   /** `sm` is the 36px back-office field for filter rows; the default `md` is 44px. Not for the POS. */
   size?: FieldSize;
+  /** Reaches the input itself, so a form can move the focus to the field (a refused field after a save). */
+  ref?: Ref<HTMLInputElement & HTMLTextAreaElement>;
 };
 
 export function TextField({
@@ -51,6 +53,7 @@ export function TextField({
   inputClassName,
   suffix,
   size = "md",
+  ref,
   ...rest
 }: TextFieldProps) {
   const isDisabled = useLockedDisabled(rest.isDisabled);
@@ -67,9 +70,9 @@ export function TextField({
       ) : null}
       <div className="relative">
         {multiline ? (
-          <TextArea placeholder={placeholder} rows={rows} className={cx(control, "py-2.5 leading-[22px] resize-y")} />
+          <TextArea ref={ref} placeholder={placeholder} rows={rows} className={cx(control, "py-2.5 leading-[22px] resize-y")} />
         ) : (
-          <Input placeholder={placeholder} onFocus={numeric || rest.inputMode === "numeric" || rest.inputMode === "decimal" ? selectOnFocus : undefined} className={control} />
+          <Input ref={ref} placeholder={placeholder} onFocus={numeric || rest.inputMode === "numeric" || rest.inputMode === "decimal" ? selectOnFocus : undefined} className={control} />
         )}
         {suffix ? (
           <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-caption text-ink-3">

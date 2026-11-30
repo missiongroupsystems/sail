@@ -316,7 +316,7 @@ test("O10 (round 8 check 8): Sign out pressed before the page has hydrated still
 });
 
 test.describe("O9 (A P17–P20): small back-office fixes", () => {
-  test("Team: a Manager is told who adds staff; a PIN someone else uses is said once, at the PIN field", async ({ page, watch }) => {
+  test("Team: a Manager is told who adds staff; a PIN someone else uses is said once, at the PIN field, which takes the focus", async ({ page, watch }) => {
     test.setTimeout(300_000);
     watch.allow({ status: 409, url: /\/v1\/staff$/, why: "the PIN is taken on purpose" });
     await signIn(page);
@@ -330,6 +330,8 @@ test.describe("O9 (A P17–P20): small back-office fixes", () => {
     const said = sheet.getByText("Someone at this business already uses that PIN");
     await expect(said).toHaveCount(1);
     await expect(said).toBeInViewport();
+    // The focus moves to the refused field, not left on the Save button, for keyboard and screen-reader users.
+    await expect(sheet.getByLabel("PIN (optional)")).toBeFocused();
     await page.keyboard.press("Escape");
 
     await page.context().clearCookies();
