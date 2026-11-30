@@ -7,7 +7,7 @@ import { appendEvent, type AppendedEvent } from "../lib/events.js";
 import type { Principal } from "../auth/principal.js";
 import type { BusinessDayInputs } from "./business-day.js";
 import { heldCourses, heldForBoard, type DisplayTarget, type HeldLine } from "./course-tickets.js";
-import { routeLines } from "./printing.js";
+import { routeLines } from "./kitchen-routing.js";
 import { businessDateFor, businessDayStart } from "../lib/time.js";
 
 /**
