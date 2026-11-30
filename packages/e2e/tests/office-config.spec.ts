@@ -101,23 +101,48 @@ test.describe("courses in the back office", () => {
   const sectionsOf = async (menuId: string) => (await register<{ data: { sections: Section[] } }>("GET", `/v1/menus/${menuId}`)).data.sections;
   // The order this test opens, so the cleanup can cancel it whatever step failed.
   let orderId: string | null = null;
+  // The defaults as the test found them, recorded before it changes any, so the cleanup puts back exactly those.
+  let before: { productId: string | undefined; productCourse: number | null; menuId: string; sections: Map<string, number | null> } | null = null;
 
   /**
    * Every later spec shares this merchant, so courses must be off again however the test ended: cancel the test's
-   * order, clear the product and section defaults it set, turn courses off, then check that they are off. A cleanup
-   * that fails says so and fails the run, rather than leaving courses on for every spec after this one.
+   * order, put back the product's and the sections' defaults as the test found them, turn courses off, then check that
+   * they are off. Each step runs whatever happened to the one before; a cleanup that fails says every step that failed
+   * and fails the run, rather than leaving courses on for every spec after this one.
    */
   test.afterAll(async () => {
-    if (orderId) await register("POST", `/v1/orders/${orderId}/cancel`, { reason: "Courses check" });
-    orderId = null;
-    const ids = await productsByName();
-    await register("PATCH", `/v1/products/${ids.get("Char Kway Teow")}`, { default_course_no: null });
-    const menuId = await menuOfBrand();
-    const sections = await sectionsOf(menuId);
-    if (sections.some((s) => s.default_course_no !== null)) await register("PATCH", `/v1/menus/${menuId}`, { sections: sections.map((s) => ({ id: s.id, name: s.name, parent_id: s.parent_id, sort: s.sort, items: s.items, default_course_no: null })) });
-    await register("PATCH", "/v1/merchant/settings", { course_names: [] });
-    const left = await courseNames();
-    if (left.length) throw new Error(`Courses are still on after the courses test (${left.join(", ")}): every spec after this one would run with them`);
+    const failed: string[] = [];
+    const attempt = async (step: string, run: () => Promise<unknown>) => {
+      try {
+        await run();
+      } catch (e) {
+        failed.push(`${step}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+    await attempt("cancel the test's order", async () => {
+      if (orderId) await register("POST", `/v1/orders/${orderId}/cancel`, { reason: "Courses check" });
+      orderId = null;
+    });
+    // Nothing recorded: the test changed no default.
+    const found = before;
+    if (found) {
+      await attempt("put back Char Kway Teow's default course", async () => {
+        if (!found.productId) throw new Error("Char Kway Teow is not in the demo menu");
+        await register("PATCH", `/v1/products/${found.productId}`, { default_course_no: found.productCourse });
+      });
+      await attempt("put back the sections' default courses", async () => {
+        const sections = await sectionsOf(found.menuId);
+        const was = (s: Section) => (found.sections.has(s.id) ? found.sections.get(s.id)! : s.default_course_no);
+        if (sections.some((s) => s.default_course_no !== was(s))) await register("PATCH", `/v1/menus/${found.menuId}`, { sections: sections.map((s) => ({ id: s.id, name: s.name, parent_id: s.parent_id, sort: s.sort, items: s.items, default_course_no: was(s) })) });
+      });
+    }
+    before = null;
+    await attempt("turn courses off", () => register("PATCH", "/v1/merchant/settings", { course_names: [] }));
+    await attempt("check courses are off", async () => {
+      const left = await courseNames();
+      if (left.length) throw new Error(`Courses are still on after the courses test (${left.join(", ")}): every spec after this one would run with them`);
+    });
+    if (failed.length) throw new Error(`The courses test's cleanup failed:\n${failed.join("\n")}`);
   });
 
   test("add three courses, set a product's and a section's default, rename one, the register refuses removing one in use, then courses off", async ({ page, watch }) => {
@@ -130,6 +155,12 @@ test.describe("courses in the back office", () => {
     const menuId = await menuOfBrand();
     const sectionOf = async (name: string) => (await sectionsOf(menuId)).find((s) => s.name === name)!;
     const productCourse = async (name: string) => (await register<{ data: { default_course_no: number | null } }>("GET", `/v1/products/${id(name)}`)).data.default_course_no;
+    before = {
+      productId: ids.get("Char Kway Teow"),
+      productCourse: ids.has("Char Kway Teow") ? await productCourse("Char Kway Teow") : null,
+      menuId,
+      sections: new Map((await sectionsOf(menuId)).map((s) => [s.id, s.default_course_no])),
+    };
     const openProduct = async (name: string) => {
       await page.goto(`${WEB}/menu/products`);
       const sheet = page.getByRole("dialog", { name });
