@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { API, devLocal, expect, GUEST, pairAndSignIn, register, test, textContrast } from "./fixtures";
 
 const SERVER_PIN = "444444"; // Sam Server accepts QR orders
@@ -126,6 +127,7 @@ test("guest: after a send-and-hold accept, the phone shows the held Main as acce
     const tickets = await register<{ data: { id: string; order_id: string; status: string }[] }>("GET", `/v1/outlets/${outletId}/kitchen-tickets`);
     for (const t of tickets.data.filter((x) => x.order_id === orderId && x.status !== "ready")) await register("POST", `/v1/kitchen-tickets/${t.id}/bump`, {});
   };
+  let openPhone: Page | null = null;
   try {
     // Kopi is a Starter and Mee Goreng a Main, by their products' default courses (a guest cannot choose one).
     await register("PATCH", "/v1/merchant/settings", { course_names: ["Starters", "Mains"] });
@@ -147,6 +149,7 @@ test("guest: after a send-and-hold accept, the phone shows the held Main as acce
     ]);
 
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    openPhone = phone;
     watch.attach(phone);
     const ourTable = async () => {
       await phone.goto(`${GUEST}/t/${token}`);
@@ -184,6 +187,9 @@ test("guest: after a send-and-hold accept, the phone shows the held Main as acce
       await expect(card).not.toContainText("Accepted");
     });
   } finally {
+    // The phone goes first: cancelling the order ends its guest session, and a phone still open then reads the order
+    // once more and is refused (401), which the watch counts.
+    await openPhone?.close().catch(() => undefined);
     const snap = await register<{ data: { lines: { id: string; status: string }[] } }>("GET", `/v1/orders/${orderId}`).catch(() => ({ data: { lines: [] } }));
     for (const l of snap.data.lines.filter((x) => x.status !== "voided")) await register("POST", `/v1/orders/${orderId}/lines/${l.id}/void`, { reason_text: "End-to-end test" }).catch(() => undefined);
     await register("POST", `/v1/orders/${orderId}/cancel`, { reason: "End-to-end test" }).catch(() => undefined);
