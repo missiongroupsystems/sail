@@ -608,6 +608,22 @@ describe("courses on an order that is not dine-in", () => {
   });
 });
 
+describe("rounds.list", () => {
+  type Listed = { data: { id: string; lines: { product_id: string; course_no?: number | null }[] }[] };
+  it("gives each line its course_no, by the order's read rules, so a POS can label an accept", async () => {
+    const table = tableFor();
+    const id = await openOrder("dine_in", table);
+    const roundId = await waitingRound(table, [{ product_id: ids.soup }, { product_id: ids.steak }, { product_id: ids.bread }]);
+    const listed = (await must<Listed>("GET", `/v1/outlets/${w.m.outletId}/rounds?status=pending`, w.pins.server)).data.find((r) => r.id === roundId)!;
+    expect(listed.lines.map((l) => [name(l.product_id), l.course_no])).toEqual([["soup", 1], ["steak", 2], ["bread", null]]);
+    // A number beyond the list reads as no course, as on the order.
+    await db.sql`update order_lines set course_no = 5 where id in (select unnest(line_ids) from guest_rounds where id = ${roundId}) and product_id = ${ids.steak}`;
+    const again = (await must<Listed>("GET", `/v1/outlets/${w.m.outletId}/rounds?status=pending`, w.pins.server)).data.find((r) => r.id === roundId)!;
+    expect(again.lines.map((l) => l.course_no)).toEqual([1, null, null]);
+    await close(id);
+  });
+});
+
 describe("refusals say why in details.reason", () => {
   it("no_such_course, not_dine_in and line_sent, on every operation that refuses them", async () => {
     const reason = (r: { status: number; body: Res }, status: number, want: string) => {
@@ -1111,6 +1127,8 @@ describe("a merchant with no course names", () => {
       expect(product.status).toBe(400);
       expect(product.body.details).toMatchObject({ reason: "courses_off" });
       const roundId = await waitingRound(table, [{ product_id: ids.cake }]);
+      const listed = (await must<{ data: { id: string; lines: object[] }[] }>("GET", `/v1/outlets/${w.m.outletId}/rounds?status=pending`, w.pins.server)).data.find((r) => r.id === roundId)!;
+      expect(listed.lines[0]).not.toHaveProperty("course_no");
       const accept = await call<Res>("POST", `/v1/rounds/${roundId}/accept`, { token: w.pins.server, body: { hold_later: true } });
       expect(accept.status).toBe(400);
       expect(accept.body.message).toBe("Courses are off: this merchant has no course names");
