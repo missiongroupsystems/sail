@@ -5,6 +5,7 @@
  * routes/orders.ts). Amounts are integer cents and are only ever displayed.
  */
 
+import type { MenuCourse, OrderCourse } from "@sail/shared";
 import type { operations } from "@/lib/api/schema";
 
 export type Role = "server" | "cashier" | "manager" | "finance" | "admin";
@@ -80,6 +81,8 @@ export type CompiledProduct = {
   category_id: string | null;
   parent_category_id: string | null;
   tags: string[];
+  /** The course a new line of it takes on a dine-in order (its own, else its menu section's); absent while courses are off. */
+  default_course_no?: number | null;
   has_deposit: boolean;
   tax_class_id: string;
   open_price: boolean;
@@ -103,6 +106,8 @@ export type CompiledMenu = {
   modifier_groups: Record<string, CompiledGroup>;
   compiled_at: string;
   version: string;
+  /** The merchant's courses in serving order; absent while courses are off. */
+  courses?: MenuCourse[];
 };
 
 export type ProductTile = { id: string; label: string; color: string; access_level: AccessLevel; kind: "product"; product_id: string };
@@ -161,6 +166,8 @@ export type SnapshotLine = {
   source: string;
   round_id: string | null;
   status: LineStatus;
+  /** While the merchant has courses: the line's course, null for none (always null on an order that is not dine-in). */
+  course_no?: number | null;
   fire_round: number | null;
   fired_at: string | null;
   voided_at: string | null;
@@ -229,6 +236,8 @@ export type OrderSnapshot = {
   pricing_status: "live" | "frozen";
   totals: { tax_mode: "inclusive" | "exclusive"; tax_rounding: "per_line" | "per_rate"; subtotal: number; discount_total: number; fee_total: number; tax_total: number; taxes: TaxBreakdown[]; total: number };
   lines: SnapshotLine[];
+  /** While the merchant has courses: a dine-in order's courses with at least one counted line, as the register works them out (`[]` on any other order type). */
+  courses?: OrderCourse[];
   adjustments: SnapshotAdjustment[];
   manual_applications: { id: string; rule_key: string; entered_value: number | null; line_ids: string[] | null; applied_by: string | null; approved_by?: string | null; reason: string | null }[];
   checks: CheckSnapshot[];
@@ -502,7 +511,7 @@ export type GuestRound = {
   decided_by: string | null;
   reject_reason: string | null;
   table_name: string | null;
-  lines: { id: string; product_id?: string; name: string; quantity: number; modifiers: string[]; notes: string | null; status: string }[];
+  lines: { id: string; product_id?: string; name: string; quantity: number; modifiers: string[]; notes: string | null; status: string; course_no?: number | null }[];
 };
 export type ServiceRequest = {
   id: string;

@@ -8,14 +8,22 @@ import { OP_MIN_ROLE } from "@/lib/op-roles";
 import * as reg from "../api/register";
 import { reportUnreachable } from "../events/stream";
 import type { CheckPayment, CheckSnapshot, CompiledProduct, ManualRule, MutationResult, OrderSnapshot, OrderType, OverrideAction, OverrideSubject, PaymentIntent, PaymentResult, ReceiptChannel, RefundRequest, RefundResult, Role, SnapshotLine } from "../api/types";
+import { acceptHoldLaterBody, courseRefusal, courseWriteStep, fireCourseBody, fireHoldLaterBody } from "../lib/courses";
 import { releasableHeldIds } from "../lib/waiting-lines";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
 import { applySnapshot, holdPendingLine, posKeys, refreshStock, releasePendingLine } from "./queries";
 import { useApi } from "./useApi";
 
-/** The Send on the wire for each order, shared by every screen that offers Send. */
+/**
+ * The Sends on the wire, shared by every screen that offers Send, by order and by what they send (`sendKey`): only an
+ * identical second tap joins the first. A different Send (another course, the dock's) takes its own turn after it.
+ */
 const sending = new Map<string, Promise<OrderSnapshot | null>>();
+const sendKey = (orderId: string, courseNo: number | null = null, holdLater = false) => `${orderId}|${courseNo ?? "all"}|${holdLater ? "hold-later" : "send"}`;
+/** How many times a retry that meets "still being processed" asks again, a little later each time, before it says so. */
+const PROCESSING_WAITS = 5;
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /**
  * The last write this station queued on each order. Writes to one order go one after another, each with the version
  * the one before it left, so fast taps never race each other into a 409 (the register would refuse every add sent
@@ -110,7 +118,7 @@ export function useOrderActions(orderId: string) {
    * reads the version only then, so a conflict is always another station's.
    */
   const run = useCallback(
-    async (exec: (expectedVersion: number | null) => Promise<MutationResult>, opts: { versioned?: boolean; onConflict?: "retry-unversioned" | "refetch"; onRetried?: () => void } = {}): Promise<OrderSnapshot | null> => {
+    async (exec: (expectedVersion: number | null) => Promise<MutationResult>, opts: { versioned?: boolean; onConflict?: "retry-unversioned" | "refetch" | "rethrow"; onRetried?: () => void } = {}): Promise<OrderSnapshot | null> => {
       beginMutation(orderId);
       try {
         return await inTurn(orderId, async () => {
@@ -124,6 +132,7 @@ export function useOrderActions(orderId: string) {
           } catch (e) {
             if (e instanceof ApiError && e.code === "version_conflict") {
               await qc.invalidateQueries({ queryKey: key });
+              if (opts.onConflict === "rethrow") throw e;
               if (opts.onConflict === "retry-unversioned") {
                 const res = await exec(null);
                 applySnapshot(qc, res.data);
@@ -192,6 +201,9 @@ export function useOrderActions(orderId: string) {
         modifiers: (input.modifiers ?? []).map((m) => ({ modifier_id: `${m.group_id}:${m.product_id}`, product_id: m.product_id, name: m.name, quantity: m.quantity ?? 1, price: m.price, group_id: m.group_id })),
         notes: input.notes ?? null,
         seat_no: input.seat ?? null,
+        // Where the register will put it (the product's course, else its section's): only for where the line shows while
+        // its add is on the wire. The request leaves the course out, so the register applies its own default.
+        ...(input.product.default_course_no !== undefined && input.orderType === "dine_in" ? { course_no: input.product.default_course_no } : {}),
         source: "pos",
         round_id: null,
         status: input.hold ? "held" : "pending",
@@ -348,6 +360,7 @@ export function useOrderActions(orderId: string) {
           if (patch.quantity !== undefined) revert.quantity = before.quantity;
           if (patch.seat_no !== undefined) revert.seat_no = before.seat_no;
           if (patch.notes !== undefined) revert.notes = before.notes;
+          if (patch.course_no !== undefined) revert.course_no = before.course_no ?? null;
           showUndo(undoLabel, async () => {
             try {
               await run((expected) => reg.updateLine(api, orderId, lineId, revert, { expectedVersion: expected }));
@@ -392,7 +405,8 @@ export function useOrderActions(orderId: string) {
   // A second tap while the first Send is on the wire joins it: sent again with the old version, it came back 409 and
   // said the order had changed on another station.
   const send = useCallback(() => {
-    const inFlight = sending.get(orderId);
+    const k = sendKey(orderId);
+    const inFlight = sending.get(k);
     if (inFlight) return inFlight;
     const request = (async () => {
       try {
@@ -406,10 +420,10 @@ export function useOrderActions(orderId: string) {
         fail(e);
         return null;
       } finally {
-        sending.delete(orderId);
+        sending.delete(k);
       }
     })();
-    sending.set(orderId, request);
+    sending.set(k, request);
     return request;
   }, [api, fail, notify, orderId, run]);
 
@@ -451,6 +465,101 @@ export function useOrderActions(orderId: string) {
       return null;
     }
   }, [api, fail, orderId, run, snapshot]);
+
+  /**
+   * A course write: a send by course, a course hold or release. It takes its turn with the order's other writes. A
+   * request whose reply never came is sent again exactly as it was (same key, same version) once the station is back
+   * online, so it lands once; "still being processed" on that retry is waited out, not shown. A send that names its
+   * course is safe without a version, as adds are: a version conflict sends it again with none, under a new key (the
+   * first one is spent on the refusal). The register's course refusals are said in words (`courseWriteStep`).
+   */
+  const courseWrite = useCallback(
+    async (exec: (expectedVersion: number | null, key: string) => Promise<MutationResult>, what: string, opts: { namedSend?: boolean } = {}): Promise<OrderSnapshot | null> => {
+      let idem = idempotencyKey();
+      let retry = false;
+      let unversioned = false;
+      let waits = 0;
+      // The version the request first went with: a replay of it keeps it, so it is the identical request.
+      let sent: { version: number | null } | null = null;
+      for (;;) {
+        try {
+          return await run(
+            (expected) => {
+              sent ??= { version: unversioned ? null : expected };
+              return exec(sent.version, idem);
+            },
+            { onConflict: "rethrow" },
+          );
+        } catch (e) {
+          const step = courseWriteStep(e, { retry, namedSend: Boolean(opts.namedSend), unversioned });
+          if (step.do === "replay") {
+            retry = true;
+            reportUnreachable();
+            notify({ text: `Offline · ${what} is kept`, remedy: "It goes to the register as soon as the connection is back.", tone: "info", orderId }, 8000);
+            await whenOnline();
+            continue;
+          }
+          if (step.do === "wait" && waits < PROCESSING_WAITS) {
+            waits += 1;
+            await pause(250 * waits);
+            continue;
+          }
+          if (step.do === "unversioned") {
+            unversioned = true;
+            idem = idempotencyKey();
+            sent = { version: null };
+            continue;
+          }
+          if (step.do === "conflict") {
+            notify({ text: "The order changed on another station", remedy: "Check the order and try again.", tone: "info", orderId }, 6000);
+            return null;
+          }
+          if (step.do === "fail" || step.do === "wait") {
+            fail(e);
+            return null;
+          }
+          await qc.invalidateQueries({ queryKey: key });
+          if (step.do === "done") {
+            if (step.say) notify({ text: step.say, tone: "info", orderId }, 4000);
+            return null;
+          }
+          if (step.read.includes("menu")) void qc.invalidateQueries({ queryKey: ["pos", "menu"] });
+          if (step.read.includes("rounds")) void qc.invalidateQueries({ queryKey: ["pos", "rounds"] });
+          notify({ text: step.text, remedy: step.remedy, tone: "info", orderId }, 8000);
+          return null;
+        }
+      }
+    },
+    [fail, key, notify, orderId, qc, run],
+  );
+
+  /**
+   * Send one course (`holdLater`: and hold every later one). An identical second tap, from the header or anywhere,
+   * joins the first; any other Send queues behind it in the order's turn and goes too.
+   */
+  const sendCourse = useCallback(
+    (courseNo: number, name: string, opts: { holdLater?: boolean } = {}) => {
+      const k = sendKey(orderId, courseNo, Boolean(opts.holdLater));
+      const inFlight = sending.get(k);
+      if (inFlight) return inFlight;
+      const request = (async () => {
+        try {
+          const res = await courseWrite((expected, idem) => reg.fireOrder(api, orderId, opts.holdLater ? fireHoldLaterBody(courseNo) : fireCourseBody(courseNo), { key: idem, expectedVersion: expected }), `Send ${name}`, { namedSend: true });
+          if (res) useUiStore.getState().clearUndo();
+          if (res) notify({ text: `${name} sent to the kitchen`, tone: "success", orderId }, 3000);
+          return res;
+        } finally {
+          sending.delete(k);
+        }
+      })();
+      sending.set(k, request);
+      return request;
+    },
+    [api, courseWrite, notify, orderId],
+  );
+
+  const holdCourse = useCallback((courseNo: number, name: string) => courseWrite((expected, k) => reg.holdCourse(api, orderId, courseNo, { key: k, expectedVersion: expected }), `Hold ${name}`), [api, courseWrite, orderId]);
+  const releaseCourse = useCallback((courseNo: number, name: string) => courseWrite((expected, k) => reg.releaseCourse(api, orderId, courseNo, { key: k, expectedVersion: expected }), `Release ${name}`), [api, courseWrite, orderId]);
 
   const changeType = useCallback(
     async (input: reg.ChangeTypeInput) => {
@@ -953,18 +1062,27 @@ export function useOrderActions(orderId: string) {
     [api, fail, orderId, qc, snapshot],
   );
 
+  /** `holdLater`: send the round's first course and hold the rest of it (the register picks the course). */
   const acceptRound = useCallback(
-    async (roundId: string) => {
+    async (roundId: string, opts: { holdLater?: boolean } = {}) => {
       try {
-        const snap = await run((expected) => reg.acceptRound(api, roundId, { expectedVersion: expected }), { versioned: false });
+        const snap = await run((expected) => reg.acceptRound(api, roundId, { expectedVersion: expected }, opts.holdLater ? acceptHoldLaterBody() : {}), { versioned: false });
         void qc.invalidateQueries({ queryKey: ["pos", "rounds"] });
         return snap;
       } catch (e) {
         void qc.invalidateQueries({ queryKey: ["pos", "rounds"] });
+        // Courses went off before the accept with hold: nothing was accepted; say so, and the round offers plain Accept again.
+        const r = opts.holdLater ? courseRefusal(e) : null;
+        if (r?.kind === "stale") {
+          void qc.invalidateQueries({ queryKey: ["pos", "menu"] });
+          void qc.invalidateQueries({ queryKey: key });
+          notify({ text: r.text, remedy: r.remedy, tone: "info", orderId }, 8000);
+          return null;
+        }
         return lostDecision(e, roundId);
       }
     },
-    [api, lostDecision, qc, run],
+    [api, key, lostDecision, notify, orderId, qc, run],
   );
 
   /** A reject as sold out names the products: the register rejects and marks them in one request (review 4 U1). */
@@ -1008,6 +1126,9 @@ export function useOrderActions(orderId: string) {
       patchLine,
       removeLine,
       send,
+      sendCourse,
+      holdCourse,
+      releaseCourse,
       holdAllNew,
       releaseHeld,
       changeType,
@@ -1046,7 +1167,7 @@ export function useOrderActions(orderId: string) {
       reprint,
       role,
     }),
-    [addLine, patchLine, removeLine, send, holdAllNew, releaseHeld, changeType, moveTable, attachCustomer, detachCustomer, updateDetails, cancel, markReady, applyDiscount, removeDiscount, splitEven, splitBySeat, allocate, unsplit, prebill, previewPayment, pay, startTerminal, cancelTerminal, voidPayment, complete, reopen, reopenRefusal, printReceipt, sendReceipt, issueInvoice, openInvoicePdf, getInvoice, mayReadInvoice, quoteRefund, refund, printRefundReceipt, acceptRound, rejectRound, reprint, role],
+    [addLine, patchLine, removeLine, send, sendCourse, holdCourse, releaseCourse, holdAllNew, releaseHeld, changeType, moveTable, attachCustomer, detachCustomer, updateDetails, cancel, markReady, applyDiscount, removeDiscount, splitEven, splitBySeat, allocate, unsplit, prebill, previewPayment, pay, startTerminal, cancelTerminal, voidPayment, complete, reopen, reopenRefusal, printReceipt, sendReceipt, issueInvoice, openInvoicePdf, getInvoice, mayReadInvoice, quoteRefund, refund, printRefundReceipt, acceptRound, rejectRound, reprint, role],
   );
 }
 

@@ -30,6 +30,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
   const [noteParts, setNoteParts] = useState<NoteParts>(NO_NOTE);
   const notes = joinNote(noteParts) ?? "";
   const [seat, setSeat] = useState<number | null>(null);
+  const [course, setCourse] = useState<number | null>(null);
   const [selection, setSelection] = useState<Selection>({});
   const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -80,6 +81,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
     setQuantity(line.quantity);
     setNoteParts(splitNote(line.notes));
     setSeat(line.seat_no);
+    setCourse(line.course_no ?? null);
     setSelection(selectionFromLine(line));
     setRemoving(false);
   }, [line]);
@@ -93,7 +95,10 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
 
   // The saved note as these parts would write it: an old "No ice, Less sugar" opened and not touched is not a change.
   const unchangedNote = joinNote(splitNote(line.notes));
-  const changed = quantity !== line.quantity || (notes.trim() || null) !== unchangedNote || seat !== line.seat_no || (canEditModifiers && JSON.stringify(toModifiers(menu, product, selection).map((m) => m.product_id)) !== JSON.stringify(line.modifiers.map((m) => m.product_id)));
+  // Courses on and a dine-in order: an unsent line can move to another course; a sent one shows its course.
+  const courses = order.order_type === "dine_in" && line.course_no !== undefined ? (menu?.courses ?? []) : [];
+  const courseChanged = courses.length > 0 && !sent && course !== (line.course_no ?? null);
+  const changed = quantity !== line.quantity || (notes.trim() || null) !== unchangedNote || seat !== line.seat_no || courseChanged || (canEditModifiers && JSON.stringify(toModifiers(menu, product, selection).map((m) => m.product_id)) !== JSON.stringify(line.modifiers.map((m) => m.product_id)));
 
   const save = async () => {
     setBusy(true);
@@ -101,8 +106,15 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
     if (quantity !== line.quantity) patch.quantity = quantity;
     if ((notes.trim() || null) !== unchangedNote) patch.notes = notes.trim() || null;
     if (seat !== line.seat_no) patch.seat_no = seat;
-    if (canEditModifiers) patch.modifiers = toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: 1 }));
-    const snap = await actions.patchLine(line.id, patch);
+    if (courseChanged) patch.course_no = course;
+    const modifiers = canEditModifiers ? toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: 1 })) : null;
+    if (modifiers) patch.modifiers = modifiers;
+    // A course move alone leaves an Undo that names it; its revert puts the line back in its course. With other changes
+    // in the same save there is none, as for any other edit here: an Undo must undo what it says and nothing more.
+    const modifiersChanged = modifiers != null && JSON.stringify(modifiers.map((m) => m.product_id)) !== JSON.stringify(line.modifiers.map((m) => m.product_id));
+    const onlyCourse = courseChanged && patch.quantity === undefined && patch.notes === undefined && patch.seat_no === undefined && !modifiersChanged;
+    const undo = onlyCourse ? `Moved ${line.name} to ${course == null ? "no course" : (courses.find((c) => c.course_no === course)?.name ?? "no course")}` : undefined;
+    const snap = await actions.patchLine(line.id, patch, undo);
     setBusy(false);
     if (snap) onClose();
   };
@@ -211,6 +223,23 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
                   + Seat
                 </Button>
               </div>
+            </section>
+          ) : null}
+          {courses.length && !sent ? (
+            <section>
+              <h3 className="mb-2 text-[16px] font-medium text-ink">Course</h3>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Course">
+                {[null, ...courses.map((c) => c.course_no)].map((n) => (
+                  <Button key={n ?? "none"} size="lg" variant={n === course ? "primary" : "quiet"} aria-pressed={n === course} onPress={() => setCourse(n)} className={"max-w-full min-w-14" + (n === course ? "" : " " + GREY_PILL)}>
+                    <span className="truncate">{n == null ? "No course" : courses.find((c) => c.course_no === n)!.name}</span>
+                  </Button>
+                ))}
+              </div>
+            </section>
+          ) : courses.length ? (
+            <section className="flex items-center justify-between gap-4">
+              <h3 className="text-[16px] font-medium text-ink">Course</h3>
+              <span className="min-w-0 truncate text-body text-ink-2">{courses.find((c) => c.course_no === line.course_no)?.name ?? "No course"}</span>
             </section>
           ) : null}
           {canEditModifiers ? (
