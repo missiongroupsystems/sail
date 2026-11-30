@@ -1053,7 +1053,8 @@ describe("shortening the course list", () => {
     expect(r.status).toBe(409);
     expect(r.body.message).toBe("Course 3 (Desserts) is on a QR order waiting for staff");
     expect(r.body.remedy).toBe("Accept or reject the waiting QR order first, or keep course 3 in the list.");
-    expect(r.body.details).toMatchObject({ allowed_transitions: ["rounds.accept", "rounds.reject"] });
+    // A stable field and reason, beside the words, so a form can place it without reading them.
+    expect(r.body.details).toMatchObject({ allowed_transitions: ["rounds.accept", "rounds.reject"], field: "course_names", reason: "course_on_waiting_round" });
     await close(id);
   });
 

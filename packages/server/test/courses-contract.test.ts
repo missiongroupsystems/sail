@@ -219,6 +219,7 @@ describe("shortening, renaming and lengthening the list", () => {
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe("state_conflict");
     expect(refused.body.message).toBe("Course 3 (Desserts) is still on unsent lines of 2 open orders");
+    expect((refused.body as Err).details).toMatchObject({ field: "course_names", reason: "course_in_use" });
     expect((await setNames(["Starters", "Mains"])).body.message).toBe("Course 3 (Desserts) is still on unsent lines of 2 open orders");
     expect((await must<{ data: { settings: { course_names: string[] } } }>("GET", "/v1/merchant", admin())).data.settings.course_names).toEqual(NAMES);
     // Renaming and lengthening are always allowed: a name is a label for a position.

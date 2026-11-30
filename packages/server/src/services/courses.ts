@@ -129,6 +129,13 @@ export function assertDefaultCourse(next: number | null | undefined, stored: num
 }
 
 /**
+ * Why a shorter course list is refused (409 `state_conflict`, `details.field: "course_names"`), as `details.reason`:
+ * `course_in_use` (an open dine-in order's unsent line is on a course the list would drop) or `course_on_waiting_round`
+ * (a guest's QR round waiting for staff is). A form places the refusal by the field, never by its words.
+ */
+export type ShortenRefusal = "course_in_use" | "course_on_waiting_round";
+
+/**
  * Refuse to shorten the list below a course that an open dine-in order's unsent (pending or held) line still carries:
  * those lines would lose their course before they are sent. Sent lines do not count (their course is history), nor do
  * other order types (they show no course). A guest's QR round waiting for staff is named apart, since staff cannot send
@@ -153,12 +160,12 @@ export async function assertCanShorten(merchantId: string, current: string[], ne
   const own = rows.find((r) => !r.waiting);
   if (own?.courseNo != null) {
     const n = own.orders;
-    throw AppError.state(`${course(own.courseNo)} is still on unsent lines of ${n} open ${n === 1 ? "order" : "orders"}`, ["send those lines", "move them to another course"], next.length === 0 ? "Send those lines or take them off their course first, or keep the courses on." : `Send those lines or move them to course ${next.length} or lower first, or keep course ${own.courseNo} in the list.`);
+    throw new AppError("state_conflict", `${course(own.courseNo)} is still on unsent lines of ${n} open ${n === 1 ? "order" : "orders"}`, { remedy: next.length === 0 ? "Send those lines or take them off their course first, or keep the courses on." : `Send those lines or move them to course ${next.length} or lower first, or keep course ${own.courseNo} in the list.`, details: { allowed_transitions: ["send those lines", "move them to another course"], field: "course_names", reason: "course_in_use" satisfies ShortenRefusal } });
   }
   const waiting = rows.find((r) => r.waiting);
   if (waiting?.courseNo != null) {
     const n = waiting.orders;
-    throw AppError.state(`${course(waiting.courseNo)} is on ${n === 1 ? "a QR order" : `QR orders at ${n} tables`} waiting for staff`, ["rounds.accept", "rounds.reject"], `Accept or reject the waiting QR ${n === 1 ? "order" : "orders"} first, or ${next.length === 0 ? "keep the courses on" : `keep course ${waiting.courseNo} in the list`}.`);
+    throw new AppError("state_conflict", `${course(waiting.courseNo)} is on ${n === 1 ? "a QR order" : `QR orders at ${n} tables`} waiting for staff`, { remedy: `Accept or reject the waiting QR ${n === 1 ? "order" : "orders"} first, or ${next.length === 0 ? "keep the courses on" : `keep course ${waiting.courseNo} in the list`}.`, details: { allowed_transitions: ["rounds.accept", "rounds.reject"], field: "course_names", reason: "course_on_waiting_round" satisfies ShortenRefusal } });
   }
 }
 

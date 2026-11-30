@@ -39,16 +39,15 @@ export function courseNamesPatch(stored: string[], edited: string[]): { course_n
 }
 
 /**
- * The register's refusal of a save that changed the list, to show beside the list: a list it would not take (the error
- * names `course_names`), or a shorter list while a course it drops is still on unsent lines (the state conflict whose way
- * out is to send or move those lines). Any other failure (a network failure, a 500, another field) is not about the
- * list and goes where the form's other errors go.
+ * The register's refusal of a save that changed the list, to show beside the list: every refusal of the list names
+ * `course_names` (`details.field`), whether it would not take the names or refused a shorter list while a course it
+ * drops is still on unsent lines or on a QR order waiting for staff (`details.reason` `course_in_use` or
+ * `course_on_waiting_round`). It is placed by that field, never by its words. Any other failure (a network failure, a
+ * 500, another field) is not about the list and goes where the form's other errors go.
  */
 export function courseRefusal(error: ApiError | null, sentNames: boolean): ApiError | null {
   if (!error || !sentNames) return null;
-  if (error.details?.["field"] === "course_names") return error;
-  const allowed = error.details?.["allowed_transitions"];
-  return error.code === "state_conflict" && Array.isArray(allowed) && allowed.includes("move them to another course") ? error : null;
+  return error.details?.["field"] === "course_names" ? error : null;
 }
 
 /**

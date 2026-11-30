@@ -96,10 +96,13 @@ test("an order's line shows its course only when the order carries courses", () 
 
 test("a refusal of the course list is said beside the list in the register's words", () => {
   // As the register refuses a shorter list: a state conflict whose way out is to send or move the lines.
-  const refused = new ApiError({ code: "state_conflict", message: "Course 3 (Desserts) is still on unsent lines of 2 open orders", remedy: "Send those lines or move them to course 2 or lower first, or keep course 3 in the list.", details: { allowed_transitions: ["send those lines", "move them to another course"] } }, 409);
+  const refused = new ApiError({ code: "state_conflict", message: "Course 3 (Desserts) is still on unsent lines of 2 open orders", remedy: "Send those lines or move them to course 2 or lower first, or keep course 3 in the list.", details: { allowed_transitions: ["send those lines", "move them to another course"], field: "course_names", reason: "course_in_use" } }, 409);
   assert.equal(courseRefusal(refused, true), refused);
   assert.equal(courseRefusal(refused, false), null, "a save that did not change the courses is not about them");
   assert.equal(courseRefusal(null, true), null);
+  // The other shortening refusal: a course a QR order waiting for staff still uses. Placed by its field, not its words.
+  const waiting = new ApiError({ code: "state_conflict", message: "Course 3 (Desserts) is on a QR order waiting for staff", remedy: "Accept or reject the waiting QR order first, or keep course 3 in the list.", details: { allowed_transitions: ["rounds.accept", "rounds.reject"], field: "course_names", reason: "course_on_waiting_round" } }, 409);
+  assert.equal(courseRefusal(waiting, true), waiting);
   const named = new ApiError({ code: "validation", message: "The course name Mains is listed twice", details: { field: "course_names" } }, 400);
   assert.equal(courseRefusal(named, true), named);
   const other = new ApiError({ code: "validation", message: "Enter a label", details: { field: "tax_registration_label" } }, 400);

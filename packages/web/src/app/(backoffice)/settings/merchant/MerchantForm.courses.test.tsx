@@ -79,7 +79,7 @@ test("a list that changed is sent, trimmed, and an emptied list is sent as cours
 });
 
 test("the register's refusal stays beside the list until the list changes", async () => {
-  const refusal = { code: "state_conflict", message: "Course 3 (Desserts) is still on unsent lines of 1 open order", remedy: "Send those lines or move them to course 2 or lower first, or keep course 3 in the list.", details: { allowed_transitions: ["send those lines", "move them to another course"] } };
+  const refusal = { code: "state_conflict", message: "Course 3 (Desserts) is still on unsent lines of 1 open order", remedy: "Send those lines or move them to course 2 or lower first, or keep course 3 in the list.", details: { allowed_transitions: ["send those lines", "move them to another course"], field: "course_names", reason: "course_in_use" } };
   const f = await open(merchant(["Starters", "Mains", "Desserts"]), () => ({ status: 409, body: refusal }));
   await press(button("Remove Desserts"));
   await f.save();
@@ -101,11 +101,20 @@ function whereSaid(text: string): "list" | "foot" | null {
 }
 
 test("the register's refusal of a shorter list is said beside the list", async () => {
-  const refusal = { code: "state_conflict", message: "Course 3 (Desserts) is still on unsent lines of 1 open order", details: { allowed_transitions: ["send those lines", "move them to another course"] } };
+  const refusal = { code: "state_conflict", message: "Course 3 (Desserts) is still on unsent lines of 1 open order", details: { allowed_transitions: ["send those lines", "move them to another course"], field: "course_names", reason: "course_in_use" } };
   const f = await open(merchant(["Starters", "Mains", "Desserts"]), () => ({ status: 409, body: refusal }));
   await press(button("Remove Desserts"));
   await f.save();
   assert.equal(whereSaid("Course 3 (Desserts) is still on unsent lines"), "list");
+  await f.view.unmount();
+});
+
+test("the register's other refusal of a shorter list, a course on a QR order waiting for staff, is said beside the list too", async () => {
+  const refusal = { code: "state_conflict", message: "Course 4 (Cheese) is on a QR order waiting for staff", remedy: "Accept or reject the waiting QR order first, or keep course 4 in the list.", details: { allowed_transitions: ["rounds.accept", "rounds.reject"], field: "course_names", reason: "course_on_waiting_round" } };
+  const f = await open(merchant(["Starters", "Mains", "Desserts", "Cheese"]), () => ({ status: 409, body: refusal }));
+  await press(button("Remove Cheese"));
+  await f.save();
+  assert.equal(whereSaid("Course 4 (Cheese) is on a QR order waiting for staff"), "list");
   await f.view.unmount();
 });
 
