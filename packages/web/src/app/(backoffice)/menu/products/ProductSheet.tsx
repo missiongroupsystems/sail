@@ -106,7 +106,8 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
   // never reset the form.
   const courses = useCourseNames(state !== null);
   const form = useForm<Values>({ resolver: zodResolver(Schema), defaultValues: defaults(product) });
-  // Read while rendering, so the form tracks it: a course picked and picked back is still touched (see toBody).
+  // Read while rendering, so the form tracks it. Dirty is against the stored value (not what showed), so a stored 5
+  // with three names, picked as unset, is sent as null; picked back to what is stored, nothing is sent.
   const courseTouched = !!form.formState.dirtyFields.course;
   // A second product of the same name is allowed but said, rather than saved silently (live-test E-L15).
   const all = useAllProducts({ include_archived: "false" }, state !== null);
