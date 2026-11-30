@@ -11,7 +11,7 @@ import { recordAudit } from "../lib/audit.js";
 import { outletVisible, principalRole, type Principal } from "../auth/principal.js";
 import { compileMenu } from "../services/menu.js";
 import { buildLines, resolveModifiers, type LineInput } from "../services/lines.js";
-import { assertCourseNo, assertCoursesOn, courseCanSend, courseNamesFor, coursePlan, heldCourses, presentedCourseNo, unsentCourseLines } from "../services/courses.js";
+import { assertCourseNo, assertCoursesOn, courseCanSend, courseNamesFor, coursePlan, heldCourseNos, presentedCourseNo, unsentCourseLines } from "../services/courses.js";
 import { assertNotWaiting, bumpVersion, getOrderRow, loadSnapshot, lockOrder, nextOrderNo, OPEN_STATUSES, openOrderForTable, orderClosed, paidTotal, pricingContextOf, pricingLineOf, repriceOrder, resolveUnitPrice, tableExists, waitingLineIds, type OrderSnapshot } from "../services/orders.js";
 import { asSystem } from "../services/guest.js";
 import { orderTaxRates, orderTaxSettings, usedTaxClasses } from "../services/tax.js";
@@ -431,10 +431,10 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     const [maxRow] = await db().select({ max: sql<number>`coalesce(max(${orderLines.sort}), -1)` }).from(orderLines).where(eq(orderLines.orderId, id));
     const max = Number(maxRow?.max ?? -1);
     const built = await buildLines(menu, b.lines as LineInput[], { orderType: o.orderType, outletId: o.outletId, today: await todayFor(o.merchantId, o.outletId), source: "pos", addedBy: p.type === "staff" ? p.id : null, addedByName: "name" in p ? p.name : null, allowOpenPrice: true, startSort: Number(max) + 1, role: principalRole(p) });
-    // A line that joins a held course starts held with it, unless the request says otherwise (`heldCourses`).
+    // A line that joins a held course starts held with it, unless the request says otherwise (`heldCourseNos`).
     const names = (menu.courses ?? []).map((x) => x.name);
     if (o.orderType === "dine_in" && names.length) {
-      const held = heldCourses(await unsentCourseLines(o, names));
+      const held = heldCourseNos(await unsentCourseLines(o, names));
       built.forEach((l, i) => {
         const course = presentedCourseNo(l.courseNo ?? null, names, o.orderType);
         if (b.lines[i]!.hold === undefined && l.status === "pending" && course != null && held.has(course)) l.status = "held";
@@ -474,9 +474,9 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     if (b.course_no != null) {
       const names = await courseNamesFor(o.merchantId);
       assertCourseNo(b.course_no, names, "course_no", o.orderType);
-      // A pending line moved into a held course is held with it, unless the request says otherwise (`heldCourses`).
+      // A pending line moved into a held course is held with it, unless the request says otherwise (`heldCourseNos`).
       if (b.hold === undefined && line.status === "pending" && presentedCourseNo(line.courseNo, names, o.orderType) !== b.course_no) {
-        joinsHeld = heldCourses(await unsentCourseLines(o, names), (u) => u.line.id === line_id).has(b.course_no);
+        joinsHeld = heldCourseNos(await unsentCourseLines(o, names), (u) => u.line.id === line_id).has(b.course_no);
         if (joinsHeld) status = "held";
       }
     }

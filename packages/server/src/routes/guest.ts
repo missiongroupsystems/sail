@@ -16,7 +16,7 @@ import { applyRls } from "../middleware/pipeline.js";
 import { serveStream } from "../sse/stream.js";
 import { compileMenu } from "../services/menu.js";
 import { buildLines, type LineInput } from "../services/lines.js";
-import { assertCoursesOn, courseNamesFor, coursePlan, heldCourses, presentedCourseNo, unsentCourseLines, type UnsentCourseLine } from "../services/courses.js";
+import { assertCoursesOn, courseNamesFor, coursePlan, heldCourseNos, presentedCourseNo, unsentCourseLines, type UnsentCourseLine } from "../services/courses.js";
 import { maybeComplete } from "../services/payments.js";
 import { bumpVersion, loadSnapshot, lockOrder, nextOrderNo, orderClosed, paidTotal, pricingLineOf, registerOrderClosedHook, repriceOrder } from "../services/orders.js";
 import { orderTaxSettings } from "../services/tax.js";
@@ -380,7 +380,7 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
       if (holdLater) assertCoursesOn(await courseNamesFor(order.merchantId), "hold_later");
       await decided({ status: "accepted", decidedAt: now, decidedBy: p.type === "staff" ? p.id : null, decidedByName: "name" in p ? p.name : null });
       // Worked out once the round is accepted, so its lines count as the order's own and other waiting rounds do not.
-      // The round's lines wait as held; those that join a course the order holds stay held (`heldCourses`), with or
+      // The round's lines wait as held; those that join a course the order holds stay held (`heldCourseNos`), with or
       // without hold_later.
       const joining = await roundJoiningHeld(order, roundId);
       keepHeld = joining.keep;
@@ -494,7 +494,7 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
 }
 
 /**
- * The lines of a guest's round that join a course the order holds (`heldCourses`): they stay held when the round is
+ * The lines of a guest's round that join a course the order holds (`heldCourseNos`): they stay held when the round is
  * accepted or sent at once, as a line staff add there would. Dine-in only, while the merchant has course names (`unsent`
  * is null otherwise). Call it under the order lock, once the round is no longer waiting.
  */
@@ -502,7 +502,7 @@ async function roundJoiningHeld(order: typeof orders.$inferSelect, roundId: stri
   const names = order.orderType === "dine_in" ? await courseNamesFor(order.merchantId) : [];
   if (names.length === 0) return { unsent: null, keep: new Set() };
   const unsent = await unsentCourseLines(order, names);
-  const held = heldCourses(unsent, (u) => u.line.roundId === roundId);
+  const held = heldCourseNos(unsent, (u) => u.line.roundId === roundId);
   return { unsent, keep: new Set(unsent.filter((u) => u.line.roundId === roundId && u.course != null && held.has(u.course)).map((u) => u.line.id)) };
 }
 

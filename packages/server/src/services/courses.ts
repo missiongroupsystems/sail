@@ -249,7 +249,7 @@ export async function unsentCourseLines(order: { id: string; orderType: string }
  * round being taken. The register does not record why a line is held, so a line moved out of a held course keeps its
  * status: a line held by hand looks the same as one held with its course.
  */
-export function heldCourses(unsent: UnsentCourseLine[], except: (u: UnsentCourseLine) => boolean = () => false): Set<number> {
+export function heldCourseNos(unsent: UnsentCourseLine[], except: (u: UnsentCourseLine) => boolean = () => false): Set<number> {
   return new Set(unsent.flatMap((u) => (u.course != null && u.line.status === "held" && !except(u) ? [u.course] : [])));
 }
 

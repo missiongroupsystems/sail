@@ -72,7 +72,7 @@ export function groupByCourse<L extends Line>(order: { courses?: OrderCourse[]; 
 
 /**
  * A line added to, or moved into, `courseNo` of a dine-in order starts held when that course already has a held line:
- * the register's rule (`heldCourses` on the server), so a line on its way shows held under its course, never as a new
+ * the register's rule (`heldCourseNos` on the server), so a line on its way shows held under its course, never as a new
  * line the dock would send alone. The counts leave out a guest round waiting for staff, as the register's do.
  */
 export function joinsHeldCourse(order: { order_type: string; courses?: OrderCourse[] } | undefined, courseNo: number | null | undefined): boolean {
