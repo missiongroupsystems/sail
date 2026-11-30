@@ -370,3 +370,23 @@ describe("events and quotes carry the course", () => {
     await close(order);
   });
 });
+
+describe("a merchant whose settings row is missing", () => {
+  it("reads its orders as with no courses instead of failing with 404", async () => {
+    const order = await openOrder();
+    const s = (await add(order, [{ product_id: ids.steak }])).body.data;
+    const m = w.m.merchantId;
+    await db.sql.unsafe(`create table settings_aside as select * from merchant_settings where merchant_id = '${m}'`);
+    await db.sql`delete from merchant_settings where merchant_id = ${m}`;
+    try {
+      const r = await call<{ data: Snap } & Err>("GET", `/v1/orders/${order}`, { token: w.pins.server });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.data).not.toHaveProperty("courses");
+      expect(r.body.data.lines[0]).not.toHaveProperty("course_no");
+    } finally {
+      await db.sql.unsafe(`insert into merchant_settings select * from settings_aside; drop table settings_aside`);
+    }
+    expect(s.lines).toHaveLength(1);
+    await close(order);
+  });
+});

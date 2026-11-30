@@ -13,11 +13,13 @@ import { OPEN_STATUSES, waitingLineIds } from "./orders.js";
 
 export type Course = MenuCourse;
 
-/** The merchant's course names, read without a lock: a line write never waits for a settings save. */
+/**
+ * The merchant's course names, read without a lock: a line write never waits for a settings save. A merchant whose
+ * settings row is missing has no courses, so an order read (`loadSnapshot`) never fails with a 404 for want of it.
+ */
 export async function courseNamesFor(merchantId: string): Promise<string[]> {
   const [s] = await db().select({ names: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, merchantId)).limit(1);
-  if (!s) throw AppError.notFound("merchant settings", merchantId);
-  return s.names;
+  return s?.names ?? [];
 }
 
 export const coursesOf = (names: string[]): Course[] => names.map((name, i) => ({ course_no: i + 1, name }));

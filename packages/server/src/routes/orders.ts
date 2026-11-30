@@ -581,6 +581,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       const conds: SQL[] = [eq(orderLines.orderId, id), inArray(orderLines.status, statuses)];
       if (b.line_ids) conds.push(inArray(orderLines.id, b.line_ids));
       // A guest's QR round waiting for staff is stored held: naming one of its lines is refused, and include_held leaves them.
+      // Run for every merchant, guest rounds or not: one query on the order's lines (order_lines_order_idx) and the rounds' key.
       if (b.line_ids) await assertNotWaiting(id, b.line_ids);
       const rows = await db()
         .select()
