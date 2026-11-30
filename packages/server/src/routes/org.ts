@@ -242,7 +242,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     async (c) => {
       const p = c.get("principal");
       const patch = c.req.valid("json");
-      const [current] = await db().select({ currency: merchantSettings.currency, courseNames: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, p.merchantId)).limit(1);
+      const [current] = await db().select({ currency: merchantSettings.currency, locale: merchantSettings.locale, courseNames: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, p.merchantId)).limit(1);
       if (!current) throw AppError.notFound("merchant");
       if (patch.cash_rounding_increment != null && !isCashRoundingIncrement(patch.cash_rounding_increment)) throw AppError.validation("Cash rounding must be to 1, 2 or 5 of a unit or a power of ten of it, or off", { remedy: "For example 0.05 for CHF, or 1 krona for SEK.", details: { field: "cash_rounding_increment" } });
       if (patch.cash_denominations != null && !validDenominations(patch.cash_denominations)) throw AppError.validation("Cash notes and coins must be different positive amounts, largest first", { details: { field: "cash_denominations" } });
@@ -258,7 +258,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
         if (warn < 1 || late <= warn || late > 240) throw AppError.validation("kitchen_warn_minutes must be at least 1 and below kitchen_late_minutes, which is at most 240", { remedy: "For example 8 and 15: a ticket turns amber after 8 minutes and red after 15." });
       }
       if (patch.currency != null && patch.currency !== current.currency) throw AppError.validation(`The currency is ${current.currency} and cannot change`, { remedy: "Every stored amount is in this currency's minor units. Create a new merchant for another currency.", details: { currency: current.currency } });
-      const courseNames = patch.course_names === undefined ? undefined : validCourseNames(patch.course_names, MAX_COURSES);
+      const courseNames = patch.course_names === undefined ? undefined : validCourseNames(patch.course_names, MAX_COURSES, patch.locale ?? current.locale); // the language the names are saved under
       const coursesChanged = courseNames !== undefined && (courseNames.length !== current.courseNames.length || courseNames.some((n, i) => n !== current.courseNames[i]));
       // Orders at every outlet count, whatever outlets the caller sees: the list is the whole merchant's.
       // The settings row is locked first, so a line write that resolves a course waits, or is counted (see lockCourseList).

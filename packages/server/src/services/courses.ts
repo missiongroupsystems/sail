@@ -168,14 +168,19 @@ export async function assertCanShorten(merchantId: string, current: string[], ne
   }
 }
 
-/** Course names a merchant may save: at most six, each 1 to 30 characters after trimming, no two the same. */
-export function validCourseNames(names: string[], max: number): string[] {
+/**
+ * Course names a merchant may save: at most six, each 1 to 30 characters after trimming, no two the same. Two names
+ * are the same in the merchant's language (`locale`, a BCP 47 tag), as the back office checks them and the products
+ * import matches a file's course to them, never in the server's own default language: in Turkish `Izgara` and `ızgara`
+ * are one name.
+ */
+export function validCourseNames(names: string[], max: number, locale: string): string[] {
   const trimmed = names.map((n) => n.trim());
   if (trimmed.length > max) throw AppError.validation(`Too many courses: the most a merchant can have is ${max}`, { remedy: "Remove a course name.", details: { field: "course_names", max } });
   if (trimmed.some((n) => n.length === 0 || n.length > 30)) throw AppError.validation("Each course name needs 1 to 30 characters", { details: { field: "course_names" } });
   const seen = new Set<string>();
   for (const n of trimmed) {
-    const k = n.toLocaleLowerCase();
+    const k = n.toLocaleLowerCase(locale);
     if (seen.has(k)) throw AppError.validation(`The course name ${n} is listed twice`, { remedy: "Give each course a different name.", details: { field: "course_names" } });
     seen.add(k);
   }
