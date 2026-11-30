@@ -50,9 +50,11 @@ export function SectionCourseSelect({ sectionName, names, value, inherited, onCh
   // A stored default beyond the list is none to the register and reads as unset, but nothing is ticked: choosing the
   // unset choice must still clear it.
   const selected = own || value === NO_COURSE ? [value] : [];
+  // The name replaces the visible text for a screen reader, so it carries the value as well.
+  const said = own ?? (inherited ? `Same as section, ${inherited}` : "No course");
   return (
     <MenuTrigger>
-      <Button variant="quiet" size="sm" aria-label={`Course for ${sectionName}`} isDisabled={disabled}>
+      <Button variant="quiet" size="sm" aria-label={`Course for ${sectionName}: ${said}`} isDisabled={disabled}>
         <span className={own ? undefined : "text-ink-3"}>{own ?? inherited ?? "No course"}</span>
         <Icon icon={ChevronDown} size={16} className="text-ink-3" />
       </Button>

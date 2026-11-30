@@ -46,6 +46,15 @@ test("a section's course picker shows only when the merchant has course names", 
   assert.ok(html.includes("Starters"), html);
 });
 
+test("a section's picker is named with its course, so a screen reader hears the value too", () => {
+  const name = (sectionName: string, value: string, inherited?: string | null) => renderToStaticMarkup(<SectionCourseSelect sectionName={sectionName} names={NAMES} value={value} inherited={inherited} onChange={() => {}} disabled={false} />).match(/<button[^>]*aria-label="([^"]*)"/)?.[1];
+  assert.equal(name("Hot", "1"), "Course for Hot: Starters", "its own");
+  assert.equal(name("Rice", "none"), "Course for Rice: No course", "unset");
+  assert.equal(name("Rice", "5"), "Course for Rice: No course", "a stored default beyond the list is none");
+  assert.equal(name("Hot", "none", "Starters"), "Course for Hot: Same as section, Starters", "inherited");
+  assert.equal(name("Hot", "2", "Starters"), "Course for Hot: Mains", "its own over the section's");
+});
+
 test("a section's picker reads its course in the normal ink, and unset in the muted ink", () => {
   const label = (value: string, inherited?: string | null) => renderToStaticMarkup(<SectionCourseSelect sectionName="Soups" names={NAMES} value={value} inherited={inherited} onChange={() => {}} disabled={false} />).match(/<button[^>]*>(<span[^>]*>[^<]*<\/span>)/)?.[1];
   assert.equal(label("2"), "<span>Mains</span>");

@@ -50,15 +50,15 @@ test("Add course is off at six", async () => {
 test("a section's picker sends the course chosen, and No course for none", async () => {
   const picked: string[] = [];
   const view = await mount(<SectionCourseSelect sectionName="Soups" names={["Starters", "Mains"]} value="5" onChange={(k) => picked.push(k)} disabled={false} />);
-  await choose(button("Course for Soups"), "Mains");
-  await choose(button("Course for Soups"), "No course");
+  await choose(button("Course for Soups: No course"), "Mains");
+  await choose(button("Course for Soups: No course"), "No course");
   assert.deepEqual(picked, ["2", "none"], "none is sent even though a stored 5 already showed as No course");
   await view.unmount();
 });
 
 test("a sub-section's unset choice says it follows the section, with that section's course beside it", async () => {
   const view = await mount(<SectionCourseSelect sectionName="Soups" names={["Starters", "Mains"]} value="none" inherited="Mains" onChange={() => {}} disabled={false} />);
-  await press(button("Course for Soups"));
+  await press(button("Course for Soups: Same as section, Mains"));
   assert.deepEqual(options().map((o) => o.textContent), ["Same as sectionMains", "Starters", "Mains"]);
   await view.unmount();
 });
