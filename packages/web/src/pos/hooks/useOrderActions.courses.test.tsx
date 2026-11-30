@@ -157,3 +157,19 @@ test("a hold replayed after reconnect that meets a version conflict is dropped w
   assert.equal(notices().some((n) => /another station/.test(n.text)), false, JSON.stringify(notices()));
   assert.ok(notices().some((n) => n.text === "The order changed while offline"), JSON.stringify(notices()));
 });
+
+test("the Undo of a course move sends the course back and nothing else, so a choice counted twice keeps its count", async () => {
+  const LINE = "00000000-0000-4000-8000-0000000000d1";
+  const boxed = (version: number, course_no: number) =>
+    ({ ...snap(version), lines: [{ id: LINE, product_id: "box", name: "Kueh box", quantity: 1, status: "pending", course_no, seat_no: null, notes: null, modifiers: [{ modifier_id: "g:ondeh", group_id: "g", product_id: "ondeh", name: "Ondeh ondeh", quantity: 2, price: 0 }] }] }) as unknown as OrderSnapshot;
+  const qc = await mountActions();
+  qc.setQueryData(posKeys.order(ORDER), boxed(1, 3));
+  const calls = stubRegister((call) => ({ status: 200, body: { data: boxed(Number(call.body.expected_version) + 1, Number(call.body.course_no)), warnings: [] } }));
+  await actions.patchLine(LINE, { course_no: 2 }, "Moved Kueh box to Mains");
+  const undo = useUiStore.getState().undo;
+  assert.equal(undo?.label, "Moved Kueh box to Mains");
+  await undo!.undo();
+  await settle();
+  const patches = calls.filter((c) => c.path.endsWith(`/lines/${LINE}`)).map((c) => c.body);
+  assert.deepEqual(patches, [{ expected_version: 1, course_no: 2 }, { expected_version: 2, course_no: 3 }]);
+});

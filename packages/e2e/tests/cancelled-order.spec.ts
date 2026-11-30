@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { devLocal, expect, GUEST, register, SG_ADMIN, shot, test, WEB } from "./fixtures";
+import { devLocal, expect, freeTable, GUEST, register, SG_ADMIN, shot, test, WEB } from "./fixtures";
 
 /**
  * An order cancelled because its only QR round was rejected owes nothing: the guest's phone does not ask them to pay,
@@ -27,8 +27,7 @@ test("a QR round rejected on the order it opened: the phone asks for no payment,
   let orderId = "";
   let orderNo = "";
   try {
-    const floor = await register<{ data: { tables: { id: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-    const table = floor.data.tables.find((t) => !t.order)!;
+    const table = await freeTable();
     const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
     await phone.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
     await phone.getByRole("button", { name: /^Kopi,/ }).click();

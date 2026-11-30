@@ -38,7 +38,9 @@ export function applyServerErrors<T extends FieldValues>(
   fields: readonly string[],
   rename: Record<string, string> = {},
 ): number {
-  let marked = 0;
+  const marked: ServerFieldError[] = [];
+  // Set inside the flushSync callback; the cast keeps TypeScript from narrowing it to null after it.
+  let focused = null as { el: Element; name: string } | null;
   // The marked fields render now, not on React's next pass, so the message is on the page when it is looked for below.
   // Looked for on a later frame, it could still be missing (the frame ran before React rendered), and then nothing
   // brought it into view at all.
@@ -46,15 +48,56 @@ export function applyServerErrors<T extends FieldValues>(
     for (const e of serverFieldErrors(error)) {
       const name = rename[e.field] ?? e.field;
       if (!fields.includes(name)) continue;
-      // The first marked field asks for the focus; a field bound without a ref ignores it, so the scroll below does not rely on it.
-      setError(name as Path<T>, { type: "server", message: e.message }, { shouldFocus: marked === 0 });
-      marked++;
+      // The first marked field that can take the focus takes it, through the ref its form field gives react-hook-form.
+      // Fields with no ref cannot, and the next refused field is offered it: those drawn without a name inside one
+      // controller (a tax class's `components.N.bps`, a modifier group's options) and controllers that pass no ref on
+      // (tags, attached modifier groups). A field whose form is no longer on the page cannot either.
+      const before = typeof document === "undefined" ? null : document.activeElement;
+      setError(name as Path<T>, { type: "server", message: e.message }, { shouldFocus: !focused });
+      const el = focused ? null : tookFocus(before, name);
+      if (el) focused = { el, name };
+      marked.push({ field: name, message: e.message });
     }
   });
-  // The refusal is shown where it was marked, which can be below the fold of a long sheet: bring the first into view (A P17).
-  if (marked && typeof document !== "undefined") (document.querySelector('[role="dialog"]') ?? document).querySelector('[slot="errorMessage"]')?.scrollIntoView({ block: "center", behavior: "smooth" });
-  return marked;
+  // The refusal is shown where it was marked, which can be below the fold of a long sheet: bring it into view (A P17).
+  // The field that took the focus is the one brought into view; with none, the first refused message on the page.
+  if (marked.length === 0 || typeof document === "undefined") return marked.length;
+  const target = focused ? ownMessage(focused.el, focused.name) : marked.map((m) => shownMessage(m.message)).find(Boolean);
+  target?.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+  return marked.length;
 }
+
+/**
+ * The element `setError` just focused for the field called `name`, or null when the focus did not move: the field has
+ * no ref, or its form is gone (a sheet closed before the refusal arrived), so another dialog that happens to have a
+ * field of that name is never scrolled. A field that already had the focus (Enter pressed in it) counts as focused.
+ */
+function tookFocus(before: Element | null, name: string): Element | null {
+  const now = document.activeElement;
+  if (!now || now === document.body || !now.isConnected) return null;
+  return now !== before || now.getAttribute("name") === name ? now : null;
+}
+
+/**
+ * The message under the field `el` (called `name`), or the field itself when it draws none (a switch, a controller
+ * that takes no message). Only the field's own box is searched: the climb stops below the first box that holds another
+ * named field (the two-column grid of prices, the sheet), so an older message on a sibling is never the one shown.
+ */
+function ownMessage(el: Element, name: string): Element {
+  let box = el;
+  for (let up = el.parentElement; up && !up.matches('form, [role="dialog"], body'); up = up.parentElement) {
+    if ([...up.querySelectorAll("[name]")].some((c) => c.getAttribute("name") !== name)) break;
+    box = up;
+  }
+  return box.querySelector('[slot="errorMessage"]') ?? el;
+}
+
+/** A message showing `text` (a field drawn without a name is found by the message it now shows), or none. */
+function shownMessage(text: string): Element | undefined {
+  return [...document.querySelectorAll('[slot="errorMessage"]')].find((m) => m.textContent === text);
+}
+
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Whether a refusal is already shown under one of `fields`, so the form's foot need not say it a second time. */
 export function onAField(error: { message: string; details?: Record<string, unknown> } | null | undefined, fields: readonly string[], rename: Record<string, string> = {}): boolean {

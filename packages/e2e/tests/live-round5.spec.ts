@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, devLocal, expect, GUEST, pairAndSignIn, register, SG_ADMIN, shot, signInToken, test, WEB } from "./fixtures";
+import { API, devLocal, expect, freeTable, GUEST, pairAndSignIn, register, SG_ADMIN, shot, signInToken, test, WEB } from "./fixtures";
 
 /**
  * The fifth live test's findings that show on screen (tester S, `fa2dfd1`, "Other things noticed"). The finding's id
@@ -89,8 +89,7 @@ test("M2: rejecting the guest's only QR round on an order it opened frees the ta
   const link = links.data.find((l) => l.channel === "scan_to_order" && l.outlet_id === outletId)!;
   await register("PATCH", `/v1/channel-links/${link.id}`, { open_on_first_scan: true });
   try {
-    const floor = await register<{ data: { tables: { id: string; name: string; order: unknown; status: string }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-    const table = floor.data.tables.find((t) => !t.order)!;
+    const table = await freeTable();
     const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
     watch.attach(phone);

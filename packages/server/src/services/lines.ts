@@ -41,9 +41,13 @@ export function resolveModifiers(menu: CompiledMenu, product: CompiledMenu["prod
     if (!opt) throw AppError.validation(`${sel.product_id} is not an option of ${g.name}`);
     const qty = sel.quantity ?? 1;
     if (qty < 1) throw AppError.validation("Modifier quantity must be at least 1");
-    if (qty > g.max_per_modifier) throw AppError.validation(`${opt.name}: at most ${g.max_per_modifier} per modifier in ${g.name}`, { group_id: g.id, max_per_modifier: g.max_per_modifier });
+    // The same option listed again adds to its quantity: one choice, counted once against its own maximum.
+    const same = out.find((m) => m.group_id === g.id && m.product_id === opt.product_id);
+    const total = (same?.quantity ?? 0) + qty;
+    if (total > g.max_per_modifier) throw AppError.validation(`${opt.name}: at most ${g.max_per_modifier} per modifier in ${g.name}`, { group_id: g.id, max_per_modifier: g.max_per_modifier });
     countByGroup.set(g.id, (countByGroup.get(g.id) ?? 0) + qty);
-    out.push({ modifier_id: `${g.id}:${opt.product_id}`, product_id: opt.product_id, name: opt.name, quantity: qty, price: opt.price, group_id: g.id });
+    if (same) same.quantity = total;
+    else out.push({ modifier_id: `${g.id}:${opt.product_id}`, product_id: opt.product_id, name: opt.name, quantity: qty, price: opt.price, group_id: g.id });
   }
   for (const gid of allowed) {
     const g = menu.modifier_groups[gid];

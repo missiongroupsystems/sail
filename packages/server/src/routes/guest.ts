@@ -1,4 +1,5 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
+import { modifierLabel } from "../lib/modifier-label.js";
 import { and, asc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { price, registerOperations, roleAtLeast, type OperationSpec, type OrderType } from "@sail/shared";
 import { db, markDryRun, settleInvariants, tx, withTransaction, type RequestTx } from "../db/client.js";
@@ -340,7 +341,7 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     const names = rows.length ? await courseNamesFor(p.merchantId) : [];
     const orderTypes = names.length ? new Map((await db().select({ id: orders.id, orderType: orders.orderType }).from(orders).where(inArray(orders.id, [...new Set(rows.map((r) => r.orderId))]))).map((o) => [o.id, o.orderType])) : new Map<string, string>();
     const course = (r: typeof guestRounds.$inferSelect, l: typeof orderLines.$inferSelect) => (names.length ? { course_no: presentedCourseNo(l.courseNo, names, orderTypes.get(r.orderId) ?? "dine_in") } : {});
-    return c.json({ data: rows.map((r) => ({ ...toRound(r), table_name: tableRows.find((t) => t.id === r.tableId)?.name ?? null, lines: r.lineIds.flatMap((lid) => lines.filter((l) => l.id === lid)).map((l) => ({ id: l.id, product_id: l.productId, name: l.name, quantity: l.quantity, modifiers: l.modifiers.map((m) => m.name), notes: l.notes, status: l.status, ...course(r, l) })) })), next_cursor: null }, 200);
+    return c.json({ data: rows.map((r) => ({ ...toRound(r), table_name: tableRows.find((t) => t.id === r.tableId)?.name ?? null, lines: r.lineIds.flatMap((lid) => lines.filter((l) => l.id === lid)).map((l) => ({ id: l.id, product_id: l.productId, name: l.name, quantity: l.quantity, modifiers: l.modifiers.map(modifierLabel), notes: l.notes, status: l.status, ...course(r, l) })) })), next_cursor: null }, 200);
   });
 
   const decide = async (c: Parameters<Parameters<typeof defineOp>[2]>[0], roundId: string, action: "accept" | "reject", reason?: string, soldOutIds: string[] = [], holdLater = false, dryRun = false) => {

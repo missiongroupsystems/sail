@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, devLocal, expect, GUEST, pairAndSignIn, register, SG_ADMIN, shot, test, WEB } from "./fixtures";
+import { API, devLocal, expect, floorTables, freeTable, GUEST, pairAndSignIn, register, SG_ADMIN, shot, test, WEB } from "./fixtures";
 
 /**
  * Final review round, money (`fix/final-money`): the screens of what is charged, owed and told to the guest. The
@@ -23,10 +23,8 @@ async function tableWithWaitingRound() {
   const { outletId, brandId } = devLocal();
   const products = await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?limit=50");
   const kopi = products.data.find((p) => p.name === "Kopi")!;
-  const floor = await register<{ data: { tables: { id: string; name: string; area_id: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
   // A free table in the area the POS floor opens on, so its button is on screen.
-  const area = floor.data.tables[0]!.area_id;
-  const table = floor.data.tables.find((t) => !t.order && t.area_id === area) ?? floor.data.tables.find((t) => !t.order)!;
+  const table = await freeTable((await floorTables())[0]!.area_id);
   const order = await register<{ data: { id: string; order_no: string } }>("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
   await register("POST", `/v1/orders/${order.data.id}/lines`, { lines: [{ line_id: crypto.randomUUID(), product_id: kopi.id, quantity: 1 }] });
   await register("POST", `/v1/orders/${order.data.id}/fire`, {});

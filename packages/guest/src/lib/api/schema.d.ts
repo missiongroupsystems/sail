@@ -2527,7 +2527,7 @@ export interface paths {
         put?: never;
         /**
          * Print a pre-bill
-         * @description Prints the bill (or every bill of the order) on the station's receipt printer and marks the table as bill requested.
+         * @description Prints the bill (or every bill of the order that has items or a payment) on the station's receipt printer and marks the table as bill requested. Refused for a bill with nothing on it, and for an order with nothing on any bill.
          */
         post: operations["checks.print_prebill"];
         delete?: never;
@@ -2547,7 +2547,7 @@ export interface paths {
         put?: never;
         /**
          * Print a receipt
-         * @description Prints the receipt for a paid bill on the station's receipt printer.
+         * @description Prints the receipt for a paid bill on the station's receipt printer. Refused for a bill with nothing on it.
          */
         post: operations["receipts.print"];
         delete?: never;
@@ -2567,7 +2567,7 @@ export interface paths {
         put?: never;
         /**
          * Send a digital receipt
-         * @description Creates a receipt link (for a QR code on screen) or queues an email/SMS. Email and SMS need a provider, which is not configured yet; the link always works.
+         * @description Creates a receipt link (for a QR code on screen) or queues an email/SMS. Email and SMS need a provider, which is not configured yet; the link always works. Refused for a bill with nothing on it.
          */
         post: operations["receipts.send"];
         delete?: never;

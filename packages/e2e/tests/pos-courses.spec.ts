@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, devLocal, expect, pairAndSignIn, register, test } from "./fixtures";
+import { API, devLocal, expect, freeTable, pairAndSignIn, register, settleOrder, test } from "./fixtures";
 
 const MANAGER_PIN = "222222"; // Mia Manager (dev seed): sends, holds and moves lines without asking anyone
 
@@ -34,9 +34,20 @@ test.describe("courses on the POS order screen", () => {
   });
 
   /**
-   * Every later spec shares this merchant and its floor, so the test puts back everything it changed however it ended:
-   * each order is emptied and cancelled (a QR round rejected first), the products' default courses and the kitchen's
-   * minutes go back as found, courses go off, and the table is checked free. Each step is tried; any failure is said.
+   * Every later spec shares this merchant and its floor. Each order the test opened is settled however the test ended
+   * (a waiting QR round rejected, the rest sent, paid by hand, its tickets bumped), before the tables fixture checks
+   * that no table is left occupied.
+   */
+  test.afterEach(async () => {
+    // An order opened on the test's table that the test never got to note is settled too.
+    const open = tableId ? (await register<{ data: { tables: { id: string; order: { id: string } | null }[] } }>("GET", `/v1/outlets/${outletId}/floor`)).data.tables.find((t) => t.id === tableId)?.order?.id : undefined;
+    if (open && !orders.includes(open)) orders.push(open);
+    for (const id of orders.splice(0)) await settleOrder(id);
+  });
+
+  /**
+   * Then everything else the test changed goes back however it ended: the products' default courses and the kitchen's
+   * minutes as found, courses off, and the table checked free. Each step is tried; any failure is said.
    */
   test.afterAll(async () => {
     const failed: string[] = [];
@@ -47,27 +58,6 @@ test.describe("courses on the POS order screen", () => {
         failed.push(`${step}: ${e instanceof Error ? e.message : String(e)}`);
       }
     };
-    // An order opened on the test's table that the test never got to note is cleaned up too.
-    await attempt("find the order on the test's table", async () => {
-      if (!tableId) return;
-      const floor = await register<{ data: { tables: { id: string; order: { id: string } | null }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-      const open = floor.data.tables.find((t) => t.id === tableId)?.order?.id;
-      if (open && !orders.includes(open)) orders.push(open);
-    });
-    for (const id of orders) {
-      await attempt(`reject the QR rounds still waiting on ${id}`, async () => {
-        const rounds = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${outletId}/rounds?status=pending`);
-        for (const r of rounds.data.filter((x) => x.order_id === id)) await register("POST", `/v1/rounds/${r.id}/reject`, { reason: "End-to-end test" });
-      });
-      await attempt(`void the lines of ${id}`, async () => {
-        const snap = await register<{ data: Snapshot }>("GET", `/v1/orders/${id}`);
-        for (const l of snap.data.lines.filter((x) => x.status !== "voided")) await register("POST", `/v1/orders/${id}/lines/${l.id}/void`, { reason_text: "End-to-end test" });
-      });
-      await attempt(`cancel ${id}`, async () => {
-        const snap = await register<{ data: { status: string } }>("GET", `/v1/orders/${id}`);
-        if (snap.data.status !== "cancelled") await register("POST", `/v1/orders/${id}/cancel`, { reason: "End-to-end test" });
-      });
-    }
     const found = before;
     if (found) {
       for (const p of found.products) await attempt(`put back ${p.name}'s default course`, () => register("PATCH", `/v1/products/${p.id}`, { default_course_no: p.default_course_no }));
@@ -156,11 +146,10 @@ test.describe("courses on the POS order screen", () => {
     await test.step("seat a free table and add a Starter, a Main, a Dessert and a drink: each lands under its course", async () => {
       await pairAndSignIn(page, MANAGER_PIN);
       await go("Floor");
-      const free = page.getByRole("button", { name: /^Table \d+, Free/ }).first();
-      const name = (await free.getAttribute("aria-label"))!.match(/^Table (\S+),/)![1]!;
-      await free.click();
-      const floor = await register<{ data: { tables: { id: string; name: string; order: { id: string } | null }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-      tableId = floor.data.tables.find((t) => t.name === name)!.id;
+      // A free table in the area the Floor opens on, so its button is on screen.
+      const table = await freeTable(undefined, { inArea: true });
+      tableId = table.id;
+      await page.getByRole("button", { name: new RegExp(`^Table ${table.name}, Free`) }).click();
       await page.getByRole("button", { name: "2 guests", exact: true }).click();
       await expect(page.getByRole("navigation", { name: "Menu sections" })).toBeVisible();
       orderId = await expect

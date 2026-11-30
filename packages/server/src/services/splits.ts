@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { evenShares, sharedAmong, type Share } from "@sail/shared";
-import { db } from "../db/client.js";
+import { asSystem, db } from "../db/client.js";
 import { checkAllocations, checks, digitalReceipts, invoiceCancellations, orderLines, paymentIntents, payments } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
-import { checksFor, syncAllocations, type CheckRow } from "./checks.js";
+import { checksFor, nextBillIndex, syncAllocations, type CheckRow } from "./checks.js";
 import { assertNotWaiting } from "./orders.js";
 
 /**
@@ -69,7 +69,9 @@ async function resetChecks(order: { id: string; merchantId: string; outletId: st
   if (leftOver.length) {
     const ids = leftOver.map((c) => c.id);
     await db().update(payments).set({ checkId: rows[0]!.id }).where(inArray(payments.checkId, ids));
-    await db().update(digitalReceipts).set({ checkId: rows[0]!.id }).where(inArray(digitalReceipts.checkId, ids));
+    // An agent's role is denied receipts (a receipt's link is a credential). The bills are this order's, read under the
+    // caller's own access, so the move runs as the register, in this transaction: a dry run or a refusal undoes it too.
+    await asSystem(() => db().update(digitalReceipts).set({ checkId: rows[0]!.id }).where(inArray(digitalReceipts.checkId, ids)));
     await db().delete(checks).where(inArray(checks.id, ids));
   }
   return rows;
@@ -115,7 +117,7 @@ export async function allocateLines(order: { id: string; merchantId: string; out
   await assertNotWaiting(order.id, moves.map((m) => m.line_id));
   let chks = await checksFor(order.id);
   for (let i = 0; i < addChecks; i++) {
-    const index = chks.length + 1;
+    const index = nextBillIndex(chks);
     const [row] = await db().insert(checks).values({ id: randomUUID(), merchantId: order.merchantId, outletId: order.outletId, orderId: order.id, index, label: `Bill ${index}` }).returning();
     chks = [...chks, row!];
   }
@@ -130,7 +132,8 @@ export async function allocateLines(order: { id: string; merchantId: string; out
     }
     const idx = m.check_ids.map((id) => chks.findIndex((c) => c.id === id));
     if (idx.some((i) => i < 0)) throw AppError.notFound("bill");
-    if (idx.some((i) => locked.has(chks[i]!.id))) throw AppError.invariant("check_locked_by_payment", "Items cannot be moved onto a paid bill", "Choose an unpaid bill.");
+    // A bill closed without a payment (kept for its digital receipt; listed, but not payable) is no place for an item either.
+    if (idx.some((i) => locked.has(chks[i]!.id) || chks[i]!.status !== "open")) throw AppError.invariant("check_locked_by_payment", "Items cannot be moved onto a paid bill", "Choose an unpaid bill.");
     sharesByLine.set(m.line_id, sharedAmong(chks.length, idx));
   }
   return syncAllocations(order.id, { sharesByLine });

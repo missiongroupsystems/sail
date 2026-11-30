@@ -1,13 +1,16 @@
 /**
- * A browser DOM for the rendered tests (happy-dom). Import it first, before React, so react-dom finds `window`.
- * `mount` renders into a fresh container inside `act`; the helpers press, type and choose as a person does.
+ * A real DOM (happy-dom) for the tests that render with react-dom and look at what the page does: where the focus
+ * went, what was scrolled. Import it first, before React, so react-dom finds `window`. The test runner gives each
+ * file its own process. A test may render by itself, or use `mount`, which renders into a fresh container inside
+ * `act`; the helpers press, type and choose as a person does.
  */
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { after, afterEach } from "node:test";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
-// The window's timers would keep the test process alive after the last test.
-after(() => GlobalRegistrator.unregister());
+// The window's timers would keep the test process alive after the last test: stop them. The window itself stays, so
+// work React scheduled outside act() in the last test (a flushSync refusal's passive effects) still finds it.
+after(() => (globalThis as unknown as { happyDOM: { abort: () => Promise<void> } }).happyDOM.abort());
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const { act } = await import("react");

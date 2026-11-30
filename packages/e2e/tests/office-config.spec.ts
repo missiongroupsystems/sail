@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { devLocal, expect, register, SG_ADMIN, test, WEB } from "./fixtures";
+import { devLocal, expect, freeTable, register, settleOrder, SG_ADMIN, test, WEB } from "./fixtures";
 
 /** Sign in as the seeded Admin; done once Today has rendered, so the next navigation is not cut short. */
 async function signIn(page: Page) {
@@ -99,14 +99,19 @@ test.describe("courses in the back office", () => {
   const productsByName = async () => new Map((await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?limit=500")).data.map((p) => [p.name, p.id]));
   const menuOfBrand = async () => (await register<{ data: { id: string; brand_id: string }[] }>("GET", "/v1/menus")).data.find((m) => m.brand_id === devLocal().brandId)!.id;
   const sectionsOf = async (menuId: string) => (await register<{ data: { sections: Section[] } }>("GET", `/v1/menus/${menuId}`)).data.sections;
-  // The order this test opens, so the cleanup can cancel it whatever step failed.
+  // The order this test opens, so it is settled whatever step failed.
   let orderId: string | null = null;
   // The defaults as the test found them, recorded before it changes any, so the cleanup puts back exactly those.
   let before: { productId: string | undefined; productCourse: number | null; menuId: string; sections: Map<string, number | null> } | null = null;
 
+  /** The test cancels its order itself; one it left open (a step failed first) is settled before the tables are checked. */
+  test.afterEach(async () => {
+    if (orderId) await settleOrder(orderId);
+    orderId = null;
+  });
+
   /**
-   * Every later spec shares this merchant, so courses must be off again however the test ended: cancel the test's
-   * order, put back the product's and the sections' defaults as the test found them, turn courses off, then check that
+   * Every later spec shares this merchant, so courses must be off again however the test ended: put back the product's and the sections' defaults as the test found them, turn courses off, then check that
    * they are off. Each step runs whatever happened to the one before; a cleanup that fails says every step that failed
    * and fails the run, rather than leaving courses on for every spec after this one.
    */
@@ -119,10 +124,6 @@ test.describe("courses in the back office", () => {
         failed.push(`${step}: ${e instanceof Error ? e.message : String(e)}`);
       }
     };
-    await attempt("cancel the test's order", async () => {
-      if (orderId) await register("POST", `/v1/orders/${orderId}/cancel`, { reason: "Courses check" });
-      orderId = null;
-    });
     // Nothing recorded: the test changed no default.
     const found = before;
     if (found) {
@@ -241,9 +242,7 @@ test.describe("courses in the back office", () => {
     });
 
     await test.step("a new POS line takes the defaults: the product's, then its section's, then its parent's, else none", async () => {
-      const floor = await register<{ data: { tables: { id: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-      const table = floor.data.tables.find((t) => !t.order);
-      if (!table) throw new Error("No free table left in the demo outlet");
+      const table = await freeTable();
       orderId = crypto.randomUUID();
       await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
       const added = await register<Snap>("POST", `/v1/orders/${orderId}/lines`, {

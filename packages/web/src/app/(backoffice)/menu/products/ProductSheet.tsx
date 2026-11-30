@@ -221,7 +221,7 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
             <Controller
               control={form.control}
               name="price"
-              render={({ field, fieldState }) => <MoneyField label="Base price" isRequired value={field.value} onChange={field.onChange} onBlur={field.onBlur} isInvalid={!!fieldState.error} errorMessage={fieldState.error?.message} />}
+              render={({ field, fieldState }) => <MoneyField ref={field.ref} name={field.name} label="Base price" isRequired value={field.value} onChange={field.onChange} onBlur={field.onBlur} isInvalid={!!fieldState.error} errorMessage={fieldState.error?.message} />}
             />
             <div className="grid grid-cols-2 gap-3">
               {ORDER_TYPES.map((t) => (
@@ -230,7 +230,7 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
                   control={form.control}
                   name={`prices.${t}`}
                   render={({ field, fieldState }) => (
-                    <MoneyField label={ORDER_TYPE_LABEL[t]} value={field.value} onChange={field.onChange} onBlur={field.onBlur} placeholder="base" isInvalid={!!fieldState.error} errorMessage={fieldState.error?.message} />
+                    <MoneyField ref={field.ref} name={field.name} label={ORDER_TYPE_LABEL[t]} value={field.value} onChange={field.onChange} onBlur={field.onBlur} placeholder="base" isInvalid={!!fieldState.error} errorMessage={fieldState.error?.message} />
                   )}
                 />
               ))}

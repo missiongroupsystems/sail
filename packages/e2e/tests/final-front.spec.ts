@@ -1,4 +1,4 @@
-import { devLocal, enterPairingCode, expect, GUEST, keyIn, pairAndSignIn, register, test, WEB } from "./fixtures";
+import { devLocal, enterPairingCode, expect, freeTable, GUEST, keyIn, pairAndSignIn, register, test, WEB } from "./fixtures";
 
 /** Final review, front of house: the guest's phone, the POS floor and order screens, the kitchen display. */
 
@@ -10,9 +10,7 @@ test.afterEach(async () => {
 
 async function seatedTableToken(): Promise<{ token: string; tableId: string; tableName: string }> {
   const { outletId, brandId } = devLocal();
-  const floor = await register<{ data: { tables: { id: string; name: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-  const table = floor.data.tables.find((t) => !t.order);
-  if (!table) throw new Error("No free table left in the demo outlet");
+  const table = await freeTable();
   const orderId = crypto.randomUUID();
   await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
   seated.push(orderId);

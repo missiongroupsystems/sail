@@ -88,6 +88,18 @@ function OptionText({ option }: { option: ChoiceOption }) {
 }
 
 /**
+ * The most one option can go to with its stepper, or null when it has none: a group that allows an option once, or
+ * allows one choice only (that choice is one). Every unit counts towards the group's maximum, as the register counts it,
+ * so an option goes up to its own maximum and to what the group still has room for.
+ */
+export function optionMost(o: { quantity: number; value: ChoiceValue; maxSelect: number | null | undefined; maxPerOption: number }): number | null {
+  if (o.maxPerOption <= 1 || o.maxSelect === 1) return null;
+  if (o.maxSelect == null) return o.maxPerOption;
+  const units = o.value.reduce((n, v) => n + v.quantity, 0);
+  return Math.max(1, Math.min(o.maxPerOption, o.quantity + Math.max(0, o.maxSelect - units)));
+}
+
+/**
  * A modifier group for the item sheet: a real radio group or
  * checkbox group whose rule ("Choose 1") is its accessible description, so
  * VoiceOver announces it with the group. Targets are 48px rows. A chosen option
@@ -95,14 +107,18 @@ function OptionText({ option }: { option: ChoiceOption }) {
  */
 export function ChoiceGroup({ name, rule, required, met, mode, maxSelect, maxPerOption, options, value, onChange, errorMessage, renderUnder, parentLabel, isDisabled, className }: ChoiceGroupProps) {
   const chosen = new Set(value.map((v) => v.id));
-  const full = maxSelect != null && value.length >= maxSelect;
+  // Every unit counts towards the group's maximum, as the register counts it: three of one flavour fill three of four.
+  const units = value.reduce((n, v) => n + v.quantity, 0);
+  const full = maxSelect != null && units >= maxSelect;
   const ruleTone = errorMessage ? "text-status-alert" : required && !met ? "text-status-sent" : "text-ink-3";
 
   const setQuantity = (id: string, quantity: number) => onChange(value.map((v) => (v.id === id ? { ...v, quantity } : v)));
 
   const under = (option: ChoiceOption) => {
     if (!chosen.has(option.id)) return null;
-    const stepper = maxPerOption > 1 ? <GuestStepper value={value.find((v) => v.id === option.id)?.quantity ?? 1} onChange={(q) => setQuantity(option.id, q)} min={1} max={maxPerOption} label={option.name} /> : null;
+    const quantity = value.find((v) => v.id === option.id)?.quantity ?? 1;
+    const most = optionMost({ quantity, value, maxSelect, maxPerOption });
+    const stepper = most != null ? <GuestStepper value={quantity} onChange={(q) => setQuantity(option.id, q)} min={1} max={most} label={option.name} /> : null;
     const child = renderUnder?.(option.id) ?? null;
     if (!stepper && !child) return null;
     return (

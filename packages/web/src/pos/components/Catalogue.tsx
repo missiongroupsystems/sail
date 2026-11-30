@@ -100,6 +100,7 @@ export function Catalogue({ order, actions, activeSeat, waitingLineIds }: Catalo
                       capRemaining={product?.cap_remaining}
                       restrictedTo={tileRestriction(tile.access_level, staff.role)}
                       onOrder={onOrder.get(tile.product_id) || undefined}
+                      needsChoice={product ? !product.open_price && needsChoices(menu, product) : false}
                       onPress={() => press(tile)}
                     />
                   );

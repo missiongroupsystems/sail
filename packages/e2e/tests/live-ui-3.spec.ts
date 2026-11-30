@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { devLocal, expect, GUEST, leaveChecklistOpen, pairAndSignIn, register, SG_ADMIN, test, WEB } from "./fixtures";
+import { devLocal, expect, freeTable, GUEST, leaveChecklistOpen, pairAndSignIn, register, SG_ADMIN, test, WEB } from "./fixtures";
 
 const CASHIER_PIN = "333333";
 
@@ -102,8 +102,7 @@ test.describe("guest phone", () => {
   test("guest-sizes 11: the menu search finds items by name from the loaded menu, and Call staff stays", async ({ page }) => {
     test.setTimeout(300_000);
     const { outletId } = devLocal();
-    const floor = await register<{ data: { tables: { id: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-    const table = floor.data.tables.filter((t) => !t.order).at(-1)!;
+    const table = await freeTable();
     const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
     await page.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
     // The table is not seated, so the menu is to browse (rows, not buttons); search works the same.

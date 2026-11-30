@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Money, QuantityStepper, ReasonPicker, Sheet, sortTaxes } from "@sail/ui";
+import { Button, Money, QuantityStepper, ReasonPicker, Sheet, sortTaxes, modifierLabel } from "@sail/ui";
 import { Fragment, useEffect, useState } from "react";
 import type { OrderSnapshot, SnapshotLine } from "../api/types";
 import { updateLine } from "../api/register";
@@ -18,6 +18,9 @@ export type LineSheetProps = {
   onClose: () => void;
   actions: ReturnType<typeof useOrderActions>;
 };
+
+/** An option as the sheet compares and prices it: which one, and how many of it ("2× Ondeh ondeh" is not "1×"). */
+const choiceKey = (m: { product_id: string; quantity?: number }) => `${m.product_id}×${m.quantity ?? 1}`;
 
 /**
  * The line sheet: quantity, quick notes, seat, hold, and Remove
@@ -46,10 +49,10 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
   const unsent = line ? line.status !== "fired" : false;
   const product = line ? menu?.products[line.product_id] : undefined;
   const editsModifiers = Boolean(unsent && menu && product && product.modifier_groups.length > 0);
-  const chosen = editsModifiers && menu && product ? toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: 1 })) : null;
+  const chosen = editsModifiers && menu && product ? toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: m.quantity })) : null;
   // The line and the order's version are in the key: a figure for another line, or for the order before it changed, never shows.
-  const savedKey = line ? priceKey(line.id, order.version, line.quantity, editsModifiers ? line.modifiers.map((m) => m.product_id) : null) : "";
-  const currentKey = priceKey(lineId ?? "", order.version, quantity, chosen ? chosen.map((m) => m.product_id) : null);
+  const savedKey = line ? priceKey(line.id, order.version, line.quantity, editsModifiers ? line.modifiers.map(choiceKey) : null) : "";
+  const currentKey = priceKey(lineId ?? "", order.version, quantity, chosen ? chosen.map(choiceKey) : null);
   const chosenJson = chosen ? JSON.stringify(chosen) : null;
   const unmetNow = editsModifiers && menu && product ? unmetRequirement(menu, product, selection) : null;
   useEffect(() => {
@@ -98,7 +101,10 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
   // Courses on and a dine-in order: an unsent line can move to another course; a sent one shows its course.
   const courses = order.order_type === "dine_in" && line.course_no !== undefined ? (menu?.courses ?? []) : [];
   const courseChanged = courses.length > 0 && !sent && course !== (line.course_no ?? null);
-  const changed = quantity !== line.quantity || (notes.trim() || null) !== unchangedNote || seat !== line.seat_no || courseChanged || (canEditModifiers && JSON.stringify(toModifiers(menu, product, selection).map((m) => m.product_id)) !== JSON.stringify(line.modifiers.map((m) => m.product_id)));
+  // The options on screen, each at its own count: a save sends them as they are, so "2× Ondeh ondeh" stays 2.
+  const modifiers = canEditModifiers ? toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: m.quantity })) : null;
+  const modifiersChanged = modifiers != null && JSON.stringify(modifiers.map(choiceKey)) !== JSON.stringify(line.modifiers.map(choiceKey));
+  const changed = quantity !== line.quantity || (notes.trim() || null) !== unchangedNote || seat !== line.seat_no || courseChanged || modifiersChanged;
 
   const save = async () => {
     setBusy(true);
@@ -107,12 +113,11 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
     if ((notes.trim() || null) !== unchangedNote) patch.notes = notes.trim() || null;
     if (seat !== line.seat_no) patch.seat_no = seat;
     if (courseChanged) patch.course_no = course;
-    const modifiers = canEditModifiers ? toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: 1 })) : null;
-    if (modifiers) patch.modifiers = modifiers;
-    // A course move alone leaves an Undo that names it; its revert puts the line back in its course. With other changes
-    // in the same save there is none, as for any other edit here: an Undo must undo what it says and nothing more.
-    const modifiersChanged = modifiers != null && JSON.stringify(modifiers.map((m) => m.product_id)) !== JSON.stringify(line.modifiers.map((m) => m.product_id));
+    // A course move alone sends only the course and leaves an Undo that names it; its revert puts the line back in its
+    // course. With other changes in the same save (a choice's count among them) there is none, as for any other edit
+    // here: an Undo must undo what it says and nothing more.
     const onlyCourse = courseChanged && patch.quantity === undefined && patch.notes === undefined && patch.seat_no === undefined && !modifiersChanged;
+    if (modifiers && !onlyCourse) patch.modifiers = modifiers;
     const undo = onlyCourse ? `Moved ${line.name} to ${course == null ? "no course" : (courses.find((c) => c.course_no === course)?.name ?? "no course")}` : undefined;
     const snap = await actions.patchLine(line.id, patch, undo);
     setBusy(false);
@@ -252,7 +257,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
               <h3 className="mb-1 text-[16px] font-medium text-ink">Choices</h3>
               <ul className="text-body text-ink-2">
                 {line.modifiers.map((m) => (
-                  <li key={m.modifier_id}>· {m.name}</li>
+                  <li key={m.modifier_id}>· {modifierLabel(m)}</li>
                 ))}
               </ul>
             </section>
@@ -299,6 +304,6 @@ function LineTotal({ line, taxMode }: { line: SnapshotLine; taxMode: string }) {
 }
 
 /** What a dry run priced: the quantity and, where the options can change, the options chosen. */
-function priceKey(lineId: string, version: number, quantity: number, modifierIds: string[] | null): string {
-  return JSON.stringify([lineId, version, quantity, modifierIds]);
+function priceKey(lineId: string, version: number, quantity: number, choices: string[] | null): string {
+  return JSON.stringify([lineId, version, quantity, choices]);
 }

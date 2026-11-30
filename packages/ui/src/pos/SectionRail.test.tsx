@@ -13,3 +13,11 @@ describe("SectionRail inside a folder (round 8, 2)", () => {
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
   });
 });
+
+describe("SectionRail rows", () => {
+  const html = renderToStaticMarkup(<SectionRail items={[{ id: "a", label: "Weekend specials from the grill" }, { id: "b", label: "Weekend specials from the wok" }]} selectedId="a" onSelect={() => undefined} />);
+  it("let a long name take two lines instead of cutting it after the words sections share", () => {
+    expect(html).not.toMatch(/truncate">Weekend/);
+    expect(html.match(/line-clamp-2[^"]*">Weekend specials from the/g)).toHaveLength(2);
+  });
+});

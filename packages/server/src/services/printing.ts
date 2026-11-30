@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { modifierLabel } from "../lib/modifier-label.js";
 import { and, eq, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { config } from "../config.js";
 import { renderTextAsImageUnifont } from "../lib/print-text.js";
@@ -70,7 +71,7 @@ function kitchenLines(lines: (typeof orderLines.$inferSelect)[], quantityOverrid
     return {
       quantity: quantityOverride?.get(l.id) ?? l.quantity,
       name: l.kitchenName ?? l.name,
-      modifiers: l.modifiers.map((m) => (m.quantity > 1 ? `${m.quantity}× ${m.name}` : m.name)),
+      modifiers: l.modifiers.map(modifierLabel),
       notes: l.notes ?? undefined,
       seat_no: l.seatNo ?? undefined,
       // Only a line with a course gets the key, so a ticket with none is the same document as before courses existed.

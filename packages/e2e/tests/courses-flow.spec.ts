@@ -1,5 +1,5 @@
 import type { Browser, BrowserContext, Page } from "@playwright/test";
-import { devLocal, expect, GUEST, pairAndSignIn, pairedDisplay, register, SG_ADMIN, test, WEB } from "./fixtures";
+import { devLocal, expect, freeTable, GUEST, pairAndSignIn, pairedDisplay, register, settleOrder, SG_ADMIN, test, WEB } from "./fixtures";
 
 const MANAGER_PIN = "222222"; // Mia Manager (dev seed): sends, holds, releases and takes payment without asking anyone
 
@@ -57,10 +57,20 @@ test.describe("courses from the back office to the bill", () => {
   });
 
   /**
-   * Every later spec shares this merchant and its floor. Each step is tried whatever happened before it: an order the
-   * test left open is emptied and cancelled (a waiting QR order rejected first), its tickets are bumped off the display,
-   * the products' and sections' default courses go back as found, and courses go off. Then it checks that courses are
-   * off, the defaults are as found and its table is free, and names every step that failed.
+   * Every later spec shares this merchant and its floor. The test's order is settled however the test ended (a waiting
+   * QR round rejected, the rest sent, paid by hand, its tickets bumped), before the tables fixture checks that no table
+   * is left occupied; one the test opened but never noted is found by its table.
+   */
+  test.afterEach(async () => {
+    if (!orderId && tableId) orderId = (await register<Floor>("GET", `/v1/outlets/${outletId}/floor`)).data.tables.find((t) => t.id === tableId)?.order?.id ?? null;
+    if (orderId) await settleOrder(orderId);
+    orderId = null;
+  });
+
+  /**
+   * Then everything else goes back, each step tried whatever happened before it: the products' and sections' default
+   * courses as found, and courses off. Then it checks that courses are off, the defaults are as found and its table is
+   * free, and names every step that failed.
    */
   test.afterAll(async () => {
     const failed: string[] = [];
@@ -71,28 +81,6 @@ test.describe("courses from the back office to the bill", () => {
         failed.push(`${step}: ${e instanceof Error ? e.message : String(e)}`);
       }
     };
-    await attempt("find the order on the test's table", async () => {
-      if (orderId || !tableId) return;
-      orderId = (await register<Floor>("GET", `/v1/outlets/${outletId}/floor`)).data.tables.find((t) => t.id === tableId)?.order?.id ?? null;
-    });
-    const id = orderId;
-    if (id) {
-      await attempt("reject the test's waiting QR orders", async () => {
-        const rounds = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${outletId}/rounds?status=pending`);
-        for (const r of rounds.data.filter((x) => x.order_id === id)) await register("POST", `/v1/rounds/${r.id}/reject`, { reason: "End-to-end test" });
-      });
-      await attempt("empty and cancel the test's order if it is not paid", async () => {
-        const snap = (await register<{ data: Snapshot }>("GET", `/v1/orders/${id}`)).data;
-        if (snap.status === "completed" || snap.status === "cancelled") return;
-        for (const l of snap.lines.filter((x) => x.status !== "voided")) await register("POST", `/v1/orders/${id}/lines/${l.id}/void`, { reason_text: "End-to-end test" });
-        await register("POST", `/v1/orders/${id}/cancel`, { reason: "End-to-end test" });
-      });
-      await attempt("bump or clear the test's tickets off the display", async () => {
-        const tickets = await register<{ data: { id: string; order_id: string; status: string }[] }>("GET", `/v1/outlets/${outletId}/kitchen-tickets`);
-        // A cancelled ticket stays on the board until it is cleared, which is a bump too.
-        for (const t of tickets.data.filter((x) => x.order_id === id && x.status !== "ready")) await register("POST", `/v1/kitchen-tickets/${t.id}/bump`, {});
-      });
-    }
     const found = before;
     if (found) {
       for (const p of found.products) await attempt(`put back ${p.name}'s default course`, () => register("PATCH", `/v1/products/${p.id}`, { default_course_no: p.default_course_no }));
@@ -195,10 +183,11 @@ test.describe("courses from the back office to the bill", () => {
     await test.step("POS: seat a table and add a Starter, a Main, a Dessert and a drink; each lands under its course", async () => {
       await pairAndSignIn(pos, MANAGER_PIN);
       await pos.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Floor", exact: true }).click();
-      const free = pos.getByRole("button", { name: /^Table \d+, Free/ }).first();
-      tableName = (await free.getAttribute("aria-label"))!.match(/^Table (\S+),/)![1]!;
-      await free.click();
-      tableId = (await register<Floor>("GET", `/v1/outlets/${outletId}/floor`)).data.tables.find((t) => t.name === tableName)!.id;
+      // A free table in the area the Floor opens on, so its button is on screen.
+      const table = await freeTable(undefined, { inArea: true });
+      tableName = table.name;
+      tableId = table.id;
+      await pos.getByRole("button", { name: new RegExp(`^Table ${tableName}, Free`) }).click();
       await pos.getByRole("button", { name: "2 guests", exact: true }).click();
       await expect(pos.getByRole("navigation", { name: "Menu sections" })).toBeVisible();
       await expect.poll(async () => (await register<Floor>("GET", `/v1/outlets/${outletId}/floor`)).data.tables.find((t) => t.id === tableId)?.order?.id ?? null).not.toBeNull();

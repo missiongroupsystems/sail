@@ -7,7 +7,7 @@ Sail is beta software and has not run in production anywhere yet. Read the READM
 | Service | Package | Command | Notes |
 |-|-|-|-|
 | API | `server` | `node dist/index.js --role=app` | Stateless; run two or more behind HTTPS. Holds one `LISTEN` connection per process for SSE. |
-| Worker | `server` | `node dist/index.js --role=worker` | One instance. Scheduled rules, imports, print-claim re-queue, relay alerts, guest and proposal expiry, and the payment-provider outbox, polling and expiry. |
+| Worker | `server` | `node dist/index.js --role=worker` | One instance. Scheduled rules, imports, print-claim re-queue, relay alerts, guest and proposal expiry, and the payment-provider outbox, polling and expiry. On SIGTERM it starts no new task and waits up to 8 s for the running ones before it closes the database pool, inside `docker stop`'s default 10 s grace period; give a platform with a shorter grace period at least that. |
 | MCP adapter | `server` | `PORT=8090 node dist/index.js --role=mcp` | Optional; only if you connect agents ([mcp.md](mcp.md)). Serves `/mcp`; give it its own `PORT`, since the default is 8080 like the API. |
 | Back office and POS | `web` | `pnpm --filter @sail/web build`, then `pnpm --filter @sail/web start` | Next.js on port 3000. The POS is `/pos`. |
 | Guest app | `guest` | `pnpm --filter @sail/guest build`, then `pnpm --filter @sail/guest start` | Next.js on port 3001. Give it its own host name; it is what table QR codes open. |
@@ -56,7 +56,7 @@ Read in `packages/server/src/config.ts`; `packages/server/.env.example` has a te
 
 | Name | Purpose | Secret |
 |-|-|-|
-| `NEXT_PUBLIC_API_URL` | The API. The back office proxies `/api/v1/*` to it with the session cookie; the POS calls it directly from the iPad. | No |
+| `NEXT_PUBLIC_API_URL` | The API. The back office proxies `/api/v1/*` to it with the session cookie; the POS calls it directly from the device it runs on. | No |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Only for an API with an external issuer: `/login` signs in with Supabase email and password and sends the access token to the API. With the built-in sign-in they are not used. | No (the anon key is public) |
 
 ### Guest app

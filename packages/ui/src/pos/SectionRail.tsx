@@ -45,7 +45,8 @@ export function SectionRail({ items, selectedId, onSelect, folder, footer, class
               aria-current={selected ? "page" : undefined}
               className={cx(item, selected ? "bg-surface font-medium text-ink shadow-segment" : "text-ink-2 data-[hovered]:text-ink")}
             >
-              <span className="truncate">{it.label}</span>
+              {/* A long name takes a second line, so sections that start alike can be told apart; two lines fit the row. */}
+              <span className="min-w-0 leading-tight line-clamp-2 [overflow-wrap:anywhere]">{it.label}</span>
             </AriaButton>
           );
         })}

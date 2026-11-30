@@ -319,3 +319,27 @@ export function tx(): TransactionSql {
 }
 
 export { schema };
+
+/**
+ * Run `fn` as the register (app_authenticated) inside a guest or agent request, then drop back to the caller's role. It
+ * stays in the request's transaction, so it commits or rolls back (a dry run, a refusal) with the rest of the request.
+ */
+export async function asSystem<T>(fn: () => Promise<T>): Promise<T> {
+  const [me] = await tx()<{ role: string }[]>`select current_user as role`;
+  await tx().unsafe("set local role app_authenticated");
+  let failed = false;
+  try {
+    return await fn();
+  } catch (e) {
+    failed = true;
+    throw e;
+  } finally {
+    try {
+      await tx().unsafe(`set local role "${me!.role}"`);
+    } catch (reset) {
+      // A database error in `fn` aborts the transaction, so the reset fails too (25P02); the caller gets fn's error
+      // (a lock timeout stays a 55P03). The aborted transaction rolls back, role and all.
+      if (!(failed && (reset as { code?: string }).code === "25P02")) throw reset;
+    }
+  }
+}

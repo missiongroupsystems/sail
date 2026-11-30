@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { FieldError, Input, Label, Text, TextField as AriaTextField } from "react-aria-components";
 import { cx } from "../lib/cx";
 import { selectOnFocus } from "../lib/select-on-focus";
@@ -26,6 +26,8 @@ export type MoneyFieldProps = {
   "aria-label"?: string;
   className?: string;
   inputClassName?: string;
+  /** Reaches the input itself, so a form can move the focus to the field (a refused field after a save). */
+  ref?: Ref<HTMLInputElement>;
 };
 
 /**
@@ -44,6 +46,7 @@ export function MoneyField({
   isInvalid,
   className,
   inputClassName,
+  ref,
   ...rest
 }: MoneyFieldProps) {
   const { moneyText, parseMoney, symbol, minorDigits } = useLocale();
@@ -98,7 +101,7 @@ export function MoneyField({
         <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-body text-ink-3">
           {symbol}
         </span>
-        <Input placeholder={placeholder ?? moneyText(0)} onFocus={selectOnFocus} className={cx(fieldControl, "tabular", symbol.length > 1 ? "pl-12" : "pl-7", inputClassName)} />
+        <Input ref={ref} placeholder={placeholder ?? moneyText(0)} onFocus={selectOnFocus} className={cx(fieldControl, "tabular", symbol.length > 1 ? "pl-12" : "pl-7", inputClassName)} />
       </div>
       {description ? (
         <Text slot="description" className={fieldDescription}>
