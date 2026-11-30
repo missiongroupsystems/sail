@@ -56,7 +56,7 @@ Read in `packages/server/src/config.ts`; `packages/server/.env.example` has a te
 
 | Name | Purpose | Secret |
 |-|-|-|
-| `NEXT_PUBLIC_API_URL` | The API. The back office proxies `/api/v1/*` to it with the session cookie; the POS calls it directly from the iPad. | No |
+| `NEXT_PUBLIC_API_URL` | The API. The back office proxies `/api/v1/*` to it with the session cookie; the POS calls it directly from the device it runs on. | No |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Only for an API with an external issuer: `/login` signs in with Supabase email and password and sends the access token to the API. With the built-in sign-in they are not used. | No (the anon key is public) |
 
 ### Guest app
