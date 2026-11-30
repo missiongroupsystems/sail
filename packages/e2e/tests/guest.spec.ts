@@ -150,8 +150,9 @@ test("guest: after a send-and-hold accept, the phone shows the held Main as acce
     watch.attach(phone);
     const ourTable = async () => {
       await phone.goto(`${GUEST}/t/${token}`);
-      await phone.getByRole("button", { name: /^See what the table has ordered|^Your order/ }).click();
-      await phone.getByRole("button", { name: /^See the whole table/ }).click();
+      // This phone sent nothing itself, so the menu's link opens the table's order straight away.
+      await phone.getByRole("button", { name: /^See what the table has ordered/ }).click();
+      await expect(phone.getByRole("heading", { name: "Our table" })).toBeVisible();
       return phone.getByRole("region", { name: /^Order sent / });
     };
     const lineOf = (card: ReturnType<typeof phone.getByRole>, name: string) => card.getByRole("listitem").filter({ hasText: name });
