@@ -1,8 +1,9 @@
 import type { Browser, Page } from "@playwright/test";
 import { devLocal, expect, register, test, TWIN_ADMIN, WEB } from "./fixtures";
 
-// The back-office and kitchen display walk's findings, checked as a person meets them. Runs last: it adds an outlet to
-// the two-brand group (brand-scope.spec.ts builds that group up before it).
+// The back-office and kitchen display walk's findings, checked as a person meets them, on the two-brand group's
+// merchant. The scope test makes a brand and outlets of its own and archives them after, so it does not depend on what
+// earlier specs left on the group.
 
 const twin = <T>(method: string, path: string, body?: unknown) => register<T>(method, path, body, TWIN_ADMIN);
 
@@ -23,17 +24,25 @@ test.describe("walk fixes", () => {
 
   test("the scope a person chose is where their next sign-in opens, in a fresh browser, and falls back once that outlet is archived", async ({ browser }) => {
     test.setTimeout(480_000);
-    const { twin: t } = devLocal();
-    // Two outlets of the group's first brand: one that sorts first, where a browser with no memory opens, and one to choose.
+    // A brand of its own with two outlets, so nothing an earlier spec left on the group (its brands, their outlets, the
+    // admin's remembered scope) changes what the pages show: one outlet that sorts first, where a one-outlet page opens
+    // while the scope covers all outlets, and one to choose.
     const tag = Date.now().toString(36);
-    const early = await twin<{ data: { id: string; name: string } }>("POST", "/v1/outlets", { name: `Harbour Noodles · Aa ${tag}`, brand_id: t.brandId });
-    const chosen = await twin<{ data: { id: string; name: string } }>("POST", "/v1/outlets", { name: `Harbour Noodles · Zz ${tag}`, brand_id: t.brandId });
+    const brand = (await twin<{ data: { id: string; name: string } }>("POST", "/v1/brands", { name: `Walk ${tag}` })).data;
+    const early = (await twin<{ data: { id: string; name: string } }>("POST", "/v1/outlets", { name: `Walk ${tag} · Aa`, brand_id: brand.id })).data;
+    const chosen = (await twin<{ data: { id: string; name: string } }>("POST", "/v1/outlets", { name: `Walk ${tag} · Zz`, brand_id: brand.id })).data;
+    const before = (await twin<{ data: { last_scope: { brand_id: string | null; outlet_id: string | null } | null } }>("GET", "/v1/me")).data.last_scope;
+    const scopeButton = (page: Page) => page.getByRole("button", { name: /^Scope: / }).first();
     try {
+      // The admin last worked on all of this brand's outlets.
+      await twin("PUT", "/v1/me/scope", { brand_id: brand.id, outlet_id: null });
       const first = await signIn(browser, TWIN_ADMIN);
       await first.goto(`${WEB}/settings/stations`);
-      await first.getByRole("button", { name: /^Scope:/ }).first().click();
+      // Stations works on one outlet: with all outlets in scope it shows, and the scope names, the brand's first by name.
+      await expect(scopeButton(first)).toHaveAccessibleName(`Scope: Twin Group ▸ ${brand.name} ▸ ${early.name}`);
+      await scopeButton(first).click();
       await first.getByRole("button", { name: /Outlet/ }).click();
-      await Promise.all([first.waitForResponse((r) => r.url().endsWith("/api/prefs") && r.ok()), first.getByRole("option", { name: chosen.data.name, exact: true }).click()]);
+      await Promise.all([first.waitForResponse((r) => r.url().endsWith("/api/prefs") && r.ok()), first.getByRole("option", { name: chosen.name, exact: true }).click()]);
       const picker = first.getByRole("dialog", { name: "Change scope" });
       await expect(async () => {
         if (await picker.isVisible()) await first.keyboard.press("Escape");
@@ -46,17 +55,22 @@ test.describe("walk fixes", () => {
       // A fresh browser, with no cookie of its own: the register remembers.
       const second = await signIn(browser, TWIN_ADMIN);
       await second.goto(`${WEB}/settings/stations`);
-      await expect(second.getByRole("button", { name: /^Scope: / }).first()).toHaveAccessibleName(new RegExp(`▸ ${chosen.data.name}$`));
+      await expect(scopeButton(second)).toHaveAccessibleName(`Scope: Twin Group ▸ ${brand.name} ▸ ${chosen.name}`);
       await second.context().close();
 
-      // That outlet archived: the next sign-in opens on the brand's outlets instead, without an error.
-      await twin("PATCH", `/v1/outlets/${chosen.data.id}`, { archived: true });
+      // That outlet archived: the next sign-in opens on all of the brand's outlets, without an error, as one with
+      // nothing remembered would. A page over all outlets says so; Stations shows the brand's first outlet, as before.
+      await twin("PATCH", `/v1/outlets/${chosen.id}`, { archived: true });
       const third = await signIn(browser, TWIN_ADMIN);
+      await third.goto(`${WEB}/settings/outlets`);
+      await expect(scopeButton(third)).toHaveAccessibleName(`Scope: Twin Group ▸ ${brand.name} ▸ All outlets`);
       await third.goto(`${WEB}/settings/stations`);
-      await expect(third.getByRole("button", { name: /^Scope: / }).first()).toHaveAccessibleName(/^Scope: Twin Group ▸ Harbour Noodles ▸ All outlets/);
+      await expect(scopeButton(third)).toHaveAccessibleName(`Scope: Twin Group ▸ ${brand.name} ▸ ${early.name}`);
       await third.context().close();
     } finally {
-      for (const o of [early, chosen]) await twin("PATCH", `/v1/outlets/${o.data.id}`, { archived: true }).catch(() => null);
+      for (const o of [early, chosen]) await twin("PATCH", `/v1/outlets/${o.id}`, { archived: true }).catch(() => null);
+      await twin("PATCH", `/v1/brands/${brand.id}`, { archived: true }).catch(() => null);
+      await twin("PUT", "/v1/me/scope", before ?? { brand_id: null, outlet_id: null }).catch(() => null);
     }
   });
 
@@ -99,6 +113,8 @@ test.describe("walk fixes", () => {
 
   test("signing out forgets the scope on this browser, so the next person does not inherit it", async ({ browser }) => {
     test.setTimeout(300_000);
+    // A scope the register remembers for this person, set here rather than left by an earlier test.
+    await twin("PUT", "/v1/me/scope", { brand_id: devLocal().twin.brandId, outlet_id: null });
     const page = await signIn(browser, TWIN_ADMIN);
     await page.goto(`${WEB}/settings/stations`);
     // The register's remembered scope came with the sign-in, so this browser holds it.
