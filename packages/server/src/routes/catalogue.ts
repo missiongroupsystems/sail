@@ -375,7 +375,7 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
   // A required choice must be possible: a minimum above what the options allow would block every order of the product.
   const assertSatisfiable = (minSelect: number, maxPerModifier: number, optionCount: number) => {
     if (minSelect <= optionCount * maxPerModifier) return;
-    throw AppError.validation(optionCount === 0 ? "A group that asks for a choice needs options to choose from" : `The group asks for ${minSelect} choices but its options allow only ${optionCount * maxPerModifier}`, { remedy: "Lower the minimum, add options, or allow more of each option.", details: { field: "min_select" } });
+    throw AppError.validation(optionCount === 0 ? "A group that asks for a choice needs options to choose from" : `The group asks for ${minSelect} choices but its options allow only ${optionCount * maxPerModifier}`, { remedy: "Lower the minimum, add options, or allow more of each option.", details: { field: "min_select" } }); // plural-ok: minSelect exceeds optionCount * maxPerModifier, which is at least 1 here, so it is never one.
   };
 
   defineOp(app, { op: "modifier_groups.create", method: "post", path: "/v1/modifier-groups", tags: ["catalogue"], request: { body: jsonBody(GroupCreate) }, responses: { 201: jsonResponse(mutationResponse(GroupSchema)), ...errorResponses } }, async (c) => {

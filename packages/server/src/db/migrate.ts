@@ -5,6 +5,8 @@ import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+
 /**
  * Migration runner: drift check → migrate → drift check.
  * Forward-only. Never `drizzle-kit push` against a shared environment.
@@ -68,20 +70,20 @@ export async function runMigrations(
     if (!isSailFolder(folder)) throw new Error(`${folder} is not Sail's migrations folder (its journal does not start with Sail's foundations)`);
     const journal = readJournal(folder);
     const before = await appliedCount(sql, "drizzle", "__drizzle_migrations");
-    log(`drift check: ${before} of ${journal.entries.length} migrations applied`);
-    if (before > journal.entries.length) throw new Error(`database has ${before} migrations but the journal has ${journal.entries.length}: the deployed code is older than the database`);
+    log(`drift check: ${before} of ${plural(journal.entries.length, "migration")} applied`);
+    if (before > journal.entries.length) throw new Error(`database has ${plural(before, "migration")} but the journal has ${journal.entries.length}: the deployed code is older than the database`);
     // Every extension's drift check comes before anything is applied, so a database ahead of the code changes nothing.
     const setsBefore: number[] = [];
     for (const set of sets) {
       const n = await appliedCount(sql, SETS_TRACKING_SCHEMA, set.schema);
       const total = readJournal(set.folder).entries.length;
-      log(`drift check (${set.schema}): ${n} of ${total} migrations applied`);
-      if (n > total) throw new Error(`${set.schema}: database has ${n} migrations but the journal has ${total}: the deployed code is older than the database`);
+      log(`drift check (${set.schema}): ${n} of ${plural(total, "migration")} applied`);
+      if (n > total) throw new Error(`${set.schema}: database has ${plural(n, "migration")} but the journal has ${total}: the deployed code is older than the database`);
       setsBefore.push(n);
     }
     await apply(sql, { migrationsFolder: folder });
     const after = await appliedCount(sql, "drizzle", "__drizzle_migrations");
-    log(`drift check: ${after} of ${journal.entries.length} migrations applied`);
+    log(`drift check: ${after} of ${plural(journal.entries.length, "migration")} applied`);
     if (after !== journal.entries.length) throw new Error(`after migrating, ${after} applied but journal has ${journal.entries.length}`);
     const results: { schema: string; applied: number; total: number }[] = [];
     for (const [i, set] of sets.entries()) {
@@ -89,7 +91,7 @@ export async function runMigrations(
       // Each set runs in a transaction of its own: a failing migration undoes that set's pending migrations only.
       await apply(sql, { migrationsFolder: set.folder, migrationsSchema: SETS_TRACKING_SCHEMA, migrationsTable: set.schema }, set.schema);
       const n = await appliedCount(sql, SETS_TRACKING_SCHEMA, set.schema);
-      log(`drift check (${set.schema}): ${n} of ${total} migrations applied`);
+      log(`drift check (${set.schema}): ${n} of ${plural(total, "migration")} applied`);
       if (n !== total) throw new Error(`${set.schema}: after migrating, ${n} applied but journal has ${total}`);
       results.push({ schema: set.schema, applied: n - setsBefore[i]!, total: n });
     }

@@ -168,7 +168,7 @@ test.describe("back office", () => {
       await page.goto(`${WEB}/settings/stations`);
       let sheet = await openRow(page, name);
       await expect(sheet.getByText("Not paired", { exact: true })).toBeVisible();
-      await sheet.getByRole("button", { name: "Pair an iPad" }).click();
+      await sheet.getByRole("button", { name: "Pair a device" }).click();
       const code = sheet.getByLabel(/^Pairing code \d/);
       await expect(code).toBeVisible();
       await page.waitForTimeout(600);

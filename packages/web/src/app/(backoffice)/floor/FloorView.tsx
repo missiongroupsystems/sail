@@ -314,7 +314,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
                     key={t.id}
                     role="button"
                     tabIndex={0}
-                    aria-label={`${t.name}, ${t.seats} seats, ${t.shape}${t.archived ? ", archived" : ""}`}
+                    aria-label={`${t.name}, ${t.seats} ${t.seats === 1 ? "seat" : "seats"}, ${t.shape}${t.archived ? ", archived" : ""}`}
                     aria-pressed={isSelected}
                     onPointerDown={(e) => startDrag(e, t, "move")}
                     onKeyDown={(e) => {

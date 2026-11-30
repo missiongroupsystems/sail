@@ -137,7 +137,7 @@ export function ZFigures({ report, title }: { report: { data?: ZReport | ZReport
               <div className="flex min-h-8 items-center justify-between gap-3">
                 <dt className="text-body text-ink-2">Orders</dt>
                 <dd className="text-body text-ink tabular">
-                  {r.orders.count} · {r.orders.covers} covers{r.orders.open_count ? ` · ${r.orders.open_count} open` : ""}
+                  {r.orders.count} · {r.orders.covers} {r.orders.covers === 1 ? "cover" : "covers"}{r.orders.open_count ? ` · ${r.orders.open_count} open` : ""}
                 </dd>
               </div>
               {Object.entries(r.orders.by_type).map(([type, n]) => (

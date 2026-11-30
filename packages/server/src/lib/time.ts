@@ -31,3 +31,8 @@ export function nextCutoff(now: Date, cutoff: string, timeZone: string): Date {
   if (candidate.getTime() <= now.getTime()) candidate = zonedToUtc(shiftDate(date, 1), cutoff, timeZone);
   return candidate;
 }
+
+/** The instant business date `date` begins: its cutoff on that local date. */
+export function businessDayStart(date: string, cutoff: string, timeZone: string): Date {
+  return zonedToUtc(date, cutoff, timeZone);
+}

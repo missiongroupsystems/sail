@@ -56,7 +56,7 @@ export function TableShape({ name, shape, status, pax, elapsed, needsYou, highli
       onPress={onPress}
       isDisabled={isDisabled}
       style={{ ...style, "--table-colour": meta.colour, "--table-tint": TINT[status].fill } as CSSProperties}
-      aria-label={`Table ${name}, ${meta.label}${pax ? `, ${pax} guests` : ""}${elapsed ? `, seated ${elapsed}` : ""}${needsYou ? ", needs you" : ""}`}
+      aria-label={`Table ${name}, ${meta.label}${pax ? `, ${pax} ${pax === 1 ? "guest" : "guests"}` : ""}${elapsed ? `, seated ${elapsed}` : ""}${needsYou ? ", needs you" : ""}`}
       className={cx(
         "press pos-touch absolute flex flex-col outline-none transition-[transform,box-shadow] duration-[120ms]",
         card ? "@container items-stretch justify-between px-3 py-2.5 text-left" : "items-center justify-center gap-0.5",

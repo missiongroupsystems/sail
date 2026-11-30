@@ -17,6 +17,7 @@ export function jobTone(status: string): BadgeTone {
     case "claimed":
       return "sent";
     case "rerouted":
+    case "expired":
       return "neutral";
     default:
       return "seated";
@@ -89,7 +90,7 @@ export function RerouteDialog({ jobs, printers, isOpen, onClose, onReroute, isPe
     >
       <div className="flex flex-col gap-3 pt-2">
         <p>
-          {source ? `Waiting on ${source.name}.` : `From ${sources.length} printers.`} The originals are marked rerouted; new tickets print on the printer you choose.
+          {source ? `Waiting on ${source.name}.` : `From ${plural(sources.length, "printer")}.`} The originals are marked rerouted; new tickets print on the printer you choose.
         </p>
         {candidates.length === 0 ? (
           <p className="text-status-alert">No other {source ? `${source.role} ` : ""}printer at this outlet. Add one in Printers first.</p>

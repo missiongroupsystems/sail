@@ -32,7 +32,7 @@ const digitsOf = (text: string) => text.replace(/\D/g, "").slice(0, 6);
  * default name. A kitchen display keeps the on-screen keys (a wall screen may have no keyboard), and takes a pasted
  * code too.
  */
-export function PairingScreen({ device = "iPad", hint = "In the back office, open Settings › Stations, choose the station and tap “Pair an iPad”. Enter the 6 digits here.", kind, onPaired }: PairingScreenProps = {}) {
+export function PairingScreen({ device = "iPad", hint = "In the back office, open Settings › Stations, choose the station and select “Pair a device”. Enter the 6 digits here.", kind, onPaired }: PairingScreenProps = {}) {
   const api = useApi();
   const setPaired = useStationStore((s) => s.setPaired);
   const [code, setCode] = useState("");

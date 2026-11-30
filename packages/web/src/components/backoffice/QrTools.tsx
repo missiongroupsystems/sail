@@ -7,7 +7,7 @@ import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Table } from "@/lib/api/types";
 import { greyPill } from "@/components/office/parts";
-import { openPdf } from "./register";
+import { openPdf, plural } from "./register";
 
 /**
  * "Download QR sheet (PDF)": the cards for the codes on the tables now, as often as needed. Rotating every code is a
@@ -31,7 +31,7 @@ export function QrSheetButton({ outletId, outletName, canRotate, describedBy }: 
         </Button>
       </div>
       <p className="text-right text-[12.5px] text-ink-3 max-sm:text-left" role="status">
-        {!canRotate ? "Admin only." : rotateAll.data ? `${rotateAll.data.rotated} new codes. Download the sheet and replace the cards on the tables.` : null}
+        {!canRotate ? "Admin only." : rotateAll.data ? `${plural(rotateAll.data.rotated, "new code")}. Download the sheet and replace the cards on the tables.` : null}
       </p>
       <InlineError error={sheet.error} />
       <Dialog

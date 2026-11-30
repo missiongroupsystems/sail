@@ -48,7 +48,7 @@ async function resetChecks(order: { id: string; merchantId: string; outletId: st
   // note already reversed that bill in full (review 5 W2). The cancellation row is append-only and names its bill, so
   // that bill is kept: it takes the place of a bill without one when the new split has fewer bills.
   const holders = existing.length ? new Set((await db().select({ checkId: invoiceCancellations.checkId }).from(invoiceCancellations).where(inArray(invoiceCancellations.checkId, existing.map((c) => c.id)))).map((r) => r.checkId)) : new Set<string>();
-  if (holders.size > n) throw AppError.state(`${holders.size} bills had a tax invoice that was cancelled`, [], `Split into ${holders.size} bills or more: a bill whose invoice was cancelled stays on the order.`);
+  if (holders.size > n) throw AppError.state(`${holders.size} bills had a tax invoice that was cancelled`, [], `Split into ${holders.size} bills or more: a bill whose invoice was cancelled stays on the order.`); // plural-ok: holders.size exceeds n, which is at least 1, so it is never one.
   for (let i = n; i < existing.length; i++) {
     if (!holders.has(existing[i]!.id)) continue;
     const slot = existing.slice(0, n).findLastIndex((c) => !holders.has(c.id));

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EMPTY_SCOPE, followLink, keepShownOutlet, resolveScope } from "./cookies";
+import { clearSignedOutCookies, EMPTY_SCOPE, followLink, keepShownOutlet, resolveScope, SCOPE_COOKIE, scopeChanged, SESSION_COOKIE, signInScope, THEME_COOKIE } from "./cookies";
 
 const alpha = { id: "b-alpha", name: "Alpha" };
 const zest = { id: "b-zest", name: "Zest" };
@@ -65,4 +65,39 @@ test("someone who sees every outlet can put a new brand with no outlet yet in sc
   assert.deepEqual(resolveScope({ brandId: alpha.id, outletId: null }, [alpha, zest], [zestDock], false), { brandId: zest.id, outletId: null });
   // Nothing remembered still starts on a brand that has outlets.
   assert.equal(resolveScope(EMPTY_SCOPE, [alpha, zest], [zestDock], true).brandId, zest.id);
+});
+
+test("a fresh sign-in opens on the scope the person last chose, kept by the register", () => {
+  const remembered = signInScope({ brand_id: zest.id, outlet_id: zestPier.id });
+  assert.deepEqual(remembered, { brandId: zest.id, outletId: zestPier.id });
+  // Not the first outlet by name, which is what a browser with no memory of its own opened on.
+  assert.deepEqual(resolveScope(remembered!, [alpha, zest], [zestDock, zestPier]), { brandId: zest.id, outletId: zestPier.id });
+  assert.deepEqual(signInScope({ brand_id: zest.id, outlet_id: null }), { brandId: zest.id, outletId: null });
+  assert.equal(signInScope(null), null);
+  assert.equal(signInScope(undefined), null);
+  assert.equal(signInScope({ brand_id: null, outlet_id: null }), null);
+});
+
+test("a remembered outlet since archived or taken out of reach falls back to the brand's outlets, or the first brand", () => {
+  const remembered = signInScope({ brand_id: zest.id, outlet_id: zestPier.id })!;
+  assert.deepEqual(resolveScope(remembered, [alpha, zest], [zestDock, { ...zestPier, archived: true }]), { brandId: zest.id, outletId: null });
+  assert.deepEqual(resolveScope(remembered, [alpha, zest], [zestDock]), { brandId: zest.id, outletId: null });
+  assert.deepEqual(resolveScope(remembered, [alpha, zest], [alphaMain]), { brandId: alpha.id, outletId: null });
+});
+
+test("signing out forgets the session and the scope, so the next person on this browser does not open on the last one's outlet", () => {
+  const set: [string, string, number | undefined][] = [];
+  clearSignedOutCookies({ set: (name, value, options) => void set.push([name, value, options.maxAge]) });
+  assert.deepEqual(set.map(([n]) => n).sort(), [SCOPE_COOKIE, SESSION_COOKIE].sort());
+  assert.ok(set.every(([, value, maxAge]) => value === "" && maxAge === 0));
+  // The Day or Service theme is the browser's, not the person's: it stays.
+  assert.ok(!set.some(([n]) => n === THEME_COOKIE));
+});
+
+test("a scope is remembered again only when its brand or outlet changes, not when the page hands over a new copy", () => {
+  const a = { brandId: zest.id, outletId: zestPier.id };
+  assert.equal(scopeChanged(null, a), true);
+  assert.equal(scopeChanged(a, { ...a }), false);
+  assert.equal(scopeChanged(a, { ...a, outletId: zestDock.id }), true);
+  assert.equal(scopeChanged(a, { brandId: alpha.id, outletId: zestPier.id }), true);
 });

@@ -138,7 +138,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
             {/* One version has no history to show: the toggle appears once there is a second. */}
             {row.versions.length > 1 ? (
               <Button variant="quiet" className="min-h-8 max-sm:min-h-11 px-2 text-caption" onPress={() => setShowVersions((v) => !v)}>
-                {showVersions ? "Hide" : "Show"} {row.versions.length} versions
+                {showVersions ? "Hide" : "Show"} {row.versions.length} versions {/* plural-ok: shown from the second version */}
               </Button>
             ) : null}
           </span>

@@ -337,12 +337,12 @@ test.describe("back office and POS together", () => {
       let sheet = await openRow(page, name);
       let code = "";
 
-      await test.step("Pair an iPad shows the code, its countdown and that it is waiting", async () => {
-        await sheet.getByRole("button", { name: "Pair an iPad" }).click();
+      await test.step("Pair a device shows the code, its countdown and that it is waiting", async () => {
+        await sheet.getByRole("button", { name: "Pair a device" }).click();
         code = await shownCode(sheet);
         expect(code).toMatch(/^\d{6}$/);
         await expect(sheet.getByText(/Expires at .+ · \d+:\d\d left · one use only/)).toBeVisible();
-        await expect(sheet.getByRole("status").filter({ hasText: "Waiting for the iPad…" })).toBeVisible();
+        await expect(sheet.getByRole("status").filter({ hasText: "Waiting for the device…" })).toBeVisible();
         await expect(sheet.getByRole("button", { name: "Replace code" })).toBeVisible();
         await expect(sheet.getByText("The code above stops working.")).toBeVisible();
       });
@@ -356,7 +356,7 @@ test.describe("back office and POS together", () => {
         await sheet.getByRole("button", { name: "Cancel" }).click();
         await expect(sheet).toBeHidden();
         sheet = await openRow(page, name);
-        await expect(sheet.getByRole("status").filter({ hasText: "Waiting for the iPad…" })).toBeVisible();
+        await expect(sheet.getByRole("status").filter({ hasText: "Waiting for the device…" })).toBeVisible();
         expect(await shownCode(sheet)).toBe(code);
         page.off("request", count);
         expect(asked, "pairing codes asked for on reopening").toBe(0);
@@ -402,7 +402,9 @@ test.describe("back office and POS together", () => {
         await expect(sheet.getByText("Paired · Bar iPad", { exact: true })).toHaveCount(1);
         await expect(sheet.getByText(/Not paired/)).toHaveCount(0);
         await expect(sheet.getByLabel(/^Pairing code \d/)).toHaveCount(0);
-        await expect(sheet.getByText("Waiting for the iPad…")).toHaveCount(0);
+        await expect(sheet.getByText("Waiting for the device…")).toHaveCount(0);
+        // A station holds one device: the sheet says a new pairing signs this one out, before a code is asked for.
+        await expect(sheet.getByText("Pairing a new device signs out Bar iPad.")).toBeVisible();
       });
 
       await test.step("after a reload the sheet does not replace a live code unasked: it says one is out, and offers Replace code", async () => {
@@ -411,7 +413,7 @@ test.describe("back office and POS together", () => {
         await page.reload();
         sheet = await openRow(page, name);
         watch.allow({ status: 409, url: pairingCodes, why: "the register refuses to replace a live code unasked; the sheet turns that into a choice" });
-        await sheet.getByRole("button", { name: "Pair another iPad" }).click();
+        await sheet.getByRole("button", { name: "Pair a device" }).click();
         await expect(sheet.getByText(/A code was issued at .+ and expires at .+ A code is shown once, so it cannot be shown again here\./)).toBeVisible();
         await expect(sheet.getByText("The old code stops working.")).toBeVisible();
         await expect(sheet.getByLabel(/^Pairing code \d/)).toHaveCount(0);

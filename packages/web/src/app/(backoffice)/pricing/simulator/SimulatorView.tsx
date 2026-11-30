@@ -13,6 +13,7 @@ import { api } from "@/lib/api.browser";
 import type { Brand, CustomerGroup, Outlet, PricingRuleVersion, PricingSimulation, Product } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
 import { bodyOf } from "../rules/rule-form";
+import { plural } from "@/components/backoffice/register";
 
 type BasketLine = { line_id: string; product: Product; quantity: number; open_price: number | null };
 type Manual = { application_id: string; rule_id: string; entered_value: number | null; reason: string };
@@ -120,7 +121,7 @@ export function SimulatorView({ outlets, brands, groups, activeRules, rulesError
           </div>
         </Panel>
 
-        <Panel title="Basket" body="flush" aside={lines.length ? `${lines.reduce((n, l) => n + l.quantity, 0)} items` : undefined}>
+        <Panel title="Basket" body="flush" aside={lines.length ? plural(lines.reduce((n, l) => n + l.quantity, 0), "item") : undefined}>
           {lines.length ? (
             <ul className="flex flex-col divide-y divide-rule-subtle border-b border-rule-subtle">
               {lines.map((l) => (

@@ -81,7 +81,8 @@ export function PrintJobsView({ outlets, scope, initialOutletId, initialPrinters
       header: "Last error",
       render: (j) => (
         <span className="inline-flex flex-col leading-tight">
-          {j.last_error ? <span className="text-status-alert">{j.last_error}</span> : <span className="text-ink-2">—</span>}
+          {/* An expired job is not a fault: its note is quiet. */}
+          {j.last_error ? <span className={j.status === "expired" ? "text-ink-2" : "text-status-alert"}>{j.last_error}</span> : <span className="text-ink-2">—</span>}
           {j.reprint_of ? <span className="text-caption text-ink-2">Reprint of {shortId(j.reprint_of)}</span> : null}
           {j.rerouted_to ? <span className="text-caption text-ink-2">Rerouted to {shortId(j.rerouted_to)}</span> : null}
           {j.rerouted_from ? <span className="text-caption text-ink-2">From {shortId(j.rerouted_from)}</span> : null}
