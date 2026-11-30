@@ -33,16 +33,28 @@ export const inList = (n: number | null | undefined, names: string[]): n is numb
  */
 export const presentedCourseNo = (n: number | null, names: string[], orderType: string): number | null => (orderType === "dine_in" && inList(n, names) ? n : null);
 
-/** Refuse a course action while the merchant has no course names. */
+/**
+ * Why a course action or number is refused (400 `validation`), as `details.reason`, so a client or an agent can act on
+ * it without reading the words: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond the
+ * list) and `not_dine_in` (a course on an order that is not dine-in). A change to a sent line is refused apart, with
+ * 409 `state_conflict` and `details.reason: "line_sent"` (`lines.update`), and a send with nothing to send with
+ * `nothing_to_send` (`orders.fire`).
+ */
+export type CourseRefusal = "courses_off" | "no_such_course" | "not_dine_in";
+
+/** Refuse a course action while the merchant has no course names (`details.reason: "courses_off"`). */
 export function assertCoursesOn(names: string[], field: string) {
-  if (names.length === 0) throw AppError.validation("Courses are off: this merchant has no course names", { remedy: `Add course names in the merchant settings first, or leave ${field} out.`, details: { field } });
+  if (names.length === 0) throw AppError.validation("Courses are off: this merchant has no course names", { remedy: `Add course names in the merchant settings first, or leave ${field} out.`, details: { field, reason: "courses_off" satisfies CourseRefusal } });
 }
 
-/** Refuse a course number a merchant cannot use: courses off, beyond its list, or (on a line) an order that is not dine-in. */
+/**
+ * Refuse a course number a merchant cannot use: courses off, beyond its list (`no_such_course`), or (on a line) an order
+ * that is not dine-in (`not_dine_in`). See `CourseRefusal`.
+ */
 export function assertCourseNo(n: number, names: string[], field: string, orderType?: string) {
   assertCoursesOn(names, field);
-  if (!inList(n, names)) throw AppError.validation(`There is no course ${n}: the courses are 1 to ${names.length} (${names.join(", ")})`, { remedy: `Choose a course from 1 to ${names.length}.`, details: { field, course_count: names.length } });
-  if (orderType != null && orderType !== "dine_in") throw AppError.validation("Courses are for dine-in orders only", { remedy: `Leave ${field} out on a ${orderType.replace("_", "-")} order.`, details: { field } });
+  if (!inList(n, names)) throw AppError.validation(`There is no course ${n}: the courses are 1 to ${names.length} (${names.join(", ")})`, { remedy: `Choose a course from 1 to ${names.length}.`, details: { field, course_count: names.length, reason: "no_such_course" satisfies CourseRefusal } });
+  if (orderType != null && orderType !== "dine_in") throw AppError.validation("Courses are for dine-in orders only", { remedy: `Leave ${field} out on a ${orderType.replace("_", "-")} order.`, details: { field, reason: "not_dine_in" satisfies CourseRefusal } });
 }
 
 /**

@@ -608,6 +608,58 @@ describe("courses on an order that is not dine-in", () => {
   });
 });
 
+describe("refusals say why in details.reason", () => {
+  it("no_such_course, not_dine_in and line_sent, on every operation that refuses them", async () => {
+    const reason = (r: { status: number; body: Res }, status: number, want: string) => {
+      expect(r.status, JSON.stringify(r.body)).toBe(status);
+      expect(r.body.details, JSON.stringify(r.body)).toMatchObject({ reason: want });
+    };
+    const dine = await openOrder();
+    const line = (extra: Record<string, unknown>) => ({ lines: [{ line_id: randomUUID(), product_id: ids.steak, quantity: 1, ...extra }] });
+    reason(await call<Res>("POST", `/v1/orders/${dine}/lines`, { token: w.pins.server, body: line({ course_no: 4 }) }), 400, "no_such_course");
+    reason(await call<Res>("POST", `/v1/orders/${dine}/quote`, { token: w.pins.server, body: { extra_lines: line({ course_no: 4 }).lines } }), 400, "no_such_course");
+    reason(await hold(dine, 4), 400, "no_such_course");
+    reason(await release(dine, 4), 400, "no_such_course");
+    reason(await fire(dine, { course_no: 4 }), 400, "no_such_course");
+    const s = await add(dine, [{ product_id: ids.steak }]);
+    reason(await call<Res>("PATCH", `/v1/orders/${dine}/lines/${s.lines[0]!.id}`, { token: w.pins.server, body: { course_no: 4 } }), 400, "no_such_course");
+    expect((await fire(dine)).status).toBe(200);
+    const sent = await call<Res>("PATCH", `/v1/orders/${dine}/lines/${s.lines[0]!.id}`, { token: w.pins.server, body: { notes: "No salt" } });
+    reason(sent, 409, "line_sent");
+    expect(sent.body.message).toBe("A sent line cannot be changed");
+    const product = await call<Res>("PATCH", `/v1/products/${ids.bread}`, { token: admin(), body: { default_course_no: 4 } });
+    reason(product, 400, "no_such_course");
+
+    const away = await openOrder("takeaway");
+    reason(await call<Res>("POST", `/v1/orders/${away}/lines`, { token: w.pins.server, body: line({ course_no: 1 }) }), 400, "not_dine_in");
+    reason(await hold(away, 1), 400, "not_dine_in");
+    reason(await release(away, 1), 400, "not_dine_in");
+    reason(await fire(away, { course_no: 1 }), 400, "not_dine_in");
+    const t = await add(away, [{ product_id: ids.steak }]);
+    reason(await call<Res>("PATCH", `/v1/orders/${away}/lines/${t.lines[0]!.id}`, { token: w.pins.server, body: { course_no: 2 } }), 400, "not_dine_in");
+    await close(dine);
+    await close(away);
+  });
+});
+
+describe("rounds.accept and course fields it does not take", () => {
+  it("refuses course_no, alone or with hold_later, in words, and accepts nothing", async () => {
+    const table = tableFor();
+    const id = await openOrder("dine_in", table);
+    const roundId = await waitingRound(table, [{ product_id: ids.soup }, { product_id: ids.steak }]);
+    for (const body of [{ course_no: 2 }, { hold_later: true, course_no: 2 }, { hold_later: true, course_nos: [2] }]) {
+      const r = await accept(roundId, body);
+      expect(r.status, JSON.stringify(r.body)).toBe(400);
+      expect(r.body.message).toBe(`rounds.accept does not take ${Object.keys(body).find((k) => k.startsWith("course"))}, with or without hold_later: it accepts the whole round`);
+      expect(r.body.remedy).toBe("Accept with hold_later to send the round's next course and hold its later ones, then send a later course with orders.fire and its course_no.");
+      expect(r.body.details).toMatchObject({ field: Object.keys(body).find((k) => k.startsWith("course")) });
+    }
+    expect((await db.sql<{ status: string }[]>`select status from guest_rounds where id = ${roundId}`)[0]!.status).toBe("pending");
+    expect((await accept(roundId, { hold_later: true })).status).toBe(200);
+    await close(id);
+  });
+});
+
 describe("two devices at once", () => {
   it("firing the same course: one sends it, the other is told there is nothing to send, and one ticket is made", async () => {
     const { id } = await threeCourses();
@@ -1050,11 +1102,19 @@ describe("a merchant with no course names", () => {
       for (const r of [await hold(id, 1), await release(id, 1), await fire(id, { course_no: 1 }), await fire(id, { hold_later: true })]) {
         expect(r.status).toBe(400);
         expect(r.body.message).toBe("Courses are off: this merchant has no course names");
+        expect(r.body.details).toMatchObject({ reason: "courses_off" });
       }
+      const line = await call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.server, body: { lines: [{ line_id: randomUUID(), product_id: ids.steak, quantity: 1, course_no: 1 }] } });
+      expect(line.status).toBe(400);
+      expect(line.body.details).toMatchObject({ reason: "courses_off" });
+      const product = await call<Res>("PATCH", `/v1/products/${ids.bread}`, { token: admin(), body: { default_course_no: 1 } });
+      expect(product.status).toBe(400);
+      expect(product.body.details).toMatchObject({ reason: "courses_off" });
       const roundId = await waitingRound(table, [{ product_id: ids.cake }]);
       const accept = await call<Res>("POST", `/v1/rounds/${roundId}/accept`, { token: w.pins.server, body: { hold_later: true } });
       expect(accept.status).toBe(400);
       expect(accept.body.message).toBe("Courses are off: this merchant has no course names");
+      expect(accept.body.details).toMatchObject({ reason: "courses_off" });
       expect(await ticketCount(id)).toBe(0);
       const plain = await fire(id);
       expect(plain.status).toBe(200);

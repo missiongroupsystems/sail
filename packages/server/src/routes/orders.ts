@@ -447,7 +447,8 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     const [line] = await db().select().from(orderLines).where(and(eq(orderLines.id, line_id), eq(orderLines.orderId, id))).limit(1);
     if (!line) throw AppError.notFound("line", line_id);
     if (line.roundId) await assertNotWaiting(id, [line_id]);
-    if (line.status === "fired" || line.status === "voided") throw AppError.state(`A ${line.status === "fired" ? "sent" : "removed"} line cannot be changed`, line.status === "fired" ? ["lines.void (Manager approval)"] : [], line.status === "fired" ? "Void the line with manager approval and add it again." : undefined);
+    if (line.status === "fired") throw new AppError("state_conflict", "A sent line cannot be changed", { remedy: "Void the line with manager approval and add it again.", details: { allowed_transitions: ["lines.void (Manager approval)"], reason: "line_sent" } });
+    if (line.status === "voided") throw AppError.state("A removed line cannot be changed", []);
     // Quantity and modifiers change the amount of a line; on a paid bill that is a refund, not an edit (a pay-before-sending station pays pending lines).
     if ((b.quantity != null && b.quantity !== line.quantity) || b.modifiers) await assertLineUnlocked(line_id);
     if ((b.quantity != null && b.quantity < line.quantity) || b.modifiers) assertNoFrozenShare(o, line_id);
