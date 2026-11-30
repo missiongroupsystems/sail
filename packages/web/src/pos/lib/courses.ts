@@ -283,7 +283,9 @@ export function onOpenTicket(tickets: readonly Ticket[]): Map<string, number> {
  * Courses late in the kitchen: a line sent and not ready (`counts.sent > 0`, whatever else the course holds: a new line
  * added since makes it read "unsent", and it is still late), on a display ticket that has been on the board longer than
  * the kitchen's late minutes, by the register's clock (`registerNow`). It is the display's own rule for a ticket
- * (`kitchen_late_minutes`), so a course is late exactly when the kitchen sees one of its tickets late. A course whose
+ * (`kitchen_late_minutes`), but on another clock: the display judges its tickets on its own device's clock, the POS on
+ * the register's. With both clocks right a course is late when the kitchen sees one of its tickets late; a display whose
+ * clock is wrong can turn a ticket red at a different moment from the POS's Late. A course whose
  * lines reached no display (printed only) never becomes ready, so it is never marked late. Ready clears it; a recall
  * puts the ticket back on the board with its first send time, so the course is late again if it is past the minutes.
  */
