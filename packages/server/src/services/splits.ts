@@ -5,6 +5,7 @@ import { db } from "../db/client.js";
 import { checkAllocations, checks, digitalReceipts, invoiceCancellations, orderLines, paymentIntents, payments } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { checksFor, syncAllocations, type CheckRow } from "./checks.js";
+import { assertNotWaiting } from "./orders.js";
 
 /**
  * Bill splitting: evenly by N, by seat, or by item with equal
@@ -111,6 +112,7 @@ export type AllocationMove = { line_id: string; check_ids: string[] };
  */
 export async function allocateLines(order: { id: string; merchantId: string; outletId: string }, moves: AllocationMove[], addChecks = 0): Promise<CheckRow[]> {
   await assertNoPendingTerminalPayment(order.id);
+  await assertNotWaiting(order.id, moves.map((m) => m.line_id));
   let chks = await checksFor(order.id);
   for (let i = 0; i < addChecks; i++) {
     const index = chks.length + 1;

@@ -25,7 +25,7 @@ const tables: string[] = [];
 type Line = { id: string; product_id: string; status: string; course_no?: number | null; amounts: Record<string, number> };
 type Snap = { id: string; version: number; status: string; order_type: string; lines: Line[]; courses?: OrderCourse[]; totals: Record<string, number>; checks: { id: string }[]; balance: number };
 type Ev = { type: string; payload: Record<string, unknown> };
-type Res = { data: Snap; events: Ev[]; warnings: string[]; code?: string; message?: string; details?: Record<string, unknown> };
+type Res = { data: Snap; events: Ev[]; warnings: string[]; code?: string; message?: string; remedy?: string; details?: Record<string, unknown> };
 
 const must = async <T>(method: string, path: string, token: string, body?: unknown): Promise<T> => {
   const r = await call<T>(method, path, { token, body });
@@ -56,7 +56,10 @@ const ticketsOf = async (orderId: string) => (await must<{ data: { id: string; o
 const close = async (orderId: string) => {
   const s = await snap(orderId);
   if (s.status === "completed" || s.status === "cancelled") return;
-  for (const l of s.lines.filter((x) => x.status !== "voided")) await must("POST", `/v1/orders/${orderId}/lines/${l.id}/void`, w.pins.manager, { reason_text: "test" });
+  // A waiting QR round is rejected, not voided line by line (lines.void refuses its lines).
+  for (const r of await db.sql<{ id: string }[]>`select id from guest_rounds where order_id = ${orderId} and status = 'pending'`) await must("POST", `/v1/rounds/${r.id}/reject`, w.pins.server, { reason: "test" });
+  if (["completed", "cancelled"].includes((await snap(orderId)).status)) return;
+  for (const l of (await snap(orderId)).lines.filter((x) => x.status !== "voided")) await must("POST", `/v1/orders/${orderId}/lines/${l.id}/void`, w.pins.manager, { reason_text: "test" });
   await must("POST", `/v1/orders/${orderId}/cancel`, w.pins.manager, { reason: "test" });
 };
 /** Amounts of every line and the order's totals: what a course must never change. */
@@ -260,6 +263,88 @@ describe("a guest's round waiting for staff", () => {
     const accepted = await call<Res>("POST", `/v1/rounds/${roundId}/accept`, { token: w.pins.server, body: {} });
     expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
     expect(await waitingStatus()).toEqual(["fired", "fired"]);
+    await close(id);
+  });
+});
+
+describe("staff operations on a guest's round waiting for staff", () => {
+  /** A dine-in order with a staff soup (pending) and a staff steak (held), and a guest's waiting round of a soup and a cake. */
+  async function withWaiting() {
+    const table = tableFor();
+    const id = await openOrder("dine_in", table);
+    const staff = await add(id, [{ product_id: ids.soup }, { product_id: ids.steak, hold: true }]);
+    const roundId = await waitingRound(table, [{ product_id: ids.soup }, { product_id: ids.cake }]);
+    const before = await snap(id);
+    const waiting = before.lines.filter((l) => !staff.lines.some((x) => x.id === l.id)).map((l) => l.id);
+    expect(waiting).toHaveLength(2);
+    return { id, roundId, staff, before, waiting };
+  }
+  const expectWaitingRefusal = (r: { status: number; body: Res }) => {
+    expect(r.status, JSON.stringify(r.body)).toBe(409);
+    expect(r.body.code).toBe("state_conflict");
+    expect(r.body.message).toBe("This item is in a QR order waiting for acceptance");
+    expect(r.body.details).toMatchObject({ waiting_round: true, allowed_transitions: ["rounds.accept", "rounds.reject"] });
+  };
+  /** The order as a bill sees it: lines, statuses, totals and each bill. */
+  const bills = (x: Snap & { checks: unknown[] }) => ({ ...money(x), statuses: statuses(x), checks: x.checks });
+
+  it("a send with include_held leaves the waiting lines out; naming one is refused in words", async () => {
+    const { id, staff, waiting } = await withWaiting();
+    const named = await fire(id, { line_ids: [waiting[0]!] });
+    expectWaitingRefusal(named);
+    expect(named.body.remedy).toBe("Accept or reject the QR order first.");
+    const mixed = await fire(id, { line_ids: [staff.lines[0]!.id, waiting[1]!] });
+    expectWaitingRefusal(mixed);
+    expect(await ticketCount(id)).toBe(0);
+    const all = await fire(id, { include_held: true });
+    expect(all.status, JSON.stringify(all.body)).toBe(200);
+    expect(statuses(all.body.data)).toEqual([["soup", "fired"], ["steak", "fired"], ["soup", "held"], ["cake", "held"]]);
+    expect(await ticketedLines(id)).toEqual(staff.lines.map((l) => l.id).sort());
+    expect((await payloads(all, "order.fired"))[0]).toMatchObject({ line_ids: staff.lines.map((l) => l.id) });
+    await close(id);
+  });
+
+  it("lines.update refuses a waiting line: no release, no quantity, no modifiers, no course, no seat", async () => {
+    const { id, before, waiting } = await withWaiting();
+    for (const body of [{ hold: false }, { hold: true }, { quantity: 3 }, { course_no: 2 }, { seat_no: 2 }, { notes: "no onion" }, { modifiers: [] }]) expectWaitingRefusal(await call<Res>("PATCH", `/v1/orders/${id}/lines/${waiting[0]}`, { token: w.pins.server, body }));
+    const after = await snap(id);
+    expect(bills(after)).toEqual(bills(before));
+    expect(after.version).toBe(before.version);
+    // The next plain send still leaves the round alone.
+    expect(statuses((await fire(id)).body.data)).toEqual([["soup", "fired"], ["steak", "held"], ["soup", "held"], ["cake", "held"]]);
+    await close(id);
+  });
+
+  it("lines.void refuses a waiting line and points to rejecting the QR order", async () => {
+    const { id, roundId, before, waiting } = await withWaiting();
+    for (const token of [w.pins.server, w.pins.manager]) {
+      const r = await call<Res>("POST", `/v1/orders/${id}/lines/${waiting[1]}/void`, { token, body: { reason_text: "Guest changed their mind" } });
+      expectWaitingRefusal(r);
+      expect(r.body.remedy).toBe("Reject the QR order to remove its items, or accept it first to remove one.");
+    }
+    expect(bills(await snap(id))).toEqual(bills(before));
+    // Rejecting is the way, and then the lines are gone.
+    expect((await reject(roundId)).status).toBe(200);
+    expect((await snap(id)).lines.filter((l) => waiting.includes(l.id)).map((l) => l.status)).toEqual(["voided", "voided"]);
+    await close(id);
+  });
+
+  it("adjustments.apply_manual refuses a discount aimed at a waiting line; an order-wide one prices only the order's own lines", async () => {
+    const { id, staff, before, waiting } = await withWaiting();
+    const aimed = await call<Res>("POST", `/v1/orders/${id}/adjustments`, { token: w.pins.manager, body: { application_id: randomUUID(), rule_key: "seed:staff-meal", reason: "Lunch", line_ids: [waiting[0]!] } });
+    expectWaitingRefusal(aimed);
+    expect(bills(await snap(id))).toEqual(bills(before));
+    const own = await call<Res>("POST", `/v1/orders/${id}/adjustments`, { token: w.pins.manager, body: { application_id: randomUUID(), rule_key: "seed:staff-meal", reason: "Lunch", line_ids: [staff.lines[0]!.id] } });
+    expect(own.status, JSON.stringify(own.body)).toBe(200);
+    expect(own.body.data.lines.filter((l) => waiting.includes(l.id)).map((l) => l.amounts)).toEqual(before.lines.filter((l) => waiting.includes(l.id)).map((l) => l.amounts));
+    await close(id);
+  });
+
+  it("checks.allocate refuses to move a waiting line onto a bill", async () => {
+    const { id, before, waiting } = await withWaiting();
+    const r = await call<Res>("POST", `/v1/orders/${id}/checks/allocate`, { token: w.pins.server, body: { moves: [{ line_id: waiting[0]!, check_ids: [before.checks[0]!.id] }], add_checks: 1 } });
+    expectWaitingRefusal(r);
+    expect(bills(await snap(id))).toEqual(bills(before));
     await close(id);
   });
 });

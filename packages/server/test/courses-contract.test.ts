@@ -43,6 +43,8 @@ const snap = async (orderId: string) => (await must<{ data: Snap }>("GET", `/v1/
 const fire = (orderId: string) => must("POST", `/v1/orders/${orderId}/fire`, w.pins.server, {});
 const cancel = (orderId: string) => must("POST", `/v1/orders/${orderId}/cancel`, w.pins.manager, { reason: "test" });
 const close = async (orderId: string) => {
+  // A waiting QR round is rejected, not voided line by line (lines.void refuses its lines).
+  for (const r of await db.sql<{ id: string }[]>`select id from guest_rounds where order_id = ${orderId} and status = 'pending'`) await must("POST", `/v1/rounds/${r.id}/reject`, w.pins.server, { reason: "test" });
   const s = await snap(orderId);
   for (const l of s.lines.filter((x) => x.status !== "voided")) await must("POST", `/v1/orders/${orderId}/lines/${l.id}/void`, w.pins.manager, { reason_text: "test" });
   await cancel(orderId);

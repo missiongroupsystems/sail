@@ -190,6 +190,18 @@ export async function waitingLineIds(orderId: string): Promise<Set<string>> {
   return new Set(rows.map((r) => r.id));
 }
 
+/**
+ * Refuse a staff operation that names a line of a guest's QR round still waiting for staff (`waitingLineIds`): the line
+ * is not part of the order until the round is accepted, so it cannot be sent, changed, removed, discounted or put on a
+ * bill. Accepting or rejecting the round is the way. A merchant with no QR rounds never meets this.
+ */
+export async function assertNotWaiting(orderId: string, lineIds: readonly string[], remedy = "Accept or reject the QR order first."): Promise<void> {
+  if (lineIds.length === 0) return;
+  const waiting = await waitingLineIds(orderId);
+  if (!lineIds.some((id) => waiting.has(id))) return;
+  throw new AppError("state_conflict", "This item is in a QR order waiting for acceptance", { remedy, details: { allowed_transitions: ["rounds.accept", "rounds.reject"], waiting_round: true } });
+}
+
 /** The one field of a stored rule snapshot the merge needs: rules evaluate in priority order. */
 const RulePriority = z.object({ priority: z.number() });
 
