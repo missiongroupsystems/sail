@@ -418,7 +418,7 @@ describe("orders.fire with course_no", () => {
     expect(await ticketCount(id)).toBe(0);
     const held = await hold(id, 2, {}, { token: agent });
     expect(held.status, JSON.stringify(held.body)).toBe(200);
-    // An agent's line write takes the course-list lock too (as the system role: an agent's own role may not lock the row).
+    // An agent may write a line's course.
     const line = await call<Res>("POST", `/v1/orders/${id}/lines`, { token: agent, body: { lines: [{ line_id: randomUUID(), product_id: ids.cake, quantity: 1, course_no: 3 }] } });
     expect(line.status, JSON.stringify(line.body)).toBe(200);
     expect((await call<Res>("PATCH", `/v1/orders/${id}/lines/${line.body.data.lines.at(-1)!.id}`, { token: agent, body: { course_no: 2 } })).status).toBe(200);
@@ -933,14 +933,6 @@ describe("the courses answer", () => {
 });
 
 describe("shortening the course list", () => {
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const settledAfter = async (p: Promise<unknown>, ms: number) => {
-    let done = false;
-    void p.then(() => (done = true), () => (done = true));
-    await sleep(ms);
-    return done;
-  };
-
   it("names a waiting QR order in words staff can act on, not 'send those lines'", async () => {
     const table = tableFor();
     const id = await openOrder("dine_in", table);
@@ -954,38 +946,54 @@ describe("shortening the course list", () => {
     await close(id);
   });
 
-  it("waits for a line write that holds the list: a course it gave a line counts", async () => {
-    const id = await openOrder();
-    const s = await add(id, [{ product_id: ids.soup }]);
-    let patch!: Promise<{ status: number; body: Res }>;
+  // No lock on the course list: a line write never waits for a settings save, and a save decides on the list as it
+  // reads it right before its own write. The shortening check is best-effort (see assertCanShorten).
+  it("a line add, a course change and a guest round never wait for a settings save holding the settings row", async () => {
+    const table = tableFor();
+    const id = await openOrder("dine_in", table);
+    const first = await add(id, [{ product_id: ids.soup }]);
     await db.sql.begin(async (t) => {
-      // What lines.add and lines.update hold while they write a line's course.
-      await t`select 1 from merchant_settings where merchant_id = ${w.m.merchantId} for key share`;
-      patch = setNames(["Starters", "Mains"]);
-      expect(await settledAfter(patch, 500)).toBe(false); // waits for the line write
-      await t`update order_lines set course_no = 3 where id = ${s.lines[0]!.id}`;
+      // What a slow merchants.update_settings holds while it saves.
+      await t`select 1 from merchant_settings where merchant_id = ${w.m.merchantId} for update`;
+      const started = Date.now();
+      const added = await call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.server, body: { lines: [{ line_id: randomUUID(), product_id: ids.cake, quantity: 1, course_no: 3 }] } });
+      const moved = await call<Res>("PATCH", `/v1/orders/${id}/lines/${first.lines[0]!.id}`, { token: w.pins.server, body: { course_no: 2 } });
+      await waitingRound(table, [{ product_id: ids.steak }]);
+      expect(added.status, JSON.stringify(added.body)).toBe(200);
+      expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+      expect(Date.now() - started).toBeLessThan(2_000);
     });
-    const r = await patch;
-    expect(r.status, JSON.stringify(r.body)).toBe(409);
-    expect(r.body.message).toBe("Course 3 (Desserts) is still on unsent lines of 1 open order");
     await close(id);
   });
 
-  it("makes a line add wait for a shortening in flight, which then refuses the course it took away", async () => {
-    const id = await openOrder();
-    let added!: Promise<{ status: number; body: Res }>;
+  it("a save that sends the list it read leaves a list changed since alone: a stale form never shortens it", async () => {
+    let patch!: Promise<{ status: number; body: Res }>;
     await db.sql.begin(async (t) => {
-      // What merchants.update_settings holds while it shortens the list.
-      await t`select 1 from merchant_settings where merchant_id = ${w.m.merchantId} for update`;
-      added = call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.server, body: { lines: [{ line_id: randomUUID(), product_id: ids.cake, quantity: 1, course_no: 3 }] } });
-      expect(await settledAfter(added, 500)).toBe(false);
-      await t`update merchant_settings set course_names = ${["Starters", "Mains"]} where merchant_id = ${w.m.merchantId}`;
+      // Another save lengthens the list and has not committed yet; this form still shows the three names.
+      await t`update merchant_settings set course_names = ${[...NAMES, "Cheese"]} where merchant_id = ${w.m.merchantId}`;
+      patch = call<Res>("PATCH", "/v1/merchant/settings", { token: admin(), body: { course_names: NAMES, receipt_footer: "Thank you" } });
+      await new Promise((r) => setTimeout(r, 300));
     });
-    const r = await added;
-    expect(r.status, JSON.stringify(r.body)).toBe(400);
-    expect(r.body.message).toBe("There is no course 3: the courses are 1 to 2 (Starters, Mains)");
+    const r = await patch;
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const [s] = await db.sql<{ names: string[] }[]>`select course_names as names from merchant_settings where merchant_id = ${w.m.merchantId}`;
+    expect(s!.names).toEqual([...NAMES, "Cheese"]);
     expect((await setNames(NAMES)).status).toBe(200);
-    await close(id);
+  });
+
+  it("a change to the list decided on a list changed before its write is refused, not saved over it", async () => {
+    let patch!: Promise<{ status: number; body: Res }>;
+    await db.sql.begin(async (t) => {
+      await t`update merchant_settings set course_names = ${[...NAMES, "Cheese"]} where merchant_id = ${w.m.merchantId}`;
+      patch = setNames(["Starters", "Mains"]);
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    const r = await patch;
+    expect(r.status, JSON.stringify(r.body)).toBe(409);
+    expect(r.body.message).toBe("The course names were changed at the same time");
+    const [s] = await db.sql<{ names: string[] }[]>`select course_names as names from merchant_settings where merchant_id = ${w.m.merchantId}`;
+    expect(s!.names).toEqual([...NAMES, "Cheese"]);
+    expect((await setNames(NAMES)).status).toBe(200);
   });
 });
 

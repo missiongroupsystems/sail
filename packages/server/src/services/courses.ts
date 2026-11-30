@@ -3,7 +3,6 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { guestRounds, merchantSettings, orderLines, orders } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
-import { asSystem } from "./guest.js";
 import { OPEN_STATUSES, waitingLineIds } from "./orders.js";
 
 /**
@@ -14,32 +13,9 @@ import { OPEN_STATUSES, waitingLineIds } from "./orders.js";
 
 export type Course = MenuCourse;
 
+/** The merchant's course names, read without a lock: a line write never waits for a settings save. */
 export async function courseNamesFor(merchantId: string): Promise<string[]> {
   const [s] = await db().select({ names: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, merchantId)).limit(1);
-  if (!s) throw AppError.notFound("merchant settings", merchantId);
-  return s.names;
-}
-
-/**
- * The merchant's course names, read under a KEY SHARE lock on its settings row held to commit: take it before a line's
- * course is resolved or checked (lines.add, lines.update, rounds.submit), and before anything else that request locks
- * but the order. merchants.update_settings takes FOR UPDATE on the row before it checks a shortening, so a line write and
- * a shortening take turns: a line never gets a course the list loses at the same moment, and the shortening counts the
- * lines written before it. update_settings takes no order lock, and KEY SHARE locks never wait for one another, so the
- * two cannot deadlock. Other settings writes take no FOR UPDATE and never wait for it, and a merchant with courses off
- * takes no lock (an empty list cannot be shortened). A row lock needs a role that may update the row, so it is taken as
- * the system role (`asSystem`), as the guest paths read across roles.
- */
-export async function lockCourseList(merchantId: string): Promise<string[]> {
-  if ((await courseNamesFor(merchantId)).length === 0) return [];
-  return settingsRowLocked(merchantId, "key share");
-}
-
-/** Lock the settings row for a change of the course list (see `lockCourseList`), and return the list as it now is. */
-export const lockCourseListForChange = (merchantId: string): Promise<string[]> => settingsRowLocked(merchantId, "update");
-
-async function settingsRowLocked(merchantId: string, mode: "key share" | "update"): Promise<string[]> {
-  const [s] = await asSystem(() => db().select({ names: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, merchantId)).limit(1).for(mode));
   if (!s) throw AppError.notFound("merchant settings", merchantId);
   return s.names;
 }
@@ -142,8 +118,12 @@ export function assertDefaultCourse(next: number | null | undefined, stored: num
  * Refuse to shorten the list below a course that an open dine-in order's unsent (pending or held) line still carries:
  * those lines would lose their course before they are sent. Sent lines do not count (their course is history), nor do
  * other order types (they show no course). A guest's QR round waiting for staff is named apart, since staff cannot send
- * its lines: they accept or reject it. Renaming and lengthening are always allowed. Call it with the settings row
- * locked (`lockCourseListForChange`).
+ * its lines: they accept or reject it. Renaming and lengthening are always allowed.
+ *
+ * Best-effort: nothing locks the course list, so a line write that resolves a course in the same millisecond as a
+ * shortening can still save a number the new list does not have. That is safe: a number beyond the list reads as no
+ * course (`presentedCourseNo`), and the line is sent with a plain send. A lock would make every line add at every
+ * outlet of the merchant wait for a settings save, which costs far more than the race.
  */
 export async function assertCanShorten(merchantId: string, current: string[], next: string[]) {
   if (next.length >= current.length) return;

@@ -15,7 +15,7 @@ import { applyRls } from "../middleware/pipeline.js";
 import { serveStream } from "../sse/stream.js";
 import { compileMenu } from "../services/menu.js";
 import { buildLines, type LineInput } from "../services/lines.js";
-import { assertCoursesOn, courseNamesFor, coursePlan, lockCourseList, unsentCourseLines } from "../services/courses.js";
+import { assertCoursesOn, courseNamesFor, coursePlan, unsentCourseLines } from "../services/courses.js";
 import { maybeComplete } from "../services/payments.js";
 import { bumpVersion, loadSnapshot, lockOrder, nextOrderNo, orderClosed, paidTotal, pricingLineOf, registerOrderClosedHook, repriceOrder } from "../services/orders.js";
 import { orderTaxSettings } from "../services/tax.js";
@@ -180,8 +180,6 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     const [link] = await db().select().from(channelLinks).where(eq(channelLinks.id, p.channelLinkId)).limit(1);
     if (!link?.enabled) throw new AppError("unavailable", "Ordering from your phone is switched off", { remedy: "Please order with a member of staff." });
     const [session] = await db().select().from(guestSessions).where(eq(guestSessions.id, p.sessionId)).limit(1);
-    // The course list stays as the menu reads it until commit (lockCourseList), taken before the order is opened or locked.
-    await lockCourseList(p.merchantId);
     const menu = await compileMenu(link.id, new Date());
     const bd = await businessDayInputs(p.merchantId, p.outletId);
     const today = businessDateFor(new Date(), bd.cutoff, bd.timeZone);

@@ -11,7 +11,7 @@ import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listRes
 import { appendEvent } from "../lib/events.js";
 import { recordAudit } from "../lib/audit.js";
 import { brandScopeFor, outletScopeFor, outletVisible } from "../auth/principal.js";
-import { assertCanShorten, lockCourseListForChange, validCourseNames } from "../services/courses.js";
+import { assertCanShorten, validCourseNames } from "../services/courses.js";
 import { isCashRoundingIncrement, isValidLocale, isValidTimeZone, validDenominations } from "../lib/locale.js";
 
 /* ---- Schemas ----------------------------------------------------------- */
@@ -242,7 +242,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     async (c) => {
       const p = c.get("principal");
       const patch = c.req.valid("json");
-      const [current] = await db().select({ currency: merchantSettings.currency, locale: merchantSettings.locale, courseNames: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, p.merchantId)).limit(1);
+      const [current] = await db().select({ currency: merchantSettings.currency, locale: merchantSettings.locale }).from(merchantSettings).where(eq(merchantSettings.merchantId, p.merchantId)).limit(1);
       if (!current) throw AppError.notFound("merchant");
       if (patch.cash_rounding_increment != null && !isCashRoundingIncrement(patch.cash_rounding_increment)) throw AppError.validation("Cash rounding must be to 1, 2 or 5 of a unit or a power of ten of it, or off", { remedy: "For example 0.05 for CHF, or 1 krona for SEK.", details: { field: "cash_rounding_increment" } });
       if (patch.cash_denominations != null && !validDenominations(patch.cash_denominations)) throw AppError.validation("Cash notes and coins must be different positive amounts, largest first", { details: { field: "cash_denominations" } });
@@ -259,12 +259,22 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
       }
       if (patch.currency != null && patch.currency !== current.currency) throw AppError.validation(`The currency is ${current.currency} and cannot change`, { remedy: "Every stored amount is in this currency's minor units. Create a new merchant for another currency.", details: { currency: current.currency } });
       const courseNames = patch.course_names === undefined ? undefined : validCourseNames(patch.course_names, MAX_COURSES, patch.locale ?? current.locale); // the language the names are saved under
-      const coursesChanged = courseNames !== undefined && (courseNames.length !== current.courseNames.length || courseNames.some((n, i) => n !== current.courseNames[i]));
-      // Orders at every outlet count, whatever outlets the caller sees: the list is the whole merchant's.
-      // The settings row is locked first, so a line write that resolves a course waits, or is counted (see lockCourseList).
-      if (coursesChanged) await withEveryOutlet(async () => assertCanShorten(p.merchantId, await lockCourseListForChange(p.merchantId), courseNames));
       const { name, ...settings } = patch;
       if (name) await db().update(merchants).set({ name }).where(eq(merchants.id, p.merchantId));
+      // The course list is decided on as it reads right before the write below, never on the read above: a form sent
+      // with the list it was shown changes nothing when that is the list now, and leaves a list another save changed
+      // since alone, so a stale form never shortens it. A change is written only over the list it was checked against.
+      // Nothing is locked: the shortening check is best-effort (see assertCanShorten).
+      let coursesChanged = false;
+      let namesNow: string[] = [];
+      if (courseNames !== undefined) {
+        const [now] = await db().select({ names: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, p.merchantId)).limit(1);
+        namesNow = now?.names ?? [];
+        coursesChanged = courseNames.length !== namesNow.length || courseNames.some((n, i) => n !== namesNow[i]);
+        // Orders at every outlet count, whatever outlets the caller sees: the list is the whole merchant's.
+        if (coursesChanged) await withEveryOutlet(async () => assertCanShorten(p.merchantId, namesNow, courseNames));
+      }
+      const listAsChecked = sql`${merchantSettings.courseNames} = array[${sql.join(namesNow.map((n) => sql`${n}`), sql`, `)}]::text[]`;
       const [s] = await db()
         .update(merchantSettings)
         .set({
@@ -284,11 +294,12 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
           ...(settings.busy_mode_threshold !== undefined && { busyModeThreshold: settings.busy_mode_threshold }),
           ...(settings.kitchen_warn_minutes !== undefined && { kitchenWarnMinutes: settings.kitchen_warn_minutes }),
           ...(settings.kitchen_late_minutes !== undefined && { kitchenLateMinutes: settings.kitchen_late_minutes }),
-          ...(courseNames !== undefined && { courseNames }),
+          ...(coursesChanged && { courseNames }),
           updatedAt: new Date(),
         })
-        .where(eq(merchantSettings.merchantId, p.merchantId))
+        .where(coursesChanged ? and(eq(merchantSettings.merchantId, p.merchantId), listAsChecked) : eq(merchantSettings.merchantId, p.merchantId))
         .returning();
+      if (!s && coursesChanged) throw AppError.state("The course names were changed at the same time", [], "Reload the settings to see the course names as they are now, and save again.");
       const [m] = await db().select().from(merchants).where(eq(merchants.id, p.merchantId)).limit(1);
       if (!s || !m) throw AppError.notFound("merchant");
       const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "merchant.settings_updated", aggregate: { kind: "merchant", id: p.merchantId }, operationId: "merchants.update_settings", payload: patch, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
