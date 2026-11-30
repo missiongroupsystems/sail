@@ -97,7 +97,7 @@ const { startListener } = await import("../src/sse/listener.js");
 const app = buildApp();
 await startListener();
 const { runWorker } = await import("../src/worker/index.js");
-await runWorker(); // imports, scheduled rules, stale print claims, guest session expiry
+const stopWorker = await runWorker(); // imports, scheduled rules, stale print claims, guest session expiry
 const port = Number(process.env.PORT);
 serve({ fetch: app.fetch, port }, () => {
   if (!boot || !bootEu) {
@@ -113,6 +113,8 @@ let stopping = false;
 const shutdown = async () => {
   if (stopping) return;
   stopping = true;
+  // The worker's tasks still running finish before the database goes away.
+  await stopWorker();
   await sim.stop();
   await pg.stop();
   process.exit(0);
