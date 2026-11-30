@@ -35,8 +35,9 @@ function cycleThrough(start: string): string[] | null {
   return walk(start, [start]);
 }
 
-describe("services/kitchen.ts and services/printing.ts", () => {
-  for (const name of ["kitchen.ts", "printing.ts"]) {
+describe("services/kitchen.ts, services/printing.ts and services/courses.ts", () => {
+  // courses.ts and orders.ts once imported each other; the waiting-round read they share lives in open-orders.ts.
+  for (const name of ["kitchen.ts", "printing.ts", "courses.ts"]) {
     it(`${name} is in no import cycle`, () => {
       const cycle = cycleThrough(join(src, "services", name));
       expect(cycle?.map((f) => f.slice(src.length + 1)) ?? null).toBeNull();

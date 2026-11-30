@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { guestRounds, merchantSettings, orderLines, orders } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
-import { OPEN_STATUSES, waitingLineIds } from "./orders.js";
+import { OPEN_STATUSES, waitingLineIds } from "./open-orders.js";
 
 /**
  * Courses. A merchant lists course names in serving order; course number N is the Nth name. A merchant with no names
@@ -164,9 +164,8 @@ export async function assertCanShorten(merchantId: string, current: string[], ne
 
 /**
  * Course names a merchant may save: at most six, each 1 to 30 characters after trimming, no two the same. Two names
- * are the same in the merchant's language (`locale`, a BCP 47 tag), as the back office checks them and the products
- * import matches a file's course to them, never in the server's own default language: in Turkish `Izgara` and `ızgara`
- * are one name.
+ * are the same in the merchant's language (`locale`, a BCP 47 tag), never in the server's own default language: in
+ * Turkish `Izgara` and `ızgara` are one name.
  */
 export function validCourseNames(names: string[], max: number, locale: string): string[] {
   const trimmed = names.map((n) => n.trim());

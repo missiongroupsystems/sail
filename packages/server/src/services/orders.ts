@@ -2,11 +2,12 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_AMOUNT, price, PricingContextSchema, sumCents, sumTaxBreakdowns, type Adjustment, type ManualApplication, type OrderType, type PricedLine, type PricingContext, type PricingLineInput, type PricingResult, type PricingRule, type TaxBreakdown, type TaxRate, ORDER_NUMBER_PREFIX, type ChannelType, type OrderCoursesFields } from "@sail/shared";
 import { assertNotSettled, db, maybeTx, tx } from "../db/client.js";
-import { checkAllocations, checks, customerGroupMembers, guestRounds, kitchenTicketLines, kitchenTickets, orderAdjustmentLines, orderAdjustments, orderLines, orderManualApplications, orders, tables } from "../db/schema/index.js";
+import { checkAllocations, checks, customerGroupMembers, kitchenTicketLines, kitchenTickets, orderAdjustmentLines, orderAdjustments, orderLines, orderManualApplications, orders, tables } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { activeRules } from "./pricing-rules.js";
 import { orderTaxRates, usedTaxClasses } from "./tax.js";
 import { courseNamesFor, orderCourses, presentedCourseNo, type SnapshotCourse } from "./courses.js";
+import { OPEN_STATUSES, waitingLineIds } from "./open-orders.js";
 
 /**
  * Order services: the register's own view of an order. Every mutation ends
@@ -114,7 +115,8 @@ export type SnapshotAdjustment = {
   lines: { line_id: string; amount: number; tax_amount: number }[];
 };
 
-export const OPEN_STATUSES = ["open", "fired", "ready", "out_for_delivery"] as const;
+// The open statuses and the waiting-round read live in a module of their own, so courses.ts needs no import of this one.
+export { OPEN_STATUSES, waitingLineIds };
 
 export async function nextOrderNo(outletId: string, merchantId: string, channel: ChannelType): Promise<string> {
   const [row] = await tx()<{ n: number }[]>`
@@ -176,19 +178,6 @@ export async function lockedLineIds(orderId: string): Promise<Set<string>> {
   return new Set(rows.map((r) => r.id));
 }
 
-/**
- * Lines of a guest's QR round that staff have not accepted yet. They are not part of the order: not priced into its
- * total, on no bill, not payable, and never on a receipt or invoice. Accepting the round prices them; rejecting it
- * voids them.
- */
-export async function waitingLineIds(orderId: string): Promise<Set<string>> {
-  const rows = await db()
-    .select({ id: orderLines.id })
-    .from(orderLines)
-    .innerJoin(guestRounds, eq(guestRounds.id, orderLines.roundId))
-    .where(and(eq(orderLines.orderId, orderId), eq(guestRounds.status, "pending"), sql`${orderLines.status} <> 'voided'`));
-  return new Set(rows.map((r) => r.id));
-}
 
 /**
  * Refuse a staff operation that names a line of a guest's QR round still waiting for staff (`waitingLineIds`): the line
