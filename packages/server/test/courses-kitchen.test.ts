@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
+import { applyRls } from "../src/middleware/pipeline.js";
+import { heldForBoard } from "../src/services/course-tickets.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
 import { api, freshDb, seedMerchant, sgSeedRules, type SeededMerchant, type TestDb } from "./helpers.js";
 
@@ -131,9 +133,9 @@ describe("the course on a ticket line is copied when the line is sent", () => {
     expect(at(k, "-- Mains --")).toBeLessThan(at(k, "Steak"));
     // Bread has no tag: it goes to the Pass printer, alone, with no heading at all.
     const pass = kitchen.find((j) => j.printer_id === ids.passPrinter)!.text;
-    expect(pass).toContain("Bread");
-    expect(pass).not.toContain("--  ");
-    expect(pass).not.toMatch(/-- \w+ --/);
+    const rows = pass.split("\n").map((r) => r.trimEnd());
+    const from = rows.findIndex((r) => r.includes("Job ")) + 1;
+    expect(rows.slice(from, rows.findIndex((r, i) => i > from && /^-+$/.test(r)) + 1)).toEqual(["-".repeat(48), "1  Bread", "-".repeat(48)]);
   });
 
   it("a rename later does not change the ticket under the cook; the stored copy is shown", async () => {
@@ -313,11 +315,13 @@ describe("reprints and void chits", () => {
 
 describe("bump, recall and the all-day count", () => {
   it("keep working on a ticket with several courses, and a recalled ticket keeps its courses", async () => {
+    const allDay = async () => Object.fromEntries((await must<{ data: { name: string; quantity: number }[] }>("GET", `/v1/outlets/${A.outletId}/kitchen-tickets/all-day?destination_id=${ids.hot}`, tokens.server)).data.map((r) => [r.name, r.quantity]));
+    const before = await allDay();
     const o = await open(ids.t8);
     await add(o, [{ product_id: ids.soup, quantity: 3 }, { product_id: ids.steak, quantity: 2 }]);
     await fire(o);
-    const allDay = (await must<{ data: { name: string; quantity: number }[] }>("GET", `/v1/outlets/${A.outletId}/kitchen-tickets/all-day?destination_id=${ids.hot}`, tokens.server)).data;
-    expect(allDay.find((r) => r.name === "SOUP")!.quantity).toBeGreaterThanOrEqual(3);
+    // The new ticket adds exactly its own items to the count, whatever else is on the board.
+    expect(await allDay()).toEqual({ ...before, SOUP: (before.SOUP ?? 0) + 3, Steak: (before.Steak ?? 0) + 2 });
     const [hot] = await tickets(o);
     const bumped = await must<{ data: Ticket }>("POST", `/v1/kitchen-tickets/${hot!.id}/bump`, tokens.server, {});
     expect(bumped.data.status).toBe("ready");
@@ -358,7 +362,9 @@ describe("relays and agents", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const coursed = r.body.data.filter((t) => t.lines.some((l) => l.course_name));
     expect(coursed.length).toBeGreaterThan(0);
-    expect(r.body.data.some((t) => (t.held_courses ?? []).length > 0)).toBe(true);
+    // The only order on the board with a held course: table T7's cake, held in Desserts, for the Hot line.
+    const [t7] = await db.sql<{ id: string }[]>`select id from orders where table_id = ${ids.t7}`;
+    expect(r.body.data.filter((t) => (t.held_courses ?? []).length > 0).map((t) => [t.order_id, t.destination_id, t.held_courses])).toEqual([[t7!.id, ids.hot, [{ course_no: 3, name: "Desserts", quantity: 1 }]]]);
     expect((await call("POST", `/v1/kitchen-tickets/${coursed[0]!.id}/bump`, { token: tokens.agent, body: {} })).status).toBe(403);
   });
 
@@ -381,16 +387,23 @@ describe("relays and agents", () => {
       expect(await priv("app_authenticated", column, "SELECT"), column).toBe(true);
       for (const role of ["app_relay", "app_guest"]) expect(await priv(role, column, "SELECT"), `${role} ${column}`).toBe(false);
     }
-    // What the held-courses read needs, as the agent: the line's course and status, the round's status and the names.
-    const rows = await db.sql.begin(async (tx) => {
-      await tx`select set_config('app.current_merchant', ${A.merchantId}, true), set_config('app.current_outlets', ${A.outletId}, true)`;
-      await tx.unsafe("set local role app_agent");
-      const [names] = await tx<{ n: number }[]>`select cardinality(course_names) as n from merchant_settings`;
-      const [held] = await tx<{ n: number }[]>`select count(*)::int as n from order_lines l left join guest_rounds r on r.id = l.round_id where l.status = 'held' and l.course_no is not null and (r.status is null or r.status <> 'pending')`;
-      const [copied] = await tx<{ n: number }[]>`select count(*)::int as n from kitchen_ticket_lines where course_name is not null`;
-      return { names: names!.n, held: held!.n, copied: copied!.n };
+    // The held-courses read itself (with its join on orders and guest rounds), run as the agent: the database role,
+    // the merchant, outlet and brand scope set as a request sets them.
+    const agent = { type: "agent" as const, id: randomUUID(), merchantId: A.merchantId, role: "manager" as const, name: "Kitchen watcher", outletIds: [A.outletId], brandIds: [], identityId: randomUUID(), sessionId: randomUUID(), onBehalfOf: null, riskCeiling: "T1", toolsets: ["kitchen"] };
+    const orderIds = (await db.sql<{ id: string }[]>`select distinct order_id as id from kitchen_tickets where merchant_id = ${A.merchantId}`).map((r) => r.id);
+    const asAgent = await withTransaction(async (ctx) => {
+      await applyRls(ctx, agent);
+      const [role] = await ctx.sql<{ r: string }[]>`select current_user as r`;
+      const [copied] = await ctx.sql<{ n: number }[]>`select count(*)::int as n from kitchen_ticket_lines where course_name is not null`;
+      return { role: role!.r, copied: copied!.n, ...(await heldForBoard(orderIds, [A.outletId], NAMES.length)) };
     });
-    expect(rows.names).toBe(3);
-    expect(rows.copied).toBeGreaterThan(0);
+    expect(asAgent.role).toBe("app_agent");
+    expect(asAgent.copied).toBeGreaterThan(0);
+    const [t7] = await db.sql<{ id: string }[]>`select id from orders where table_id = ${ids.t7}`;
+    expect(asAgent.lines.map((l) => [l.order_id, l.course_no, l.quantity, l.tags])).toEqual([[t7!.id, 3, 1, ["kitchen"]]]);
+    expect(asAgent.destinations.map((d) => d.id).sort()).toEqual([ids.hot, ids.bar].sort());
+    // And the same read with no row-level security drops nothing the agent should see.
+    const unscoped = await withTransaction(() => heldForBoard(orderIds, [A.outletId], NAMES.length));
+    expect(asAgent.lines).toEqual(unscoped.lines);
   });
 });
