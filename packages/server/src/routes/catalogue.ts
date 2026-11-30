@@ -12,7 +12,7 @@ import { recordAudit } from "../lib/audit.js";
 import { compact, defineCrud } from "../lib/crud.js";
 import { outletVisible } from "../auth/principal.js";
 import { compileMenu } from "../services/menu.js";
-import { assertCourseNo, courseNamesFor } from "../services/courses.js";
+import { assertDefaultCourse, courseNamesFor } from "../services/courses.js";
 import { businessToday } from "../services/business-day.js";
 import { nextCutoff } from "../lib/time.js";
 
@@ -192,8 +192,9 @@ async function loadMenu(row: typeof menus.$inferSelect) {
 
 /** Replace a menu's sections and item placements. Section IDs that are reused keep their identity. */
 export async function writeMenuSections(merchantId: string, menuId: string, sections: z.infer<typeof SectionInput>[]) {
-  await assertDefaultCourses(merchantId, sections.map((s) => s.default_course_no), "sections.default_course_no");
-  const existing = new Set((await db().select({ id: menuSections.id }).from(menuSections).where(eq(menuSections.menuId, menuId))).map((e) => e.id));
+  const stored = new Map((await db().select({ id: menuSections.id, defaultCourseNo: menuSections.defaultCourseNo }).from(menuSections).where(eq(menuSections.menuId, menuId))).map((e) => [e.id, e.defaultCourseNo]));
+  const existing = new Set(stored.keys());
+  await assertDefaultCourses(merchantId, sections.map((s) => [s.default_course_no, s.id ? stored.get(s.id) : undefined]), "sections.default_course_no");
   const keep = new Set(sections.map((s) => s.id).filter((x): x is string => !!x));
   const drop = [...existing].filter((id) => !keep.has(id));
   if (drop.length) await db().delete(menuSections).where(inArray(menuSections.id, drop));
@@ -215,12 +216,16 @@ export async function writeMenuSections(merchantId: string, menuId: string, sect
   await db().update(menus).set({ updatedAt: new Date() }).where(eq(menus.id, menuId));
 }
 
-/** A default course must be one of the merchant's courses when it is set: refused while courses are off or beyond the list. */
-async function assertDefaultCourses(merchantId: string, values: (number | null | undefined)[], field: string) {
-  const set = values.filter((v): v is number => v != null);
-  if (!set.length) return;
+/**
+ * A default course must be one of the merchant's courses when it is set or changed: refused while courses are off or
+ * beyond the list. Each value comes with the one stored (if any): sent back unchanged it saves, so a form that echoes
+ * what a read showed works after the list is shortened or courses are turned off (see `assertDefaultCourse`).
+ */
+async function assertDefaultCourses(merchantId: string, values: [next: number | null | undefined, stored: number | null | undefined][], field: string) {
+  const changed = values.filter(([next, stored]) => next != null && next !== stored);
+  if (!changed.length) return;
   const names = await courseNamesFor(merchantId);
-  for (const n of set) assertCourseNo(n, names, field);
+  for (const [next, stored] of changed) assertDefaultCourse(next, stored, names, field);
 }
 
 /* ---- Routes -------------------------------------------------------------- */
@@ -299,7 +304,7 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
     const p = c.get("principal");
     const b = c.req.valid("json");
     if (b.tax_class_id) await assertTaxClass(p.merchantId, b.tax_class_id, "tax_class_id");
-    await assertDefaultCourses(p.merchantId, [b.default_course_no], "default_course_no");
+    await assertDefaultCourses(p.merchantId, [[b.default_course_no, undefined]], "default_course_no");
     const [row] = await db()
       .insert(products)
       .values({ id: b.id, merchantId: p.merchantId, brandId: b.brand_id ?? null, kind: b.kind ?? "product", name: b.name, kitchenName: b.kitchen_name ?? null, defaultCourseNo: b.default_course_no ?? null, sku: b.sku ?? null, description: b.description ?? null, price: b.price, categoryId: b.category_id ?? null, tags: b.tags ?? [], hasDeposit: b.has_deposit ?? false, taxClassId: b.tax_class_id ?? null, openPrice: b.open_price ?? false, legacyId: b.legacy_id ?? null })
@@ -321,7 +326,10 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
       const [cur] = await db().select({ taxClassId: products.taxClassId }).from(products).where(and(eq(products.id, id), eq(products.merchantId, p.merchantId))).limit(1);
       if (cur?.taxClassId) await assertTaxClass(p.merchantId, cur.taxClassId, "tax_class_id");
     }
-    await assertDefaultCourses(p.merchantId, [b.default_course_no], "default_course_no");
+    if (b.default_course_no != null) {
+      const [cur] = await db().select({ defaultCourseNo: products.defaultCourseNo }).from(products).where(and(eq(products.id, id), eq(products.merchantId, p.merchantId))).limit(1);
+      await assertDefaultCourses(p.merchantId, [[b.default_course_no, cur?.defaultCourseNo]], "default_course_no");
+    }
     const set = compact({ brandId: b.brand_id, kind: b.kind, name: b.name, kitchenName: b.kitchen_name, defaultCourseNo: b.default_course_no, sku: b.sku, description: b.description, price: b.price, categoryId: b.category_id, tags: b.tags, hasDeposit: b.has_deposit, taxClassId: b.tax_class_id, openPrice: b.open_price, legacyId: b.legacy_id, archivedAt: b.archived === undefined ? undefined : b.archived ? new Date() : null });
     const [row] = await db()
       .update(products)

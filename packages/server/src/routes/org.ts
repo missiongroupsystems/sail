@@ -11,7 +11,7 @@ import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listRes
 import { appendEvent } from "../lib/events.js";
 import { recordAudit } from "../lib/audit.js";
 import { brandScopeFor, outletScopeFor, outletVisible } from "../auth/principal.js";
-import { validCourseNames } from "../services/courses.js";
+import { assertCanShorten, validCourseNames } from "../services/courses.js";
 import { isCashRoundingIncrement, isValidLocale, isValidTimeZone, validDenominations } from "../lib/locale.js";
 
 /* ---- Schemas ----------------------------------------------------------- */
@@ -242,7 +242,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     async (c) => {
       const p = c.get("principal");
       const patch = c.req.valid("json");
-      const [current] = await db().select({ currency: merchantSettings.currency }).from(merchantSettings).where(eq(merchantSettings.merchantId, p.merchantId)).limit(1);
+      const [current] = await db().select({ currency: merchantSettings.currency, courseNames: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, p.merchantId)).limit(1);
       if (!current) throw AppError.notFound("merchant");
       if (patch.cash_rounding_increment != null && !isCashRoundingIncrement(patch.cash_rounding_increment)) throw AppError.validation("Cash rounding must be to 1, 2 or 5 of a unit or a power of ten of it, or off", { remedy: "For example 0.05 for CHF, or 1 krona for SEK.", details: { field: "cash_rounding_increment" } });
       if (patch.cash_denominations != null && !validDenominations(patch.cash_denominations)) throw AppError.validation("Cash notes and coins must be different positive amounts, largest first", { details: { field: "cash_denominations" } });
@@ -259,6 +259,9 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
       }
       if (patch.currency != null && patch.currency !== current.currency) throw AppError.validation(`The currency is ${current.currency} and cannot change`, { remedy: "Every stored amount is in this currency's minor units. Create a new merchant for another currency.", details: { currency: current.currency } });
       const courseNames = patch.course_names === undefined ? undefined : validCourseNames(patch.course_names, MAX_COURSES);
+      const coursesChanged = courseNames !== undefined && (courseNames.length !== current.courseNames.length || courseNames.some((n, i) => n !== current.courseNames[i]));
+      // Orders at every outlet count, whatever outlets the caller sees: the list is the whole merchant's.
+      if (coursesChanged) await withEveryOutlet(() => assertCanShorten(p.merchantId, current.courseNames, courseNames));
       const { name, ...settings } = patch;
       if (name) await db().update(merchants).set({ name }).where(eq(merchants.id, p.merchantId));
       const [s] = await db()
@@ -288,8 +291,18 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
       const [m] = await db().select().from(merchants).where(eq(merchants.id, p.merchantId)).limit(1);
       if (!s || !m) throw AppError.notFound("merchant");
       const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "merchant.settings_updated", aggregate: { kind: "merchant", id: p.merchantId }, operationId: "merchants.update_settings", payload: patch, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
+      // The compiled menu carries the course names. Its clients refetch it on a menu event on their outlet's stream, so
+      // new names (not the same names saved again) send each outlet the menu.updated that menus.update sends.
+      const menuEvents = coursesChanged
+        ? await withEveryOutlet(async () => {
+            const live = await db().select({ id: outlets.id }).from(outlets).where(and(eq(outlets.merchantId, p.merchantId), isNull(outlets.archivedAt))).orderBy(asc(outlets.id));
+            const out = [];
+            for (const o of live) out.push(await appendEvent({ merchantId: p.merchantId, outletId: o.id, type: "menu.updated", aggregate: { kind: "merchant", id: p.merchantId }, operationId: "merchants.update_settings", payload: { course_names: courseNames }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p));
+            return out;
+          })
+        : [];
       await recordAudit(p, { action: "merchants.update_settings", targetKind: "merchant", targetId: p.merchantId, details: patch });
-      return c.json({ data: { id: m.id, name: m.name, settings: toSettings(s) }, events: [ev], warnings: [] }, 200);
+      return c.json({ data: { id: m.id, name: m.name, settings: toSettings(s) }, events: [ev, ...menuEvents], warnings: [] }, 200);
     },
   );
 

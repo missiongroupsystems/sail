@@ -1,7 +1,9 @@
-import { eq } from "drizzle-orm";
+import { courseState, type CourseCounts, type MenuCourse, type OrderCourse } from "@sail/shared";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
-import { merchantSettings } from "../db/schema/index.js";
+import { merchantSettings, orderLines, orders } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
+import { OPEN_STATUSES } from "./orders.js";
 
 /**
  * Courses. A merchant lists course names in serving order; course number N is the Nth name. A merchant with no names
@@ -9,7 +11,7 @@ import { AppError } from "../lib/errors.js";
  * never a money fact: nothing here touches prices, bills, receipts or invoices.
  */
 
-export type Course = { course_no: number; name: string };
+export type Course = MenuCourse;
 
 export async function courseNamesFor(merchantId: string): Promise<string[]> {
   const [s] = await db().select({ names: merchantSettings.courseNames }).from(merchantSettings).where(eq(merchantSettings.merchantId, merchantId)).limit(1);
@@ -21,6 +23,12 @@ export const coursesOf = (names: string[]): Course[] => names.map((name, i) => (
 
 /** A course number the merchant's list has. Defaults left over from a longer list are ignored, never applied. */
 export const inList = (n: number | null | undefined, names: string[]): n is number => n != null && n >= 1 && n <= names.length;
+
+/**
+ * The course a stored line number reads as: the number while it is in the merchant's list and the order is dine-in,
+ * otherwise no course. The stored number is kept (an order changed back to dine-in, or a list lengthened again, shows it).
+ */
+export const presentedCourseNo = (n: number | null, names: string[], orderType: string): number | null => (orderType === "dine_in" && inList(n, names) ? n : null);
 
 /** Refuse a course number a merchant cannot use: courses off, beyond its list, or (on a line) an order that is not dine-in. */
 export function assertCourseNo(n: number, names: string[], field: string, orderType?: string) {
@@ -48,8 +56,35 @@ export function lineCourseNo(menu: { courses?: Course[] }, chosen: number | null
 }
 
 /**
- * A product's default course on a menu: its own, else that of the first section (in menu order) that holds it and has
- * one, a sub-section falling back to its parent's. Only numbers in the merchant's list count.
+ * Sections in the order a menu displays them: each top-level section by (sort, name), and straight after it its
+ * sub-sections by their own (sort, name), and so on down. `sort` is saved per parent, so a flat sort would put a
+ * sub-section after a later top-level section. `sections` must already be in (sort, name) order.
+ */
+export function displayOrder<T extends { id: string; parentId: string | null }>(sections: T[]): T[] {
+  const ids = new Set(sections.map((s) => s.id));
+  const out: T[] = [];
+  const seen = new Set<string>();
+  const walk = (parent: string | null) => {
+    for (const s of sections) {
+      if (seen.has(s.id)) continue;
+      const top = s.parentId == null || !ids.has(s.parentId);
+      if (parent == null ? !top : s.parentId !== parent) continue;
+      seen.add(s.id);
+      out.push(s);
+      walk(s.id);
+    }
+  };
+  walk(null);
+  // A section in a parent loop (which the writes do not allow) is never reached from the top: it goes last.
+  for (const s of sections) if (!seen.has(s.id)) out.push(s);
+  return out;
+}
+
+/**
+ * A product's default course on a menu: its own, else that of the first section holding it (in display order, see
+ * `displayOrder`) that has one, a sub-section falling back to its parent's. Only numbers in the merchant's list count.
+ * A section that is not available now (an availability rule) still gives its default: the course is what the dish
+ * is, not whether it can be ordered now, and an unavailable section's items cannot be added anyway.
  */
 export function menuDefaultCourse(productDefault: number | null, sectionIds: string[], sections: Map<string, { defaultCourseNo: number | null; parentId: string | null }>, names: string[]): number | null {
   if (inList(productDefault, names)) return productDefault;
@@ -61,6 +96,37 @@ export function menuDefaultCourse(productDefault: number | null, sectionIds: str
     if (inList(parent?.defaultCourseNo, names)) return parent!.defaultCourseNo;
   }
   return null;
+}
+
+/**
+ * A default course a write may save. Courses off or a number beyond the list is refused, unless the value is the one
+ * already stored: a form that sends back what a read showed it (a default left over from a longer list, or from
+ * before courses were turned off) saves. Only a change to a number the list does not have is refused.
+ */
+export function assertDefaultCourse(next: number | null | undefined, stored: number | null | undefined, names: string[], field: string) {
+  if (next == null || next === stored) return;
+  assertCourseNo(next, names, field);
+}
+
+/**
+ * Refuse to shorten the list below a course that an open dine-in order's unsent (pending or held) line still carries:
+ * those lines would lose their course before they are sent. Sent lines do not count (their course is history), nor do
+ * other order types (they show no course). Renaming and lengthening are always allowed.
+ */
+export async function assertCanShorten(merchantId: string, current: string[], next: string[]) {
+  if (next.length >= current.length) return;
+  const rows = await db()
+    .select({ courseNo: orderLines.courseNo, orders: sql<number>`count(distinct ${orderLines.orderId})::int` })
+    .from(orderLines)
+    .innerJoin(orders, eq(orders.id, orderLines.orderId))
+    .where(and(eq(orders.merchantId, merchantId), inArray(orders.status, [...OPEN_STATUSES]), eq(orders.orderType, "dine_in"), inArray(orderLines.status, ["pending", "held"]), sql`${orderLines.courseNo} > ${next.length}`))
+    .groupBy(orderLines.courseNo)
+    .orderBy(sql`${orderLines.courseNo} desc`);
+  const top = rows[0];
+  if (!top || top.courseNo == null) return;
+  const name = current[top.courseNo - 1];
+  const n = top.orders;
+  throw AppError.state(`Course ${top.courseNo}${name ? ` (${name})` : ""} is still on unsent lines of ${n} open ${n === 1 ? "order" : "orders"}`, ["send those lines", "move them to another course"], next.length === 0 ? "Send those lines or take them off their course first, or keep the courses on." : `Send those lines or move them to course ${next.length} or lower first, or keep course ${top.courseNo} in the list.`);
 }
 
 /** Course names a merchant may save: at most six, each 1 to 30 characters after trimming, no two the same. */
@@ -77,31 +143,39 @@ export function validCourseNames(names: string[], max: number): string[] {
   return trimmed;
 }
 
-export type CourseState = "unsent" | "held" | "sent" | "ready";
-export type SnapshotCourse = Course & { state: CourseState; fired_at: string | null };
+export type { CourseState } from "@sail/shared";
+export type SnapshotCourse = OrderCourse;
 
 /**
- * Each course on an order, worked out by the register so clients never derive it: unsent while any of its live lines
- * is unsent and not held; held while the rest of what is unsent is held; ready once every line is sent and every
- * kitchen ticket that carried them is bumped; sent otherwise. Courses with no live line are left out, and so are
- * line numbers no longer in the merchant's list. `fired_at` is when its first line was sent.
+ * Each course on an order, worked out by the register so clients never derive it (see `OrderCourse` in @sail/shared
+ * for the counts and the state). Counted: the live lines whose number is in the list, except a guest round's lines
+ * still waiting for staff (`waiting`). Non-dine-in orders have none. A sent line is ready once every kitchen display
+ * ticket carrying it (cancelled ones aside) is bumped; a sent line on no display ticket stays sent. `fired_at` is
+ * when its first line was sent.
  */
-export function orderCourses(lines: { id: string; courseNo: number | null; status: string; firedAt: Date | null }[], names: string[], tickets: { orderLineId: string; bumpedAt: Date | null; status: string }[]): SnapshotCourse[] {
-  const out: SnapshotCourse[] = [];
+export function orderCourses(lines: { id: string; courseNo: number | null; status: string; firedAt: Date | null }[], names: string[], tickets: { orderLineId: string; bumpedAt: Date | null; status: string }[], ctx: { orderType: string; waiting: Set<string> }): OrderCourse[] {
+  if (ctx.orderType !== "dine_in") return [];
+  const ticketsOf = new Map<string, { bumpedAt: Date | null }[]>();
+  for (const t of tickets) if (t.status !== "cancelled") ticketsOf.set(t.orderLineId, [...(ticketsOf.get(t.orderLineId) ?? []), t]);
+  const out: OrderCourse[] = [];
   for (const course of coursesOf(names)) {
-    const live = lines.filter((l) => l.courseNo === course.course_no && l.status !== "voided");
-    if (!live.length) continue;
-    const fired = live.filter((l) => l.status === "fired");
-    const firstFired = fired.map((l) => l.firedAt!.getTime()).sort((a, b) => a - b)[0];
-    let state: CourseState;
-    if (live.some((l) => l.status === "pending")) state = "unsent";
-    else if (live.some((l) => l.status === "held")) state = "held";
-    else {
-      const ids = new Set(fired.map((l) => l.id));
-      const carried = tickets.filter((t) => ids.has(t.orderLineId) && t.status !== "cancelled");
-      state = carried.length > 0 && carried.every((t) => t.bumpedAt != null) ? "ready" : "sent";
+    const live = lines.filter((l) => l.courseNo === course.course_no && l.status !== "voided" && !ctx.waiting.has(l.id));
+    const counts: CourseCounts = { pending: 0, held: 0, sent: 0, ready: 0 };
+    let firstFired: number | null = null;
+    for (const l of live) {
+      if (l.status === "pending") counts.pending++;
+      else if (l.status === "held") counts.held++;
+      else if (l.status === "fired") {
+        const ts = ticketsOf.get(l.id) ?? [];
+        if (ts.length > 0 && ts.every((t) => t.bumpedAt != null)) counts.ready++;
+        else counts.sent++;
+        const at = l.firedAt?.getTime();
+        if (at != null && (firstFired == null || at < firstFired)) firstFired = at;
+      }
     }
-    out.push({ ...course, state, fired_at: firstFired == null ? null : new Date(firstFired).toISOString() });
+    const state = courseState(counts);
+    if (!state) continue;
+    out.push({ ...course, state, fired_at: firstFired == null ? null : new Date(firstFired).toISOString(), counts });
   }
   return out;
 }

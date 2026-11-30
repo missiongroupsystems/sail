@@ -6,7 +6,7 @@ import { AppError } from "../lib/errors.js";
 import { businessDateFor } from "../lib/time.js";
 import { businessDayInputs } from "./business-day.js";
 import { defaultTaxClassId } from "./tax.js";
-import { coursesOf, menuDefaultCourse, type Course } from "./courses.js";
+import { coursesOf, displayOrder, menuDefaultCourse, type Course } from "./courses.js";
 
 /**
  * The compiled menu for one channel link (`menu.get`): sections,
@@ -121,10 +121,11 @@ export async function compileMenu(channelLinkId: string, at: Date): Promise<Comp
     return { ok: false, reason: timed ? "Not available at this time" : "Not available at this outlet or channel" };
   };
   const today = businessDateFor(at, bd.cutoff, bd.timeZone);
-  // Courses on: each product's default course, from the sections that hold it in menu order. Off: nothing is added.
+  // Courses on: each product's default course, from the sections that hold it in the order the menu displays them
+  // (a parent, then its sub-sections, then the next top-level section). Off: nothing is added.
   const courseNames = courseSettings?.names ?? [];
   const sectionById = new Map(sections.map((s) => [s.id, s]));
-  const sectionOrder = new Map(sections.map((s, i) => [s.id, i]));
+  const sectionOrder = new Map(courseNames.length ? displayOrder(sections).map((s, i) => [s.id, i]) : []);
   const sectionsOf = new Map<string, string[]>();
   if (courseNames.length) for (const i of [...items].sort((a, b) => sectionOrder.get(a.sectionId)! - sectionOrder.get(b.sectionId)!)) sectionsOf.set(i.productId, [...(sectionsOf.get(i.productId) ?? []), i.sectionId]);
 

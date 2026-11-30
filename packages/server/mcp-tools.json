@@ -2147,7 +2147,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Add lines to an order\n\nAll-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). Returns the re-priced snapshot.\n\nRisk tier T1. Needs role server or above. Emits line.added, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Add lines to an order\n\nAll-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). A dine-in line takes a course: the one given, else the product's default course, else its menu section's, else none. Returns the re-priced snapshot.\n\nRisk tier T1. Needs role server or above. Emits line.added, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {

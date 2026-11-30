@@ -6,7 +6,7 @@ import { checkAllocations, checks, customerGroupMembers, guestRounds, kitchenTic
 import { AppError } from "../lib/errors.js";
 import { activeRules } from "./pricing-rules.js";
 import { orderTaxRates, usedTaxClasses } from "./tax.js";
-import { courseNamesFor, orderCourses, type SnapshotCourse } from "./courses.js";
+import { courseNamesFor, orderCourses, presentedCourseNo, type SnapshotCourse } from "./courses.js";
 
 /**
  * Order services: the register's own view of an order. Every mutation ends
@@ -46,7 +46,7 @@ export type OrderSnapshot = {
   pricing_status: "live" | "frozen";
   totals: { tax_mode: string; tax_rounding: string; subtotal: number; discount_total: number; fee_total: number; tax_total: number; taxes: TaxBreakdown[]; total: number };
   lines: SnapshotLine[];
-  /** Present only while the merchant has course names. */
+  /** Present only while the merchant has course names; empty on an order that is not dine-in. See `OrderCourse` in @sail/shared. */
   courses?: SnapshotCourse[];
   adjustments: SnapshotAdjustment[];
   /** Who applied and who approved, by name (the adjustments carry their ids). */
@@ -72,7 +72,7 @@ export type SnapshotLine = {
   modifiers: { modifier_id: string; product_id: string; name: string; quantity: number; price: number; group_id: string }[];
   notes: string | null;
   seat_no: number | null;
-  /** Present only while the merchant has course names; null = no course. */
+  /** Present only while the merchant has course names. Null = no course, and also on an order that is not dine-in or for a number beyond the list. */
   course_no?: number | null;
   source: string;
   round_id: string | null;
@@ -448,7 +448,14 @@ export async function loadSnapshot(orderId: string): Promise<OrderSnapshot> {
   ]);
   // Courses off: no course field at all, so the snapshot reads exactly as it did before courses existed.
   const coursesOn = courseNames.length > 0;
-  const courseTickets = coursesOn && lines.some((l) => l.courseNo != null && l.status === "fired") ? await db().select({ orderLineId: kitchenTicketLines.orderLineId, bumpedAt: kitchenTickets.bumpedAt, status: kitchenTickets.status }).from(kitchenTicketLines).innerJoin(kitchenTickets, eq(kitchenTickets.id, kitchenTicketLines.ticketId)).where(eq(kitchenTickets.orderId, orderId)) : [];
+  // Courses show on dine-in orders only, and only numbers still in the list (see `OrderCourse` in @sail/shared).
+  const courseLines = coursesOn && o.orderType === "dine_in" && lines.some((l) => l.courseNo != null && l.status !== "voided");
+  const [courseTickets, waiting] = courseLines
+    ? await Promise.all([
+        lines.some((l) => l.courseNo != null && l.status === "fired") ? db().select({ orderLineId: kitchenTicketLines.orderLineId, bumpedAt: kitchenTickets.bumpedAt, status: kitchenTickets.status }).from(kitchenTicketLines).innerJoin(kitchenTickets, eq(kitchenTickets.id, kitchenTicketLines.ticketId)).where(eq(kitchenTickets.orderId, orderId)) : Promise.resolve([]),
+        lines.some((l) => l.courseNo != null && l.roundId != null && l.status !== "voided") ? waitingLineIds(orderId) : Promise.resolve(new Set<string>()),
+      ])
+    : [[], new Set<string>()];
   return {
     id: o.id,
     order_no: o.orderNo,
@@ -492,7 +499,7 @@ export async function loadSnapshot(orderId: string): Promise<OrderSnapshot> {
       modifiers: l.modifiers,
       notes: l.notes,
       seat_no: l.seatNo,
-      ...(coursesOn && { course_no: l.courseNo }),
+      ...(coursesOn && { course_no: presentedCourseNo(l.courseNo, courseNames, o.orderType) }),
       source: l.source,
       round_id: l.roundId,
       status: l.status,
@@ -509,7 +516,7 @@ export async function loadSnapshot(orderId: string): Promise<OrderSnapshot> {
       added_by: l.addedByName,
       created_at: l.createdAt.toISOString(),
     })),
-    ...(coursesOn && { courses: orderCourses(lines, courseNames, courseTickets) }),
+    ...(coursesOn && { courses: orderCourses(lines, courseNames, courseTickets, { orderType: o.orderType, waiting }) }),
     adjustments: adjs.map((a) => ({
       id: a.id,
       rule_key: a.ruleKey,

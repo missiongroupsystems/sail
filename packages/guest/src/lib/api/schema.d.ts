@@ -319,7 +319,7 @@ export interface paths {
         head?: never;
         /**
          * Update merchant settings
-         * @description Changes the locale, time zone, tax mode or rounding, default tax class, cash rounding increment, cash denominations, whether tips are taken, registration labels or the business-day cutoff. Affects every outlet. Orders already priced keep their tax snapshot. The currency cannot change once set.
+         * @description Changes the locale, time zone, tax mode or rounding, default tax class, cash rounding increment, cash denominations, whether tips are taken, registration labels, the business-day cutoff or the course names. Affects every outlet. Orders already priced keep their tax snapshot. The currency cannot change once set. Course names are in serving order and a course is its position (course 1 is the first name), so a name is only a label for a position: renaming and lengthening the list are always allowed, and shortening it is refused while an open dine-in order has an unsent or held line in a course beyond the new list. New course names also send each outlet a `menu.updated`, as the compiled menu lists them.
          */
         patch: operations["merchants.update_settings"];
         trace?: never;
@@ -1871,7 +1871,7 @@ export interface paths {
         put?: never;
         /**
          * Add lines to an order
-         * @description All-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). Returns the re-priced snapshot.
+         * @description All-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). A dine-in line takes a course: the one given, else the product's default course, else its menu section's, else none. Returns the re-priced snapshot.
          */
         post: operations["lines.add"];
         delete?: never;

@@ -22,7 +22,7 @@ const KEYS = ["soup", "steak", "bread", "cake", "special", "menu", "link", "qrLi
 const ids = Object.fromEntries(KEYS.map((k) => [k, randomUUID()])) as Record<(typeof KEYS)[number], string>;
 
 type Line = { id: string; product_id: string; status: string; course_no?: number | null; amounts: Record<string, number>; taxes: unknown[] };
-type Course = { course_no: number; name: string; state: string; fired_at: string | null };
+type Course = { course_no: number; name: string; state: string; fired_at: string | null; counts: Record<string, number> };
 type Snap = { id: string; version: number; lines: Line[]; courses?: Course[]; adjustments: { rule_key: string; total: number; tax_total: number; lines: { amount: number; tax_amount: number }[] }[]; totals: Record<string, unknown>; checks: { id: string }[]; balance: number };
 type Err = { code: string; message: string; details?: Record<string, unknown> };
 
@@ -245,8 +245,8 @@ describe("the order's courses", () => {
     const order = await openOrder(ids.table2);
     const s = await add(order, [{ product_id: ids.soup }, { product_id: ids.steak, hold: true }, { product_id: ids.bread }]);
     expect(s.body.data.courses).toEqual([
-      { course_no: 1, name: "Starters", state: "unsent", fired_at: null },
-      { course_no: 2, name: "Mains", state: "held", fired_at: null },
+      { course_no: 1, name: "Starters", state: "unsent", fired_at: null, counts: { pending: 1, held: 0, sent: 0, ready: 0 } },
+      { course_no: 2, name: "Mains", state: "held", fired_at: null, counts: { pending: 0, held: 1, sent: 0, ready: 0 } },
     ]);
     await must("POST", `/v1/orders/${order}/fire`, w.pins.server, {});
     const sent = await snap(order);
@@ -356,7 +356,13 @@ describe("a merchant with courses off", () => {
     const order = await openOrder(ids.table);
     const s = await add(order, [{ product_id: ids.steak }]);
     expect(courseOf(s.body.data, ids.steak)).toEqual([2]);
-    expect((await setNames([])).status).toBe(200);
+    // Courses cannot go off under an unsent line that has one; once it is sent they can.
+    const refused = await setNames([]);
+    expect(refused.status).toBe(409);
+    expect(refused.body.message).toBe("Course 2 (Mains) is still on unsent lines of 1 open order");
+    await must("POST", `/v1/orders/${order}/fire`, w.pins.server, {});
+    const turnedOff = await setNames([]);
+    expect(turnedOff.status, JSON.stringify(turnedOff.body)).toBe(200);
     const off = await snap(order);
     expect(off.lines[0]).not.toHaveProperty("course_no");
     expect(off).not.toHaveProperty("courses");
@@ -365,7 +371,9 @@ describe("a merchant with courses off", () => {
     const [row] = await db.sql<{ course_no: number | null }[]>`select course_no from order_lines where order_id = ${order}`;
     expect(row!.course_no).toBe(2);
     expect((await setNames(NAMES)).status).toBe(200);
-    expect(courseOf(await snap(order), ids.steak)).toEqual([2]);
+    const on = await snap(order);
+    expect(courseOf(on, ids.steak)).toEqual([2]);
+    for (const l of on.lines) await must("POST", `/v1/orders/${order}/lines/${l.id}/void`, w.pins.manager, { reason_text: "test" });
     await cancel(order);
   });
 });
