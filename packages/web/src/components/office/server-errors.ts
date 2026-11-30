@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import type { FieldValues, Path, UseFormSetError } from "react-hook-form";
 
 /**
@@ -38,15 +39,20 @@ export function applyServerErrors<T extends FieldValues>(
   rename: Record<string, string> = {},
 ): number {
   let marked = 0;
-  for (const e of serverFieldErrors(error)) {
-    const name = rename[e.field] ?? e.field;
-    if (!fields.includes(name)) continue;
-    // The first marked field takes the focus, which scrolls it into view: a refusal is never only below the fold (A P17).
-    setError(name as Path<T>, { type: "server", message: e.message }, { shouldFocus: marked === 0 });
-    marked++;
-  }
-  // The refusal is shown where it was marked, which can be below the fold of a long sheet: bring the first into view.
-  if (marked && typeof window !== "undefined") requestAnimationFrame(() => (document.querySelector('[role="dialog"]') ?? document).querySelector('[slot="errorMessage"]')?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  // The marked fields render now, not on React's next pass, so the message is on the page when it is looked for below.
+  // Looked for on a later frame, it could still be missing (the frame ran before React rendered), and then nothing
+  // brought it into view at all.
+  flushSync(() => {
+    for (const e of serverFieldErrors(error)) {
+      const name = rename[e.field] ?? e.field;
+      if (!fields.includes(name)) continue;
+      // The first marked field asks for the focus; a field bound without a ref ignores it, so the scroll below does not rely on it.
+      setError(name as Path<T>, { type: "server", message: e.message }, { shouldFocus: marked === 0 });
+      marked++;
+    }
+  });
+  // The refusal is shown where it was marked, which can be below the fold of a long sheet: bring the first into view (A P17).
+  if (marked && typeof document !== "undefined") (document.querySelector('[role="dialog"]') ?? document).querySelector('[slot="errorMessage"]')?.scrollIntoView({ block: "center", behavior: "smooth" });
   return marked;
 }
 
