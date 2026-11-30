@@ -31,6 +31,14 @@ test("two names are the same in the merchant's language, as the importer matches
   assert.equal(courseNamesError(["İçecek", "içecek"], "en-GB"), null);
 });
 
+test("agrees with the register on the Turkish pairs its own test uses (server test/courses-locale.test.ts)", () => {
+  // The register: in tr-TR Izgara and ızgara are one name and Ince and ince are two; in en-GB the other way round.
+  assert.equal(courseNamesError(["Çorba", "Izgara", "ızgara"], "tr-TR"), "The course name ızgara is listed twice");
+  assert.equal(courseNamesError(["Ince", "ince"], "tr-TR"), null);
+  assert.equal(courseNamesError(["Izgara", "ızgara"], "en-GB"), null);
+  assert.equal(courseNamesError(["Ince", "ince"], "en-GB"), "The course name ince is listed twice");
+});
+
 test("the save sends the trimmed names only when they changed", () => {
   assert.deepEqual(courseNamesPatch(NAMES, [" Starters ", "Mains", "Desserts"]), {});
   assert.deepEqual(courseNamesPatch([], []), {}, "a merchant that never uses courses sends nothing new");
