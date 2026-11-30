@@ -49,6 +49,7 @@ export const FIELDS: Record<ImportEntity, ImportField[]> = {
     { name: "has_deposit", hint: "1/true/yes" },
     { name: "open_price", hint: "1/true/yes" },
     { name: "kitchen_name" },
+    { name: "course", hint: "Course name or number; blank for no course" },
     { name: "archived", hint: "1/true/yes" },
     { name: "price_dine_in" },
     { name: "price_takeaway" },
