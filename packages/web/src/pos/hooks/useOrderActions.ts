@@ -353,6 +353,22 @@ export function useOrderActions(orderId: string) {
     [api, fail, key, money, notify, orderId, qc, run, showUndo, snapshot, withApproval],
   );
 
+  /**
+   * A line change refused: a line another device sent meanwhile (409 `line_sent`) is said in the POS's words, as a course
+   * write says it, and the order is read again; anything else in the register's words. An Undo refused so is dropped:
+   * the line it would put back is with the kitchen.
+   */
+  const failLine = useCallback(
+    (e: unknown, opts: { undo?: boolean } = {}) => {
+      const r = courseRefusal(e);
+      if (r.kind !== "line_sent") return fail(e);
+      if (opts.undo) useUiStore.getState().clearUndo();
+      void qc.invalidateQueries({ queryKey: key });
+      notify({ text: r.text, remedy: r.remedy, tone: "info", orderId }, 8000);
+    },
+    [fail, key, notify, orderId, qc],
+  );
+
   const patchLine = useCallback(
     async (lineId: string, patch: reg.LinePatch, undoLabel?: string | null) => {
       try {
@@ -371,17 +387,17 @@ export function useOrderActions(orderId: string) {
             try {
               await run((expected) => reg.updateLine(api, orderId, lineId, revert, { expectedVersion: expected }));
             } catch (e) {
-              fail(e);
+              failLine(e, { undo: true });
             }
           }, { screen: true });
         }
         return snap;
       } catch (e) {
-        fail(e);
+        failLine(e);
         return null;
       }
     },
-    [api, fail, orderId, run, showUndo, snapshot],
+    [api, failLine, orderId, run, showUndo, snapshot],
   );
 
   /** Remove (before sending) or Void (after sending, with manager approval). */

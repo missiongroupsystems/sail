@@ -173,3 +173,23 @@ test("the Undo of a course move sends the course back and nothing else, so a cho
   const patches = calls.filter((c) => c.path.endsWith(`/lines/${LINE}`)).map((c) => c.body);
   assert.deepEqual(patches, [{ expected_version: 1, course_no: 2 }, { expected_version: 2, course_no: 3 }]);
 });
+
+test("Undo of a course move after another device sent the course: the POS's words for a sent item, the order read again, no Undo left", async () => {
+  const qc = await mountActions(3);
+  qc.setQueryData(posKeys.order(ORDER), { ...snap(3), lines: [{ id: "l-soup", name: "Soup", status: "pending", course_no: 1, quantity: 1, seat_no: null, notes: null }] } as unknown as OrderSnapshot);
+  const calls = stubRegister((c) => {
+    if (c.path.endsWith("/l-soup") && c.body.course_no === 2) return { status: 200, body: { data: { ...snap(4), lines: [{ id: "l-soup", name: "Soup", status: "pending", course_no: 2, quantity: 1 }] }, warnings: [] } };
+    if (c.path.endsWith("/l-soup")) return refused(409, "state_conflict", "A sent line cannot be changed", { allowed_transitions: ["lines.void (Manager approval)"], reason: "line_sent" });
+    return ok(5);
+  });
+  await actions.patchLine("l-soup", { course_no: 2 }, "Moved Soup to Mains");
+  const undo = useUiStore.getState().undo;
+  assert.ok(undo);
+  await undo!.undo();
+  await settle(10);
+  assert.deepEqual(notices().filter((n) => n.tone === "alert"), [], "not the register's raw words in red");
+  assert.ok(notices().some((n) => n.text === "That item was sent meanwhile"), JSON.stringify(notices()));
+  assert.equal(useUiStore.getState().undo, null, "no Undo is left to press again");
+  assert.equal(qc.getQueryState(posKeys.order(ORDER))?.isInvalidated, true, "the order is read again");
+  assert.equal(calls.filter((c) => c.path.endsWith("/l-soup")).length, 2);
+});
