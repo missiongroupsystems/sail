@@ -247,6 +247,43 @@ export async function textContrast(page: Page, selector: string): Promise<{ rati
 }
 
 /**
+ * Whether the web app's cookies stay in this page's browser. A production build (next start) sets the session, scope
+ * and preference cookies Secure, and WebKit drops a Secure cookie on plain-http localhost (Chromium treats localhost as
+ * secure and keeps it); a development server sets them without Secure. So in WebKit on production builds, signing in
+ * through the form, or anything that sets a preference (POST /api/prefs), leaves no cookie behind.
+ */
+export function keepsAppCookies(page: Page): boolean {
+  return !PRODUCTION || page.context().browser()?.browserType().name() !== "webkit";
+}
+
+/**
+ * Sign in to the back office and open Today: through the sign-in form, so that Chromium always and WebKit on the
+ * development servers sign in as a person does. Where the browser drops the session cookie the form's answer sets
+ * (keepsAppCookies is false: WebKit on production builds), it is given the register's token for the same person as a
+ * cookie without Secure instead, and no remembered scope: the pages then start on the merchant's first brand and outlets.
+ */
+export async function signInBackOffice(page: Page, email: string, password: string): Promise<void> {
+  if (!keepsAppCookies(page)) {
+    const token = await signInToken(API, email, password);
+    await page.context().addCookies([{ name: "sail_session", value: token, url: WEB, httpOnly: true, sameSite: "Lax" }]);
+    await page.goto(`${WEB}/today`);
+    await expect(page).toHaveURL(`${WEB}/today`);
+    return;
+  }
+  await page.goto(`${WEB}/login`);
+  const signIn = async () => {
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click({ timeout: 10_000 });
+    await page.waitForURL(`${WEB}/today`, { timeout: 30_000 });
+  };
+  // A development server can cut the first sign-in short while it compiles Today, so there it is tried until it
+  // lands. A production build compiles nothing: one try, so a sign-in that cannot work fails at once, not after minutes.
+  if (PRODUCTION) await signIn();
+  else await expect(signIn).toPass({ timeout: 300_000 });
+}
+
+/**
  * After a back-office sign-in: wait until Today has rendered with its figures and its requests are done, then leave
  * it for a blank page. On a dev server, a page left open reloads itself when the next route compiles (Fast Refresh
  * "had to perform a full reload"), and in WebKit that reload of Today cut the next goto short or left its hot-update

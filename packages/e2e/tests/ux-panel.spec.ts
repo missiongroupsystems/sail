@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, devLocal, expect, floorTables, freeTable, GUEST, leaveToday, pairAndSignIn, register, settleOrder, SG_ADMIN, test, WEB } from "./fixtures";
+import { API, devLocal, expect, floorTables, freeTable, GUEST, leaveToday, pairAndSignIn, register, settleOrder, SG_ADMIN, signInBackOffice as signInAs, test, WEB } from "./fixtures";
 
 /**
  * The findings of the hands-on usability review, each held to what a person sees: tips on the pay screen, line prices
@@ -53,13 +53,7 @@ async function dockFits(page: Page, width: number) {
 async function signInBackOffice(page: Page, watch: { allowConsole: (r: RegExp) => void }) {
   // WebKit reports Today's reads that the next navigation cuts short as uncaught "access control checks" errors.
   watch.allowConsole(/\/api\/v1\/[^ ]* due to access control checks/);
-  await page.goto(`${WEB}/login`);
-  await expect(async () => {
-    await page.getByLabel("Email").fill(SG_ADMIN);
-    await page.getByLabel("Password").fill(devLocal().admin_password);
-    await page.getByRole("button", { name: "Sign in" }).click({ timeout: 10_000 });
-    await page.waitForURL(`${WEB}/today`, { timeout: 30_000 });
-  }).toPass({ timeout: 300_000 });
+  await signInAs(page, SG_ADMIN, devLocal().admin_password);
   await leaveToday(page);
 }
 

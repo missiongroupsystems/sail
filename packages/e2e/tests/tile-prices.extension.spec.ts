@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, expect, register, signInToken, test, WEB } from "./fixtures";
+import { API, expect, register, signInBackOffice, test, WEB } from "./fixtures";
 
 /**
  * A tile's price is never cut, and neither is "3 left": at 136px "$1,234.50", "Rp 45.000" or "125.000 ₫" leave no room
@@ -16,9 +16,8 @@ async function signIn(page: Page) {
   const link = await register<{ data: { url: string | null } }>("POST", `/v1/staff/${created.data.id}/invite`, {});
   const token = new URL(link.data.url!).hash.replace(/^#token=/, "");
   await fetch(`${API}/v1/auth/links/accept`, { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ token, password }) });
-  // As in extension.spec.ts: WebKit drops the Secure cookie of `next start` on plain-http localhost, so it is set here.
-  const session = await signInToken(API, email, password);
-  await page.context().addCookies([{ name: "sail_session", value: session, url: WEB, httpOnly: true, sameSite: "Lax" }]);
+  // Through the form, or in WebKit by cookie: this config serves a production build (signInBackOffice).
+  await signInBackOffice(page, email, password);
 }
 
 type Measured = { id: string; width: number; choiceMark: boolean; height: number; outside: string[]; price: string; priceTop: number; count: string | null; countTop: number | null; rowWidth: number | null; besideNeeds: number | null; nameLines: number; keyRole: string };
