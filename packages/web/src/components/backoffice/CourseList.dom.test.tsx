@@ -35,6 +35,15 @@ test("Add, rename and Remove go through onChange, by position", async () => {
   await view.unmount();
 });
 
+test("Add course puts the focus in the new, empty field", async () => {
+  const view = await mount(<Harness start={["Starters", "Mains"]} seen={[]} />);
+  await press(button("Add course", view.container));
+  const focused = document.activeElement as HTMLInputElement | null;
+  assert.equal(focused?.getAttribute("aria-label"), "Course 3");
+  assert.equal(focused?.value, "");
+  await view.unmount();
+});
+
 test("the list has no reordering: a course is its position; only the last row can be removed", async () => {
   const view = await mount(<Harness start={["Starters", "Mains", "Desserts"]} seen={[]} />);
   assert.deepEqual(buttons(view.container), ["Remove Desserts", "Add course"]);

@@ -3,6 +3,7 @@
 import { MAX_COURSES } from "@sail/shared";
 import { Button, Icon, InlineError, Menu, MenuItem, MenuTrigger, TextField, type InlineErrorSource } from "@sail/ui";
 import { ChevronDown, Plus, X } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { addCourse, courseItems, NO_COURSE, removeLastCourse, renameCourse } from "./courses";
 
 /**
@@ -10,8 +11,16 @@ import { addCourse, courseItems, NO_COURSE, removeLastCourse, renameCourse } fro
  * last. A course is its position, so there is no reordering. An empty list is courses off.
  */
 export function CourseList({ names, onChange, disabled, invalid, error }: { names: string[]; onChange: (names: string[]) => void; disabled: boolean; invalid?: string; error?: InlineErrorSource | null }) {
+  const list = useRef<HTMLDivElement>(null);
+  // Add course puts the focus in the new, empty field, ready for its name.
+  const added = useRef<number | null>(null);
+  useEffect(() => {
+    if (added.current == null || names.length < added.current) return;
+    list.current?.querySelector<HTMLInputElement>(`input[aria-label="Course ${added.current}"]`)?.focus();
+    added.current = null;
+  }, [names.length]);
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={list} className="flex flex-col gap-3">
       {names.length ? (
         <ol className="flex flex-col rounded-panel border border-rule">
           {names.map((name, i) => (
@@ -32,7 +41,12 @@ export function CourseList({ names, onChange, disabled, invalid, error }: { name
       ) : null}
       {invalid ? <p className="text-caption text-status-alert">{invalid}</p> : null}
       <InlineError error={error ?? null} />
-      <Button onPress={() => onChange(addCourse(names))} isDisabled={disabled || names.length >= MAX_COURSES} className="self-start">
+      <Button
+        onPress={() => {
+          added.current = names.length + 1;
+          onChange(addCourse(names));
+        }}
+        isDisabled={disabled || names.length >= MAX_COURSES} className="self-start">
         <Icon icon={Plus} size={16} /> Add course
       </Button>
     </div>

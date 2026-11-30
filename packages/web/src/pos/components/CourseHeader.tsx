@@ -3,6 +3,7 @@
 import { Button, Icon, Menu, MenuItem, MenuTrigger, Pill } from "@sail/ui";
 import type { OrderCourse } from "@sail/shared";
 import { MoreHorizontal } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { courseActions, courseChip, courseMenu, heldRemainder, type CourseMenuItem } from "../lib/courses";
 
 export type CourseHeaderProps = {
@@ -26,8 +27,32 @@ export function CourseHeader({ course, courses, late, closed, offline, onSend, o
   const held = heldRemainder(course);
   const can = courseActions(course, closed);
   const menu = courseMenu(course, courses, closed);
+  // When the ⋯ menu empties while its button has the focus (after "Send and hold the rest", say, the register's answer
+  // leaves nothing to hold or release), the button goes and the focus would fall to the page: it goes to the course's
+  // Send, or to the header itself.
+  const root = useRef<HTMLDivElement>(null);
+  // Whether the ⋯ button was the last thing focused. Kept by focusin alone: a browser may or may not send blur for a
+  // focused button that is taken away, and no focusin comes then.
+  const triggerFocused = useRef(false);
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      triggerFocused.current = e.target instanceof Element && e.target.getAttribute("aria-label") === `More for ${course.name}` && Boolean(root.current?.contains(e.target));
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, [course.name]);
+  const hadMenu = useRef(menu.length > 0);
+  useEffect(() => {
+    const had = hadMenu.current;
+    hadMenu.current = menu.length > 0;
+    if (!had || menu.length > 0 || !triggerFocused.current) return;
+    triggerFocused.current = false;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    (root.current?.querySelector<HTMLElement>(`[aria-label="Send ${CSS.escape(course.name)}"]`) ?? root.current)?.focus();
+  }, [menu.length, course.name]);
   return (
-    <div className="flex min-h-11 items-center justify-between gap-2 px-2.5 pt-2 pb-1">
+    <div ref={root} tabIndex={-1} className="flex min-h-11 items-center justify-between gap-2 px-2.5 pt-2 pb-1 outline-none">
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="line-clamp-2 min-w-0 text-[12px] font-semibold break-words uppercase tracking-[0.04em] text-ink-3">{course.name}</span>
         <span className="flex shrink-0 items-center gap-2">

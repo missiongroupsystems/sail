@@ -106,3 +106,24 @@ test("a long course name is never cut to an ellipsis or left to a hover title: i
   assert.doesNotMatch(name.className, /\btruncate\b/);
   assert.equal(view.container.querySelector("[title]"), null);
 });
+
+test("after 'Send and hold the rest' empties the course's ⋯ menu, the focus stays on the course's header, not the page", async () => {
+  const starters = course({ pending: 1 }, "Starters", 1);
+  const mains = course({ pending: 1 }, "Mains", 2);
+  const picked: string[] = [];
+  const header = (c: OrderCourse, all: OrderCourse[]) => <CourseHeader course={c} courses={all} late={false} closed={false} offline={false} onSend={() => {}} onMenu={(k) => picked.push(k)} />;
+  const view = await mount(header(starters, [starters, mains]));
+  await menuItems(view.container, "Starters");
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === "Send and hold the rest")!;
+  await press(item);
+  await settle(20);
+  assert.deepEqual(picked, ["hold-rest"]);
+  // The register answers: Starters sent, Mains held. Starters has nothing left to send, hold or release.
+  const sent = course({ sent: 1 }, "Starters", 1);
+  await view.rerender(header(sent, [sent, course({ held: 1 }, "Mains", 2)]));
+  await settle(20);
+  assert.deepEqual(buttons(view.container), [], "no Send and no ⋯ left on Starters");
+  const focused = document.activeElement as HTMLElement | null;
+  assert.ok(focused && focused !== document.body && view.container.contains(focused), `focus went to ${focused?.tagName} ${focused?.className}`);
+  assert.match(focused!.textContent ?? "", /Starters/);
+});
