@@ -81,6 +81,40 @@ test.describe("one-brand back office", () => {
       if (added) await eu("PATCH", `/v1/outlets/${added.id}`, { archived: true });
     }
   });
+
+  test("a name typed into New outlet before the merchant's brands have loaded is kept, and the outlet is added", async ({ page }) => {
+    test.setTimeout(300_000);
+    const name = `Aa late ${String(Date.now()).slice(-6)}`;
+    const before = (await eu<{ data: { id: string; name: string }[] }>("GET", "/v1/outlets")).data;
+    test.skip(before.length !== 1, "the EU café starts with one outlet");
+    try {
+      await signIn(page);
+      // The brands the sheet takes its default brand from answer only once the name is in, as on a busy runner: their
+      // arrival must not reset what was typed.
+      let release!: () => void;
+      const held = new Promise<void>((r) => (release = r));
+      await page.route(/\/v1\/brands\?/, async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        await held;
+        await route.fallback();
+      });
+      await page.goto(`${WEB}/settings/outlets`);
+      await page.getByRole("button", { name: "Add outlet" }).first().click();
+      const sheet = page.getByRole("dialog", { name: "New outlet" });
+      await sheet.getByLabel("Name").fill(name);
+      const answered = page.waitForResponse((r) => /\/v1\/brands\?/.test(r.url()) && r.request().method() === "GET");
+      release();
+      await answered;
+      await expect(sheet.getByLabel("Name")).toHaveValue(name);
+      await sheet.getByRole("button", { name: "Add outlet" }).click();
+      await expect(sheet).toBeHidden();
+      await expect(page.getByRole("row", { name: new RegExp(name) })).toBeVisible();
+      await expect(page.getByRole("row", { name: new RegExp(name) })).not.toContainText("Closed");
+    } finally {
+      const added = (await eu<{ data: { id: string; name: string }[] }>("GET", "/v1/outlets")).data.find((o) => o.name === name);
+      if (added) await eu("PATCH", `/v1/outlets/${added.id}`, { archived: true });
+    }
+  });
 });
 
 test.describe("two-brand back office", () => {
