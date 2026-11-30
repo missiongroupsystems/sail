@@ -79,7 +79,7 @@ test("a list that changed is sent, trimmed, and an emptied list is sent as cours
 });
 
 test("the register's refusal stays beside the list until the list changes", async () => {
-  const refusal = { code: "state_conflict", message: "Course 3 (Desserts) is still on unsent lines of 1 open order", remedy: "Send those lines or move them to course 2 or lower first, or keep course 3 in the list." };
+  const refusal = { code: "state_conflict", message: "Course 3 (Desserts) is still on unsent lines of 1 open order", remedy: "Send those lines or move them to course 2 or lower first, or keep course 3 in the list.", details: { allowed_transitions: ["send those lines", "move them to another course"] } };
   const f = await open(merchant(["Starters", "Mains", "Desserts"]), () => ({ status: 409, body: refusal }));
   await press(button("Remove Desserts"));
   await f.save();
@@ -87,6 +87,45 @@ test("the register's refusal stays beside the list until the list changes", asyn
   assert.ok(said(), document.body.textContent ?? "");
   await type("Course 2", "Main courses");
   assert.ok(!said(), "the refusal was about the list as it was sent");
+  await f.view.unmount();
+});
+
+/* Each save below sends a different list: the client shares the answer of a word-for-word repeat within a second. */
+
+/** Where a save's error is said: beside the Courses list (before Add course), or at the foot (after the receipt fields). */
+function whereSaid(text: string): "list" | "foot" | null {
+  const alert = [...document.querySelectorAll('[role="alert"]')].find((a) => a.textContent?.includes(text));
+  if (!alert) return null;
+  const addCourse = button("Add course");
+  return addCourse.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_PRECEDING ? "list" : "foot";
+}
+
+test("the register's refusal of a shorter list is said beside the list", async () => {
+  const refusal = { code: "state_conflict", message: "Course 3 (Desserts) is still on unsent lines of 1 open order", details: { allowed_transitions: ["send those lines", "move them to another course"] } };
+  const f = await open(merchant(["Starters", "Mains", "Desserts"]), () => ({ status: 409, body: refusal }));
+  await press(button("Remove Desserts"));
+  await f.save();
+  assert.equal(whereSaid("Course 3 (Desserts) is still on unsent lines"), "list");
+  await f.view.unmount();
+});
+
+test("a refusal that names the course list is said beside the list", async () => {
+  const named = { code: "validation", message: "The course name Sides is listed twice", details: { field: "course_names" } };
+  const f = await open(merchant(["Starters"]), () => ({ status: 400, body: named }));
+  await press(button("Add course"));
+  await type("Course 2", "Sides");
+  await f.save();
+  assert.equal(whereSaid("The course name Sides is listed twice"), "list");
+  await f.view.unmount();
+});
+
+test("a save that sent the list and failed for another reason is said at the foot, with the form's other errors", async () => {
+  const f = await open(merchant(["Starters"]), () => ({ status: 500, body: { code: "internal", message: "The register failed" } }));
+  await press(button("Add course"));
+  await type("Course 2", "Desserts");
+  await f.save();
+  assert.equal(f.sent.length, 1, "the list was sent");
+  assert.equal(whereSaid("The register failed"), "foot", "a 500 is not about the list");
   await f.view.unmount();
 });
 

@@ -87,7 +87,8 @@ test("an order's line shows its course only when the order carries courses", () 
 });
 
 test("a refusal of the course list is said beside the list in the register's words", () => {
-  const refused = new ApiError({ code: "state_conflict", message: "Course 3 (Desserts) is still on unsent lines of 2 open orders", remedy: "Send those lines or move them to course 2 or lower first, or keep course 3 in the list." }, 409);
+  // As the register refuses a shorter list: a state conflict whose way out is to send or move the lines.
+  const refused = new ApiError({ code: "state_conflict", message: "Course 3 (Desserts) is still on unsent lines of 2 open orders", remedy: "Send those lines or move them to course 2 or lower first, or keep course 3 in the list.", details: { allowed_transitions: ["send those lines", "move them to another course"] } }, 409);
   assert.equal(courseRefusal(refused, true), refused);
   assert.equal(courseRefusal(refused, false), null, "a save that did not change the courses is not about them");
   assert.equal(courseRefusal(null, true), null);
@@ -95,6 +96,17 @@ test("a refusal of the course list is said beside the list in the register's wor
   assert.equal(courseRefusal(named, true), named);
   const other = new ApiError({ code: "validation", message: "Enter a label", details: { field: "tax_registration_label" } }, 400);
   assert.equal(courseRefusal(other, true), null, "a refusal that names another field stays at the foot");
+});
+
+test("only the register's course refusals are said beside the list; any other failure of the save stays at the foot", () => {
+  const failed = new ApiError({ code: "internal", message: "The register replied with status 500", remedy: "Try again." }, 500);
+  assert.equal(courseRefusal(failed, true), null, "a 500");
+  const unreachable = new ApiError({ code: "network", message: "The register could not be reached", remedy: "Check the connection and try again." }, 0);
+  assert.equal(courseRefusal(unreachable, true), null, "a network failure");
+  const otherConflict = new ApiError({ code: "state_conflict", message: "The merchant was changed by someone else", details: { allowed_transitions: ["reload"] } }, 409);
+  assert.equal(courseRefusal(otherConflict, true), null, "a conflict that is not the shorten refusal");
+  const unnamed = new ApiError({ code: "validation", message: "Something is wrong" }, 400);
+  assert.equal(courseRefusal(unnamed, true), null, "a refusal that names no field");
 });
 
 test("the products import offers the course column only while the merchant has course names", () => {
