@@ -1,18 +1,31 @@
 import { z } from "zod";
-import { MAX_COURSES } from "./domain.js";
+import { CourseNoSchema } from "./domain.js";
 
 /**
- * Courses: the shapes the register returns. A merchant lists up to six course names in serving order; course number N
- * is the Nth name, so a name is only a label for a position. With no names, courses are off and none of these fields is
- * present anywhere (not even empty): an order, a line and the menu read exactly as they did before courses existed.
+ * Courses: the shapes the register returns, all from this one module (and `MAX_COURSES` and `CourseNoSchema`, the
+ * course number, from domain.ts), each type with its run-time schema beside it. A merchant lists up to six course
+ * names in serving order; course number N is the Nth name, so a name is only a label for a position. With no names,
+ * courses are off and none of these fields is present anywhere (not even empty): an order, a line, the menu and a
+ * kitchen ticket read exactly as they did before courses existed.
+ *
+ * Where each shape is read:
+ * - `MenuCourse` (`MenuCourseSchema`): the compiled menu's `courses`, with each product's `default_course_no`
+ *   (`MenuCoursesFields`).
+ * - `OrderCourse` (`OrderCourseSchema`), with `CourseCounts` and `CourseState`: an order snapshot's `courses`, with
+ *   each line's `course_no` (`OrderCoursesFields`, `OrderCoursesFieldsSchema`). `courseState`, `courseHasUnsent` and
+ *   `nextCourseNo` are the rules the register decides by, for a screen to apply to the same counts.
+ * - `HeldCourse` (`HeldCourseSchema`): a kitchen display ticket's `held_courses` (`kitchen_tickets.list`), the order's
+ *   courses still held whose items would route to that ticket's destination. It is read live: a display refetches on
+ *   `course.held`, `course.released`, `order.fired`, `order.type_changed`, `line.*` and `round.*` of the orders on its
+ *   board, and on `menu.updated`.
  *
  * Read rules (the register applies them; clients display what it returns):
  * - A stored course number beyond the current list reads as no course (`course_no: null`) and is in no `courses[]`
  *   entry, so nothing sits in a group the list no longer has.
  * - Courses are for dine-in orders. On any other order type each line's `course_no` reads null and `courses` is empty;
  *   the stored numbers are kept, and show again if the order goes back to dine-in.
- * - Lines of a guest's QR round that staff have not accepted yet are not part of the order, so they are in no course
- *   and no count (their own `course_no` still shows on the line).
+ * - Lines of a guest's QR round that staff have not accepted yet are not part of the order, so they are in no course,
+ *   no count and no ticket's `held_courses` (their own `course_no` still shows on the line).
  */
 
 /** One of the merchant's courses, as the compiled menu lists them (`menu.courses`). */
@@ -47,6 +60,14 @@ export type OrderCourse = MenuCourse & {
   fired_at: string | null;
   counts: CourseCounts;
 };
+
+/**
+ * One of an order's courses still held, as a kitchen ticket hears of it (`held_courses` on a kitchen display ticket):
+ * only the held lines that would route to that ticket's destination count, so a bar never hears of the kitchen's held
+ * mains. `quantity` is the number of items held in that course there. The name is the course's current name; a sent
+ * line's ticket keeps the name it was sent with instead.
+ */
+export type HeldCourse = MenuCourse & { quantity: number };
 
 /** The state for a course's counts (see `CourseState`). Null when the course has no counted line. */
 export function courseState(c: CourseCounts): CourseState | null {
@@ -85,30 +106,25 @@ export type OrderCoursesFields = { courses?: OrderCourse[]; lines: { course_no?:
 /** The course fields a compiled menu carries (`menu.get`): the list, and each product's default course. */
 export type MenuCoursesFields = { courses?: MenuCourse[]; products: Record<string, { default_course_no?: number | null }> };
 
-const CourseNo = z.number().int().min(1).max(MAX_COURSES);
 const Count = z.number().int().min(0);
 /** `MenuCourse` at run time, strict: a field the type does not have fails. */
-export const MenuCourseSchema = z.strictObject({ course_no: CourseNo, name: z.string().min(1) });
+export const MenuCourseSchema = z.strictObject({ course_no: CourseNoSchema, name: z.string().min(1) });
 /** `OrderCourse` at run time, strict, with its state checked against its counts. */
 export const OrderCourseSchema = MenuCourseSchema.extend({
   state: z.enum(COURSE_STATES),
   fired_at: z.iso.datetime().nullable(),
   counts: z.strictObject({ pending: Count, held: Count, sent: Count, ready: Count }),
 }).refine((c) => courseState(c.counts) === c.state, { message: "state does not match counts" });
+/** `HeldCourse` at run time, strict: a course with nothing held is never listed. */
+export const HeldCourseSchema = MenuCourseSchema.extend({ quantity: z.number().int().min(1) });
 /** The course fields of an order snapshot at run time (other fields pass through). */
-export const OrderCoursesFieldsSchema = z.object({ courses: z.array(OrderCourseSchema).optional(), lines: z.array(z.object({ course_no: CourseNo.nullable().optional() })) });
+export const OrderCoursesFieldsSchema = z.object({ courses: z.array(OrderCourseSchema).optional(), lines: z.array(z.object({ course_no: CourseNoSchema.nullable().optional() })) });
 
 // The schemas and the types say the same thing.
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const sameMenu: Same<z.infer<typeof MenuCourseSchema>, MenuCourse> = true;
 const sameOrder: Same<z.infer<typeof OrderCourseSchema>, OrderCourse> = true;
+const sameHeld: Same<z.infer<typeof HeldCourseSchema>, HeldCourse> = true;
 void sameMenu;
 void sameOrder;
-
-/**
- * One of an order's courses still held, as a kitchen ticket hears of it (`held_courses` on a kitchen display ticket):
- * only the held lines that would route to that ticket's destination count, so a bar never hears of the kitchen's held
- * mains. `quantity` is the number of items held in that course there. The name is the course's current name; a sent
- * line's ticket keeps the name it was sent with instead.
- */
-export type HeldCourse = MenuCourse & { quantity: number };
+void sameHeld;

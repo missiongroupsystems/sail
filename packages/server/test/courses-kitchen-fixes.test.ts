@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
-import { operation } from "@sail/shared";
+import { OPERATIONS, operation } from "@sail/shared";
 import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
 import { localSubject } from "../src/auth/identity.js";
@@ -320,6 +320,9 @@ describe("the tickets read says how held courses change", () => {
   it("held_courses is live, changes with no kitchen_ticket event, and a display refetches on order, line, round and course events", () => {
     const d = operation("kitchen_tickets.list").description;
     expect(d).toContain("`held_courses` is read live, not kept on the ticket, so it changes without any `kitchen_ticket.*` event");
-    expect(d).toContain("refetches on the order, line and round events (`order.*`, `line.*`, `round.*`) of the orders on its board, and on `menu.updated` (the course names)");
+    // course.held and course.released are not order.* events: a display that missed them would show a course held, or
+    // not, after courses.hold or courses.release.
+    expect(d).toContain("refetches on these events of the orders on its board: `course.held` and `course.released`, `order.fired` and `order.type_changed`, `line.*` and `round.*`; and on `menu.updated` (the course names)");
+    for (const type of ["course.held", "course.released", "order.fired", "order.type_changed"]) expect(Object.values(OPERATIONS).some((o) => o.emits.includes(type)), type).toBe(true);
   });
 });

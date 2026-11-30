@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { courseHasUnsent, courseState, nextCourseNo, OrderCourseSchema } from "./courses.js";
+import { courseHasUnsent, courseState, HeldCourseSchema, nextCourseNo, OrderCourseSchema } from "./courses.js";
+import * as shared from "./index.js";
 
 const c = (pending: number, held: number, sent: number, ready: number) => courseState({ pending, held, sent, ready });
 
@@ -52,5 +53,21 @@ describe("OrderCourseSchema", () => {
     expect(OrderCourseSchema.safeParse({ ...ok, extra: 1 }).success).toBe(false);
     expect(OrderCourseSchema.safeParse({ ...ok, state: "sent" }).success).toBe(false);
     expect(OrderCourseSchema.safeParse({ ...ok, course_no: 7 }).success).toBe(false);
+  });
+});
+
+describe("HeldCourseSchema", () => {
+  it("takes a ticket's held course and refuses an unknown field, an empty course and a number beyond the list's limit", () => {
+    expect(HeldCourseSchema.parse({ course_no: 2, name: "Mains", quantity: 3 })).toEqual({ course_no: 2, name: "Mains", quantity: 3 });
+    for (const bad of [{ course_no: 2, name: "Mains", quantity: 3, line_ids: [] }, { course_no: 2, name: "Mains", quantity: 0 }, { course_no: 7, name: "Mains", quantity: 1 }, { course_no: 2, name: "", quantity: 1 }]) expect(HeldCourseSchema.safeParse(bad).success).toBe(false);
+  });
+});
+
+describe("the course contract", () => {
+  it("comes from one place: every course type's schema and helper is exported by @sail/shared", () => {
+    for (const k of ["MAX_COURSES", "CourseNoSchema", "COURSE_STATES", "courseState", "courseHasUnsent", "nextCourseNo", "MenuCourseSchema", "OrderCourseSchema", "OrderCoursesFieldsSchema", "HeldCourseSchema"]) expect(shared, k).toHaveProperty(k);
+    // The course number is one schema: the order's courses and a ticket's held courses refuse the same numbers.
+    for (const n of [0, 1, 6, 7, 1.5]) expect(OrderCourseSchema.safeParse({ course_no: n, name: "A", state: "unsent", fired_at: null, counts: { pending: 1, held: 0, sent: 0, ready: 0 } }).success).toBe(shared.CourseNoSchema.safeParse(n).success);
+    for (const n of [0, 1, 6, 7, 1.5]) expect(HeldCourseSchema.safeParse({ course_no: n, name: "A", quantity: 1 }).success).toBe(shared.CourseNoSchema.safeParse(n).success);
   });
 });

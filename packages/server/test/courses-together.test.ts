@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { HeldCourseSchema } from "@sail/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
@@ -41,7 +43,8 @@ const add = async (orderId: string, products: string[]) => {
 };
 const fire = (orderId: string, body: Record<string, unknown> = {}) => call<Res>("POST", `/v1/orders/${orderId}/fire`, { token: tokens.server, body });
 const tickets = async (orderId: string) => (await must<{ data: Ticket[] }>("GET", `/v1/outlets/${A.outletId}/kitchen-tickets?order_id=${orderId}`, tokens.server)).data;
-const heldAt = async (orderId: string, destination: string) => (await tickets(orderId)).filter((t) => t.destination_id === destination).map((t) => t.held_courses);
+/** Each ticket's `held_courses` at a destination, checked against the shared contract (`HeldCourseSchema`). */
+const heldAt = async (orderId: string, destination: string) => (await tickets(orderId)).filter((t) => t.destination_id === destination).map((t) => z.array(HeldCourseSchema).parse(t.held_courses));
 const statusOf = async (orderId: string) => (await must<Res>("GET", `/v1/orders/${orderId}`, tokens.server)).data.lines.map((l) => [l.product_id, l.status]);
 const version = async (orderId: string) => (await must<Res>("GET", `/v1/orders/${orderId}`, tokens.server)).data.version;
 
