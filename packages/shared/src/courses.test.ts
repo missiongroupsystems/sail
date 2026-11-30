@@ -45,7 +45,7 @@ describe("nextCourseNo", () => {
 });
 
 describe("OrderCourseSchema", () => {
-  const ok = { course_no: 2, name: "Mains", state: "held", fired_at: null, counts: counts(0, 1) };
+  const ok = { course_no: 2, name: "Mains", state: "held", fired_at: null, ready_at: null, counts: counts(0, 1) };
   it("takes an entry the register returns", () => {
     expect(OrderCourseSchema.safeParse(ok).success).toBe(true);
   });
@@ -53,6 +53,15 @@ describe("OrderCourseSchema", () => {
     expect(OrderCourseSchema.safeParse({ ...ok, extra: 1 }).success).toBe(false);
     expect(OrderCourseSchema.safeParse({ ...ok, state: "sent" }).success).toBe(false);
     expect(OrderCourseSchema.safeParse({ ...ok, course_no: 7 }).success).toBe(false);
+  });
+  it("has ready_at exactly when the course is ready, and needs the field", () => {
+    const ready = { ...ok, state: "ready", fired_at: "2026-11-30T12:00:00.000Z", ready_at: "2026-11-30T12:09:00.000Z", counts: counts(0, 0, 0, 2) };
+    expect(OrderCourseSchema.safeParse(ready).success).toBe(true);
+    expect(OrderCourseSchema.safeParse({ ...ready, ready_at: null }).success).toBe(false);
+    expect(OrderCourseSchema.safeParse({ ...ok, ready_at: "2026-11-30T12:09:00.000Z" }).success).toBe(false);
+    const { ready_at, ...missing } = ok;
+    expect(ready_at).toBeNull();
+    expect(OrderCourseSchema.safeParse(missing).success).toBe(false);
   });
 });
 
@@ -67,7 +76,7 @@ describe("the course contract", () => {
   it("comes from one place: every course type's schema and helper is exported by @sail/shared", () => {
     for (const k of ["MAX_COURSES", "CourseNoSchema", "COURSE_STATES", "courseState", "courseHasUnsent", "nextCourseNo", "MenuCourseSchema", "OrderCourseSchema", "OrderCoursesFieldsSchema", "HeldCourseSchema"]) expect(shared, k).toHaveProperty(k);
     // The course number is one schema: the order's courses and a ticket's held courses refuse the same numbers.
-    for (const n of [0, 1, 6, 7, 1.5]) expect(OrderCourseSchema.safeParse({ course_no: n, name: "A", state: "unsent", fired_at: null, counts: { pending: 1, held: 0, sent: 0, ready: 0 } }).success).toBe(shared.CourseNoSchema.safeParse(n).success);
+    for (const n of [0, 1, 6, 7, 1.5]) expect(OrderCourseSchema.safeParse({ course_no: n, name: "A", state: "unsent", fired_at: null, ready_at: null, counts: { pending: 1, held: 0, sent: 0, ready: 0 } }).success).toBe(shared.CourseNoSchema.safeParse(n).success);
     for (const n of [0, 1, 6, 7, 1.5]) expect(HeldCourseSchema.safeParse({ course_no: n, name: "A", quantity: 1 }).success).toBe(shared.CourseNoSchema.safeParse(n).success);
   });
 });

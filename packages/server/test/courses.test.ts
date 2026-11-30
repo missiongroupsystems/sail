@@ -245,8 +245,8 @@ describe("the order's courses", () => {
     const order = await openOrder(ids.table2);
     const s = await add(order, [{ product_id: ids.soup }, { product_id: ids.steak, hold: true }, { product_id: ids.bread }]);
     expect(s.body.data.courses).toEqual([
-      { course_no: 1, name: "Starters", state: "unsent", fired_at: null, counts: { pending: 1, held: 0, sent: 0, ready: 0 } },
-      { course_no: 2, name: "Mains", state: "held", fired_at: null, counts: { pending: 0, held: 1, sent: 0, ready: 0 } },
+      { course_no: 1, name: "Starters", state: "unsent", fired_at: null, ready_at: null, counts: { pending: 1, held: 0, sent: 0, ready: 0 } },
+      { course_no: 2, name: "Mains", state: "held", fired_at: null, ready_at: null, counts: { pending: 0, held: 1, sent: 0, ready: 0 } },
     ]);
     await must("POST", `/v1/orders/${order}/fire`, w.pins.server, {});
     const sent = await snap(order);

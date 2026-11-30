@@ -105,7 +105,7 @@ describe("an order course's counts and state", () => {
     const voided = await add(order, [{ product_id: ids.steak, hold: true }]);
     await must("POST", `/v1/orders/${order}/lines/${voided.body.data.lines.at(-1)!.id}/void`, w.pins.manager, { reason_text: "test" });
     const courses = (await snap(order)).courses!;
-    expect(courses.map(({ fired_at, ...c }) => c)).toEqual([
+    expect(courses.map(({ fired_at, ready_at, ...c }) => c)).toEqual([
       { course_no: 1, name: "Starters", state: "unsent", counts: counts(1, 0, 0, 2) },
       { course_no: 2, name: "Mains", state: "held", counts: counts(0, 1, 0, 0) },
       { course_no: 3, name: "Desserts", state: "unsent", counts: counts(1, 0, 0, 1) },
@@ -120,9 +120,9 @@ describe("an order course's counts and state", () => {
     const order = await openOrder();
     await add(order, [{ product_id: ids.steak }, { product_id: ids.steak, hold: true }]);
     await fire(order);
-    expect((await snap(order)).courses!.map(({ fired_at, ...c }) => c)).toEqual([{ course_no: 2, name: "Mains", state: "sent", counts: counts(0, 1, 1, 0) }]);
+    expect((await snap(order)).courses!.map(({ fired_at, ready_at, ...c }) => c)).toEqual([{ course_no: 2, name: "Mains", state: "sent", counts: counts(0, 1, 1, 0) }]);
     for (const t of await ticketsOf(order)) await must("POST", `/v1/kitchen-tickets/${t.id}/bump`, w.pins.server, {});
-    expect((await snap(order)).courses!.map(({ fired_at, ...c }) => c)).toEqual([{ course_no: 2, name: "Mains", state: "ready", counts: counts(0, 1, 0, 1) }]);
+    expect((await snap(order)).courses!.map(({ fired_at, ready_at, ...c }) => c)).toEqual([{ course_no: 2, name: "Mains", state: "ready", counts: counts(0, 1, 0, 1) }]);
     await close(order);
   });
 
@@ -133,9 +133,37 @@ describe("an order course's counts and state", () => {
     const [ticket] = await ticketsOf(order);
     await must("POST", `/v1/kitchen-tickets/${ticket!.id}/bump`, w.pins.server, {});
     expect((await snap(order)).courses!.map((c) => [c.state, c.counts])).toEqual([["ready", counts(0, 0, 0, 1)]]);
+    const bumpedAt = (await db.sql<{ at: Date }[]>`select bumped_at as at from kitchen_tickets where id = ${ticket!.id}`)[0]!.at;
+    expect((await snap(order)).courses![0]!.ready_at).toBe(bumpedAt.toISOString());
     const recalled = await call("POST", `/v1/kitchen-tickets/${ticket!.id}/recall`, { token: w.pins.server, body: {} });
     expect(recalled.status, JSON.stringify(recalled.body)).toBe(200);
-    expect((await snap(order)).courses!.map((c) => [c.state, c.counts])).toEqual([["sent", counts(0, 0, 1, 0)]]);
+    expect((await snap(order)).courses!.map((c) => [c.state, c.counts, c.ready_at])).toEqual([["sent", counts(0, 0, 1, 0), null]]);
+    await close(order);
+  });
+
+  it("says when it became ready: the latest bump of the display tickets carrying its sent lines, and null until then", async () => {
+    const order = await openOrder();
+    // A Starter and two Mains sent at once; the Mains also go out a second time later, so they are on two tickets.
+    await add(order, [{ product_id: ids.soup }, { product_id: ids.steak }]);
+    await fire(order);
+    await add(order, [{ product_id: ids.steak }]);
+    await fire(order);
+    const course = async (n: number) => (await snap(order)).courses!.find((c) => c.course_no === n)!;
+    expect((await course(2)).ready_at).toBeNull();
+    const tickets = await db.sql<{ id: string }[]>`select id from kitchen_tickets where order_id = ${order} order by round_no`;
+    expect(tickets).toHaveLength(2);
+    await must("POST", `/v1/kitchen-tickets/${tickets[0]!.id}/bump`, w.pins.server, {});
+    // The first ticket carried the Starter: Starters is ready; Mains is still sent, with one of its tickets not bumped.
+    expect(await course(1)).toMatchObject({ state: "ready" });
+    expect(await course(2)).toMatchObject({ state: "sent", ready_at: null });
+    const first = (await db.sql<{ at: Date }[]>`select bumped_at as at from kitchen_tickets where id = ${tickets[0]!.id}`)[0]!.at;
+    expect((await course(1)).ready_at).toBe(first.toISOString());
+    await new Promise((r) => setTimeout(r, 20));
+    await must("POST", `/v1/kitchen-tickets/${tickets[1]!.id}/bump`, w.pins.server, {});
+    const second = (await db.sql<{ at: Date }[]>`select bumped_at as at from kitchen_tickets where id = ${tickets[1]!.id}`)[0]!.at;
+    expect(second.getTime()).toBeGreaterThan(first.getTime());
+    expect((await course(2)).ready_at).toBe(second.toISOString());
+    expect((await course(1)).ready_at).toBe(first.toISOString());
     await close(order);
   });
 
@@ -154,7 +182,7 @@ describe("an order course's counts and state", () => {
     const s = await snap(order);
     // The round's lines are on the order, held and waiting, but in no course: Mains does not appear at all.
     expect(s.lines.filter((l) => l.status === "held").map((l) => l.course_no)).toEqual([1, 2]);
-    expect(s.courses!.map(({ fired_at, ...c }) => c)).toEqual([{ course_no: 1, name: "Starters", state: "ready", counts: counts(0, 0, 0, 1) }]);
+    expect(s.courses!.map(({ fired_at, ready_at, ...c }) => c)).toEqual([{ course_no: 1, name: "Starters", state: "ready", counts: counts(0, 0, 0, 1) }]);
     await close(order);
   });
 });

@@ -58,6 +58,12 @@ export type OrderCourse = MenuCourse & {
   state: CourseState;
   /** When its first line was sent, or null. */
   fired_at: string | null;
+  /**
+   * When it became ready, while its state is `ready`: the latest bump among the kitchen display tickets carrying its
+   * sent lines. Null in every other state, so a recall puts it back to null. A course whose sent lines reached no
+   * display ticket (printed only, say) never becomes ready, so this stays null for it.
+   */
+  ready_at: string | null;
   counts: CourseCounts;
 };
 
@@ -113,8 +119,11 @@ export const MenuCourseSchema = z.strictObject({ course_no: CourseNoSchema, name
 export const OrderCourseSchema = MenuCourseSchema.extend({
   state: z.enum(COURSE_STATES),
   fired_at: z.iso.datetime().nullable(),
+  ready_at: z.iso.datetime().nullable(),
   counts: z.strictObject({ pending: Count, held: Count, sent: Count, ready: Count }),
-}).refine((c) => courseState(c.counts) === c.state, { message: "state does not match counts" });
+})
+  .refine((c) => courseState(c.counts) === c.state, { message: "state does not match counts" })
+  .refine((c) => (c.state === "ready") === (c.ready_at != null), { message: "ready_at is set exactly when the state is ready" });
 /** `HeldCourse` at run time, strict: a course with nothing held is never listed. */
 export const HeldCourseSchema = MenuCourseSchema.extend({ quantity: z.number().int().min(1) });
 /** The course fields of an order snapshot at run time (other fields pass through). */

@@ -177,7 +177,8 @@ export type SnapshotCourse = OrderCourse;
  * for the counts and the state). Counted: the live lines whose number is in the list, except a guest round's lines
  * still waiting for staff (`waiting`). Non-dine-in orders have none. A sent line is ready once every kitchen display
  * ticket carrying it (cancelled ones aside) is bumped; a sent line on no display ticket stays sent. `fired_at` is
- * when its first line was sent.
+ * when its first line was sent; `ready_at`, while the course is ready, is the latest bump among the display tickets
+ * carrying its sent lines (else null: a recall makes it null again, and a course sent to no display never has one).
  */
 export function orderCourses(lines: { id: string; courseNo: number | null; status: string; firedAt: Date | null }[], names: string[], tickets: { orderLineId: string; bumpedAt: Date | null; status: string }[], ctx: { orderType: string; waiting: Set<string> }): OrderCourse[] {
   if (ctx.orderType !== "dine_in") return [];
@@ -188,6 +189,7 @@ export function orderCourses(lines: { id: string; courseNo: number | null; statu
     const live = lines.filter((l) => l.courseNo === course.course_no && l.status !== "voided" && !ctx.waiting.has(l.id));
     const counts: CourseCounts = { pending: 0, held: 0, sent: 0, ready: 0 };
     let firstFired: number | null = null;
+    let lastBump: number | null = null;
     for (const l of live) {
       if (l.status === "pending") counts.pending++;
       else if (l.status === "held") counts.held++;
@@ -195,13 +197,17 @@ export function orderCourses(lines: { id: string; courseNo: number | null; statu
         const ts = ticketsOf.get(l.id) ?? [];
         if (ts.length > 0 && ts.every((t) => t.bumpedAt != null)) counts.ready++;
         else counts.sent++;
+        for (const t of ts) {
+          const bumped = t.bumpedAt?.getTime();
+          if (bumped != null && (lastBump == null || bumped > lastBump)) lastBump = bumped;
+        }
         const at = l.firedAt?.getTime();
         if (at != null && (firstFired == null || at < firstFired)) firstFired = at;
       }
     }
     const state = courseState(counts);
     if (!state) continue;
-    out.push({ ...course, state, fired_at: firstFired == null ? null : new Date(firstFired).toISOString(), counts });
+    out.push({ ...course, state, fired_at: firstFired == null ? null : new Date(firstFired).toISOString(), ready_at: state === "ready" && lastBump != null ? new Date(lastBump).toISOString() : null, counts });
   }
   return out;
 }

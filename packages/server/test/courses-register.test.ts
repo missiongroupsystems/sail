@@ -741,7 +741,7 @@ describe("the guest's phone after a send-and-hold accept", () => {
   const view = async (guest: string) => (await must<{ data: View }>("GET", "/v1/guest/order", guest)).data;
   const roundOf = async (guest: string, roundId: string) => (await view(guest)).rounds.find((r) => r.id === roundId)!;
   const bumpAll = async (orderId: string) => {
-    for (const t of (await ticketsOf(orderId)) as { id: string; status: string }[]) if (t.status !== "ready") await must("POST", `/v1/kitchen-tickets/${t.id}/bump`, w.pins.server, {});
+    for (const t of (await ticketsOf(orderId)) as unknown as { id: string; status: string }[]) if (t.status !== "ready") await must("POST", `/v1/kitchen-tickets/${t.id}/bump`, w.pins.server, {});
   };
 
   it("a round is not done while one of its lines is still held: the Starter bumped, the Main still to come", async () => {
