@@ -100,6 +100,12 @@ export const kitchenTicketLines = pgTable(
     modifiers: text("modifiers").array().notNull().default([]),
     notes: text("notes"),
     seatNo: integer("seat_no"),
+    /**
+     * The line's course when it was sent, and the course's name then, so a later rename never changes a ticket under the
+     * cook. Null for no course, for an order that is not dine-in, and for a number beyond the list at the time.
+     */
+    courseNo: integer("course_no"),
+    courseName: text("course_name"),
     source: text("source").notNull().default("pos"),
     sort: integer("sort").notNull().default(0),
   },

@@ -127,6 +127,41 @@ const reprintTicket: KitchenTicket = {
   copies: 1,
 };
 
+/**
+ * Courses: a plain Send of everything (two courses and a line with no course) and the order's held courses. Lines come
+ * in the order the register sends them (by line sort), not grouped.
+ */
+const starters = { course_no: 1, name: "Starters" };
+const mains = { course_no: 2, name: "Mains" };
+const coursedTicket: KitchenTicket = {
+  header: { ...dineInHeader, job_id: "c0a5e001" },
+  kind: "kitchen",
+  lines: [
+    { quantity: 2, name: "Satay", modifiers: ["Extra sauce"], seat_no: 1, course: starters },
+    { quantity: 1, name: "Beef rendang", modifiers: [], notes: "medium", seat_no: 2, course: mains },
+    { quantity: 1, name: "Prawn crackers", modifiers: [] },
+    { quantity: 1, name: "Popiah", modifiers: [], course: starters },
+  ],
+  copy_no: 1,
+  copies: 1,
+};
+const heldCoursedTicket: KitchenTicket = {
+  header: { ...dineInHeader, job_id: "c0a5e002", round_no: 1 },
+  kind: "kitchen",
+  lines: [
+    { quantity: 1, name: "Prawn crackers", modifiers: [] },
+    { quantity: 2, name: "Satay", modifiers: ["Extra sauce"], seat_no: 1, course: starters },
+  ],
+  held_courses: ["Mains", "Desserts"],
+  copy_no: 1,
+  copies: 1,
+};
+const coursedVoid: KitchenTicket = {
+  header: { ...dineInHeader, job_id: "c0a5e003" },
+  kind: "void",
+  lines: [{ quantity: 1, name: "Beef rendang", modifiers: [], seat_no: 2, course: mains }],
+};
+
 const receiptExclusive: BillDocument = {
   header: { ...dineInHeader, job_id: "b1110001" },
   kind: "receipt",
@@ -254,6 +289,85 @@ describe("templates (golden text at both widths)", () => {
         expectFrame(out.bytes, true);
         fitsColumns(out.text);
         for (const needle of ["REPRINT", "Delivery", "Ben Tan 9123 4567", "Ready by 8:05 pm", "Deliver to:", "Notes:"]) expect(out.text).toContain(needle);
+      });
+
+      it("kitchen ticket with courses: no-course lines first, then a heading per course in course order", () => {
+        const out = renderKitchenTicket(coursedTicket, profile);
+        expect(out.text).toMatchSnapshot();
+        expectFrame(out.bytes, true);
+        fitsColumns(out.text);
+        const rows = out.text.split("\n");
+        const at = (needle: string) => rows.findIndex((r) => r.includes(needle));
+        expect(at("Prawn crackers")).toBeGreaterThan(-1);
+        expect(at("Prawn crackers")).toBeLessThan(at("-- Starters --"));
+        expect(at("-- Starters --")).toBeLessThan(at("Satay"));
+        expect(at("Satay")).toBeLessThan(at("Popiah"));
+        expect(at("Popiah")).toBeLessThan(at("-- Mains --"));
+        expect(at("-- Mains --")).toBeLessThan(at("Beef rendang"));
+        // The round stays in the header: it is what the display ticket and a reprint are known by.
+        expect(out.text).toContain("Round 2");
+        expect(out.text).not.toContain("Held:");
+      });
+
+      it("kitchen ticket with held courses: a short footer names them", () => {
+        const out = renderKitchenTicket(heldCoursedTicket, profile);
+        expect(out.text).toMatchSnapshot();
+        expectFrame(out.bytes, true);
+        fitsColumns(out.text);
+        expect(out.text).toContain("Held: Mains, Desserts");
+        expect(out.text.indexOf("Held: Mains, Desserts")).toBeGreaterThan(out.text.indexOf("Satay"));
+        expect(out.text.indexOf("Held: Mains, Desserts")).toBeLessThan(out.text.indexOf("Copy 1 of 1"));
+        expect(out.text).not.toContain("HOLD");
+      });
+
+      it("void ticket for a coursed line: the heading too", () => {
+        const out = renderKitchenTicket(coursedVoid, profile);
+        expect(out.text).toMatchSnapshot();
+        expectFrame(out.bytes, true);
+        fitsColumns(out.text);
+        expect(out.text).toContain("VOID");
+        expect(out.text.indexOf("-- Mains --")).toBeLessThan(out.text.indexOf("Beef rendang"));
+      });
+
+      it("a course name as long as the list allows still fits the paper", () => {
+        const long = { course_no: 1, name: "Chef's tasting selection, part" };
+        const out = renderKitchenTicket({ ...heldCoursedTicket, lines: [{ quantity: 1, name: "Satay", modifiers: [], course: long }], held_courses: [long.name, "Desserts and cheese plates"] }, profile);
+        fitsColumns(out.text);
+        expect(out.text.replace(/\s+/g, " ")).toContain(long.name);
+      });
+
+      /** The rows between the rule under the job number and the first item: the ticket's first course heading. */
+      const headingRows = (text: string, item: string) => {
+        const rows = text.split("\n");
+        const from = rows.findIndex((r) => r.includes("Job ")) + 1;
+        return rows.slice(from + 1, rows.findIndex((r) => r.includes(item))).map((r) => r.trimEnd());
+      };
+
+      it("a 30-character course name: the heading fits the paper on one line, every word whole", () => {
+        const name = "Chef's tasting selection, part";
+        expect(name).toHaveLength(30);
+        const out = renderKitchenTicket({ ...coursedVoid, header: { ...dineInHeader, job_id: "c0a5e004" }, lines: [{ quantity: 1, name: "Satay", modifiers: [], course: { course_no: 1, name } }] }, profile);
+        // 80 mm has room for the dashes; at 58 mm "-- Name --" is 36 columns, so the name stands alone.
+        expect(headingRows(out.text, "Satay")).toEqual([cols >= 36 ? `-- ${name} --` : name]);
+        expectFrame(out.bytes, true);
+        fitsColumns(out.text);
+        expect(out.text).toMatchSnapshot();
+      });
+
+      it("a course name too wide for the dashes, in wide characters, measures by display width as item names do", () => {
+        const name = "季節のおまかせ前菜盛り合わせ特選"; // 16 characters, 32 columns
+        const out = renderKitchenTicket({ ...coursedVoid, header: { ...dineInHeader, job_id: "c0a5e005" }, lines: [{ quantity: 1, name: "Satay", modifiers: [], course: { course_no: 1, name } }] }, profile);
+        fitsColumns(out.text);
+        expect(headingRows(out.text, "Satay")).toEqual([cols >= 38 ? `-- ${name} --` : name]);
+      });
+
+      it("a course name wider than the paper wraps between words, as an item name does, and never splits a word that fits", () => {
+        const name = "Shared plates for the whole table"; // wider than 32 columns once the dashes are added, and on its own
+        const out = renderKitchenTicket({ ...coursedVoid, header: { ...dineInHeader, job_id: "c0a5e006" }, lines: [{ quantity: 1, name: "Satay", modifiers: [], course: { course_no: 1, name } }] }, profile);
+        fitsColumns(out.text);
+        const rows = headingRows(out.text, "Satay");
+        expect(rows.join(" ").replace(/^-- | --$/g, "")).toBe(name);
+        expect(rows).toEqual(cols >= 39 ? [`-- ${name} --`] : ["Shared plates for the whole", "table"]);
       });
 
       it("receipt, GST exclusive, card", () => {
@@ -682,6 +796,9 @@ describe("schemas", () => {
     expect(PrinterProfileSchema.safeParse({ width: "76mm", code_page_cjk: false, cut: true }).success).toBe(false);
     expect(KitchenTicketSchema.safeParse({ ...kitchenTicket, header: { ...dineInHeader, printed_at: "yesterday" } }).success).toBe(false);
     expect(KitchenTicketSchema.safeParse({ ...kitchenTicket, lines: [] }).success).toBe(false);
+    expect(KitchenTicketSchema.parse(heldCoursedTicket)).toEqual(heldCoursedTicket);
+    expect(KitchenTicketSchema.safeParse({ ...coursedTicket, lines: [{ quantity: 1, name: "Satay", modifiers: [], course: { course_no: 7, name: "Late" } }] }).success).toBe(false);
+    expect(KitchenTicketSchema.safeParse({ ...coursedTicket, lines: [{ quantity: 1, name: "Satay", modifiers: [], course: { course_no: 1, name: "" } }] }).success).toBe(false);
     expect(BillDocumentSchema.safeParse({ ...receiptExclusive, totals: { ...receiptExclusive.totals, total: 52.66 } }).success).toBe(false);
     expect(PrintJobPayloadSchema.safeParse({ template: "label", data: {} }).success).toBe(false);
   });

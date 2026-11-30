@@ -6,6 +6,8 @@ import { AppError } from "../lib/errors.js";
 import { appendEvent, type AppendedEvent } from "../lib/events.js";
 import type { Principal } from "../auth/principal.js";
 import type { BusinessDayInputs } from "./business-day.js";
+import { heldCourses, heldForBoard, type DisplayTarget, type HeldLine } from "./course-tickets.js";
+import { routeLines } from "./kitchen-routing.js";
 import { businessDateFor, businessDayStart } from "../lib/time.js";
 
 /**
@@ -60,7 +62,7 @@ function event(at: { merchantId: string; outletId: string }, type: string, aggre
 }
 
 /** Insert one ticket per routed destination with its lines (two statements, pipelined) and emit one `kitchen_ticket.created` for the fire. */
-export async function createKitchenTickets(input: { order: OrderRow; tableName: string | null; routed: { printer: DestinationRow; lines: LineRow[] }[]; round: number; principal: Principal; correlationId: string; operationId: string; bd: BusinessDayInputs }): Promise<string[]> {
+export async function createKitchenTickets(input: { order: OrderRow; tableName: string | null; routed: { printer: DestinationRow; lines: LineRow[] }[]; round: number; courses?: Map<string, { course_no: number; name: string }>; principal: Principal; correlationId: string; operationId: string; bd: BusinessDayInputs }): Promise<string[]> {
   if (input.routed.length === 0) return [];
   const firedAt = new Date();
   const serverName = "name" in input.principal ? input.principal.name : null;
@@ -80,6 +82,9 @@ export async function createKitchenTickets(input: { order: OrderRow; tableName: 
         modifiers: l.modifiers.map((m) => (m.quantity > 1 ? `${m.quantity}× ${m.name}` : m.name)),
         notes: l.notes ?? null,
         seatNo: l.seatNo ?? null,
+        // The course and its name as they are now (copied, so a rename later does not change the ticket).
+        courseNo: input.courses?.get(l.id)?.course_no ?? null,
+        courseName: input.courses?.get(l.id)?.name ?? null,
         source: l.source,
         sort: l.sort,
       })),
@@ -152,18 +157,34 @@ function scopeConds(scope: string[] | null, destinationId?: string): SQL[] {
 
 export type TicketView = Awaited<ReturnType<typeof loadTickets>>[number];
 
-/** Tickets with their destination and lines, oldest fire first (or the latest bump first); every open ticket unless limited. */
+/**
+ * Tickets with their destination and lines, oldest fire first (or the latest bump first); every open ticket unless limited.
+ *
+ * Courses: while the merchant has course names, each line carries the course it was sent with (`course_no`,
+ * `course_name`, null for none) and each ticket the order's courses still held whose held lines route to the ticket's
+ * destination (`held_courses`). With no course names none of these keys is present. The names come with the ticket
+ * read (a join on the merchant's settings row), and the held lines and the routing targets in one more statement,
+ * pipelined with the lines read and bounded by the orders on the board, only while courses are on.
+ */
 async function loadTickets(where: SQL[], order: "fired" | "bumped" = "fired", limit?: number) {
   const query = db()
-    .select({ t: kitchenTickets, destinationName: displayDestinations.name, readyBy: orders.readyBy })
+    .select({ t: kitchenTickets, destinationName: displayDestinations.name, readyBy: orders.readyBy, courseNames: merchantSettings.courseNames })
     .from(kitchenTickets)
     .innerJoin(displayDestinations, eq(displayDestinations.id, kitchenTickets.destinationId))
     // The pickup time the order was taken for, as the POS shows it (review 5 W5).
     .leftJoin(orders, eq(orders.id, kitchenTickets.orderId))
+    .leftJoin(merchantSettings, eq(merchantSettings.merchantId, kitchenTickets.merchantId))
     .where(and(...where))
     .orderBy(...(order === "fired" ? [asc(kitchenTickets.firedAt), asc(kitchenTickets.id)] : [desc(kitchenTickets.bumpedAt)]));
   const rows = limit ? await query.limit(limit) : await query;
-  const lines = rows.length ? await db().select().from(kitchenTicketLines).where(inArray(kitchenTicketLines.ticketId, rows.map((r) => r.t.id))).orderBy(asc(kitchenTicketLines.sort)) : [];
+  // One merchant per request (RLS), so every row carries the same names.
+  const names = rows[0]?.courseNames ?? [];
+  const coursesOn = names.length > 0;
+  const [lines, held] = await Promise.all([
+    rows.length ? db().select().from(kitchenTicketLines).where(inArray(kitchenTicketLines.ticketId, rows.map((r) => r.t.id))).orderBy(asc(kitchenTicketLines.sort)) : Promise.resolve([]),
+    coursesOn ? heldForBoard([...new Set(rows.map((r) => r.t.orderId))], [...new Set(rows.map((r) => r.t.outletId))], names.length) : Promise.resolve({ lines: [], destinations: [] }),
+  ]);
+  const heldAt = heldByDestination(held, rows.map((r) => r.t));
   return rows.map((r) => ({
     id: r.t.id,
     outlet_id: r.t.outletId,
@@ -187,8 +208,27 @@ async function loadTickets(where: SQL[], order: "fired" | "bumped" = "fired", li
     cancelled_at: r.t.cancelledAt?.toISOString() ?? null,
     lines: lines
       .filter((l) => l.ticketId === r.t.id)
-      .map((l) => ({ id: l.id, order_line_id: l.orderLineId, product_id: l.productId, name: l.name, quantity: l.quantity, voided_quantity: l.voidedQuantity, modifiers: l.modifiers, notes: l.notes, seat_no: l.seatNo, source: l.source })),
+      .map((l) => ({ id: l.id, order_line_id: l.orderLineId, product_id: l.productId, name: l.name, quantity: l.quantity, voided_quantity: l.voidedQuantity, modifiers: l.modifiers, notes: l.notes, seat_no: l.seatNo, ...(coursesOn && { course_no: l.courseNo, course_name: l.courseName }), source: l.source })),
+    ...(coursesOn && { held_courses: heldCourses(heldAt.get(`${r.t.orderId}|${r.t.destinationId}`) ?? [], names) }),
   }));
+}
+
+/**
+ * The held lines of each (order, destination) pair on the board: each order's held lines routed across its outlet's
+ * live destinations by the rules a fire uses (`routeLines`, no station), so a destination hears only of what would
+ * reach it.
+ */
+function heldByDestination(held: { lines: HeldLine[]; destinations: DisplayTarget[] }, tickets: { orderId: string; outletId: string }[]): Map<string, HeldLine[]> {
+  const out = new Map<string, HeldLine[]>();
+  if (held.lines.length === 0) return out;
+  const outletOf = new Map(tickets.map((t) => [t.orderId, t.outletId]));
+  const byOrder = new Map<string, HeldLine[]>();
+  for (const l of held.lines) byOrder.set(l.order_id, [...(byOrder.get(l.order_id) ?? []), l]);
+  for (const [orderId, lines] of byOrder) {
+    const targets = held.destinations.filter((d) => d.outletId === outletOf.get(orderId));
+    for (const slot of routeLines(targets, lines, { orderType: "dine_in" }, null)) out.set(`${orderId}|${slot.printer.id}`, slot.lines);
+  }
+  return out;
 }
 
 /** Open tickets (not bumped) of an outlet in fired order, and the most recent bumped one for Recall. */

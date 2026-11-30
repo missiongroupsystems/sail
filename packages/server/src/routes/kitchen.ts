@@ -14,7 +14,7 @@ const op = (o: Partial<OperationSpec> & { op: string; summary: string; descripti
 const act = (action: TicketAction, summary: string, description: string, emits: string): OperationSpec => op({ op: `kitchen_tickets.${action}`, summary, description, tier: "T1", principals: ["station", "staff"], emits: [emits, "order.kitchen_progress"], mcp: { expose: false, toolsets: [] } });
 
 registerOperations({
-  "kitchen_tickets.list": op({ op: "kitchen_tickets.list", summary: "Kitchen display tickets of an outlet", description: "Tickets still on the kitchen display (not bumped), oldest fire first, with their lines (voided quantities struck), order, table and the `changed` flag, plus the most recently bumped ticket for Recall. With `order_id`, every ticket of that order in any state (the POS shows a line as ready once its tickets are bumped). A display station sees only its assigned destinations. Tickets left from an earlier business day (the order finished or its day closed) are not on the board; `earlier` counts them, and `earlier=true` lists them instead. `done=true` lists today's bumped tickets instead, the latest first, so any of them can be recalled. Never changes anything.", principals: ["staff", "station", "agent"] }),
+  "kitchen_tickets.list": op({ op: "kitchen_tickets.list", summary: "Kitchen display tickets of an outlet", description: "Tickets still on the kitchen display (not bumped), oldest fire first, with their lines (voided quantities struck), order, table and the `changed` flag, plus the most recently bumped ticket for Recall. With `order_id`, every ticket of that order in any state (the POS shows a line as ready once its tickets are bumped). A display station sees only its assigned destinations. Tickets left from an earlier business day (the order finished or its day closed) are not on the board; `earlier` counts them, and `earlier=true` lists them instead. `done=true` lists today's bumped tickets instead, the latest first, so any of them can be recalled. While the merchant has course names (dine-in only), each line has the course it was sent with (`course_no`, and `course_name` as it was then) and each ticket has `held_courses`: the order's courses still held, counting only held items that would route to that ticket's destination (a guest's round still waiting for staff is not held). `held_courses` is read live, not kept on the ticket, so it changes without any `kitchen_ticket.*` event: when a line is added, held, sent, voided or moved to another course, a guest's round is accepted, the order changes type, or the course names change. A display that shows it refetches on the order, line and round events (`order.*`, `line.*`, `round.*`) of the orders on its board, and on `menu.updated` (the course names). With no course names these fields are absent. Never changes anything.", principals: ["staff", "station", "agent"] }),
   "kitchen_tickets.all_day": op({ op: "kitchen_tickets.all_day", summary: "All-day count of items on the kitchen display", description: "For each product, the quantity still to make across the open tickets (not bumped, not cancelled, voids subtracted), largest first." }),
   "kitchen_tickets.start": act("start", "Start a kitchen ticket", "Marks a new or recalled ticket in progress. Tapping it again changes nothing.", "kitchen_ticket.started"),
   "kitchen_tickets.bump": act("bump", "Bump a kitchen ticket (ready)", "Marks the ticket ready and takes it off the display; a cancelled ticket stays cancelled and only leaves the display. When it was the order's last ticket still on a display (and nothing waits to be sent), a sent order becomes ready. A second bump, from this display or another showing the same destination, returns the ticket unchanged.", "kitchen_ticket.bumped"),
@@ -34,7 +34,24 @@ const DestinationCreate = z.object({
 });
 const toDestination = (d: typeof displayDestinations.$inferSelect) => ({ id: d.id, outlet_id: d.outletId, name: d.name, include_tags: d.includeTags, exclude_tags: d.excludeTags, order_types: d.orderTypes, sources: d.sources, is_default: d.isDefault, archived: d.archivedAt != null });
 
-const TicketLineSchema = z.object({ id: z.string(), order_line_id: z.string(), product_id: z.string(), name: z.string(), quantity: z.number().int(), voided_quantity: z.number().int(), modifiers: z.array(z.string()), notes: untrusted(z.string().nullable()), seat_no: z.number().int().nullable(), source: z.string() });
+const TicketLineSchema = z.object({
+  id: z.string(),
+  order_line_id: z.string(),
+  product_id: z.string(),
+  name: z.string(),
+  quantity: z.number().int(),
+  voided_quantity: z.number().int(),
+  modifiers: z.array(z.string()),
+  notes: untrusted(z.string().nullable()),
+  seat_no: z.number().int().nullable(),
+  /** The course the line was sent with, or null for none. Present only while the merchant has course names. */
+  course_no: z.number().int().nullable().optional(),
+  /** That course's name when the line was sent (a rename later does not change it), or null. Present only while the merchant has course names. */
+  course_name: z.string().nullable().optional(),
+  source: z.string(),
+});
+/** One of the order's courses still held, counting only the held items that would route to this ticket's destination. */
+const HeldCourseSchema = z.object({ course_no: z.number().int(), name: z.string(), quantity: z.number().int() });
 const TicketSchema = z.object({
   id: z.string(),
   outlet_id: z.string(),
@@ -59,6 +76,12 @@ const TicketSchema = z.object({
   recalled_at: z.string().nullable(),
   cancelled_at: z.string().nullable(),
   lines: z.array(TicketLineSchema),
+  /**
+   * The order's courses still held whose held items would route to this ticket's destination, in course order, with
+   * their current names: what the kitchen should expect next. Empty for an order that is not dine-in. Present only
+   * while the merchant has course names.
+   */
+  held_courses: z.array(HeldCourseSchema).optional(),
 });
 const ListQuery = z.object({
   destination_id: z.uuid().optional(),

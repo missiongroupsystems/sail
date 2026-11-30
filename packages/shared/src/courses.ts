@@ -104,3 +104,11 @@ const sameMenu: Same<z.infer<typeof MenuCourseSchema>, MenuCourse> = true;
 const sameOrder: Same<z.infer<typeof OrderCourseSchema>, OrderCourse> = true;
 void sameMenu;
 void sameOrder;
+
+/**
+ * One of an order's courses still held, as a kitchen ticket hears of it (`held_courses` on a kitchen display ticket):
+ * only the held lines that would route to that ticket's destination count, so a bar never hears of the kitchen's held
+ * mains. `quantity` is the number of items held in that course there. The name is the course's current name; a sent
+ * line's ticket keeps the name it was sent with instead.
+ */
+export type HeldCourse = MenuCourse & { quantity: number };

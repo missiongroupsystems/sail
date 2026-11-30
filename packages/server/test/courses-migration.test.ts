@@ -78,7 +78,7 @@ describe("migration 0062", () => {
       expect(result.ms).toBeGreaterThanOrEqual(1800);
       expect(result.ms).toBeLessThan(3500);
       // It rolled back: nothing was added.
-      const cols = await db.sql`select table_name from information_schema.columns where column_name in ('course_no', 'default_course_no', 'course_names')`;
+      const cols = await db.sql`select table_name from information_schema.columns where column_name in ('course_no', 'default_course_no', 'course_names') and table_name <> 'kitchen_ticket_lines'`;
       expect(cols).toEqual([]);
     } finally {
       await Promise.all([busy.end({ timeout: 2 }), migrator.end({ timeout: 2 }), reader.end({ timeout: 2 })]);
@@ -89,7 +89,7 @@ describe("migration 0062", () => {
     await db.sql.begin(async (t) => {
       for (const s of statements) await t.unsafe(s);
     });
-    const cols = await db.sql<{ table_name: string }[]>`select table_name from information_schema.columns where column_name in ('course_no', 'default_course_no', 'course_names') order by table_name`;
+    const cols = await db.sql<{ table_name: string }[]>`select table_name from information_schema.columns where column_name in ('course_no', 'default_course_no', 'course_names') and table_name <> 'kitchen_ticket_lines' order by table_name`;
     expect(cols.map((c) => c.table_name)).toEqual(["menu_sections", "merchant_settings", "order_lines", "products"]);
   });
 });
