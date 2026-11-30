@@ -8,6 +8,7 @@ import { OP_MIN_ROLE } from "@/lib/op-roles";
 import * as reg from "../api/register";
 import { reportUnreachable } from "../events/stream";
 import type { CheckPayment, CheckSnapshot, CompiledProduct, ManualRule, MutationResult, OrderSnapshot, OrderType, OverrideAction, OverrideSubject, PaymentIntent, PaymentResult, ReceiptChannel, RefundRequest, RefundResult, Role, SnapshotLine } from "../api/types";
+import { acceptHoldLaterBody, courseRefusal, fireCourseBody, fireHoldLaterBody } from "../lib/courses";
 import { releasableHeldIds } from "../lib/waiting-lines";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
@@ -192,6 +193,9 @@ export function useOrderActions(orderId: string) {
         modifiers: (input.modifiers ?? []).map((m) => ({ modifier_id: `${m.group_id}:${m.product_id}`, product_id: m.product_id, name: m.name, quantity: m.quantity ?? 1, price: m.price, group_id: m.group_id })),
         notes: input.notes ?? null,
         seat_no: input.seat ?? null,
+        // Where the register will put it (the product's course, else its section's): only for where the line shows while
+        // its add is on the wire. The request leaves the course out, so the register applies its own default.
+        ...(input.product.default_course_no !== undefined && input.orderType === "dine_in" ? { course_no: input.product.default_course_no } : {}),
         source: "pos",
         round_id: null,
         status: input.hold ? "held" : "pending",
@@ -348,6 +352,7 @@ export function useOrderActions(orderId: string) {
           if (patch.quantity !== undefined) revert.quantity = before.quantity;
           if (patch.seat_no !== undefined) revert.seat_no = before.seat_no;
           if (patch.notes !== undefined) revert.notes = before.notes;
+          if (patch.course_no !== undefined) revert.course_no = before.course_no ?? null;
           showUndo(undoLabel, async () => {
             try {
               await run((expected) => reg.updateLine(api, orderId, lineId, revert, { expectedVersion: expected }));
@@ -451,6 +456,79 @@ export function useOrderActions(orderId: string) {
       return null;
     }
   }, [api, fail, orderId, run, snapshot]);
+
+  /**
+   * A course write: a send by course, a course hold or release. It takes its turn with the order's other writes, and a
+   * request whose reply never came is sent again exactly as it was (same key, same version) once the station is back
+   * online, so it lands once. The register's course refusals are said in words: a send already done is dropped quietly
+   * on a retry, and a course list or order type that changed under it is dropped and the menu and order read again.
+   */
+  const courseWrite = useCallback(
+    async (exec: (expectedVersion: number | null, key: string) => Promise<MutationResult>, what: string): Promise<OrderSnapshot | null> => {
+      const idem = idempotencyKey();
+      let replay = false;
+      let sentVersion: number | null = null;
+      for (;;) {
+        try {
+          return await run((expected) => {
+            if (!replay) sentVersion = expected;
+            return exec(replay ? sentVersion : expected, idem);
+          });
+        } catch (e) {
+          if (unreachable(e)) {
+            replay = true;
+            reportUnreachable();
+            notify({ text: `Offline · ${what} is kept`, remedy: "It goes to the register as soon as the connection is back.", tone: "info", orderId }, 8000);
+            await whenOnline();
+            continue;
+          }
+          const r = courseRefusal(e);
+          if (r.kind === "other") {
+            fail(e);
+            return null;
+          }
+          await qc.invalidateQueries({ queryKey: key });
+          if (r.kind === "done") {
+            // Another device sent it, or this one's earlier try landed: nothing is wrong, so a retry says nothing.
+            if (!replay) notify({ text: "Already sent", tone: "info", orderId }, 4000);
+            return null;
+          }
+          if (r.kind === "stale") void qc.invalidateQueries({ queryKey: ["pos", "menu"] });
+          if (r.kind === "waiting_round") void qc.invalidateQueries({ queryKey: ["pos", "rounds"] });
+          notify({ text: r.text, remedy: r.remedy, tone: "info", orderId }, 8000);
+          return null;
+        }
+      }
+    },
+    [fail, key, notify, orderId, qc, run],
+  );
+
+  /**
+   * Send one course (`holdLater`: and hold every later one). It shares the order's in-flight Send with the dock, so a
+   * second tap anywhere joins the first instead of sending again.
+   */
+  const sendCourse = useCallback(
+    (courseNo: number, name: string, opts: { holdLater?: boolean } = {}) => {
+      const inFlight = sending.get(orderId);
+      if (inFlight) return inFlight;
+      const request = (async () => {
+        try {
+          const res = await courseWrite((expected, k) => reg.fireOrder(api, orderId, opts.holdLater ? fireHoldLaterBody(courseNo) : fireCourseBody(courseNo), { key: k, expectedVersion: expected }), `Send ${name}`);
+          if (res) useUiStore.getState().clearUndo();
+          if (res) notify({ text: `${name} sent to the kitchen`, tone: "success", orderId }, 3000);
+          return res;
+        } finally {
+          sending.delete(orderId);
+        }
+      })();
+      sending.set(orderId, request);
+      return request;
+    },
+    [api, courseWrite, notify, orderId],
+  );
+
+  const holdCourse = useCallback((courseNo: number, name: string) => courseWrite((expected, k) => reg.holdCourse(api, orderId, courseNo, { key: k, expectedVersion: expected }), `Hold ${name}`), [api, courseWrite, orderId]);
+  const releaseCourse = useCallback((courseNo: number, name: string) => courseWrite((expected, k) => reg.releaseCourse(api, orderId, courseNo, { key: k, expectedVersion: expected }), `Release ${name}`), [api, courseWrite, orderId]);
 
   const changeType = useCallback(
     async (input: reg.ChangeTypeInput) => {
@@ -953,18 +1031,27 @@ export function useOrderActions(orderId: string) {
     [api, fail, orderId, qc, snapshot],
   );
 
+  /** `holdLater`: send the round's first course and hold the rest of it (the register picks the course). */
   const acceptRound = useCallback(
-    async (roundId: string) => {
+    async (roundId: string, opts: { holdLater?: boolean } = {}) => {
       try {
-        const snap = await run((expected) => reg.acceptRound(api, roundId, { expectedVersion: expected }), { versioned: false });
+        const snap = await run((expected) => reg.acceptRound(api, roundId, { expectedVersion: expected }, opts.holdLater ? acceptHoldLaterBody() : {}), { versioned: false });
         void qc.invalidateQueries({ queryKey: ["pos", "rounds"] });
         return snap;
       } catch (e) {
         void qc.invalidateQueries({ queryKey: ["pos", "rounds"] });
+        // Courses went off before the accept with hold: nothing was accepted; say so, and the round offers plain Accept again.
+        const r = opts.holdLater ? courseRefusal(e) : null;
+        if (r?.kind === "stale") {
+          void qc.invalidateQueries({ queryKey: ["pos", "menu"] });
+          void qc.invalidateQueries({ queryKey: key });
+          notify({ text: r.text, remedy: r.remedy, tone: "info", orderId }, 8000);
+          return null;
+        }
         return lostDecision(e, roundId);
       }
     },
-    [api, lostDecision, qc, run],
+    [api, key, lostDecision, notify, orderId, qc, run],
   );
 
   /** A reject as sold out names the products: the register rejects and marks them in one request (review 4 U1). */
@@ -1008,6 +1095,9 @@ export function useOrderActions(orderId: string) {
       patchLine,
       removeLine,
       send,
+      sendCourse,
+      holdCourse,
+      releaseCourse,
       holdAllNew,
       releaseHeld,
       changeType,
@@ -1046,7 +1136,7 @@ export function useOrderActions(orderId: string) {
       reprint,
       role,
     }),
-    [addLine, patchLine, removeLine, send, holdAllNew, releaseHeld, changeType, moveTable, attachCustomer, detachCustomer, updateDetails, cancel, markReady, applyDiscount, removeDiscount, splitEven, splitBySeat, allocate, unsplit, prebill, previewPayment, pay, startTerminal, cancelTerminal, voidPayment, complete, reopen, reopenRefusal, printReceipt, sendReceipt, issueInvoice, openInvoicePdf, getInvoice, mayReadInvoice, quoteRefund, refund, printRefundReceipt, acceptRound, rejectRound, reprint, role],
+    [addLine, patchLine, removeLine, send, sendCourse, holdCourse, releaseCourse, holdAllNew, releaseHeld, changeType, moveTable, attachCustomer, detachCustomer, updateDetails, cancel, markReady, applyDiscount, removeDiscount, splitEven, splitBySeat, allocate, unsplit, prebill, previewPayment, pay, startTerminal, cancelTerminal, voidPayment, complete, reopen, reopenRefusal, printReceipt, sendReceipt, issueInvoice, openInvoicePdf, getInvoice, mayReadInvoice, quoteRefund, refund, printRefundReceipt, acceptRound, rejectRound, reprint, role],
   );
 }
 

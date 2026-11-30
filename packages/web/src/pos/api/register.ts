@@ -255,7 +255,7 @@ export async function addLines(api: PosApi, orderId: string, lines: LineInput[],
   return asResult(await req(api.POST("/v1/orders/{id}/lines", { params: { path: { id: orderId } }, body: { ...mutation(opts), lines }, headers: headers(opts) })));
 }
 
-export type LinePatch = { dry_run?: boolean; quantity?: number; notes?: string | null; seat_no?: number | null; hold?: boolean; modifiers?: { group_id: string; product_id: string; quantity?: number }[] };
+export type LinePatch = { dry_run?: boolean; quantity?: number; notes?: string | null; seat_no?: number | null; course_no?: number | null; hold?: boolean; modifiers?: { group_id: string; product_id: string; quantity?: number }[] };
 
 export async function updateLine(api: PosApi, orderId: string, lineId: string, patch: LinePatch, opts?: MutationOpts): Promise<MutationResult> {
   return asResult(await req(api.PATCH("/v1/orders/{id}/lines/{line_id}", { params: { path: { id: orderId, line_id: lineId } }, body: { ...mutation(opts), ...patch }, headers: headers(opts) })));
@@ -265,8 +265,19 @@ export async function voidLine(api: PosApi, orderId: string, lineId: string, rea
   return asResult(await req(api.POST("/v1/orders/{id}/lines/{line_id}/void", { params: { path: { id: orderId, line_id: lineId } }, body: { ...mutation(opts), ...reason }, headers: headers(opts) })));
 }
 
-export async function fireOrder(api: PosApi, orderId: string, body: { line_ids?: string[]; include_held?: boolean } = {}, opts?: MutationOpts): Promise<MutationResult> {
+/** `course_no` sends one course (with the pending lines that have no course); `hold_later` also holds every later course. */
+export async function fireOrder(api: PosApi, orderId: string, body: { line_ids?: string[]; include_held?: boolean; course_no?: number; hold_later?: boolean } = {}, opts?: MutationOpts): Promise<MutationResult> {
   return asResult(await req(api.POST("/v1/orders/{id}/fire", { params: { path: { id: orderId } }, body: { ...mutation(opts), ...body }, headers: headers(opts) })));
+}
+
+/** Hold every pending line of one course, all or none (`courses.hold`). */
+export async function holdCourse(api: PosApi, orderId: string, courseNo: number, opts?: MutationOpts): Promise<MutationResult> {
+  return asResult(await req(api.POST("/v1/orders/{id}/courses/{course_no}/hold", { params: { path: { id: orderId, course_no: courseNo } }, body: { ...mutation(opts) }, headers: headers(opts) })));
+}
+
+/** Put every held line of one course back to pending without sending it (`courses.release`). */
+export async function releaseCourse(api: PosApi, orderId: string, courseNo: number, opts?: MutationOpts): Promise<MutationResult> {
+  return asResult(await req(api.POST("/v1/orders/{id}/courses/{course_no}/release", { params: { path: { id: orderId, course_no: courseNo } }, body: { ...mutation(opts) }, headers: headers(opts) })));
 }
 
 export type ChangeTypeInput = { order_type: OrderType; table_id?: string | null; pax?: number | null; customer_ref?: { name?: string; mobile?: string } | null; delivery_address?: string | null; ready_by?: string | null };
@@ -525,8 +536,9 @@ export async function listPendingRounds(api: PosApi, outletId: string): Promise<
   return (await req(api.GET("/v1/outlets/{id}/rounds", { params: { path: { id: outletId }, query: { status: "pending" } } }))).data as unknown as GuestRound[];
 }
 
-export async function acceptRound(api: PosApi, roundId: string, opts?: MutationOpts): Promise<MutationResult> {
-  return asResult(await req(api.POST("/v1/rounds/{id}/accept", { params: { path: { id: roundId } }, body: {}, headers: headers(opts) })));
+/** `hold_later` sends the round's first course with its lines that have no course and holds the rest (no course field). */
+export async function acceptRound(api: PosApi, roundId: string, opts?: MutationOpts, body: { hold_later?: true } = {}): Promise<MutationResult> {
+  return asResult(await req(api.POST("/v1/rounds/{id}/accept", { params: { path: { id: roundId } }, body, headers: headers(opts) })));
 }
 
 /** `soldOut`: products of the round the register marks sold out for today in the same request (Cashier or above). */

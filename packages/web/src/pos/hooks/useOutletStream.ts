@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { POS_API_URL } from "../api/client";
 import { listEvents } from "../api/register";
-import type { OrderSnapshot, OutletEvent } from "../api/types";
+import type { CompiledMenu, OrderSnapshot, OutletEvent } from "../api/types";
 import { OutletStream } from "../events/stream";
 import { useNavStore } from "../state/nav";
 import { useSessionStore } from "../state/session";
@@ -34,6 +34,9 @@ export function useOutletStream(outletId: string | null, enabled: boolean, stati
     const api = posApi();
     const myStation = useStationStore.getState().station?.id ?? null;
 
+    /** The merchant has courses: a menu this station read lists them. */
+    const coursesOn = () => qc.getQueriesData<CompiledMenu>({ queryKey: ["pos", "menu"] }).some(([, m]) => (m?.courses?.length ?? 0) > 0);
+
     const apply = (events: OutletEvent[]) => {
       const touchedOrders = new Map<string, OutletEvent>();
       let floor = false;
@@ -54,6 +57,9 @@ export function useOutletStream(outletId: string | null, enabled: boolean, stati
         else if (MENU_KINDS.has(kind) || e.type.startsWith("stock.") || e.type.startsWith("product.") || e.type.startsWith("menu.")) {
           menu = true;
           if (e.type.startsWith("stock.")) void qc.invalidateQueries({ queryKey: posKeys.stock(outletId) });
+          // The course names changed (turned on, renamed or off): an order's courses and their names change with no new
+          // order version, so the orders on screen are read again.
+          if (e.type === "menu.updated" && kind === "merchant") void qc.invalidateQueries({ queryKey: ["pos", "order"] });
         } else if (kind === "layout") layout = true;
         else if (kind === "station") void qc.invalidateQueries({ queryKey: posKeys.stations(outletId) });
         if (e.type.startsWith("round.") || e.type.startsWith("service_request.") || e.type.startsWith("guest_session.")) {
@@ -70,6 +76,13 @@ export function useOutletStream(outletId: string | null, enabled: boolean, stati
         if (e.type.startsWith("kitchen_ticket.")) {
           const orderId = (e.payload as { order_id?: string } | undefined)?.order_id;
           if (orderId) void qc.invalidateQueries({ queryKey: posKeys.kitchenTickets(orderId) });
+          // With courses, a bump or recall moves a course between sent and ready without a new order version: the order
+          // and the floor's late marks are read again. Without courses nothing more is read than before.
+          if (orderId && qc.getQueryData<OrderSnapshot>(posKeys.order(orderId))?.courses !== undefined) void qc.invalidateQueries({ queryKey: posKeys.order(orderId) });
+          if (coursesOn()) {
+            void qc.invalidateQueries({ queryKey: posKeys.boardTickets(outletId) });
+            void qc.invalidateQueries({ queryKey: posKeys.orders(outletId) });
+          }
         }
       }
       const openId = (() => {

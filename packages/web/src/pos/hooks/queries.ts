@@ -29,6 +29,8 @@ import {
   quoteRefund,
 } from "../api/register";
 import type { CheckSnapshot, FloorSnapshot, OrderSnapshot, Shift, SnapshotLine } from "../api/types";
+import { onOpenTicket, registerOffset } from "../lib/courses";
+import { useNow } from "../lib/device";
 import { useApi } from "./useApi";
 
 /** Query keys, by resource. The event store invalidates by these. */
@@ -60,6 +62,8 @@ export const posKeys = {
   requests: (outletId: string) => ["pos", "service-requests", outletId] as const,
   stock: (outletId: string) => ["pos", "stock", outletId] as const,
   kitchenTickets: (orderId: string) => ["pos", "kitchen-tickets", orderId] as const,
+  /** The outlet's tickets still on the kitchen display (every destination), for the floor's late courses. */
+  boardTickets: (outletId: string) => ["pos", "kitchen-board", outletId] as const,
   tipLeft: (checkId: string, refunded: number) => ["pos", "tip-left", checkId, refunded] as const,
 };
 
@@ -281,6 +285,42 @@ export function useReadyLineIds(outletId: string | null, orderId: string | null,
       return new Set([...byLine].filter(([, ready]) => ready).map(([id]) => id));
     },
   });
+}
+
+/** Lines of the order on a kitchen display ticket still on the board (not bumped). The same read as the ready marks. */
+export function useOpenTicketLineIds(outletId: string | null, orderId: string | null, enabled = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: posKeys.kitchenTickets(orderId ?? ""),
+    queryFn: () => listKitchenTickets(api, outletId!, { order_id: orderId! }),
+    enabled: Boolean(outletId && orderId) && enabled,
+    staleTime: 5_000,
+    select: (page) => onOpenTicket(page.data),
+  });
+}
+
+/** Lines of every order on a kitchen display ticket still on the board: the floor's late courses read these. */
+export function useBoardTicketLineIds(outletId: string | null, enabled = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: posKeys.boardTickets(outletId ?? ""),
+    queryFn: () => listKitchenTickets(api, outletId!),
+    enabled: Boolean(outletId) && enabled,
+    staleTime: 5_000,
+    refetchInterval: 60_000,
+    select: (page) => onOpenTicket(page.data),
+  });
+}
+
+/**
+ * The register's clock, as the floor's elapsed times read it: the floor read's `as_of` plus the time since this
+ * device received it, ticking every `intervalMs`. An iPad whose own clock is wrong still marks a late course right.
+ */
+export function useRegisterNow(outletId: string | null, intervalMs = 5_000): number {
+  const floor = useFloor(outletId);
+  const now = useNow(intervalMs);
+  const data = floor.data;
+  return now + (data ? registerOffset(data.snapshot.as_of, data.receivedAt) : 0);
 }
 
 export function useRecentPrintJobs(outletId: string | null, enabled = true) {
