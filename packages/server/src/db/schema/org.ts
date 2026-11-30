@@ -43,6 +43,8 @@ export const merchantSettings = pgTable("merchant_settings", {
   /** A kitchen display ticket turns amber after this many minutes and red after the late threshold. */
   kitchenWarnMinutes: integer("kitchen_warn_minutes").notNull().default(8),
   kitchenLateMinutes: integer("kitchen_late_minutes").notNull().default(15),
+  /** Course names in serving order; course number = position + 1. Empty = courses off, and nothing anywhere shows a course. */
+  courseNames: text("course_names").array().notNull().default([]),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

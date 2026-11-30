@@ -2,10 +2,11 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_AMOUNT, price, PricingContextSchema, sumCents, sumTaxBreakdowns, type Adjustment, type ManualApplication, type OrderType, type PricedLine, type PricingContext, type PricingLineInput, type PricingResult, type PricingRule, type TaxBreakdown, type TaxRate, ORDER_NUMBER_PREFIX, type ChannelType } from "@sail/shared";
 import { assertNotSettled, db, maybeTx, tx } from "../db/client.js";
-import { checkAllocations, checks, customerGroupMembers, guestRounds, orderAdjustmentLines, orderAdjustments, orderLines, orderManualApplications, orders, tables } from "../db/schema/index.js";
+import { checkAllocations, checks, customerGroupMembers, guestRounds, kitchenTicketLines, kitchenTickets, orderAdjustmentLines, orderAdjustments, orderLines, orderManualApplications, orders, tables } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { activeRules } from "./pricing-rules.js";
 import { orderTaxRates, usedTaxClasses } from "./tax.js";
+import { courseNamesFor, orderCourses, type SnapshotCourse } from "./courses.js";
 
 /**
  * Order services: the register's own view of an order. Every mutation ends
@@ -45,6 +46,8 @@ export type OrderSnapshot = {
   pricing_status: "live" | "frozen";
   totals: { tax_mode: string; tax_rounding: string; subtotal: number; discount_total: number; fee_total: number; tax_total: number; taxes: TaxBreakdown[]; total: number };
   lines: SnapshotLine[];
+  /** Present only while the merchant has course names. */
+  courses?: SnapshotCourse[];
   adjustments: SnapshotAdjustment[];
   /** Who applied and who approved, by name (the adjustments carry their ids). */
   manual_applications: { id: string; rule_key: string; entered_value: number | null; line_ids: string[] | null; applied_by: string | null; approved_by: string | null; reason: string | null }[];
@@ -69,6 +72,8 @@ export type SnapshotLine = {
   modifiers: { modifier_id: string; product_id: string; name: string; quantity: number; price: number; group_id: string }[];
   notes: string | null;
   seat_no: number | null;
+  /** Present only while the merchant has course names; null = no course. */
+  course_no?: number | null;
   source: string;
   round_id: string | null;
   status: string;
@@ -433,13 +438,17 @@ export function registerRepriceHook(fn: (orderId: string, result: PricingResult)
 
 export async function loadSnapshot(orderId: string): Promise<OrderSnapshot> {
   const o = await getOrderRow(orderId);
-  const [lines, adjs, adjLines, apps, extra] = await Promise.all([
+  const [lines, adjs, adjLines, apps, extra, courseNames] = await Promise.all([
     db().select().from(orderLines).where(eq(orderLines.orderId, orderId)).orderBy(asc(orderLines.sort), asc(orderLines.createdAt)),
     db().select().from(orderAdjustments).where(eq(orderAdjustments.orderId, orderId)).orderBy(asc(orderAdjustments.sort)),
     db().select({ adjustmentId: orderAdjustmentLines.adjustmentId, orderLineId: orderAdjustmentLines.orderLineId, amount: orderAdjustmentLines.amount, taxAmount: orderAdjustmentLines.taxAmount }).from(orderAdjustmentLines).innerJoin(orderAdjustments, eq(orderAdjustments.id, orderAdjustmentLines.adjustmentId)).where(eq(orderAdjustments.orderId, orderId)),
     db().select().from(orderManualApplications).where(and(eq(orderManualApplications.orderId, orderId), isNull(orderManualApplications.removedAt))),
     snapshotExtras(o),
+    courseNamesFor(o.merchantId),
   ]);
+  // Courses off: no course field at all, so the snapshot reads exactly as it did before courses existed.
+  const coursesOn = courseNames.length > 0;
+  const courseTickets = coursesOn && lines.some((l) => l.courseNo != null && l.status === "fired") ? await db().select({ orderLineId: kitchenTicketLines.orderLineId, bumpedAt: kitchenTickets.bumpedAt, status: kitchenTickets.status }).from(kitchenTicketLines).innerJoin(kitchenTickets, eq(kitchenTickets.id, kitchenTicketLines.ticketId)).where(eq(kitchenTickets.orderId, orderId)) : [];
   return {
     id: o.id,
     order_no: o.orderNo,
@@ -483,6 +492,7 @@ export async function loadSnapshot(orderId: string): Promise<OrderSnapshot> {
       modifiers: l.modifiers,
       notes: l.notes,
       seat_no: l.seatNo,
+      ...(coursesOn && { course_no: l.courseNo }),
       source: l.source,
       round_id: l.roundId,
       status: l.status,
@@ -499,6 +509,7 @@ export async function loadSnapshot(orderId: string): Promise<OrderSnapshot> {
       added_by: l.addedByName,
       created_at: l.createdAt.toISOString(),
     })),
+    ...(coursesOn && { courses: orderCourses(lines, courseNames, courseTickets) }),
     adjustments: adjs.map((a) => ({
       id: a.id,
       rule_key: a.ruleKey,

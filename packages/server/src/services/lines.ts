@@ -3,6 +3,7 @@ import { AppError } from "../lib/errors.js";
 import type { CompiledMenu } from "./menu.js";
 import type { LineModifier, orderLines } from "../db/schema/index.js";
 import { consumeDailyCap } from "../routes/catalogue.js";
+import { lineCourseNo } from "./courses.js";
 
 export type LineInput = {
   line_id: string;
@@ -11,6 +12,8 @@ export type LineInput = {
   modifiers?: { group_id: string; product_id: string; quantity?: number }[];
   notes?: string | null;
   seat_no?: number | null;
+  /** Left out: the product's or its section's default course. Null: no course. */
+  course_no?: number | null;
   hold?: boolean;
   open_price?: number | null;
 };
@@ -92,6 +95,7 @@ export async function buildLines(menu: CompiledMenu, inputs: LineInput[], ctx: {
       modifiers,
       notes: input.notes ?? null,
       seatNo: input.seat_no ?? null,
+      courseNo: lineCourseNo(menu, input.course_no, product, ctx.orderType),
       source: ctx.source,
       status: input.hold ? "held" : "pending",
       sort: sort++,

@@ -2230,6 +2230,15 @@
                       "minimum": 1,
                       "maximum": 99
                     },
+                    "course_no": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1,
+                      "maximum": 6,
+                      "description": "Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course."
+                    },
                     "hold": {
                       "type": "boolean"
                     },
@@ -2313,7 +2322,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Update an unsent line\n\nQuantity, notes, seat, hold/unhold or modifiers on a line that has not been sent to the kitchen. Caps are re-checked on a quantity increase.\n\nRisk tier T1. Needs role server or above. Emits line.updated, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Update an unsent line\n\nQuantity, notes, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen. Caps are re-checked on a quantity increase.\n\nRisk tier T1. Needs role server or above. Emits line.updated, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2360,6 +2369,15 @@
                 ],
                 "minimum": 1,
                 "maximum": 99
+              },
+              "course_no": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 6,
+                "description": "Left out keeps the line's course; null clears it. Not on a sent line."
               },
               "hold": {
                 "type": "boolean"
@@ -4049,6 +4067,15 @@
                       ],
                       "minimum": 1,
                       "maximum": 99
+                    },
+                    "course_no": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1,
+                      "maximum": 6,
+                      "description": "Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course."
                     },
                     "hold": {
                       "type": "boolean"

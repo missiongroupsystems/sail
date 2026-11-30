@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { AmountSchema, currencyExponent, TaxModeSchema, TaxRoundingSchema } from "@sail/shared";
+import { AmountSchema, currencyExponent, MAX_COURSES, TaxModeSchema, TaxRoundingSchema } from "@sail/shared";
 import { db, tx } from "../db/client.js";
 import { withEveryOutlet } from "../db/every-outlet.js";
 import { brands, channelLinks, displayDestinations, merchantSettings, merchants, orders, outlets, staffSessions, stationPairingCodes, stations } from "../db/schema/index.js";
@@ -11,6 +11,7 @@ import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listRes
 import { appendEvent } from "../lib/events.js";
 import { recordAudit } from "../lib/audit.js";
 import { brandScopeFor, outletScopeFor, outletVisible } from "../auth/principal.js";
+import { validCourseNames } from "../services/courses.js";
 import { isCashRoundingIncrement, isValidLocale, isValidTimeZone, validDenominations } from "../lib/locale.js";
 
 /* ---- Schemas ----------------------------------------------------------- */
@@ -43,6 +44,8 @@ export const MerchantSettingsSchema = z.object({
   kitchen_warn_minutes: z.number().int(),
   /** ...and red after this many. */
   kitchen_late_minutes: z.number().int(),
+  /** Course names in serving order, at most 6; course 1 is the first. Empty = courses off: no order, menu or ticket shows a course. */
+  course_names: z.array(z.string().max(30)).max(MAX_COURSES),
 });
 export const MerchantSchema = z.object({ id: z.string(), name: z.string(), settings: MerchantSettingsSchema });
 /** What a guest surface (the ordering app, a digital receipt) needs to format amounts, dates and times. */
@@ -188,6 +191,7 @@ const toSettings = (s: typeof merchantSettings.$inferSelect) => ({
   busy_mode_threshold: s.busyModeThreshold,
   kitchen_warn_minutes: s.kitchenWarnMinutes,
   kitchen_late_minutes: s.kitchenLateMinutes,
+  course_names: s.courseNames,
 });
 
 /** Business-day inputs live in the service layer; re-exported here for the routes that import them from this module. */
@@ -254,6 +258,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
         if (warn < 1 || late <= warn || late > 240) throw AppError.validation("kitchen_warn_minutes must be at least 1 and below kitchen_late_minutes, which is at most 240", { remedy: "For example 8 and 15: a ticket turns amber after 8 minutes and red after 15." });
       }
       if (patch.currency != null && patch.currency !== current.currency) throw AppError.validation(`The currency is ${current.currency} and cannot change`, { remedy: "Every stored amount is in this currency's minor units. Create a new merchant for another currency.", details: { currency: current.currency } });
+      const courseNames = patch.course_names === undefined ? undefined : validCourseNames(patch.course_names, MAX_COURSES);
       const { name, ...settings } = patch;
       if (name) await db().update(merchants).set({ name }).where(eq(merchants.id, p.merchantId));
       const [s] = await db()
@@ -275,6 +280,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
           ...(settings.busy_mode_threshold !== undefined && { busyModeThreshold: settings.busy_mode_threshold }),
           ...(settings.kitchen_warn_minutes !== undefined && { kitchenWarnMinutes: settings.kitchen_warn_minutes }),
           ...(settings.kitchen_late_minutes !== undefined && { kitchenLateMinutes: settings.kitchen_late_minutes }),
+          ...(courseNames !== undefined && { courseNames }),
           updatedAt: new Date(),
         })
         .where(eq(merchantSettings.merchantId, p.merchantId))

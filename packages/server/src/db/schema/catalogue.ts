@@ -49,6 +49,8 @@ export const products = pgTable(
     openPrice: boolean("open_price").notNull().default(false),
     /** Kitchen ticket name override (for example a short or CJK name). */
     kitchenName: text("kitchen_name"),
+    /** The course a new line of this product takes when the cashier picks none. Null = use the menu section's. */
+    defaultCourseNo: integer("default_course_no"),
     legacyId: text("legacy_id"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -162,6 +164,8 @@ export const menuSections = pgTable(
     parentId: uuid("parent_id"),
     name: text("name").notNull(),
     sort: integer("sort").notNull().default(0),
+    /** The course of a new line from this section when neither the cashier nor the product names one. */
+    defaultCourseNo: integer("default_course_no"),
     legacyId: text("legacy_id"),
   },
   (t) => [index("menu_sections_menu_idx").on(t.menuId), uniqueIndex("menu_sections_legacy_uq").on(t.merchantId, t.legacyId)],

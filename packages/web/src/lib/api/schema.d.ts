@@ -1895,7 +1895,7 @@ export interface paths {
         head?: never;
         /**
          * Update an unsent line
-         * @description Quantity, notes, seat, hold/unhold or modifiers on a line that has not been sent to the kitchen. Caps are re-checked on a quantity increase.
+         * @description Quantity, notes, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen. Caps are re-checked on a quantity increase.
          */
         patch: operations["lines.update"];
         trace?: never;
@@ -5722,6 +5722,7 @@ export interface operations {
                                 busy_mode_threshold: number;
                                 kitchen_warn_minutes: number;
                                 kitchen_late_minutes: number;
+                                course_names: string[];
                             };
                         };
                     };
@@ -5861,6 +5862,7 @@ export interface operations {
                     busy_mode_threshold?: number;
                     kitchen_warn_minutes?: number;
                     kitchen_late_minutes?: number;
+                    course_names?: string[];
                     name?: string;
                 };
             };
@@ -5897,6 +5899,7 @@ export interface operations {
                                 busy_mode_threshold: number;
                                 kitchen_warn_minutes: number;
                                 kitchen_late_minutes: number;
+                                course_names: string[];
                             };
                         };
                         events: {
@@ -8991,6 +8994,7 @@ export interface operations {
                             tax_class_id: string | null;
                             open_price: boolean;
                             modifier_group_ids: string[];
+                            default_course_no: number | null;
                             legacy_id: string | null;
                             archived: boolean;
                             updated_at: string;
@@ -9140,6 +9144,7 @@ export interface operations {
                     tax_class_id?: string | null;
                     open_price?: boolean;
                     modifier_group_ids?: string[];
+                    default_course_no?: number | null;
                     legacy_id?: string | null;
                 };
             };
@@ -9174,6 +9179,7 @@ export interface operations {
                             tax_class_id: string | null;
                             open_price: boolean;
                             modifier_group_ids: string[];
+                            default_course_no: number | null;
                             legacy_id: string | null;
                             archived: boolean;
                             updated_at: string;
@@ -9333,6 +9339,7 @@ export interface operations {
                             tax_class_id: string | null;
                             open_price: boolean;
                             modifier_group_ids: string[];
+                            default_course_no: number | null;
                             legacy_id: string | null;
                             archived: boolean;
                             updated_at: string;
@@ -9480,6 +9487,7 @@ export interface operations {
                     tax_class_id?: string | null;
                     open_price?: boolean;
                     modifier_group_ids?: string[];
+                    default_course_no?: number | null;
                     legacy_id?: string | null;
                     archived?: boolean;
                 };
@@ -9515,6 +9523,7 @@ export interface operations {
                             tax_class_id: string | null;
                             open_price: boolean;
                             modifier_group_ids: string[];
+                            default_course_no: number | null;
                             legacy_id: string | null;
                             archived: boolean;
                             updated_at: string;
@@ -10567,6 +10576,8 @@ export interface operations {
                         /** Format: uuid */
                         parent_id?: string | null;
                         sort?: number;
+                        /** @description Left out on a section that exists keeps its course; null clears it. */
+                        default_course_no?: number | null;
                         legacy_id?: string | null;
                         items?: {
                             /** Format: uuid */
@@ -10596,6 +10607,7 @@ export interface operations {
                                 name: string;
                                 parent_id: string | null;
                                 sort: number;
+                                default_course_no: number | null;
                                 legacy_id: string | null;
                                 items: {
                                     product_id: string;
@@ -10747,6 +10759,7 @@ export interface operations {
                                 name: string;
                                 parent_id: string | null;
                                 sort: number;
+                                default_course_no: number | null;
                                 legacy_id: string | null;
                                 items: {
                                     product_id: string;
@@ -10883,6 +10896,8 @@ export interface operations {
                         /** Format: uuid */
                         parent_id?: string | null;
                         sort?: number;
+                        /** @description Left out on a section that exists keeps its course; null clears it. */
+                        default_course_no?: number | null;
                         legacy_id?: string | null;
                         items?: {
                             /** Format: uuid */
@@ -10912,6 +10927,7 @@ export interface operations {
                                 name: string;
                                 parent_id: string | null;
                                 sort: number;
+                                default_course_no: number | null;
                                 legacy_id: string | null;
                                 items: {
                                     product_id: string;
@@ -21462,6 +21478,8 @@ export interface operations {
                         }[];
                         notes?: string | null;
                         seat_no?: number | null;
+                        /** @description Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course. */
+                        course_no?: number | null;
                         hold?: boolean;
                         open_price?: number | null;
                     }[];
@@ -22223,6 +22241,8 @@ export interface operations {
                         }[];
                         notes?: string | null;
                         seat_no?: number | null;
+                        /** @description Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course. */
+                        course_no?: number | null;
                         hold?: boolean;
                         open_price?: number | null;
                     }[];
@@ -22376,6 +22396,8 @@ export interface operations {
                     quantity?: number;
                     notes?: string | null;
                     seat_no?: number | null;
+                    /** @description Left out keeps the line's course; null clears it. Not on a sent line. */
+                    course_no?: number | null;
                     hold?: boolean;
                     modifiers?: {
                         /** Format: uuid */

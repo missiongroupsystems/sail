@@ -5415,6 +5415,14 @@
                             },
                             "kitchen_late_minutes": {
                               "type": "integer"
+                            },
+                            "course_names": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "maxLength": 30
+                              },
+                              "maxItems": 6
                             }
                           },
                           "required": [
@@ -5435,7 +5443,8 @@
                             "receipt_show_outlet_phone",
                             "busy_mode_threshold",
                             "kitchen_warn_minutes",
-                            "kitchen_late_minutes"
+                            "kitchen_late_minutes",
+                            "course_names"
                           ]
                         }
                       },
@@ -5832,6 +5841,14 @@
                   "kitchen_late_minutes": {
                     "type": "integer"
                   },
+                  "course_names": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 30
+                    },
+                    "maxItems": 6
+                  },
                   "name": {
                     "type": "string",
                     "minLength": 1
@@ -5935,6 +5952,14 @@
                             },
                             "kitchen_late_minutes": {
                               "type": "integer"
+                            },
+                            "course_names": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "maxLength": 30
+                              },
+                              "maxItems": 6
                             }
                           },
                           "required": [
@@ -5955,7 +5980,8 @@
                             "receipt_show_outlet_phone",
                             "busy_mode_threshold",
                             "kitchen_warn_minutes",
-                            "kitchen_late_minutes"
+                            "kitchen_late_minutes",
+                            "course_names"
                           ]
                         }
                       },
@@ -15228,6 +15254,12 @@
                               "type": "string"
                             }
                           },
+                          "default_course_no": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
                           "legacy_id": {
                             "type": [
                               "string",
@@ -15257,6 +15289,7 @@
                           "tax_class_id",
                           "open_price",
                           "modifier_group_ids",
+                          "default_course_no",
                           "legacy_id",
                           "archived",
                           "updated_at"
@@ -15691,6 +15724,14 @@
                       "format": "uuid"
                     }
                   },
+                  "default_course_no": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 6
+                  },
                   "legacy_id": {
                     "type": [
                       "string",
@@ -15804,6 +15845,12 @@
                             "type": "string"
                           }
                         },
+                        "default_course_no": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
                         "legacy_id": {
                           "type": [
                             "string",
@@ -15833,6 +15880,7 @@
                         "tax_class_id",
                         "open_price",
                         "modifier_group_ids",
+                        "default_course_no",
                         "legacy_id",
                         "archived",
                         "updated_at"
@@ -16295,6 +16343,12 @@
                             "type": "string"
                           }
                         },
+                        "default_course_no": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
                         "legacy_id": {
                           "type": [
                             "string",
@@ -16324,6 +16378,7 @@
                         "tax_class_id",
                         "open_price",
                         "modifier_group_ids",
+                        "default_course_no",
                         "legacy_id",
                         "archived",
                         "updated_at"
@@ -16753,6 +16808,14 @@
                       "format": "uuid"
                     }
                   },
+                  "default_course_no": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 6
+                  },
                   "legacy_id": {
                     "type": [
                       "string",
@@ -16865,6 +16928,12 @@
                             "type": "string"
                           }
                         },
+                        "default_course_no": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
                         "legacy_id": {
                           "type": [
                             "string",
@@ -16894,6 +16963,7 @@
                         "tax_class_id",
                         "open_price",
                         "modifier_group_ids",
+                        "default_course_no",
                         "legacy_id",
                         "archived",
                         "updated_at"
@@ -19985,6 +20055,15 @@
                           "minimum": 0,
                           "maximum": 1000000
                         },
+                        "default_course_no": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "maximum": 6,
+                          "description": "Left out on a section that exists keeps its course; null clears it."
+                        },
                         "legacy_id": {
                           "type": [
                             "string",
@@ -20075,6 +20154,12 @@
                               "sort": {
                                 "type": "integer"
                               },
+                              "default_course_no": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
                               "legacy_id": {
                                 "type": [
                                   "string",
@@ -20105,6 +20190,7 @@
                               "name",
                               "parent_id",
                               "sort",
+                              "default_course_no",
                               "legacy_id",
                               "items"
                             ]
@@ -20528,6 +20614,12 @@
                               "sort": {
                                 "type": "integer"
                               },
+                              "default_course_no": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
                               "legacy_id": {
                                 "type": [
                                   "string",
@@ -20558,6 +20650,7 @@
                               "name",
                               "parent_id",
                               "sort",
+                              "default_course_no",
                               "legacy_id",
                               "items"
                             ]
@@ -20929,6 +21022,15 @@
                           "minimum": 0,
                           "maximum": 1000000
                         },
+                        "default_course_no": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "maximum": 6,
+                          "description": "Left out on a section that exists keeps its course; null clears it."
+                        },
                         "legacy_id": {
                           "type": [
                             "string",
@@ -21015,6 +21117,12 @@
                               "sort": {
                                 "type": "integer"
                               },
+                              "default_course_no": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
                               "legacy_id": {
                                 "type": [
                                   "string",
@@ -21045,6 +21153,7 @@
                               "name",
                               "parent_id",
                               "sort",
+                              "default_course_no",
                               "legacy_id",
                               "items"
                             ]
@@ -52070,6 +52179,15 @@
                           "minimum": 1,
                           "maximum": 99
                         },
+                        "course_no": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "maximum": 6,
+                          "description": "Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course."
+                        },
                         "hold": {
                           "type": "boolean"
                         },
@@ -54178,6 +54296,15 @@
                           "minimum": 1,
                           "maximum": 99
                         },
+                        "course_no": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "maximum": 6,
+                          "description": "Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course."
+                        },
                         "hold": {
                           "type": "boolean"
                         },
@@ -54544,7 +54671,7 @@
           "orders"
         ],
         "operationId": "lines.update",
-        "description": "Quantity, notes, seat, hold/unhold or modifiers on a line that has not been sent to the kitchen. Caps are re-checked on a quantity increase.",
+        "description": "Quantity, notes, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen. Caps are re-checked on a quantity increase.",
         "summary": "Update an unsent line",
         "x-sail": {
           "op": "lines.update",
@@ -54628,6 +54755,15 @@
                     ],
                     "minimum": 1,
                     "maximum": 99
+                  },
+                  "course_no": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 6,
+                    "description": "Left out keeps the line's course; null clears it. Not on a sent line."
                   },
                   "hold": {
                     "type": "boolean"
