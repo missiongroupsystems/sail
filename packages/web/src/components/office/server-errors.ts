@@ -38,7 +38,7 @@ export function applyServerErrors<T extends FieldValues>(
   fields: readonly string[],
   rename: Record<string, string> = {},
 ): number {
-  let marked = 0;
+  const marked: ServerFieldError[] = [];
   // The marked fields render now, not on React's next pass, so the message is on the page when it is looked for below.
   // Looked for on a later frame, it could still be missing (the frame ran before React rendered), and then nothing
   // brought it into view at all.
@@ -46,15 +46,35 @@ export function applyServerErrors<T extends FieldValues>(
     for (const e of serverFieldErrors(error)) {
       const name = rename[e.field] ?? e.field;
       if (!fields.includes(name)) continue;
-      // The first marked field asks for the focus; a field bound without a ref ignores it, so the scroll below does not rely on it.
-      setError(name as Path<T>, { type: "server", message: e.message }, { shouldFocus: marked === 0 });
-      marked++;
+      // The first marked field takes the focus, through the ref its form field gives react-hook-form.
+      setError(name as Path<T>, { type: "server", message: e.message }, { shouldFocus: marked.length === 0 });
+      marked.push({ field: name, message: e.message });
     }
   });
-  // The refusal is shown where it was marked, which can be below the fold of a long sheet: bring the first into view (A P17).
-  if (marked && typeof document !== "undefined") (document.querySelector('[role="dialog"]') ?? document).querySelector('[slot="errorMessage"]')?.scrollIntoView({ block: "center", behavior: "smooth" });
-  return marked;
+  // The refusal is shown where it was marked, which can be below the fold of a long sheet: bring it into view (A P17).
+  const first = marked[0];
+  if (first && typeof document !== "undefined") fieldMessage(first.field, first.message)?.scrollIntoView({ block: "center", behavior: reducedMotion() ? "instant" : "smooth" });
+  return marked.length;
 }
+
+/**
+ * The message under the field called `name`, or the field itself. Not the first message in the sheet: that can be an
+ * older one on a field above. A field drawn without a `name` (a tax component, a modifier group's options) is found by
+ * the message it now shows. Nothing when the field is not on the page (a PIN field hidden while the PIN is kept), so
+ * nothing unrelated is scrolled to.
+ */
+function fieldMessage(name: string, text: string): { scrollIntoView: (options: ScrollIntoViewOptions) => void } | null {
+  const scope = document.querySelector('[role="dialog"]') ?? document;
+  const field = scope.querySelector(`[name="${name.replace(/["\\]/g, "\\$&")}"]`);
+  // The nearest box around the field that holds a message is the field's own: anything smaller is inside the field.
+  for (let box = field?.parentElement; box && box !== scope; box = box.parentElement) {
+    const message = box.querySelector('[slot="errorMessage"]');
+    if (message) return message;
+  }
+  return field ?? [...scope.querySelectorAll('[slot="errorMessage"]')].find((m) => m.textContent === text) ?? null;
+}
+
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Whether a refusal is already shown under one of `fields`, so the form's foot need not say it a second time. */
 export function onAField(error: { message: string; details?: Record<string, unknown> } | null | undefined, fields: readonly string[], rename: Record<string, string> = {}): boolean {
