@@ -15,6 +15,7 @@ import { applyRls } from "../middleware/pipeline.js";
 import { serveStream } from "../sse/stream.js";
 import { compileMenu } from "../services/menu.js";
 import { buildLines, type LineInput } from "../services/lines.js";
+import { assertCoursesOn, courseNamesFor, coursePlan, unsentCourseLines } from "../services/courses.js";
 import { maybeComplete } from "../services/payments.js";
 import { bumpVersion, loadSnapshot, lockOrder, nextOrderNo, orderClosed, paidTotal, pricingLineOf, registerOrderClosedHook, repriceOrder } from "../services/orders.js";
 import { orderTaxSettings } from "../services/tax.js";
@@ -36,7 +37,7 @@ registerOperations({
   "service_requests.create": op({ op: "service_requests.create", summary: "Call staff", description: "One of the channel's configured requests or `call_for_bill`, which also marks the table as bill requested. Rate-limited.", emits: ["service_request.created", "order.bill_requested"] }),
   "guest.stream": op({ op: "guest.stream", summary: "Guest live-update stream (SSE)", description: "Signals changes to the table's order (round accepted, order ready). Poll guest.order when there is no order yet.", tier: "T0", mcp: { expose: false, toolsets: [] } }),
   "rounds.list": op({ op: "rounds.list", summary: "QR rounds of an outlet", description: "Pending rounds waiting for acceptance, and recent decided ones.", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
-  "rounds.accept": op({ op: "rounds.accept", summary: "Accept a held QR round", description: "Fires the round's lines and prints kitchen tickets.", tier: "T2", minRole: "server", dryRun: true, principals: ["staff", "agent"], emits: ["round.accepted", "order.fired", "print_job.created"], mcp: { expose: true, toolsets: ["pos.order"] } }),
+  "rounds.accept": op({ op: "rounds.accept", summary: "Accept a held QR round", description: "Fires the round's lines and prints kitchen tickets. With `hold_later` (dine-in, while the merchant has course names), the round's lines of the order's lowest unsent course and its lines with no course are sent, and its lines of every later course stay held as the order's own held lines, in the same transaction; refused while the merchant has no course names. The accepted lines are priced either way.", tier: "T2", minRole: "server", dryRun: true, principals: ["staff", "agent"], emits: ["round.accepted", "course.held", "order.fired", "print_job.created"], mcp: { expose: true, toolsets: ["pos.order"] } }),
   "rounds.reject": op({ op: "rounds.reject", summary: "Reject a held QR round", description: "Removes the round's lines with the given reason and releases daily caps. When the round's guest opened the order and nothing else is on it (no other item, nothing sent, no payment), the order is cancelled (\"QR order rejected\") and the table freed; the guest's phone keeps its session. An order paid while the round waited completes. `sold_out_product_ids` (staff, Cashier or above) marks those of the round's products sold out for today in the same request, so a lost reply never leaves the round rejected and the item still on sale.", tier: "T2", minRole: "server", reasonRequired: true, dryRun: true, principals: ["staff", "agent"], emits: ["round.rejected", "line.voided", "order.cancelled", "order.completed", "stock.sold_out"], mcp: { expose: true, toolsets: ["pos.order"] } }),
   "service_requests.list": op({ op: "service_requests.list", summary: "Table requests of an outlet", description: "Open and recently acknowledged requests.", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
   "service_requests.acknowledge": op({ op: "service_requests.acknowledge", summary: "Acknowledge a table request", description: "Marks the request done. An agent may acknowledge at most 60 an hour.", agentPerHour: 60, minRole: "server", principals: ["staff", "agent"], emits: ["service_request.acknowledged"], mcp: { expose: true, toolsets: ["pos.order"] } }),
@@ -337,7 +338,7 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     return c.json({ data: rows.map((r) => ({ ...toRound(r), table_name: tableRows.find((t) => t.id === r.tableId)?.name ?? null, lines: r.lineIds.flatMap((lid) => lines.filter((l) => l.id === lid)).map((l) => ({ id: l.id, product_id: l.productId, name: l.name, quantity: l.quantity, modifiers: l.modifiers.map((m) => m.name), notes: l.notes, status: l.status })) })), next_cursor: null }, 200);
   });
 
-  const decide = async (c: Parameters<Parameters<typeof defineOp>[2]>[0], roundId: string, action: "accept" | "reject", reason?: string, soldOutIds: string[] = []) => {
+  const decide = async (c: Parameters<Parameters<typeof defineOp>[2]>[0], roundId: string, action: "accept" | "reject", reason?: string, soldOutIds: string[] = [], holdLater = false) => {
     const p = c.get("principal");
     const [round] = await db().select().from(guestRounds).where(eq(guestRounds.id, roundId)).limit(1);
     if (!round) throw AppError.notFound("QR order", roundId);
@@ -352,8 +353,21 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     let warnings: string[] = [];
     let cancelled = false;
     const marked: Awaited<ReturnType<typeof markSoldOutUntil>>[] = [];
+    // Accepted with hold_later: the round's lines of courses after the order's lowest unsent one stay held, now as the order's own.
+    let keepHeld: { course_no: number; line_ids: string[] }[] = [];
     if (action === "accept") {
+      const names = holdLater ? await courseNamesFor(order.merchantId) : [];
+      if (holdLater) assertCoursesOn(names, "hold_later");
       await db().update(guestRounds).set({ status: "accepted", decidedAt: now, decidedBy: p.type === "staff" ? p.id : null, decidedByName: "name" in p ? p.name : null }).where(eq(guestRounds.id, roundId));
+      if (holdLater && order.orderType === "dine_in") {
+        // Worked out once the round is accepted, so its lines count as the order's own and other waiting rounds do not.
+        // The round's lines wait as held; those of a course after the order's lowest unsent one simply stay held.
+        const unsent = await unsentCourseLines(order, names);
+        const { course } = coursePlan(unsent, null, true);
+        const groups = new Map<number, string[]>();
+        for (const u of unsent) if (u.line.roundId === roundId && u.course != null && course != null && u.course > course) groups.set(u.course, [...(groups.get(u.course) ?? []), u.line.id]);
+        keepHeld = [...groups].sort(([a], [b]) => a - b).map(([course_no, line_ids]) => ({ course_no, line_ids }));
+      }
     } else {
       const lines = await db().select().from(orderLines).where(and(inArray(orderLines.id, round.lineIds), sql`${orderLines.status} <> 'voided'`));
       const today = businessDateFor(now, bd.cutoff, bd.timeZone);
@@ -380,7 +394,8 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     if (completed) events.push(await appendEvent({ merchantId: order.merchantId, outletId: order.outletId, type: "order.completed", aggregate: { kind: "order", id: order.id, version: order.version }, operationId: "rounds.reject", payload: { order_no: order.orderNo }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: bd }, p));
     if (action === "accept") {
       events.push(await appendEvent({ merchantId: order.merchantId, outletId: order.outletId, type: "round.accepted", aggregate: { kind: "order", id: order.id, version: order.version }, operationId: "rounds.accept", payload: { round_id: roundId }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: bd }, p));
-      warnings = await fireRound(c.get("correlationId"), p, order, roundId, bd, "rounds.accept"); // statuses only, no amounts
+      for (const h of keepHeld) events.push(await appendEvent({ merchantId: order.merchantId, outletId: order.outletId, type: "course.held", aggregate: { kind: "order", id: order.id, version: order.version }, operationId: "rounds.accept", payload: h, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: bd }, p));
+      warnings = await fireRound(c.get("correlationId"), p, order, roundId, bd, "rounds.accept", new Set(keepHeld.flatMap((h) => h.line_ids))); // statuses only, no amounts
     } else {
       events.push(await appendEvent({ merchantId: order.merchantId, outletId: order.outletId, type: "round.rejected", aggregate: { kind: "order", id: order.id, version: order.version }, operationId: "rounds.reject", payload: { round_id: roundId, line_ids: round.lineIds }, reason: { text: reason }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: bd }, p));
       if (cancelled) events.push(await appendEvent({ merchantId: order.merchantId, outletId: order.outletId, type: "order.cancelled", aggregate: { kind: "order", id: order.id, version: order.version }, operationId: "rounds.reject", payload: { reason: REJECTED_CANCEL_REASON, round_id: roundId }, reason: { text: REJECTED_CANCEL_REASON }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: bd }, p));
@@ -388,7 +403,7 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     }
     return c.json({ data: { ...(await loadSnapshot(order.id)), version }, events, warnings }, 200);
   };
-  defineOp(app, { op: "rounds.accept", method: "post", path: "/v1/rounds/{id}/accept", tags: ["guest"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(z.object({}).passthrough()) }, responses: { 200: jsonResponse(mutationResponse(z.record(z.string(), z.unknown()))), ...errorResponses } }, (c) => decide(c, c.req.valid("param").id, "accept"));
+  defineOp(app, { op: "rounds.accept", method: "post", path: "/v1/rounds/{id}/accept", tags: ["guest"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(z.object({ hold_later: z.boolean().optional().describe("Dine-in, while the merchant has course names: send the round's lines of the order's lowest unsent course and its lines with no course, and keep its lines of every later course held.") }).passthrough()) }, responses: { 200: jsonResponse(mutationResponse(z.record(z.string(), z.unknown()))), ...errorResponses } }, (c) => decide(c, c.req.valid("param").id, "accept", undefined, [], c.req.valid("json").hold_later === true));
   defineOp(app, { op: "rounds.reject", method: "post", path: "/v1/rounds/{id}/reject", tags: ["guest"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(z.object({ reason: untrusted(z.string().min(1).max(200), "reason", "reject_reason"), sold_out_product_ids: z.array(z.uuid()).max(50).optional().describe("Products in this round to mark sold out for today with the reject (Cashier or above)") })) }, responses: { 200: jsonResponse(mutationResponse(z.record(z.string(), z.unknown()))), ...errorResponses } }, (c) => decide(c, c.req.valid("param").id, "reject", c.req.valid("json").reason, c.req.valid("json").sold_out_product_ids));
 
   defineOp(app, { op: "service_requests.list", method: "get", path: "/v1/outlets/{id}/service-requests", tags: ["guest"], request: { params: z.object({ id: z.uuid() }), query: z.object({ status: z.enum(["open", "acknowledged"]).optional() }) }, responses: { 200: jsonResponse(listResponse(z.record(z.string(), z.unknown()))), ...errorResponses } }, async (c) => {
@@ -452,8 +467,8 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
  * Fire a round's lines and print kitchen tickets (used by immediate rounds and by acceptance). Like a staff send, it
  * takes a `ready` order back to `fired`: the order is ready only when every ticket it sent is bumped.
  */
-async function fireRound(correlationId: string, p: Principal, order: typeof orders.$inferSelect, roundId: string, bd: { cutoff: string; timeZone: string }, operationId: "rounds.submit" | "rounds.accept" = "rounds.submit"): Promise<string[]> {
-  const lines = await db().select().from(orderLines).where(and(eq(orderLines.roundId, roundId), inArray(orderLines.status, ["pending", "held"])));
+async function fireRound(correlationId: string, p: Principal, order: typeof orders.$inferSelect, roundId: string, bd: { cutoff: string; timeZone: string }, operationId: "rounds.submit" | "rounds.accept" = "rounds.submit", keepHeld: Set<string> = new Set()): Promise<string[]> {
+  const lines = (await db().select().from(orderLines).where(and(eq(orderLines.roundId, roundId), inArray(orderLines.status, ["pending", "held"])))).filter((l) => !keepHeld.has(l.id));
   if (lines.length === 0) return [];
   const now = new Date();
   const round = order.roundCount + 1;

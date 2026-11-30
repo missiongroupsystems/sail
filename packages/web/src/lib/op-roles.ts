@@ -35,6 +35,8 @@ export const OP_MIN_ROLE: Record<string, Role> = {
   "checks.split_by_seat": "server",
   "checks.split_even": "server",
   "checks.unsplit": "server",
+  "courses.hold": "server",
+  "courses.release": "server",
   "customer_groups.create": "manager",
   "customer_groups.get": "server",
   "customer_groups.list": "server",

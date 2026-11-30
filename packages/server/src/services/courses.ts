@@ -1,9 +1,9 @@
 import { courseState, type CourseCounts, type MenuCourse, type OrderCourse } from "@sail/shared";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { merchantSettings, orderLines, orders } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
-import { OPEN_STATUSES } from "./orders.js";
+import { OPEN_STATUSES, waitingLineIds } from "./orders.js";
 
 /**
  * Courses. A merchant lists course names in serving order; course number N is the Nth name. A merchant with no names
@@ -30,9 +30,14 @@ export const inList = (n: number | null | undefined, names: string[]): n is numb
  */
 export const presentedCourseNo = (n: number | null, names: string[], orderType: string): number | null => (orderType === "dine_in" && inList(n, names) ? n : null);
 
+/** Refuse a course action while the merchant has no course names. */
+export function assertCoursesOn(names: string[], field: string) {
+  if (names.length === 0) throw AppError.validation("Courses are off: this merchant has no course names", { remedy: `Add course names in the merchant settings first, or leave ${field} out.`, details: { field } });
+}
+
 /** Refuse a course number a merchant cannot use: courses off, beyond its list, or (on a line) an order that is not dine-in. */
 export function assertCourseNo(n: number, names: string[], field: string, orderType?: string) {
-  if (names.length === 0) throw AppError.validation("Courses are off: this merchant has no course names", { remedy: `Add course names in the merchant settings first, or leave ${field} out.`, details: { field } });
+  assertCoursesOn(names, field);
   if (!inList(n, names)) throw AppError.validation(`There is no course ${n}: the courses are 1 to ${names.length} (${names.join(", ")})`, { remedy: `Choose a course from 1 to ${names.length}.`, details: { field, course_count: names.length } });
   if (orderType != null && orderType !== "dine_in") throw AppError.validation("Courses are for dine-in orders only", { remedy: `Leave ${field} out on a ${orderType.replace("_", "-")} order.`, details: { field } });
 }
@@ -178,4 +183,40 @@ export function orderCourses(lines: { id: string; courseNo: number | null; statu
     out.push({ ...course, state, fired_at: firstFired == null ? null : new Date(firstFired).toISOString(), counts });
   }
   return out;
+}
+
+/** An unsent line of an order and the course it reads as (`presentedCourseNo`): null is no course. */
+export type UnsentCourseLine = { line: typeof orderLines.$inferSelect; course: number | null };
+
+/**
+ * The order's own unsent lines (pending or held), in line order, each with the course it reads as. This is what a
+ * course hold, release or send works on. A guest's QR round still waiting for staff is left out: its lines are stored
+ * as held but are not part of the order, so no course action may move them or send them, unaccepted and unpriced, to
+ * the kitchen. Call it under the order lock.
+ */
+export async function unsentCourseLines(order: { id: string; orderType: string }, names: string[]): Promise<UnsentCourseLine[]> {
+  const [rows, waiting] = await Promise.all([
+    db().select().from(orderLines).where(and(eq(orderLines.orderId, order.id), inArray(orderLines.status, ["pending", "held"]))).orderBy(asc(orderLines.sort), asc(orderLines.createdAt)),
+    waitingLineIds(order.id),
+  ]);
+  return rows.filter((l) => !waiting.has(l.id)).map((line) => ({ line, course: presentedCourseNo(line.courseNo, names, order.orderType) }));
+}
+
+/**
+ * What a send by course does, worked out from the order's unsent lines (`unsentCourseLines`):
+ * - the course sent is `courseNo`, or with none given the lowest course that has an unsent line;
+ * - it sends that course's lines, pending or held, and the pending lines with no course (a held line with no course
+ *   stays held, as a plain send leaves it);
+ * - with `holdLater`, it holds the pending lines of every later course; lines of an earlier course are left as they are.
+ * A number beyond the list, or any number on an order that is not dine-in, reads as no course.
+ */
+export function coursePlan(unsent: UnsentCourseLine[], courseNo: number | null, holdLater: boolean): { course: number | null; fire: UnsentCourseLine[]; hold: Map<number, UnsentCourseLine[]> } {
+  const coursed = unsent.flatMap((u) => (u.course == null ? [] : [u.course]));
+  const course = courseNo ?? (coursed.length ? Math.min(...coursed) : null);
+  const fire = unsent.filter((u) => (u.course == null ? u.line.status === "pending" : u.course === course));
+  const hold = new Map<number, UnsentCourseLine[]>();
+  if (holdLater && course != null) {
+    for (const u of unsent) if (u.course != null && u.course > course && u.line.status === "pending") hold.set(u.course, [...(hold.get(u.course) ?? []), u]);
+  }
+  return { course, fire, hold: new Map([...hold].sort(([a], [b]) => a - b)) };
 }
