@@ -173,7 +173,7 @@ export class EscPosEncoder {
   raster(bitmap: Bitmap): this {
     const bytesPerRow = Math.ceil(bitmap.width / 8);
     if (bitmap.data.length !== bytesPerRow * bitmap.height) {
-      throw new RangeError(`bitmap data has ${bitmap.data.length} bytes; expected ${bytesPerRow * bitmap.height}`);
+      throw new RangeError(`bitmap data has ${bitmap.data.length} ${bitmap.data.length === 1 ? "byte" : "bytes"}; expected ${bytesPerRow * bitmap.height}`);
     }
     if (bytesPerRow > 0xffff || bitmap.height > 0xffff) throw new RangeError("bitmap too large for GS v 0");
     this.raw([GS, 0x76, 0x30, 0, bytesPerRow & 0xff, bytesPerRow >> 8, bitmap.height & 0xff, bitmap.height >> 8]);

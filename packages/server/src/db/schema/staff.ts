@@ -1,4 +1,4 @@
-import { boolean, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { merchants, stations } from "./org.js";
 
 export const roleEnum = pgEnum("staff_role", ["server", "cashier", "manager", "finance", "admin"]);
@@ -29,6 +29,8 @@ export const staff = pgTable(
     /** Optional risk ceiling: T0..T3. Null = role only. */
     riskCeiling: text("risk_ceiling"),
     leftHanded: boolean("left_handed").notNull().default(false),
+    /** The back-office scope this person last chose (auth.remember_scope), so the next sign-in opens there. */
+    lastScope: jsonb("last_scope").$type<{ brand_id: string | null; outlet_id: string | null }>(),
     active: boolean("active").notNull().default(true),
     legacyId: text("legacy_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

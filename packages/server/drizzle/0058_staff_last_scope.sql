@@ -1,0 +1,1 @@
+ALTER TABLE "staff" ADD COLUMN "last_scope" jsonb;

@@ -10,6 +10,7 @@ import { usePos } from "./PosContext";
 import { jobsForRound } from "./ReprintSheet";
 import { PANEL } from "./styles";
 import { ReopenedNote } from "./ReopenedNote";
+import { roundPrintStatus } from "../lib/print-status";
 
 export type OrderSheetProps = {
   order: OrderSnapshot;
@@ -131,13 +132,7 @@ export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, 
   ];
 
   /** ✓ printed, ◷ waiting or ⚠ not printed for a round, from the register's jobs. */
-  const printStatusFor = (firedAt: string | null): "printed" | "waiting" | "late" | null => {
-    const mine = jobsForRound(jobs, firedAt);
-    if (!mine.length) return null;
-    if (mine.some((j) => lateJobIds.has(j.id) || j.status === "failed")) return "late";
-    if (mine.every((j) => j.status === "printed" || j.status === "rerouted")) return "printed";
-    return "waiting";
-  };
+  const printStatusFor = (firedAt: string | null) => roundPrintStatus(jobsForRound(jobs, firedAt), lateJobIds, jobs);
 
   const row = (l: SnapshotLine, status: "new" | "held" | "sent" | "voided" | "removed", printStatus: "printed" | "waiting" | "late" | null = null, noAmount = false) => (
     <LineRow

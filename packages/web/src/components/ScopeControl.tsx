@@ -2,9 +2,9 @@
 
 import { ScopePicker, type ScopeValue } from "@sail/ui";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Brand, Outlet } from "@/lib/api/types";
-import type { Scope } from "@/lib/cookies";
+import { scopeChanged, type Scope } from "@/lib/cookies";
 import { useShownOutlet } from "./ShownOutlet";
 
 export function ScopeControl({ merchantName, brands, outlets, scope, followed }: { merchantName: string; brands: Brand[]; outlets: Outlet[]; scope: Scope; followed?: boolean }) {
@@ -12,9 +12,13 @@ export function ScopeControl({ merchantName, brands, outlets, scope, followed }:
   const [value, setValue] = useState<ScopeValue>(scope);
   const shownOutletId = useShownOutlet();
   useEffect(() => setValue(scope), [scope]);
-  // A link took the page to another brand's outlet: remember it, so the next page stays with that brand.
+  // A link took the page to another brand's outlet: remember it, so the next page stays with that brand. Once per brand
+  // and outlet: a refresh hands the page a new copy of the same scope, which is not posted again.
+  const remembered = useRef<Scope | null>(null);
   useEffect(() => {
-    if (followed) void fetch("/api/prefs", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ scope }) });
+    if (!followed || !scopeChanged(remembered.current, scope)) return;
+    remembered.current = scope;
+    void fetch("/api/prefs", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ scope }) });
   }, [followed, scope]);
 
   const change = async (next: ScopeValue) => {

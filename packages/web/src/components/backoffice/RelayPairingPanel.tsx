@@ -7,7 +7,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
-import type { Relay, RelayPairingCode } from "./register";
+import { plural, type Relay, type RelayPairingCode } from "./register";
 
 export function useCountdown(until: string | null): { text: string | null; expired: boolean } {
   const [left, setLeft] = useState<number | null>(null);
@@ -68,7 +68,7 @@ export function RelayCard({ relay, detail, className }: { relay: Relay; detail?:
       </span>
       <span className="text-[13px] leading-5 text-ink-2 tabular">
         {relay.last_seen_at ? `Last heard ${dayClock(relay.last_seen_at)}` : "Never heard from"}
-        {reports.length ? ` · ${ok} of ${reports.length} printers reachable` : ""}
+        {reports.length ? ` · ${ok} of ${plural(reports.length, "printer")} reachable` : ""}
         {relay.version ? ` · version ${relay.version}` : ""}
       </span>
       {detail}

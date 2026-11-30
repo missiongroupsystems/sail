@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { businessDayCloses, merchantSettings, outlets } from "../db/schema/index.js";
-import { businessDateFor } from "../lib/time.js";
+import { businessDateFor, businessDayStart } from "../lib/time.js";
 import { AppError } from "../lib/errors.js";
 
 /**
@@ -57,4 +57,24 @@ export async function currentBusinessDate(merchantId: string, outletId: string, 
 export async function businessToday(merchantId: string, outletId?: string | null, at = new Date()): Promise<{ bd: BusinessDayInputs; today: string }> {
   const bd = await businessDayInputs(merchantId, outletId);
   return { bd, today: businessDateFor(at, bd.cutoff, bd.timeZone) };
+}
+
+/**
+ * When the outlet's current business day began: the clock's day's cutoff, or, once that day was closed early, the
+ * moment it was closed (what comes after belongs to the next day).
+ */
+export async function currentBusinessDayStart(merchantId: string, outletId: string, at = new Date()): Promise<Date> {
+  const { bd, today } = await businessToday(merchantId, outletId, at);
+  const [closed] = await db().select({ closedAt: businessDayCloses.closedAt }).from(businessDayCloses).where(and(eq(businessDayCloses.outletId, outletId), eq(businessDayCloses.businessDate, today))).limit(1);
+  return closed?.closedAt ?? businessDayStart(today, bd.cutoff, bd.timeZone);
+}
+
+/**
+ * The clock's business day, if it was closed early (before its cutoff): what was closed and when, else null. New orders
+ * are then dated on the next day, which cannot be closed until it has started.
+ */
+export async function closedClockDay(merchantId: string, outletId: string, at = new Date()): Promise<{ business_date: string; closed_at: string } | null> {
+  const { today } = await businessToday(merchantId, outletId, at);
+  const [closed] = await db().select({ closedAt: businessDayCloses.closedAt }).from(businessDayCloses).where(and(eq(businessDayCloses.outletId, outletId), eq(businessDayCloses.businessDate, today))).limit(1);
+  return closed ? { business_date: today, closed_at: closed.closedAt.toISOString() } : null;
 }

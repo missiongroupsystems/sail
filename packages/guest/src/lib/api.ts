@@ -43,7 +43,7 @@ export class ApiError extends Error {
   }
 
   static timeout(ms: number): ApiError {
-    return new ApiError({ code: "unavailable", message: `No reply within ${Math.round(ms / 1000)} seconds`, remedy: "Check your connection and try again." }, 0);
+    return new ApiError({ code: "unavailable", message: `No reply within ${Math.round(ms / 1000)} seconds` /* plural-ok: timeouts are several seconds */, remedy: "Check your connection and try again." }, 0);
   }
 
   static network(cause: unknown): ApiError {

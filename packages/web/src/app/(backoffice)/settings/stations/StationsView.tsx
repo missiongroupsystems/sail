@@ -120,7 +120,7 @@ export function StationsView({
           defaultSort={{ column: "name", direction: "ascending" }}
           onRowAction={(s) => setSheet({ mode: "edit", station: s })}
           rowClassName={(s) => (s.archived ? "text-ink-2" : undefined)}
-          emptyState={<EmptyState variant="centred" title="No stations at this outlet" hint="Select Add station, then pair an iPad to it." />}
+          emptyState={<EmptyState variant="centred" title="No stations at this outlet" hint="Select Add station, then pair a device to it." />}
         />
       )}
       <InlineError error={stations.error} className="mt-4" />
@@ -216,7 +216,7 @@ function StationSheet({ state, live, outletId, brandName, onClose }: { state: Sh
       <form id="station-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} className="flex flex-col gap-8">
         {station?.archived ? (
           <p className="rounded-panel bg-surface-2 px-4 py-3 text-[14px] text-ink-2">
-            Archived: no device can use it. Restoring brings it back unpaired, so pair the {station.kind === "display" ? "screen" : "iPad"} again afterwards.
+            Archived: no device can use it. Restoring brings it back unpaired, so pair a device again afterwards.
           </p>
         ) : null}
         <SheetSection>
@@ -289,7 +289,7 @@ function StationSheet({ state, live, outletId, brandName, onClose }: { state: Sh
           </>
         }
       >
-        <p>{station.paired ? `The ${station.kind === "display" ? "screen" : "iPad"} paired to it${station.device_label ? ` (${station.device_label})` : ""} is signed out at once, and anyone signed in on it is signed out too.` : "It stops appearing on this outlet's lists."} To use it again, restore it and pair a device afresh.</p>
+        <p>{station.paired ? `The device paired to it${station.device_label ? ` (${station.device_label})` : ""} is signed out at once, and anyone signed in on it is signed out too.` : "It stops appearing on this outlet's lists."} To use it again, restore it and pair a device afresh.</p>
         <InlineError error={archive.error} />
       </Dialog>
     ) : null}

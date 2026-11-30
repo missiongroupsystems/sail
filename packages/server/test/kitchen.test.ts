@@ -240,7 +240,7 @@ describe("start, bump and recall", () => {
     expect((await act(tokens.d1, hotTicket.id, "bump")).body.data.status).toBe("ready");
   });
 
-  it("only the last ticket bumped at a destination can be recalled; recalling again walks back one at a time", async () => {
+  it("the Done list holds today's bumped tickets, latest first, and any of them can be recalled, not only the last", async () => {
     const a = await sendOrder([{ product_id: ids.bread }]);
     const b = await sendOrder([{ product_id: ids.bread }]);
     const open = (await list(tokens.d2)).body.data;
@@ -249,10 +249,20 @@ describe("start, bump and recall", () => {
     await act(tokens.d2, ta.id, "bump");
     await act(tokens.d2, tb.id, "bump");
     expect((await list(tokens.d2)).body.last_bumped?.id).toBe(tb.id);
+    const done = (await list(tokens.d2, "?done=true")).body.data;
+    expect(done.slice(0, 2).map((x) => x.id)).toEqual([tb.id, ta.id]);
+    expect(done.every((x) => x.status === "ready" && x.bumped_at)).toBe(true);
+    // The earlier one comes back first: a cook recalls the ticket they need, wherever it sits in the list.
     const early = await act(tokens.d2, ta.id, "recall");
-    expect(early.status).toBe(409);
+    expect(early.status).toBe(200);
+    expect(early.body.data.status).toBe("recalled");
+    expect((await list(tokens.d2)).body.data.some((x) => x.id === ta.id)).toBe(true);
+    expect((await list(tokens.d2, "?done=true")).body.data.some((x) => x.id === ta.id)).toBe(false);
+    // Twice is once.
+    const again = await act(tokens.d2, ta.id, "recall");
+    expect(again.status).toBe(200);
+    expect(again.body.events).toEqual([]);
     expect((await act(tokens.d2, tb.id, "recall")).body.data.status).toBe("recalled");
-    expect((await act(tokens.d2, ta.id, "recall")).body.data.status).toBe("recalled");
     await act(tokens.d2, ta.id, "bump");
     await act(tokens.d2, tb.id, "bump");
   });
@@ -471,5 +481,81 @@ describe("tickets left from an earlier business day (round 8, 10)", () => {
     const t = earlier.data.find((x) => x.order_id === done.orderId)!;
     expect((await act(tokens.d1, t.id, "bump")).status).toBe(200);
     expect(((await list(tokens.d1)).body as List & { earlier: number }).earlier).toBe(before.earlier);
+  });
+});
+
+describe("what the Done list offers is what recall accepts (review S7)", () => {
+  const bumpedTicket = async (lines: { product_id: string }[]) => {
+    const sent = await sendOrder(lines);
+    const t = (await list(tokens.d2)).body.data.find((x) => x.order_id === sent.orderId)!;
+    expect((await act(tokens.d2, t.id, "bump")).status).toBe(200);
+    return { ...sent, ticketId: t.id };
+  };
+  const inDone = async (ticketId: string, token = tokens.d2) => (await list(token, "?done=true")).body.data.some((x) => x.id === ticketId);
+
+  it("a ticket bumped on an earlier business day is not in the Done list and cannot be recalled, even if its order is still open", async () => {
+    const { orderId, ticketId } = await bumpedTicket([{ product_id: ids.bread }]);
+    expect(await inDone(ticketId)).toBe(true);
+    // Bumped two days ago, its order still waiting (sent, not paid): yesterday's work, not today's.
+    await db.sql`update kitchen_tickets set bumped_at = now() - interval '2 days' where id = ${ticketId}`;
+    await db.sql`update orders set business_date = (current_date - 2) where id = ${orderId}`;
+    expect(await inDone(ticketId)).toBe(false);
+    // A staff caller with no destination scope sees the same list.
+    expect(await inDone(ticketId, A.admin.token)).toBe(false);
+    const r = await act(tokens.d2, ticketId, "recall");
+    expect(r.status).toBe(409);
+    expect((await list(tokens.d2)).body.data.some((x) => x.id === ticketId)).toBe(false);
+  });
+
+  it("a ticket of an order paid today can be recalled for a remake, and the order stays completed", async () => {
+    const { orderId, ticketId } = await bumpedTicket([{ product_id: ids.bread }]);
+    await db.sql`update orders set status = 'completed' where id = ${orderId}`;
+    expect(await inDone(ticketId)).toBe(true);
+    const r = await act(tokens.d2, ticketId, "recall");
+    expect(r.status).toBe(200);
+    expect(r.body.data.status).toBe("recalled");
+    const [o] = await db.sql<{ status: string }[]>`select status from orders where id = ${orderId}`;
+    expect(o!.status).toBe("completed");
+    await act(tokens.d2, ticketId, "bump");
+  });
+
+  it("a ticket of a cancelled order is neither listed nor recalled", async () => {
+    const { orderId, lineIds, ticketId } = await bumpedTicket([{ product_id: ids.bread }]);
+    await must("POST", `/v1/orders/${orderId}/lines/${lineIds[0]}/void`, tokens.manager, { reason_id: ids.reason });
+    await must("POST", `/v1/orders/${orderId}/cancel`, tokens.manager, { reason: "Guest left" });
+    expect(await inDone(ticketId)).toBe(false);
+    expect((await act(tokens.d2, ticketId, "recall")).status).toBe(409);
+  });
+
+  it("a ticket whose lines were all voided is not recalled: there is nothing left to make", async () => {
+    const { orderId, lineIds, ticketId } = await bumpedTicket([{ product_id: ids.bread }, { product_id: ids.bread }]);
+    for (const l of lineIds) await must("POST", `/v1/orders/${orderId}/lines/${l}/void`, tokens.manager, { reason_id: ids.reason });
+    const r = await act(tokens.d2, ticketId, "recall");
+    expect(r.status).toBe(409);
+    expect((await list(tokens.d2)).body.data.some((x) => x.id === ticketId)).toBe(false);
+  });
+
+  it("the Done list for a caller who sees every destination reads one day of an index, not the outlet's history (S8)", async () => {
+    const plan = (await db.sql.begin(async (t) => {
+      await t`set local enable_seqscan = off`;
+      return t.unsafe(`explain select id from kitchen_tickets where outlet_id = '${A.outletId}' and status = 'ready' and bumped_at is not null and bumped_at >= now() - interval '1 day' order by bumped_at desc limit 50`);
+    })).map((r) => Object.values(r)[0]).join("\n");
+    expect(plan).toContain("kitchen_tickets_outlet_bumped_idx");
+  });
+});
+
+describe("the Done list after an early close (review S7)", () => {
+  it("a ticket bumped before the day was closed early is the closed day's: not listed, not recalled", async () => {
+    const sent = await sendOrder([{ product_id: ids.bread }]);
+    const t = (await list(tokens.d2)).body.data.find((x) => x.order_id === sent.orderId)!;
+    await act(tokens.d2, t.id, "bump");
+    const [o] = await db.sql<{ business_date: string }[]>`select business_date from orders where id = ${sent.orderId}`;
+    await db.sql`insert into business_day_closes (merchant_id, outlet_id, business_date, closed_at, z_report) values (${A.merchantId}, ${A.outletId}, ${o!.business_date}, now(), '{}'::jsonb)`;
+    try {
+      expect((await list(tokens.d2, "?done=true")).body.data.some((x) => x.id === t.id)).toBe(false);
+      expect((await act(tokens.d2, t.id, "recall")).status).toBe(409);
+    } finally {
+      await db.sql`delete from business_day_closes where outlet_id = ${A.outletId} and business_date = ${o!.business_date}`;
+    }
   });
 });

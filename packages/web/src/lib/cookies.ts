@@ -47,6 +47,17 @@ export function resolveScope(remembered: Scope, brands: { id: string; name: stri
 }
 
 /**
+ * The scope to open a fresh sign-in on: the one this person last chose, as the register keeps it (auth.remember_scope),
+ * in any browser. Null when the register has none for them, and the browser's own memory stands. Whatever it is, the
+ * page still checks it against what the person can see now (`resolveScope`): an outlet archived since, or out of their
+ * reach, falls back to the brand's outlets or another brand.
+ */
+export function signInScope(lastScope: { brand_id: string | null; outlet_id: string | null } | null | undefined): Scope | null {
+  if (!lastScope?.brand_id) return null;
+  return { brandId: lastScope.brand_id, outletId: lastScope.outlet_id ?? null };
+}
+
+/**
  * What to remember when an outlet is added while nothing is remembered: the outlet the per-outlet pages were showing
  * (the brand's first live outlet), so they stay on it instead of moving to the new, empty outlet. Null when there is
  * nothing to keep: an outlet already remembered, the new outlet on another brand, or no outlet before it.
@@ -75,4 +86,21 @@ export function followLink(scope: Scope, linkOutletId: string | null, brands: { 
   const outlet = outlets.find((o) => o.id === linkOutletId && !o.archived);
   if (!outlet || outlet.brand_id === scope.brandId || !brands.some((b) => b.id === outlet.brand_id && !b.archived)) return scope;
   return { brandId: outlet.brand_id, outletId: outlet.id };
+}
+
+type CookieJar = { set: (name: string, value: string, options: { httpOnly: boolean; sameSite: "lax"; secure: boolean; path: string; maxAge: number }) => unknown };
+
+/**
+ * Sign-out: the session cookie goes, and so does the remembered scope, so the next person on this browser does not open
+ * on the last one's outlet (their own sign-in brings back theirs from the register). The theme is the browser's and stays.
+ */
+export function clearSignedOutCookies(jar: CookieJar) {
+  const gone = { httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production", path: "/", maxAge: 0 };
+  jar.set(SESSION_COOKIE, "", gone);
+  jar.set(SCOPE_COOKIE, "", gone);
+}
+
+/** Whether a scope differs from the one last remembered: by brand and outlet, not by which copy of it a page holds. */
+export function scopeChanged(last: Scope | null, next: Scope): boolean {
+  return !last || last.brandId !== next.brandId || last.outletId !== next.outletId;
 }

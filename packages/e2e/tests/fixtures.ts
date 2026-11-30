@@ -195,7 +195,7 @@ export async function pairAndSignIn(page: Page, pin: string, merchant: "sg" | "e
   await page.goto(`${WEB}/pos`);
   // The first visit compiles the POS bundle in the dev server.
   await expect(page.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible({ timeout: 180_000 });
-  await expect(page.getByText("tap “Pair an iPad”")).toBeVisible();
+  await expect(page.getByText("select “Pair a device”")).toBeVisible();
   await enterPairingCode(page, data.code);
   await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
   await keyIn(page, "PIN keys", pin);

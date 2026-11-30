@@ -10,6 +10,8 @@ import { useBusinessDate } from "@/lib/business-date";
 import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
 import { boKeys, can, rolesFor, type BusinessDayClose, type ZReport } from "@/components/backoffice/register";
 import { ZReportBody } from "@/components/backoffice/ZReportBody";
+import { dayClosedAt, dayCloseState } from "@/components/backoffice/day-close";
+import { CloseDayButton } from "@/components/backoffice/CloseDayButton";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Outlet } from "@/lib/api/types";
@@ -61,7 +63,10 @@ export function ZReportView({ outlets, scope, initialOutletId, today, initialDat
     queryFn: () => req(api.GET("/v1/outlets/{id}/orders", { params: { path: { id: outletId! }, query: { business_date: date, open_only: "true", limit: 500 } } })).then((r) => r.data as unknown as { id: string; order_no: string; totals: { total: number } }[]),
     enabled: confirming && outletId !== null && validDate,
   });
-  const closedToday = closed?.business_date === date;
+  // Closed here or before (another day, another browser): the register's report says so, and the close is not offered again.
+  const closedAt = dayClosedAt(date, closed, report);
+  const closedToday = closedAt !== null;
+  const closeState = dayCloseState(date, closed, report);
   // A business day after today's has not started: there is nothing to close (live-test E-L17). Dates compare as YYYY-MM-DD.
   const notStarted = Boolean(today && date && date > today);
   const stationName = (id: string | null) => (id ? (stations.data ?? []).find((s) => s.id === id)?.name ?? "Station" : "All stations");
@@ -88,12 +93,9 @@ export function ZReportView({ outlets, scope, initialOutletId, today, initialDat
         <div className="flex max-w-full flex-col items-end gap-1 max-sm:w-full max-sm:items-stretch">
           <div className="flex max-w-full items-center justify-end gap-2">
             <ReportExport title="Z-report" scope={exportScope} fileName={`z-report-${date}${stationId ? `-${fileSlug(stationName(stationId))}` : ""}`} target={figures} isDisabled={!report.data || report.isPlaceholderData} />
-          <Button size="sm" variant="primary" onPress={() => setConfirming(true)} isDisabled={!canClose || !outletId || !validDate || stationId !== null || closedToday || notStarted} className="max-w-full whitespace-normal">
-            {/* The day is in the date field beside it. */}
-            {closedToday ? "Business day closed" : "Close business day…"}
-          </Button>
+          <CloseDayButton state={closeState} blocked={!canClose || !outletId || !validDate || stationId !== null || notStarted} onPress={() => setConfirming(true)} />
         </div>
-          <p className="text-caption text-ink-2">{!canClose ? rolesFor("business_days.close") : notStarted ? "That business day has not started yet" : stationId ? "Choose All stations to close the day" : "Snapshots this Z-report once every shift is closed"}</p>
+          <p className="text-caption text-ink-2">{closedAt ? null : !canClose ? rolesFor("business_days.close") : notStarted ? "That business day has not started yet" : stationId ? "Choose All stations to close the day" : "Snapshots this Z-report once every shift is closed"}</p>
         </div>
       </div>
 

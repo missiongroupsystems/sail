@@ -106,7 +106,7 @@ export function PinPad({ value, onChange, onComplete, length = 6, error, showErr
           className={cx("flex items-center gap-3", shaking > 0 && "pos-shake")}
           data-error={shaking > 0 || undefined}
           role="status"
-          aria-label={`${value.length} of ${length} digits entered`}
+          aria-label={`${value.length} of ${length} digits entered` /* plural-ok: a code is several digits */}
         >
           {Array.from({ length }, (_, i) => (
             <span

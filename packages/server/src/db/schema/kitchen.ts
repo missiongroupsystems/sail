@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { boolean, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { merchants, outlets } from "./org.js";
 import { orders } from "./orders.js";
@@ -72,7 +73,12 @@ export const kitchenTickets = pgTable(
     changedAt: timestamp("changed_at", { withTimezone: true }),
   },
   // One ticket per fire round per destination: a retried fire can never show the same round twice.
-  (t) => [index("kitchen_tickets_destination_idx").on(t.destinationId, t.bumpedAt, t.firedAt), uniqueIndex("kitchen_tickets_order_round_destination_key").on(t.orderId, t.roundNo, t.destinationId)],
+  (t) => [
+    index("kitchen_tickets_destination_idx").on(t.destinationId, t.bumpedAt, t.firedAt),
+    uniqueIndex("kitchen_tickets_order_round_destination_key").on(t.orderId, t.roundNo, t.destinationId),
+    // The Done list for a caller who sees every destination: one outlet's tickets bumped since the day began.
+    index("kitchen_tickets_outlet_bumped_idx").on(t.outletId, t.bumpedAt).where(sql`bumped_at is not null`),
+  ],
 );
 
 export const kitchenTicketLines = pgTable(

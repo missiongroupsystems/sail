@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { boolean, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { merchants, outlets, stations } from "./org.js";
 
@@ -81,7 +82,7 @@ export const relayPairingCodes = pgTable(
   (t) => [index("relay_pairing_codes_relay_idx").on(t.relayId)],
 );
 
-export const printJobStatusEnum = pgEnum("print_job_status", ["queued", "claimed", "printed", "failed", "rerouted"]);
+export const printJobStatusEnum = pgEnum("print_job_status", ["queued", "claimed", "printed", "failed", "rerouted", "expired"]);
 export const printJobKindEnum = pgEnum("print_job_kind", ["kitchen", "void", "reprint", "prebill", "receipt", "refund_receipt", "service_slip", "test"]);
 
 /** Durable print queue: queued → claimed → printed, or failed; failed/queued → rerouted. */
@@ -114,6 +115,8 @@ export const printJobs = pgTable(
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     printedAt: timestamp("printed_at", { withTimezone: true }),
     failedAt: timestamp("failed_at", { withTimezone: true }),
+    /** Still queued PRINT_JOB_MAX_AGE_HOURS after it was made: no relay will print it (expireOldJobs). */
+    expiredAt: timestamp("expired_at", { withTimezone: true }),
     lastError: text("last_error"),
     reprintOf: uuid("reprint_of"),
     reroutedTo: uuid("rerouted_to"),
@@ -121,5 +124,13 @@ export const printJobs = pgTable(
     requestedBy: text("requested_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("print_jobs_outlet_status_idx").on(t.outletId, t.status, t.createdAt), index("print_jobs_order_idx").on(t.orderId), index("print_jobs_printer_idx").on(t.printerId, t.status)],
+  (t) => [
+    index("print_jobs_outlet_status_idx").on(t.outletId, t.status, t.createdAt),
+    index("print_jobs_order_idx").on(t.orderId),
+    index("print_jobs_printer_idx").on(t.printerId, t.status),
+    // The expiry worker's scan across outlets (expireOldJobs): only queued jobs, oldest first.
+    index("print_jobs_queued_created_idx").on(t.createdAt).where(sql`status = 'queued'`),
+    // Whether an expired job was reprinted, for the back office's Tickets not printed (lateJobs).
+    index("print_jobs_reprint_of_idx").on(t.reprintOf).where(sql`reprint_of is not null`),
+  ],
 );

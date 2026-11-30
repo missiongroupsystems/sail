@@ -87,5 +87,41 @@ test("kitchen display: pair a screen, see a sent order, bump it to ready on the 
     await expect(card()).toHaveCount(0);
   });
 
+  await test.step("Done lists the bumped tickets, latest first, and recalls any of them, not only the last", async () => {
+    // A second table's ticket, bumped after the first: the bar's Recall now names it.
+    await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Floor", exact: true }).click();
+    const free = page.getByRole("button", { name: /^Table \d+, Free/ }).first();
+    const other = /^Table (\d+)/.exec((await free.getAttribute("aria-label")) ?? "")![1]!;
+    await free.click();
+    await page.getByRole("button", { name: "2 guests", exact: true }).click();
+    await page.getByRole("button", { name: /^Mee Goreng,/ }).click();
+    await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
+    const second = tickets.getByRole("button", { name: new RegExp(`^Bump Table ${other},`) });
+    await second.click();
+    await expect(second).toHaveCount(0);
+    await expect(kds.getByRole("button", { name: `Recall Table ${other}` })).toBeEnabled();
+
+    await kds.getByRole("button", { name: "Done", exact: true }).click();
+    // Focus moves to Back, in the place of the Done just pressed.
+    await expect(kds.getByRole("button", { name: "Back to the board" })).toBeFocused();
+    const recallCards = tickets.getByRole("button", { name: /^Recall Table / });
+    await expect(recallCards.first()).toHaveAccessibleName(new RegExp(`^Recall Table ${other},.*, bumped \\d`));
+    // The time a done ticket shows is when it was bumped, said so, not a timer.
+    await expect(recallCards.first().getByText(/^Bumped \d/)).toBeVisible();
+    await expect(recallCards.first()).not.toContainText("Changed");
+    await expect(tickets.getByRole("button", { name: new RegExp(`^Recall Table ${table},`) })).toBeVisible();
+    await expect(kds.getByText(/^\d+ done$/)).toBeVisible();
+    // The earlier table, though another was bumped after it.
+    await tickets.getByRole("button", { name: new RegExp(`^Recall Table ${table},`) }).click();
+    await expect(kds.getByRole("status").filter({ hasText: `Table ${table} recalled` })).toBeVisible();
+    await expect(tickets.getByRole("button", { name: new RegExp(`^Recall Table ${table},`) })).toHaveCount(0);
+    await kds.getByRole("button", { name: "Back to the board" }).click();
+    await expect(kds.getByRole("button", { name: "Done", exact: true })).toBeFocused();
+    await expect(card()).toBeVisible();
+    await expect(card()).toContainText("Recalled");
+    await card().click();
+    await expect(card()).toHaveCount(0);
+  });
+
   await kdsContext.close();
 });
