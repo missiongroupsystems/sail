@@ -50,3 +50,11 @@ export function courseState(c: CourseCounts): CourseState | null {
   if (c.sent + c.ready === 0) return c.held > 0 ? "held" : null;
   return c.sent > 0 ? "sent" : "ready";
 }
+
+/**
+ * One of an order's courses still held, as a kitchen ticket hears of it (`held_courses` on a kitchen display ticket):
+ * only the held lines that would route to that ticket's destination count, so a bar never hears of the kitchen's held
+ * mains. `quantity` is the number of items held in that course there. The name is the course's current name; a sent
+ * line's ticket keeps the name it was sent with instead.
+ */
+export type HeldCourse = MenuCourse & { quantity: number };

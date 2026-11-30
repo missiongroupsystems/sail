@@ -118,9 +118,16 @@ export function buildKitchenTicketDocument(data: KitchenTicket, cols: number): D
   doc.push(...timeAndJob(h, cols));
   doc.push(text(rule(cols)));
 
-  // Items.
-  for (const line of data.lines) doc.push(...kitchenItemBlock(line, cols));
+  // Items: lines with no course first, then each course under its heading, in course order.
+  for (const group of byCourse(data.lines)) {
+    if (group.course) for (const t of wrap(`-- ${group.course.name} --`, cols)) doc.push(large(t, { bold: true }));
+    for (const line of group.lines) doc.push(...kitchenItemBlock(line, cols));
+  }
   doc.push(text(rule(cols)));
+  if (data.held_courses?.length) {
+    for (const t of wrap(`Held: ${data.held_courses.join(", ")}`, cols, { indent: 6 })) doc.push(text(t, { bold: true }));
+    doc.push(text(rule(cols)));
+  }
 
   // Footer.
   if (data.copy_no !== undefined) {
@@ -128,6 +135,21 @@ export function buildKitchenTicketDocument(data: KitchenTicket, cols: number): D
   }
   doc.push(feed(1));
   return doc;
+}
+
+/**
+ * A ticket's lines by course: the lines with no course first (no heading), then one group per course number in
+ * course order. Within a group the lines keep the order they came in. A ticket with no coursed line is one group, so
+ * it prints exactly as it did before courses existed.
+ */
+function byCourse(lines: KitchenTicket["lines"]): { course: { course_no: number; name: string } | null; lines: KitchenTicket["lines"] }[] {
+  const none = lines.filter((l) => !l.course);
+  const numbers = [...new Set(lines.flatMap((l) => (l.course ? [l.course.course_no] : [])))].sort((a, b) => a - b);
+  const groups = numbers.map((n) => {
+    const of = lines.filter((l) => l.course?.course_no === n);
+    return { course: of[0]!.course!, lines: of };
+  });
+  return none.length ? [{ course: null, lines: none }, ...groups] : groups;
 }
 
 // ---------------------------------------------------------------------------

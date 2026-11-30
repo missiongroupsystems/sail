@@ -79,6 +79,11 @@ export const KitchenLineSchema = z.object({
   modifiers: z.array(z.string()),
   notes: z.string().optional(),
   seat_no: z.number().int().min(1).optional(),
+  /**
+   * The line's course as it was when it was sent: its number (the heading's place) and its name then, so a later rename
+   * does not change a ticket under the cook. Absent for a line with no course, and on every line while courses are off.
+   */
+  course: z.object({ course_no: z.number().int().min(1).max(6), name: z.string().min(1) }).optional(),
 });
 export type KitchenLine = z.infer<typeof KitchenLineSchema>;
 
@@ -88,6 +93,8 @@ export const KitchenTicketSchema = z.object({
   lines: z.array(KitchenLineSchema).min(1),
   /** Banner text for void and reprint tickets. Defaults to "VOID" / "REPRINT" by kind. */
   banner: z.string().optional(),
+  /** The order's courses still held for this printer when the ticket was made, in course order ("Held: Mains, Desserts"). Absent when none. */
+  held_courses: z.array(z.string().min(1)).min(1).optional(),
   copy_no: z.number().int().min(1).optional(),
   copies: z.number().int().min(1).optional(),
 });
