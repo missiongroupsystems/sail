@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApiError } from "@/lib/api";
-import { fieldsFor, FIELDS } from "@/app/(backoffice)/menu/import/import-fields";
+import { fieldsFor, FIELDS, mapCourseColumns } from "@/app/(backoffice)/menu/import/import-fields";
 import { addCourse, courseItems, courseNamesError, courseNamesPatch, coursePick, courseRefusal, courseValue, defaultCoursePatch, inheritedCourseName, lineCourseName, NO_COURSE, removeLastCourse, renameCourse } from "./courses";
 
 const NAMES = ["Starters", "Mains", "Desserts"];
@@ -102,4 +102,13 @@ test("the products import offers the course column only while the merchant has c
   assert.equal(fieldsFor("products", false).length, FIELDS.products.length - 1);
   assert.ok(fieldsFor("products", true).some((f) => f.name === "course"));
   assert.deepEqual(fieldsFor("menus", false), FIELDS.menus);
+});
+
+test("course names arriving after a file was dropped map its course column, and nothing else", () => {
+  const headers = ["name", "price", "Course"];
+  const columns = { name: "name" };
+  assert.deepEqual(mapCourseColumns("products", headers, columns), { name: "name", course: "Course" }, "price, left unmapped, stays so");
+  const chosen = { name: "name", course: "price" };
+  assert.equal(mapCourseColumns("products", headers, chosen), chosen, "a course column already mapped is kept, and nothing changes");
+  assert.equal(mapCourseColumns("menus", ["name", "course"], columns), columns, "an entity without a course field is unchanged");
 });

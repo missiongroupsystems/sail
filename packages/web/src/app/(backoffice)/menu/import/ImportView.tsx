@@ -11,7 +11,7 @@ import { api } from "@/lib/api.browser";
 import type { ImportEntity, ImportJob, ImportJobSummary, ImportMapping, ImportReport } from "@/lib/api/types";
 import { keys } from "@/lib/query";
 import { useSession } from "@/lib/session-context";
-import { autoMap, csvHeader, csvRowCount, ENTITY_LABEL, ENTITY_ORDER, fieldsFor, guessEntity } from "./import-fields";
+import { autoMap, csvHeader, csvRowCount, ENTITY_LABEL, ENTITY_ORDER, fieldsFor, guessEntity, mapCourseColumns } from "./import-fields";
 import { useCourseNames } from "@/components/backoffice/use-course-names";
 import { useCan } from "@/lib/can";
 
@@ -86,6 +86,20 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
   }, [finished, qc]);
 
   const hasCourses = useCourseNames().length > 0;
+  // What a file read now is mapped with: the settings query can resolve while a file is still being read.
+  const hasCoursesNow = useRef(hasCourses);
+  useEffect(() => {
+    hasCoursesNow.current = hasCourses;
+    // A file dropped before the merchant's settings arrived was mapped without the course column: map it now.
+    if (!hasCourses) return;
+    setUploads((prev) => {
+      const next = prev.map((u) => {
+        const columns = u.entity ? mapCourseColumns(u.entity, u.headers, u.columns) : u.columns;
+        return columns === u.columns ? u : { ...u, columns };
+      });
+      return next.some((u, i) => u !== prev[i]) ? next : prev;
+    });
+  }, [hasCourses]);
   const addFiles = async (files: FileList | null) => {
     if (!files) return;
     setReadError(null);
@@ -95,7 +109,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
         const text = await readText(f);
         const headers = csvHeader(text);
         const entity = guessEntity(f.name);
-        next.push({ name: f.name, text, headers, rows: csvRowCount(text), entity, columns: entity ? autoMap(fieldsFor(entity, hasCourses), headers) : {} });
+        next.push({ name: f.name, text, headers, rows: csvRowCount(text), entity, columns: entity ? autoMap(fieldsFor(entity, hasCoursesNow.current), headers) : {} });
       }
       // One file per entity: a file chosen for an entity already here replaces the earlier one (final2 A P-A6).
       setUploads((prev) => [...prev.filter((u) => !next.some((n) => n.name === u.name || (n.entity && n.entity === u.entity))), ...next]);

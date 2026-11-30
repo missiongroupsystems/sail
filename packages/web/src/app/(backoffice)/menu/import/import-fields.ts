@@ -98,6 +98,16 @@ export function fieldsFor(entity: ImportEntity, hasCourses: boolean): ImportFiel
 }
 
 /** Guess an entity from a file name: "products.csv", "menu-items-export.csv". */
+/**
+ * A file's mapping once the merchant's course names are known: the course fields, not offered before, auto-mapped where
+ * still unmapped. Every other field is left as it is, so a mapping the merchant changed stays. Unchanged, it is the same
+ * object.
+ */
+export function mapCourseColumns(entity: ImportEntity, headers: string[], columns: Record<string, string>): Record<string, string> {
+  const found = autoMap(FIELDS[entity].filter((f) => f.courses && !columns[f.name]), headers);
+  return Object.keys(found).length ? { ...columns, ...found } : columns;
+}
+
 export function guessEntity(fileName: string): ImportEntity | null {
   const base = fileName.toLowerCase().replace(/\.csv$/, "").replace(/[-\s]/g, "_");
   for (const e of ENTITY_ORDER) if (base.includes(e)) return e;
