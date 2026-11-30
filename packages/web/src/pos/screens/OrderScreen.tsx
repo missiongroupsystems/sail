@@ -18,8 +18,9 @@ import { ReceiptChooser } from "../components/ReceiptChooser";
 import { RefundSheet } from "../components/RefundSheet";
 import { RejectRoundSheet, ReopenSheet, WaitingRoundSheet } from "../components/ReasonSheets";
 import { ReprintSheet } from "../components/ReprintSheet";
-import { useLateJobs, useManualRules, useOrder, useOrderPrintJobs, usePendingRounds, useReadyLineIds } from "../hooks/queries";
+import { useLateJobs, useManualRules, useMerchant, useOpenTicketLineIds, useOrder, useOrderPrintJobs, usePendingRounds, useReadyLineIds, useRegisterNow } from "../hooks/queries";
 import { roleAtLeast, useOrderActions } from "../hooks/useOrderActions";
+import { lateCourseNos } from "../lib/courses";
 import { useNow } from "../lib/device";
 import { countItems, formatElapsed, ORDER_TYPE_LABEL } from "../lib/format";
 import { useNavStore } from "../state/nav";
@@ -52,6 +53,12 @@ export function OrderScreen({ orderId }: { orderId: string }) {
   const ready = useReadyLineIds(station.outlet_id, orderId, Boolean(snap && snap.round_count > 0));
   const late = useLateJobs(station.outlet_id);
   const lateJobIds = useMemo(() => new Set((late.data ?? []).map((j) => j.id)), [late.data]);
+  // A course sent longer ago than the kitchen display's late minutes, by the register's clock, and still on a display.
+  const lateMinutes = useMerchant().data?.settings.kitchen_late_minutes;
+  const sentCourse = Boolean(snap?.courses?.some((c) => c.state === "sent"));
+  const openTicketLines = useOpenTicketLineIds(station.outlet_id, orderId, sentCourse);
+  const registerNow = useRegisterNow(station.outlet_id);
+  const lateCourses = useMemo(() => (snap && sentCourse && lateMinutes != null && openTicketLines.data ? lateCourseNos(snap, openTicketLines.data, registerNow, lateMinutes) : undefined), [snap, sentCourse, lateMinutes, openTicketLines.data, registerNow]);
 
   // A cancelled order leaves the screen; a completed one stays readable (Reopen, Refund).
   useEffect(() => {
@@ -173,16 +180,17 @@ export function OrderScreen({ orderId }: { orderId: string }) {
             onPay={pay}
             onReprintRound={(round) => setSheet({ kind: "reprint", round })}
             pendingRounds={pendingRounds}
-            onAcceptRound={(r) => {
+            onAcceptRound={(r, opts) => {
               if (accepting.has(r.id)) return;
               setAccepting((a) => new Set(a).add(r.id));
-              void actions.acceptRound(r.id).finally(() => setAccepting((a) => new Set([...a].filter((x) => x !== r.id))));
+              void actions.acceptRound(r.id, opts).finally(() => setAccepting((a) => new Set([...a].filter((x) => x !== r.id))));
             }}
             accepting={accepting}
             onRejectRound={(r) => setSheet({ kind: "reject", round: r })}
             jobs={jobs.data ?? []}
             lateJobIds={lateJobIds}
             readyLineIds={ready.data}
+            lateCourses={lateCourses}
             onReopen={() => setSheet({ kind: "reopen" })}
             onRefund={() => setSheet({ kind: "refund" })}
           />

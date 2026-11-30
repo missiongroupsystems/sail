@@ -11,10 +11,11 @@ import type { FloorTable, GuestRound } from "../api/types";
 import { Frame } from "../components/Frame";
 import { usePos } from "../components/PosContext";
 import { RejectRoundSheet } from "../components/ReasonSheets";
-import { useApplySnapshot, useFloor, useOpenServiceRequests, usePendingRounds } from "../hooks/queries";
+import { useApplySnapshot, useBoardTicketLineIds, useFloor, useMerchant, useOpenOrders, useOpenServiceRequests, usePendingRounds, useRegisterNow } from "../hooks/queries";
 import { useApi } from "../hooks/useApi";
 import { useNowActions } from "../hooks/useNowActions";
 import { roleAtLeast } from "../hooks/useOrderActions";
+import { lateCourseNos } from "../lib/courses";
 import { useNow } from "../lib/device";
 import { countItems, formatElapsed } from "../lib/format";
 import { useNavStore } from "../state/nav";
@@ -71,6 +72,8 @@ export function FloorScreen() {
   const [areaId, setAreaId] = useState<string | null>(null);
   const area = snapshot?.areas.find((a) => a.id === areaId) ?? snapshot?.areas[0] ?? null;
   const tables = useMemo(() => (snapshot?.tables ?? []).filter((t) => t.area_id === area?.id), [snapshot, area]);
+
+  const lateOrders = useLateCourseOrders();
 
   const [seating, setSeating] = useState<FloorTable | null>(null);
   const [opening, setOpening] = useState(false);
@@ -231,7 +234,7 @@ export function FloorScreen() {
               )}
             </Button>
           </div>
-          <FloorCanvas tables={tables} now={now} receivedAt={receivedAt} disabled={opening} onTable={(t) => (t.order ? openOrderScreen(t.order.id, "floor") : offline ? notify({ text: "Offline", remedy: "Seating a table needs the register. Reconnecting…", tone: "alert" }) : setSeating(t))} />
+          <FloorCanvas tables={tables} now={now} receivedAt={receivedAt} lateOrders={lateOrders} disabled={opening} onTable={(t) => (t.order ? openOrderScreen(t.order.id, "floor") : offline ? notify({ text: "Offline", remedy: "Seating a table needs the register. Reconnecting…", tone: "alert" }) : setSeating(t))} />
           <StatusLegend className="min-h-8 shrink-0" />
         </section>
         <NowRail
@@ -337,7 +340,7 @@ const MAX_CELL = 120;
  * Tables on a grid from x/y/w/h. The cell (and the gap) shrink with the width so a plan laid across the back office's
  * 24 columns fits an iPad in landscape. A plan too big for its smallest table to stay tappable scrolls, and says so.
  */
-function FloorCanvas({ tables, now, receivedAt, disabled, onTable }: { tables: FloorTable[]; now: number; receivedAt: number; disabled: boolean; onTable: (t: FloorTable) => void }) {
+function FloorCanvas({ tables, now, receivedAt, lateOrders, disabled, onTable }: { tables: FloorTable[]; now: number; receivedAt: number; lateOrders: ReadonlySet<string>; disabled: boolean; onTable: (t: FloorTable) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 800, height: 500 });
   const [overflow, setOverflow] = useState<{ x: boolean; y: boolean }>({ x: false, y: false });
@@ -391,7 +394,7 @@ function FloorCanvas({ tables, now, receivedAt, disabled, onTable }: { tables: F
                 status={t.status}
                 pax={t.order?.pax ?? null}
                 elapsed={elapsed != null ? formatElapsed(elapsed) : null}
-                needsYou={t.requests_waiting > 0 || (t.order?.pending_rounds ?? 0) > 0}
+                needsYou={t.requests_waiting > 0 || (t.order?.pending_rounds ?? 0) > 0 || (t.order != null && lateOrders.has(t.order.id))}
                 isDisabled={disabled}
                 onPress={() => onTable(t)}
                 layout={t.shape !== "round" && t.h * cellH >= 84 && t.w * cell >= 84 ? "card" : "compact"}
@@ -404,4 +407,24 @@ function FloorCanvas({ tables, now, receivedAt, disabled, onTable }: { tables: F
       </div>
     </div>
   );
+}
+
+const NO_ORDERS: ReadonlySet<string> = new Set();
+
+/**
+ * Orders with a course sent longer ago than the kitchen display's late minutes and still on a display (`lateCourseNos`),
+ * by the register's clock: their table gets the floor's "needs you" mark until the course is ready. Read only while the
+ * merchant has courses: the open orders (which carry their courses) and the tickets still on the kitchen display.
+ */
+function useLateCourseOrders(): ReadonlySet<string> {
+  const { station, menu } = usePos();
+  const on = (menu?.courses?.length ?? 0) > 0;
+  const orders = useOpenOrders(on ? station.outlet_id : null);
+  const board = useBoardTicketLineIds(station.outlet_id, on);
+  const lateMinutes = useMerchant().data?.settings.kitchen_late_minutes;
+  const registerNow = useRegisterNow(station.outlet_id);
+  return useMemo(() => {
+    if (!on || !orders.data || !board.data || lateMinutes == null) return NO_ORDERS;
+    return new Set(orders.data.filter((o) => o.order_type === "dine_in" && lateCourseNos(o, board.data, registerNow, lateMinutes).size > 0).map((o) => o.id));
+  }, [on, orders.data, board.data, lateMinutes, registerNow]);
 }
