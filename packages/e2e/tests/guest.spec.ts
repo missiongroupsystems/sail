@@ -61,9 +61,10 @@ test("guest: a QR order from the table arrives on the POS, is accepted, and show
 test("guest: beside a waiting QR order, Release all releases only the staff's held line, and the waiting line opens no line sheet", async ({ page, watch }) => {
   test.setTimeout(300_000);
   const { outletId, brandId } = devLocal();
-  const floor = await register<{ data: { tables: { id: string; name: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-  const table = floor.data.tables.find((t) => !t.order);
-  if (!table) throw new Error("No free table left in the demo outlet");
+  const floor = await register<{ data: { tables: { id: string; name: string; area_id: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
+  // A free table in the area the POS floor opens on, so its button is on screen.
+  const table = floor.data.tables.find((t) => !t.order && t.area_id === floor.data.tables[0]!.area_id);
+  if (!table) throw new Error("No free table left in the floor's first area");
   const products = await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?limit=100");
   const pid = (name: string) => products.data.find((p) => p.name === name)!.id;
   const orderId = crypto.randomUUID();
