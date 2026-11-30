@@ -4,6 +4,19 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Back office and kitchen display walk fixes
+- **Upgrade notes.** Run the migrations before the new API starts, and deploy the API and the migrations together: an API from before 0060 that reroutes an expired job is refused by the database's transition guard with a generic `invariant_violation` (422) and changes nothing.
+  - 0058 adds `staff.last_scope` (the remembered back-office brand and outlet). Additive.
+  - 0059 adds the `expired` print-job status and `print_jobs.expired_at`. Additive; an older API reads and lists expired jobs, and never expires any.
+  - 0060 replaces the print-job transition guard (`queued → expired`, and nothing out of `expired`) and the `report_print_jobs` view (adds `expired_at`).
+  - 0061 adds three partial indexes (`print_jobs_queued_created_idx`, `print_jobs_reprint_of_idx`, `kitchen_tickets_outlet_bumped_idx`) with `CREATE INDEX IF NOT EXISTS`. On a large `print_jobs` or `kitchen_tickets` table, build them first with `CREATE INDEX CONCURRENTLY` ([self-hosting](docs/self-hosting.md#indexes-on-large-tables)); the migration then skips them.
+  - The first worker run after the deploy expires every job queued more than `PRINT_JOB_MAX_AGE_HOURS` (12) ago, up to 10,000 a minute, in short batches.
+- A print job still queued `PRINT_JOB_MAX_AGE_HOURS` after it was made is marked `expired` and never handed to a relay. Each worker batch appends one `print_job.expired` event per outlet (`aggregate_kind: "outlet"`, payload `count`, `job_ids` (at most 50), `max_age_hours`). `print_jobs.list` takes `with_expired=true` with `late=true`: the back office's Tickets not printed keeps today's expired jobs, marked "Expired, not printed", until they are reprinted or the day closes. Failed jobs never expire.
+- **Print health CSV:** the new `expired` column is the last one, so the columns before it keep their positions.
+- Kitchen display: Done lists the latest 50 tickets bumped today. Recall takes only those (bumped since the business day began, order not cancelled, something still to make), and leaves a paid order completed. A done ticket says "Bumped 2:32 pm", has a quiet Recall and no Changed pill.
+- `floor.snapshot` carries `day_closed` once the clock's business day was closed early; the POS day panel reads it instead of remembering its own close.
+- Signing out of the back office forgets the remembered scope on that browser too.
+
 ### POS walk fixes
 - Bill screen: from an even split, By item puts every line whole on Bill 1 and keeps the other bills empty, so a tap on a line and then a bill moves it (before, every bill already held a share and the tap did nothing). An empty bill shows no Pre-bill or Pay and is not counted in "across N bills"; "Print all pre-bills" leaves it out, and is off when no open bill has items. Choosing another mode within a moment of changing the even count no longer re-splits the order evenly under it.
 - When an order's bills are paid, the register drops an empty bill instead of closing it as paid at 0, so the order no longer reads "3 bills" with a "Bill 2 · Paid · $0.00". The other bills keep their numbers (Bill 1 and Bill 3), as a pre-bill may already carry them, until the order is split again: One bill, Even and By seat number the bills from 1 by design. A bill added later takes the number after the highest (Bill 4). Before, after a reopen or a payment void, Add a bill, or a new item when every bill was paid, was refused with 409 `state_conflict`. A printed bill says "Bill 2 of 3" only while the numbers run 1 to N, and counts only the bills with something on them that the order lists. An empty bill that a digital receipt or an invoice names is kept; when every bill is empty, Bill 1 is kept. A print job does not keep it: the job holds its own copy of what it printed, label included, which a reprint uses.

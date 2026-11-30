@@ -9,6 +9,7 @@ import type { Principal } from "../auth/principal.js";
 import type { AppEnv } from "./context.js";
 import { principalRole } from "../auth/principal.js";
 import { carriesSecret, secretFieldsOf } from "./secrets.js";
+import { plural } from "@sail/shared";
 
 export { z };
 
@@ -104,8 +105,8 @@ export function plainIssue(i: Issue): string {
     }
     case "too_big": {
       const max = Number(i.maximum);
-      if (i.origin === "string") return `${field} can have at most ${max} characters`;
-      if (i.origin === "array" || i.origin === "set") return `${field} can have at most ${max} items`;
+      if (i.origin === "string") return `${field} can have at most ${plural(max, "character")}`;
+      if (i.origin === "array" || i.origin === "set") return `${field} can have at most ${plural(max, "item")}`;
       if (max === MAX_AMOUNT) return `${field} is more than the largest amount the register accepts`;
       return `${field} can be at most ${max}`;
     }

@@ -9,6 +9,7 @@ import { usePos } from "../../components/PosContext";
 import { useOpenOrders, useShifts } from "../../hooks/queries";
 import { useApi } from "../../hooks/useApi";
 import { roleAtLeast } from "../../hooks/useOrderActions";
+import { dayPanelClosed } from "../../lib/day-close";
 import { ORDER_TYPE_LABEL } from "../../lib/format";
 import { useUiStore } from "../../state/ui";
 
@@ -24,8 +25,9 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
   const notify = useUiStore((s) => s.notify);
   const [busy, setBusy] = useState(false);
   const [closed, setClosed] = useState<{ at: string; day: string } | null>(null);
-  // "Closed" holds for the day that was closed; once the floor reads the new business day, that day can be closed in turn.
-  const closedAt = closed && closed.day === floor?.business_date ? closed.at : null;
+  // The register says when the clock's day was closed early (however this page was opened); the next day can be closed
+  // once it has started.
+  const closedAt = dayPanelClosed(closed, floor)?.at ?? null;
   const [confirming, setConfirming] = useState(false);
   const openOrders = useOpenOrders(station.outlet_id);
   // The register refuses a day close while any shift is open: the button says so instead of offering it (review 4 U7).

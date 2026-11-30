@@ -119,7 +119,7 @@ export function TeamView({ initialStaff, outlets, brands, scope }: { initialStaf
       header: "Outlets",
       render: (s) => (
         <span className="text-ink-2 break-words">
-          {s.outlet_ids.length === 0 ? "All outlets" : s.outlet_ids.length <= 2 ? s.outlet_ids.map((id) => outletName.get(id) ?? "Unknown").join(", ") : `${s.outlet_ids.length} outlets`}
+          {s.outlet_ids.length === 0 ? "All outlets" : s.outlet_ids.length <= 2 ? s.outlet_ids.map((id) => outletName.get(id) ?? "Unknown").join(", ") : `${s.outlet_ids.length} outlets` /* plural-ok: three or more */}
         </span>
       ),
     },

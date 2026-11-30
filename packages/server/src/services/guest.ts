@@ -11,6 +11,7 @@ import { orderTaxSettings } from "./tax.js";
 import { config } from "../config.js";
 import type { Principal } from "../auth/principal.js";
 import { embedPdfFonts, pdfText, savePdf } from "../lib/pdf-text.js";
+import { plural } from "@sail/shared";
 
 /**
  * Scan to Order services. Guests never pay. Sessions are bound
@@ -45,7 +46,7 @@ export async function pruneGuestRateHits(): Promise<void> {
   await withOwnTransaction((sql) => sql`delete from guest_rate_hits where not exists (select 1 from unnest(hits) h where h > clock_timestamp() - make_interval(secs => ${longest / 1000}))`);
 }
 function limitedError(what: string, retry: number): AppError {
-  return new AppError("rate_limited", `Too many ${what}; please wait`, { remedy: `Try again in ${retry} seconds.`, details: { retry_after_seconds: retry } });
+  return new AppError("rate_limited", `Too many ${what}; please wait`, { remedy: `Try again in ${plural(retry, "second")}.`, details: { retry_after_seconds: retry } });
 }
 export async function resetGuestRateLimitsForTests() {
   await withOwnTransaction((sql) => sql`delete from guest_rate_hits`);

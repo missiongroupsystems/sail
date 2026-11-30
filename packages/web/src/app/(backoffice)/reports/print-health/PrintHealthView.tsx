@@ -12,7 +12,7 @@ import type { Scope } from "@/lib/cookies";
 import { rangeScope, ReportRange, useReportRange } from "../ReportRange";
 
 /** One printer's row from the register (reports.print_health). */
-type PrintHealthRow = { printer_id: string | null; printer_name: string | null; relay_id: string | null; jobs: number; printed: number; failed: number; rerouted: number; reprints: number; late: number; p50_seconds: number | null; p95_seconds: number | null };
+type PrintHealthRow = { printer_id: string | null; printer_name: string | null; relay_id: string | null; jobs: number; printed: number; failed: number; rerouted: number; expired: number; reprints: number; late: number; p50_seconds: number | null; p95_seconds: number | null };
 
 /** The register's percentiles are unrounded floats: one decimal, in the merchant's number format. */
 function Seconds({ value }: { value: number | null }) {
@@ -27,6 +27,8 @@ const columns: DataTableColumn<PrintHealthRow>[] = [
   { key: "failed", header: "Failed", numeric: true, sortable: true, render: (r) => <span className={r.failed > 0 ? "text-status-alert" : undefined}>{r.failed}</span> },
   { key: "late", header: "Late", numeric: true, sortable: true, render: (r) => <span className={r.late > 0 ? "text-status-sent" : undefined}>{r.late}</span> },
   { key: "rerouted", header: "Rerouted", numeric: true, sortable: true, render: (r) => r.rerouted },
+  // Never printed in time (PRINT_JOB_MAX_AGE_HOURS): not a printer fault, so apart from Failed.
+  { key: "expired", header: "Expired", numeric: true, sortable: true, render: (r) => r.expired },
   { key: "reprints", header: "Reprints", numeric: true, sortable: true, render: (r) => r.reprints },
   { key: "p50_seconds", header: "Median to print", numeric: true, sortable: true, render: (r) => <Seconds value={r.p50_seconds} /> },
   { key: "p95_seconds", header: "95th percentile", numeric: true, sortable: true, render: (r) => <Seconds value={r.p95_seconds} /> },

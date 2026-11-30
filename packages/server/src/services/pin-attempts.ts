@@ -1,5 +1,6 @@
 import { withOwnTransaction } from "../db/client.js";
 import { AppError } from "../lib/errors.js";
+import { plural } from "@sail/shared";
 
 /**
  * Wrong-PIN lockout: 5 wrong PINs lock the scope for 30
@@ -31,7 +32,7 @@ export function pinScope(p: { stationId?: string; id: string }): string {
 }
 
 function locked(retry: number, what: string): AppError {
-  return new AppError("rate_limited", `Too many ${what}`, { remedy: `Try again in ${retry} seconds.`, details: { retry_after_seconds: retry } });
+  return new AppError("rate_limited", `Too many ${what}`, { remedy: `Try again in ${plural(retry, "second")}.`, details: { retry_after_seconds: retry } });
 }
 
 /**

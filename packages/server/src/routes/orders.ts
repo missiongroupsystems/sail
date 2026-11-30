@@ -23,7 +23,7 @@ import { activeRules, ruleOrLastVersion } from "../services/pricing-rules.js";
 import { releaseDailyCap } from "./catalogue.js";
 import { businessDayInputs } from "./org.js";
 import { businessDateFor } from "../lib/time.js";
-import { currentBusinessDate } from "../services/business-day.js";
+import { closedClockDay, currentBusinessDate } from "../services/business-day.js";
 
 const op = (o: Partial<OperationSpec> & { op: string; summary: string; description: string }): OperationSpec => ({ tier: "T1", minRole: "server", overrideAllowed: false, reasonRequired: false, dryRun: true, principals: ["staff", "agent"], emits: [], mcp: { expose: true, toolsets: ["pos.order"] }, ...o });
 
@@ -46,7 +46,7 @@ registerOperations({
   "lines.void": op({ op: "lines.void", summary: "Remove or void a line", description: "A reason is required. Before sending: Server+ and the daily cap is released. After sending: Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment.", tier: "T1", overrideAllowed: true, reasonRequired: true, emits: ["line.voided", "order.repriced", "print_job.created"] }),
   "adjustments.apply_manual": op({ op: "adjustments.apply_manual", summary: "Apply a manual pricing rule", description: "Applies a manual discount or waiver (for example staff meal, % off item, service-charge waiver) with its entered value and lines. The rule's own minimum role, override and reason settings apply. Automatic rules never need applying.", tier: "T2", overrideAllowed: true, emits: ["adjustment.applied", "order.repriced"] }),
   "adjustments.remove": op({ op: "adjustments.remove", summary: "Remove a manual pricing rule from an order", description: "Blocked when the adjustment is frozen by a payment.", tier: "T2", emits: ["adjustment.removed", "order.repriced"] }),
-  "floor.snapshot": op({ op: "floor.snapshot", summary: "Floor plan snapshot", description: "Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
+  "floor.snapshot": op({ op: "floor.snapshot", summary: "Floor plan snapshot", description: "Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the business date new orders are dated on, and `day_closed` once the clock's business day was closed early.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
 });
 
 /* ---- Schemas ----------------------------------------------------------- */
@@ -669,6 +669,8 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       as_of: new Date(now).toISOString(),
       /** The business date new orders here are dated on (after the cutoff, and the next day once today closed early), so clients never work it out from the clock. */
       business_date: await currentBusinessDate(p.merchantId, id),
+      /** The clock's business day when it was closed early, with when; null otherwise. The next day cannot be closed until it starts. */
+      day_closed: await closedClockDay(p.merchantId, id),
       areas: areaRows.map((a) => ({ id: a.id, name: a.name, sort: a.sort })),
       tables: tableRows.map((t) => {
         const o = byTable.get(t.id);

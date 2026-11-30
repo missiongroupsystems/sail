@@ -287,9 +287,9 @@ Everything is behind Vercel Authentication: sign in to Vercel as a member of the
 | Kitchen display | `$WEB/kds` on a screen or another window | A pairing code, no PIN |
 | Guest | A table's link on a phone, `$GUEST/t/<code>` | Nothing else |
 
-Pair a POS: in the back office, **Settings → Stations**, open **Station 1** (or 2 or 3), press **Pair an iPad**. On the iPad open `$WEB/pos`, type the six digits, then a PIN. Each merchant has three POS stations; pairing a station again signs out the device paired before, so testers take one each. One browser profile holds one station: use separate windows of different profiles, or a private window, to run a POS and a kitchen display side by side.
+Pair a POS: in the back office, **Settings → Stations**, open **Station 1** (or 2 or 3), press **Pair a device**. On the device open `$WEB/pos`, type the six digits, then a PIN. Each merchant has three POS stations; pairing a station again signs out the device paired before, so testers take one each. One browser profile holds one station: use separate windows of different profiles, or a private window, to run a POS and a kitchen display side by side.
 
-Pair a kitchen display: the same, with **Kitchen display 1** (or 2) and **Pair a screen**, then `$WEB/kds`.
+Pair a kitchen display: the same, with **Kitchen display 1** (or 2), then `$WEB/kds`.
 
 Staff PINs, the same at both merchants:
 

@@ -44,6 +44,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Remember the back-office scope you work in
+         * @description Stores the brand and outlet (or all of the brand's outlets, `outlet_id: null`) the caller last chose in the back office, so their next sign-in, in any browser, opens there. auth.me returns it as `last_scope`. Refused for a brand or outlet the caller cannot use or that is archived. A preference of the caller's own: no event.
+         */
+        put: operations["auth.remember_scope"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/status": {
         parameters: {
             query?: never;
@@ -423,7 +443,7 @@ export interface paths {
         put?: never;
         /**
          * Create a station
-         * @description Creates a station record for an outlet. Pair an iPad to it with stations.pair.
+         * @description Creates a station record for an outlet. Pair a device to it with stations.pair.
          */
         post: operations["stations.create"];
         delete?: never;
@@ -1583,7 +1603,7 @@ export interface paths {
         put?: never;
         /**
          * Issue a one-time pairing code for a station
-         * @description Admin only. The 6-digit code is shown once and expires in 10 minutes. The iPad enters it in stations.pair. A new code replaces any the station still has unused; send `replace: false` to be refused instead (state_conflict, with the live code's `issued_at` and `expires_at`), so a code someone is typing is not ended by accident.
+         * @description Admin only. The 6-digit code is shown once and expires in 10 minutes. The device enters it in stations.pair. A new code replaces any the station still has unused; send `replace: false` to be refused instead (state_conflict, with the live code's `issued_at` and `expires_at`), so a code someone is typing is not ended by accident.
          */
         post: operations["stations.pairing_code"];
         delete?: never;
@@ -1602,7 +1622,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Pair an iPad to a station
+         * Pair a device to a station
          * @description Exchanges a one-time pairing code for a long-lived station token. No authentication; the code is single-use. Pairing again replaces the previous token.
          */
         post: operations["stations.pair"];
@@ -2029,7 +2049,7 @@ export interface paths {
         };
         /**
          * Floor plan snapshot
-         * @description Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests.
+         * @description Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the business date new orders are dated on, and `day_closed` once the clock's business day was closed early.
          */
         get: operations["floor.snapshot"];
         put?: never;
@@ -2305,7 +2325,7 @@ export interface paths {
         };
         /**
          * Print jobs of an outlet
-         * @description By status, printer or order; `late=true` returns jobs not printed within 10 seconds (the POS alert). Includes the plain-text rendering for previews.
+         * @description By status, printer or order; `late=true` returns jobs not printed within 10 seconds (the POS alert); add `with_expired=true` for the jobs that expired today too and were not reprinted (the back office's Tickets not printed). Includes the plain-text rendering for previews.
          */
         get: operations["print_jobs.list"];
         put?: never;
@@ -3265,7 +3285,7 @@ export interface paths {
         };
         /**
          * Print health
-         * @description Jobs, printed, failed, rerouted, reprinted and late counts with p50/p95 fire-to-printed seconds by printer and relay.
+         * @description Jobs, printed, failed, rerouted, expired (never printed within PRINT_JOB_MAX_AGE_HOURS), reprinted and late counts with p50/p95 fire-to-printed seconds by printer and relay.
          */
         get: operations["reports.print_health"];
         put?: never;
@@ -3537,7 +3557,7 @@ export interface paths {
         };
         /**
          * Kitchen display tickets of an outlet
-         * @description Tickets still on the kitchen display (not bumped), oldest fire first, with their lines (voided quantities struck), order, table and the `changed` flag, plus the most recently bumped ticket for Recall. With `order_id`, every ticket of that order in any state (the POS shows a line as ready once its tickets are bumped). A display station sees only its assigned destinations. Tickets left from an earlier business day (the order finished or its day closed) are not on the board; `earlier` counts them, and `earlier=true` lists them instead. Never changes anything.
+         * @description Tickets still on the kitchen display (not bumped), oldest fire first, with their lines (voided quantities struck), order, table and the `changed` flag, plus the most recently bumped ticket for Recall. With `order_id`, every ticket of that order in any state (the POS shows a line as ready once its tickets are bumped). A display station sees only its assigned destinations. Tickets left from an earlier business day (the order finished or its day closed) are not on the board; `earlier` counts them, and `earlier=true` lists them instead. `done=true` lists today's bumped tickets instead, the latest first, so any of them can be recalled. Never changes anything.
          */
         get: operations["kitchen_tickets.list"];
         put?: never;
@@ -3619,7 +3639,7 @@ export interface paths {
         put?: never;
         /**
          * Recall a bumped kitchen ticket
-         * @description Puts a ready ticket back on the display. Recalling a ticket already on the display changes nothing.
+         * @description Puts a ready ticket back on the display: any ticket bumped ready, as the display's Done list offers them, not only the last. Recalling a ticket already on the display changes nothing.
          */
         post: operations["kitchen_tickets.recall"];
         delete?: never;
@@ -3828,7 +3848,160 @@ export interface operations {
                                 toolsets: string[];
                                 on_behalf_of: string | null;
                             } | null;
+                            last_scope: {
+                                /** Format: uuid */
+                                brand_id: string | null;
+                                /** Format: uuid */
+                                outlet_id: string | null;
+                            } | null;
                         };
+                    };
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Conflict (state, version or idempotency) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Invariant violation or unavailable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "auth.remember_scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Request body */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    brand_id: string | null;
+                    /** Format: uuid */
+                    outlet_id: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** Format: uuid */
+                            brand_id: string | null;
+                            /** Format: uuid */
+                            outlet_id: string | null;
+                        };
+                        events: {
+                            id: string;
+                            seq: number;
+                            type: string;
+                            occurredAt: string;
+                            businessDate: string;
+                        }[];
+                        warnings: string[];
                     };
                 };
             };
@@ -25409,6 +25582,7 @@ export interface operations {
                             claimed_by: string | null;
                             claimed_at: string | null;
                             printed_at: string | null;
+                            expired_at: string | null;
                             last_error: string | null;
                             reprint_of: string | null;
                             rerouted_to: string | null;
@@ -25691,6 +25865,7 @@ export interface operations {
                             claimed_by: string | null;
                             claimed_at: string | null;
                             printed_at: string | null;
+                            expired_at: string | null;
                             last_error: string | null;
                             reprint_of: string | null;
                             rerouted_to: string | null;
@@ -25850,6 +26025,7 @@ export interface operations {
                             claimed_by: string | null;
                             claimed_at: string | null;
                             printed_at: string | null;
+                            expired_at: string | null;
                             last_error: string | null;
                             reprint_of: string | null;
                             rerouted_to: string | null;
@@ -25974,6 +26150,8 @@ export interface operations {
                 printer_id?: string;
                 order_id?: string;
                 late?: "true" | "false";
+                /** @description With late=true, also the jobs that expired since the business day began and were not reprinted: tickets that never printed, for the back office to show and reprint. */
+                with_expired?: "true" | "false";
                 limit?: number;
             };
             header?: never;
@@ -26005,6 +26183,7 @@ export interface operations {
                             claimed_by: string | null;
                             claimed_at: string | null;
                             printed_at: string | null;
+                            expired_at: string | null;
                             last_error: string | null;
                             reprint_of: string | null;
                             rerouted_to: string | null;
@@ -35146,6 +35325,8 @@ export interface operations {
                 destination_id?: string;
                 order_id?: string;
                 earlier?: "true" | "false";
+                /** @description true: today's bumped (ready) tickets instead, the latest bump first, at most 50, to recall any of them. */
+                done?: "true" | "false";
             };
             header?: never;
             path: {

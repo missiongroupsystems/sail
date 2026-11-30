@@ -14,8 +14,10 @@ import { hashSecret, randomDigits, sha256, signSailToken, verifySailToken, verif
 import { registerRelayResolver } from "../auth/resolve.js";
 import { applyRls } from "../middleware/pipeline.js";
 import { serveStream } from "../sse/stream.js";
-import { lateJobs, reprintJob, rerouteJobs, testJob } from "../services/printing.js";
+import { freshJob, lateJobs, maxJobAgeHours, reprintJob, rerouteJobs, testJob } from "../services/printing.js";
 import { businessDayInputs } from "./org.js";
+import { currentBusinessDayStart } from "../services/business-day.js";
+import { plural } from "@sail/shared";
 
 registerOperations({
   "relays.pairing_code": { op: "relays.pairing_code", summary: "Issue a one-time pairing code for a print relay", description: "Admin only; expires in 15 minutes. The relay device exchanges it for a relay token with relays.pair.", tier: "T3", minRole: "admin", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff"], emits: ["relay.pairing_code_issued"], mcp: { expose: false, toolsets: [] } },
@@ -26,7 +28,7 @@ registerOperations({
   "relays.stream": { op: "relays.stream", summary: "Relay live-update stream (SSE)", description: "Signals new or changed print jobs for the relay's outlet. Catch up with relays.jobs on connect and on `resync`.", tier: "T0", minRole: null, overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["relay"], emits: [], mcp: { expose: false, toolsets: [] } },
   "print_jobs.claim": { op: "print_jobs.claim", summary: "Claim a queued job", description: "Relay principal only. Moves queued → claimed; another relay claiming the same job gets state_conflict.", tier: "T0", minRole: null, overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["relay"], emits: ["print_job.claimed"], mcp: { expose: false, toolsets: [] } },
   "print_jobs.ack": { op: "print_jobs.ack", summary: "Acknowledge a job result", description: "Relay principal only. claimed → printed, or → failed with the error. Retries reuse the job ID.", tier: "T0", minRole: null, overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["relay"], emits: ["print_job.printed", "print_job.failed"], mcp: { expose: false, toolsets: [] } },
-  "print_jobs.list": { op: "print_jobs.list", summary: "Print jobs of an outlet", description: "By status, printer or order; `late=true` returns jobs not printed within 10 seconds (the POS alert). Includes the plain-text rendering for previews.", tier: "T0", minRole: "server", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff", "station", "agent"], emits: [], mcp: { expose: true, toolsets: ["kitchen", "watch", "reports"] } },
+  "print_jobs.list": { op: "print_jobs.list", summary: "Print jobs of an outlet", description: "By status, printer or order; `late=true` returns jobs not printed within 10 seconds (the POS alert); add `with_expired=true` for the jobs that expired today too and were not reprinted (the back office's Tickets not printed). Includes the plain-text rendering for previews.", tier: "T0", minRole: "server", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff", "station", "agent"], emits: [], mcp: { expose: true, toolsets: ["kitchen", "watch", "reports"] } },
   "print_jobs.reprint": { op: "print_jobs.reprint", summary: "Reprint a ticket", description: "A new job marked REPRINT on the same printer. Kitchen tickets are reprinted by staff only: a duplicate ticket can mean food cooked twice.", tier: "T1", minRole: "server", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff", "agent"], emits: ["print_job.created"], mcp: { expose: true, toolsets: ["kitchen"] } },
   "print_jobs.reroute": { op: "print_jobs.reroute", summary: "Reroute waiting tickets to another printer", description: "New jobs on the target printer (default: each printer's configured backup); the originals are marked rerouted. Not for jobs already printed.", tier: "T1", minRole: "server", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff", "agent"], emits: ["print_job.created", "print_job.rerouted"], mcp: { expose: true, toolsets: ["kitchen"] } },
   "print_jobs.test": { op: "print_jobs.test", summary: "Test print", description: "Sends a test ticket to a printer. Admin.", tier: "T1", minRole: "admin", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff"], emits: ["print_job.created"], mcp: { expose: false, toolsets: [] } },
@@ -105,6 +107,8 @@ const JobSchema = z.object({
   claimed_by: z.string().nullable(),
   claimed_at: z.string().nullable(),
   printed_at: z.string().nullable(),
+  /** When a job never printed in time was marked expired (PRINT_JOB_MAX_AGE_HOURS), or null. */
+  expired_at: z.string().nullable(),
   last_error: z.string().nullable(),
   reprint_of: z.string().nullable(),
   rerouted_to: z.string().nullable(),
@@ -132,6 +136,7 @@ const toJob = (j: typeof printJobs.$inferSelect, withPayload = false) => ({
   claimed_by: j.claimedBy,
   claimed_at: j.claimedAt?.toISOString() ?? null,
   printed_at: j.printedAt?.toISOString() ?? null,
+  expired_at: j.expiredAt?.toISOString() ?? null,
   last_error: j.lastError,
   reprint_of: j.reprintOf,
   rerouted_to: j.reroutedTo,
@@ -235,8 +240,9 @@ export function printingRoutes(app: OpenAPIHono<AppEnv>) {
     const q = c.req.valid("query");
     const conds: SQL[] = [eq(printJobs.outletId, p.outletId)];
     if (q.status === "claimed") conds.push(and(eq(printJobs.status, "claimed"), eq(printJobs.claimedBy, p.relayId))!);
-    else if (q.status === "queued") conds.push(eq(printJobs.status, "queued"));
-    else conds.push(sql`(${printJobs.status} = 'queued' or (${printJobs.status} = 'claimed' and ${printJobs.claimedBy} = ${p.relayId}))`);
+    // A queued job past PRINT_JOB_MAX_AGE_HOURS is not handed out, even before the worker marks it expired.
+    else if (q.status === "queued") conds.push(eq(printJobs.status, "queued"), freshJob());
+    else conds.push(sql`((${printJobs.status} = 'queued' and ${freshJob()}) or (${printJobs.status} = 'claimed' and ${printJobs.claimedBy} = ${p.relayId}))`);
     const rows = await db()
       .select()
       .from(printJobs)
@@ -250,7 +256,7 @@ export function printingRoutes(app: OpenAPIHono<AppEnv>) {
     const p = relayOnly(c.get("principal"), c.req.valid("param").id);
     const pending = await withTransaction(async (t) => {
       await applyRls(t, p);
-      const [row] = await t.db.select({ n: sql<number>`count(*)::int` }).from(printJobs).where(and(eq(printJobs.outletId, p.outletId), eq(printJobs.status, "queued")));
+      const [row] = await t.db.select({ n: sql<number>`count(*)::int` }).from(printJobs).where(and(eq(printJobs.outletId, p.outletId), eq(printJobs.status, "queued"), freshJob()));
       await t.db.update(printRelays).set({ lastSeenAt: new Date() }).where(eq(printRelays.id, p.relayId));
       return row?.n ?? 0;
     });
@@ -263,11 +269,12 @@ export function printingRoutes(app: OpenAPIHono<AppEnv>) {
     const [row] = await db()
       .update(printJobs)
       .set({ status: "claimed", claimedBy: p.relayId, claimedAt: new Date(), attempts: sql`${printJobs.attempts} + 1` })
-      .where(and(eq(printJobs.id, job_id), eq(printJobs.outletId, p.outletId), eq(printJobs.status, "queued")))
+      .where(and(eq(printJobs.id, job_id), eq(printJobs.outletId, p.outletId), eq(printJobs.status, "queued"), freshJob()))
       .returning();
     if (!row) {
       const [existing] = await db().select().from(printJobs).where(eq(printJobs.id, job_id)).limit(1);
       if (!existing) throw AppError.notFound("print job", job_id);
+      if (existing.status === "queued" || existing.status === "expired") throw AppError.state(`Job is more than ${plural(maxJobAgeHours(), "hour")} old, so it is not printed`, [], "Reprint it from the back office if it is still wanted.");
       if (existing.status === "claimed" && existing.claimedBy === p.relayId) return c.json({ data: toJob(existing, true) }, 200); // idempotent re-claim by the same relay
       throw AppError.state(`Job is ${existing.status}`, ["queued → claimed"], "Another relay has this job, or it is already done.");
     }
@@ -292,12 +299,15 @@ export function printingRoutes(app: OpenAPIHono<AppEnv>) {
     return c.json({ data: toJob(row!) }, 200);
   });
 
-  defineOp(app, { op: "print_jobs.list", method: "get", path: "/v1/outlets/{id}/print-jobs", tags: ["printing"], request: { params: z.object({ id: z.uuid() }), query: z.object({ status: z.string().optional(), printer_id: z.uuid().optional(), order_id: z.uuid().optional(), late: z.enum(["true", "false"]).optional(), limit: z.coerce.number().int().min(1).max(500).default(100) }) }, responses: { 200: jsonResponse(listResponse(JobSchema)), ...errorResponses } }, async (c) => {
+  defineOp(app, { op: "print_jobs.list", method: "get", path: "/v1/outlets/{id}/print-jobs", tags: ["printing"], request: { params: z.object({ id: z.uuid() }), query: z.object({ status: z.string().optional(), printer_id: z.uuid().optional(), order_id: z.uuid().optional(), late: z.enum(["true", "false"]).optional(), with_expired: z.enum(["true", "false"]).optional().describe("With late=true, also the jobs that expired since the business day began and were not reprinted: tickets that never printed, for the back office to show and reprint."), limit: z.coerce.number().int().min(1).max(500).default(100) }) }, responses: { 200: jsonResponse(listResponse(JobSchema)), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
     const { id } = c.req.valid("param");
     const q = c.req.valid("query");
     if (!(await outletVisible(p, id))) throw AppError.notFound("outlet", id);
-    if (q.late === "true") return c.json({ data: (await lateJobs(id)).map((j) => toJob(j)), next_cursor: null }, 200);
+    if (q.late === "true") {
+      const expiredSince = q.with_expired === "true" ? await currentBusinessDayStart(p.merchantId, id) : undefined;
+      return c.json({ data: (await lateJobs(id, { expiredSince })).map((j) => toJob(j)), next_cursor: null }, 200);
+    }
     const conds: SQL[] = [eq(printJobs.outletId, id)];
     if (q.status) conds.push(inArray(printJobs.status, q.status.split(",") as JobRowStatus[]));
     if (q.printer_id) conds.push(eq(printJobs.printerId, q.printer_id));
