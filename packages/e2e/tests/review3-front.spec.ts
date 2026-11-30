@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, devLocal, expect, GUEST, keyIn, leaveChecklistOpen, pairAndSignIn, register, shot, test, WEB } from "./fixtures";
+import { API, devLocal, expect, floorTables, freeTable, GUEST, keyIn, leaveChecklistOpen, pairAndSignIn, register, settleOrder, shot, test, WEB } from "./fixtures";
 
 /**
  * Third review round, front (`fix/review3-front`): the POS paid screen follows the register (a void, a switch of
@@ -20,22 +20,8 @@ async function bothThemes(page: Page, name: string) {
   await page.evaluate(() => delete document.documentElement.dataset.theme);
 }
 
-async function bumpAll(orderId: string) {
-  const tickets = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${devLocal().outletId}/kitchen-tickets`);
-  for (const t of tickets.data.filter((x) => x.order_id === orderId)) await register("POST", `/v1/kitchen-tickets/${t.id}/bump`, {}).catch(() => undefined);
-}
-
-/** Leave nothing behind: the order paid by hand and completed, its tickets bumped. */
-async function settle(orderId: string) {
-  const o = await register<{ data: { status: string; checks: { id: string; balance: number }[] } }>("GET", `/v1/orders/${orderId}`);
-  if (o.data.status !== "completed" && o.data.status !== "cancelled") {
-    const tenders = await register<{ data: { id: string; is_cash: boolean; provider?: string | null }[] }>("GET", "/v1/tender-types");
-    const byHand = tenders.data.find((t) => !t.is_cash && !t.provider)!;
-    for (const c of o.data.checks.filter((x) => x.balance > 0)) await register("POST", `/v1/checks/${c.id}/payments`, { payment_id: crypto.randomUUID(), tender_type_id: byHand.id, amount: c.balance });
-    await register("POST", `/v1/orders/${orderId}/complete`, {}).catch(() => undefined);
-  }
-  await bumpAll(orderId);
-}
+/** Leave nothing behind: the shared settleOrder, which fails when the table would stay occupied. */
+const settle = (orderId: string) => settleOrder(orderId);
 
 async function productIds(): Promise<Record<string, string>> {
   const p = await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?limit=60");
@@ -45,9 +31,7 @@ async function productIds(): Promise<Record<string, string>> {
 /** A dine-in order on a free table with one line from staff, its QR code, and a phone session on it. */
 async function seatedTable(productId: string) {
   const { outletId, brandId } = devLocal();
-  const floor = await register<{ data: { tables: { id: string; name: string; area_id: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-  const area = floor.data.tables[0]!.area_id;
-  const table = floor.data.tables.find((t) => !t.order && t.area_id === area) ?? floor.data.tables.find((t) => !t.order)!;
+  const table = await freeTable((await floorTables())[0]!.area_id);
   const order = await register<{ data: { id: string; order_no: string } }>("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
   await register("POST", `/v1/orders/${order.data.id}/lines`, { lines: [{ line_id: crypto.randomUUID(), product_id: productId, quantity: 1 }] });
   const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { devLocal, expect, GUEST, pairAndSignIn, register, test } from "./fixtures";
+import { devLocal, expect, floorTables, freeTable, GUEST, pairAndSignIn, register, settleOrder, test } from "./fixtures";
 
 /**
  * Findings from a hands-on walk of the POS at iPad size (1180 × 820).
@@ -33,27 +33,13 @@ async function payAll(orderId: string) {
   for (const c of (await getOrder(orderId)).checks.filter((x) => x.balance > 0)) await register("POST", `/v1/checks/${c.id}/payments`, { payment_id: crypto.randomUUID(), tender_type_id: tender, amount: c.balance });
 }
 
-async function bumpAll(orderId: string) {
-  const tickets = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${devLocal().outletId}/kitchen-tickets`);
-  for (const t of tickets.data.filter((x) => x.order_id === orderId)) await register("POST", `/v1/kitchen-tickets/${t.id}/bump`, {}).catch(() => undefined);
-}
-
-/** Leave nothing behind: the order paid by hand (or cancelled when empty), its tickets bumped. */
-async function settle(orderId: string) {
-  const o = await getOrder(orderId);
-  if (o.status !== "completed" && o.status !== "cancelled") {
-    if (o.totals.total === 0) await register("POST", `/v1/orders/${orderId}/cancel`, { reason: "Test over" }).catch(() => undefined);
-    else await payAll(orderId);
-  }
-  await bumpAll(orderId);
-}
+/** Leave nothing behind: the shared settleOrder, which fails when the table would stay occupied. */
+const settle = (orderId: string) => settleOrder(orderId);
 
 /** A dine-in order for two on a free table of the first area, with sent lines. */
 async function seatedTable(lines: { product_id: string; quantity: number }[]) {
   const { outletId, brandId } = devLocal();
-  const floor = await register<{ data: { tables: { id: string; name: string; area_id: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-  const area = floor.data.tables[0]!.area_id;
-  const table = floor.data.tables.find((t) => !t.order && t.area_id === area) ?? floor.data.tables.find((t) => !t.order)!;
+  const table = await freeTable((await floorTables())[0]!.area_id);
   const order = await register<{ data: { id: string } }>("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
   await register("POST", `/v1/orders/${order.data.id}/lines`, { lines: lines.map((l) => ({ line_id: crypto.randomUUID(), ...l })) });
   await register("POST", `/v1/orders/${order.data.id}/fire`, {});

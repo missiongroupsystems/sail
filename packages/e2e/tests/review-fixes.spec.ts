@@ -1,5 +1,5 @@
 import type { Locator, Page, Request } from "@playwright/test";
-import { API, devLocal, expect, GUEST, keyIn, leaveToday, pairAndSignIn, register, SG_ADMIN, test, TWIN_ADMIN, WEB } from "./fixtures";
+import { API, devLocal, expect, freeTable, GUEST, keyIn, leaveToday, pairAndSignIn, register, settleOrder, SG_ADMIN, test, TWIN_ADMIN, WEB } from "./fixtures";
 
 /**
  * The review fixes after the pilot polish (pairing on the button or Enter, the Stations sheet's code and status, the
@@ -363,8 +363,7 @@ test.describe("POS", () => {
     const stamp = String(Date.now()).slice(-6);
     try {
       await test.step("Ready: not on a sent table order, on a sent pickup", async () => {
-        const floor = await register<{ data: { tables: { id: string; name: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-        const table = floor.data.tables.find((t) => !t.order)!;
+        const table = await freeTable();
         const products = await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?limit=100");
         const kopi = products.data.find((p) => p.name === "Kopi")!;
         for (const body of [{ order_type: "dine_in", table_id: table.id, pax: 2 }, { order_type: "pickup", customer_ref: { name: `Ready check ${stamp}` } }]) {
@@ -384,7 +383,8 @@ test.describe("POS", () => {
         await expect(pickup.getByRole("button", { name: "Ready", exact: true })).toBeVisible();
       });
     } finally {
-      for (const id of opened) await register("POST", `/v1/orders/${id}/cancel`, { reason: "End-to-end test" }).catch(() => undefined);
+      // Both were sent, so neither can be cancelled: they are paid and closed.
+      for (const id of opened) await settleOrder(id);
     }
   });
 });

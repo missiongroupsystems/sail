@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, devLocal, expect, GUEST, leaveToday, pairAndSignIn, register, SG_ADMIN, test, WEB } from "./fixtures";
+import { API, devLocal, expect, floorTables, freeTable, GUEST, leaveToday, pairAndSignIn, register, settleOrder, SG_ADMIN, test, WEB } from "./fixtures";
 
 /**
  * The findings of the hands-on usability review, each held to what a person sees: tips on the pay screen, line prices
@@ -17,6 +17,8 @@ const cents = (text: string) => {
 };
 
 async function seatFreeTable(page: Page) {
+  // The POS floor opens on the first area: say who holds its tables when none is free, rather than wait for one.
+  await freeTable((await floorTables())[0]!.area_id, { inArea: true });
   await page.getByRole("button", { name: "Floor", exact: true }).click();
   await page.getByRole("button", { name: /^Table \d+, Free/ }).first().click();
   await page.getByRole("button", { name: "2 guests", exact: true }).click();
@@ -322,23 +324,27 @@ test.describe("guest phone 390×844", () => {
   test("Add shows a priced default option, and a long note wraps instead of pushing Send off screen", async ({ page }) => {
     test.setTimeout(300_000);
     const { outletId } = devLocal();
-    const floor = await register<{ data: { tables: { id: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-    const table = floor.data.tables.find((t) => !t.order)!;
+    const table = await freeTable();
     const { brandId } = devLocal();
-    await register("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
-    const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
-    await page.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]}`);
-    await page.getByRole("button", { name: /^Laksa,/ }).click();
-    const sheet = page.getByRole("dialog", { name: "Laksa" });
-    // Prawn (+$2.00) is preselected: the button names it, rather than the menu price alone.
-    await expect(sheet.getByRole("button", { name: /^Add to order · \$18\.00$/ })).toBeVisible();
-    await sheet.getByLabel("Note for the kitchen").pressSequentially(`no peanuts https://example.com/${"x".repeat(120)}`);
-    await sheet.getByRole("button", { name: /^Add to order/ }).click();
-    await page.getByRole("button", { name: /^View your order, 1 item/ }).click();
-    await expect(page.getByText(/^Note: no peanuts/)).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    const send = (await page.getByRole("button", { name: /to the kitchen$|Waiting for staff/ }).boundingBox())!;
-    expect(send.x + send.width).toBeLessThanOrEqual(390);
+    const orderId = crypto.randomUUID();
+    await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
+    try {
+      const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
+      await page.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]}`);
+      await page.getByRole("button", { name: /^Laksa,/ }).click();
+      const sheet = page.getByRole("dialog", { name: "Laksa" });
+      // Prawn (+$2.00) is preselected: the button names it, rather than the menu price alone.
+      await expect(sheet.getByRole("button", { name: /^Add to order · \$18\.00$/ })).toBeVisible();
+      await sheet.getByLabel("Note for the kitchen").pressSequentially(`no peanuts https://example.com/${"x".repeat(120)}`);
+      await sheet.getByRole("button", { name: /^Add to order/ }).click();
+      await page.getByRole("button", { name: /^View your order, 1 item/ }).click();
+      await expect(page.getByText(/^Note: no peanuts/)).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      const send = (await page.getByRole("button", { name: /to the kitchen$|Waiting for staff/ }).boundingBox())!;
+      expect(send.x + send.width).toBeLessThanOrEqual(390);
+    } finally {
+      await settleOrder(orderId);
+    }
   });
 });
 

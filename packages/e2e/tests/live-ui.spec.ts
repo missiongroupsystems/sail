@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, devLocal, expect, GUEST, keyIn, pairAndSignIn, register, SG_ADMIN, signInToken, test, WEB } from "./fixtures";
+import { API, devLocal, expect, GUEST, keyIn, pairAndSignIn, register, settleOrder, SG_ADMIN, signInToken, test, WEB } from "./fixtures";
 
 /**
  * Screen findings from the live test of the deployed demo (testers A–F), each held to the behaviour the fix gives.
@@ -235,29 +235,34 @@ test("guest-sizes 5–7: Check again opens a just-seated table, Send counts the 
   const { outletId, brandId } = devLocal();
   const floor = await register<{ data: { tables: { id: string; name: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
   const table = floor.data.tables.filter((t) => !t.order).at(-1)!;
+  const orderId = crypto.randomUUID();
   const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   watch.attach(phone);
   await phone.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
   await expect(phone.getByText(/isn.t ready for ordering yet/)).toBeVisible();
-  await register("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
-  await phone.getByRole("button", { name: "Check again" }).click();
-  await expect(phone.getByText(/isn.t ready for ordering yet/)).toHaveCount(0);
+  await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
+  try {
+    await phone.getByRole("button", { name: "Check again" }).click();
+    await expect(phone.getByText(/isn.t ready for ordering yet/)).toHaveCount(0);
 
-  await phone.getByRole("button", { name: /^Kopi,/ }).click();
-  await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
-  await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
-  await expect(phone.getByRole("button", { name: "Send 1 item to the kitchen" })).toBeVisible();
-  await phone.getByRole("button", { name: /^Back|Menu/ }).first().click();
+    await phone.getByRole("button", { name: /^Kopi,/ }).click();
+    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+    await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
+    await expect(phone.getByRole("button", { name: "Send 1 item to the kitchen" })).toBeVisible();
+    await phone.getByRole("button", { name: /^Back|Menu/ }).first().click();
 
-  await phone.getByRole("button", { name: /Call staff/ }).first().click();
-  const sheet = phone.getByRole("dialog", { name: "Call staff" });
-  await sheet.getByRole("button", { name: /Ask for the bill/ }).click();
-  await expect(sheet.getByText(/^Sent\./)).toBeVisible();
-  await phone.keyboard.press("Escape");
-  await expect(sheet).toBeHidden();
-  await expect(phone.getByRole("status").filter({ hasText: /sent\. Someone will be with you shortly/ })).toBeVisible();
-  // Leave the outlet as found: the shift close in pos.spec lists open table requests.
-  const open = await register<{ data: { id: string; status?: string }[] }>("GET", `/v1/outlets/${outletId}/service-requests`);
-  for (const r of open.data.filter((x) => x.status !== "acknowledged")) await register("POST", `/v1/service-requests/${r.id}/acknowledge`, {}).catch(() => undefined);
+    await phone.getByRole("button", { name: /Call staff/ }).first().click();
+    const sheet = phone.getByRole("dialog", { name: "Call staff" });
+    await sheet.getByRole("button", { name: /Ask for the bill/ }).click();
+    await expect(sheet.getByText(/^Sent\./)).toBeVisible();
+    await phone.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(phone.getByRole("status").filter({ hasText: /sent\. Someone will be with you shortly/ })).toBeVisible();
+    // Leave the outlet as found: the shift close in pos.spec lists open table requests.
+    const open = await register<{ data: { id: string; status?: string }[] }>("GET", `/v1/outlets/${outletId}/service-requests`);
+    for (const r of open.data.filter((x) => x.status !== "acknowledged")) await register("POST", `/v1/service-requests/${r.id}/acknowledge`, {}).catch(() => undefined);
+  } finally {
+    await settleOrder(orderId);
+  }
 });

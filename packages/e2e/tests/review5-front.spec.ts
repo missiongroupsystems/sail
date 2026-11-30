@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from "@playwright/test";
-import { API, devLocal, expect, GUEST, keyIn, pairAndSignIn, register, shot, test, WEB } from "./fixtures";
+import { API, devLocal, expect, floorTables, freeTable, GUEST, keyIn, pairAndSignIn, register, settleOrder, shot, test, WEB } from "./fixtures";
 
 /**
  * Fifth review round, front (`fix/review5-front`): a guest phone reloaded (or woken) on its paid screen comes back after
@@ -45,33 +45,14 @@ async function payAll(orderId: string): Promise<string[]> {
   return ids;
 }
 
-async function bumpAll(orderId: string) {
-  const tickets = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${devLocal().outletId}/kitchen-tickets`);
-  for (const t of tickets.data.filter((x) => x.order_id === orderId)) await register("POST", `/v1/kitchen-tickets/${t.id}/bump`, {}).catch(() => undefined);
-}
-
-/** Leave nothing behind: waiting rounds rejected, the order paid by hand (or cancelled when empty), its tickets bumped. */
-async function settle(orderId: string) {
-  const rounds = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${devLocal().outletId}/rounds?status=pending`);
-  for (const r of rounds.data.filter((x) => x.order_id === orderId)) await register("POST", `/v1/rounds/${r.id}/reject`, { reason: "Test over" }).catch(() => undefined);
-  const o = await getOrder(orderId);
-  if (o.status !== "completed" && o.status !== "cancelled") {
-    if (o.totals.total === 0) await register("POST", `/v1/orders/${orderId}/cancel`, { reason: "Test over" }).catch(() => undefined);
-    else {
-      await payAll(orderId);
-      await register("POST", `/v1/orders/${orderId}/complete`, {}).catch(() => undefined);
-    }
-  }
-  await bumpAll(orderId);
-}
+/** Leave nothing behind: the shared settleOrder, which fails when the table would stay occupied. */
+const settle = (orderId: string) => settleOrder(orderId);
 
 /** A dine-in order on a free table with sent lines, and the table's QR code. */
 async function seatedTable(lines: { product_id: string; quantity: number }[] = []) {
   const { outletId, brandId } = devLocal();
-  const floor = await register<{ data: { tables: { id: string; name: string; area_id: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
   // A table of the first area: the one the POS floor opens on.
-  const area = floor.data.tables[0]!.area_id;
-  const table = floor.data.tables.find((t) => !t.order && t.area_id === area) ?? floor.data.tables.find((t) => !t.order)!;
+  const table = await freeTable((await floorTables())[0]!.area_id);
   const order = await register<{ data: { id: string; order_no: string } }>("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
   if (lines.length) {
     await register("POST", `/v1/orders/${order.data.id}/lines`, { lines: lines.map((l) => ({ line_id: crypto.randomUUID(), ...l })) });

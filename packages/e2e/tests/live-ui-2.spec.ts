@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { devLocal, expect, GUEST, keyIn, pairAndSignIn, register, test } from "./fixtures";
+import { devLocal, expect, GUEST, keyIn, pairAndSignIn, register, settleOrder, test } from "./fixtures";
 
 /**
  * Round two of the live-test and comparison findings: each test holds a fix to the behaviour it gives. The finding's
@@ -148,7 +148,8 @@ test("guest 3–5, D-1: steppers in the cart, the sent banner and the table's to
   const { outletId, brandId } = devLocal();
   const floor = await register<{ data: { tables: { id: string; name: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
   const table = floor.data.tables.filter((t) => !t.order).at(-2)!;
-  await register("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
+  const orderId = crypto.randomUUID();
+  await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
   const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   try {
@@ -172,5 +173,6 @@ test("guest 3–5, D-1: steppers in the cart, the sent banner and the table's to
     // Leave the floor as found: the shift close in pos.spec lists QR orders waiting.
     const rounds = await register<{ data: { id: string }[] }>("GET", `/v1/outlets/${outletId}/rounds?status=pending`);
     for (const r of rounds.data) await register("POST", `/v1/rounds/${r.id}/reject`, { reason: "End of an end-to-end test" }).catch(() => undefined);
+    await settleOrder(orderId);
   }
 });

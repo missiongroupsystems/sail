@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, devLocal, enterPairingCode, expect, GUEST, keyIn, pairAndSignIn, register, SG_ADMIN, signInToken, test, WEB } from "./fixtures";
+import { API, devLocal, enterPairingCode, expect, freeTable, GUEST, keyIn, pairAndSignIn, register, settleOrder, SG_ADMIN, signInToken, test, WEB } from "./fixtures";
 
 /**
  * The third live test's findings that show on screen (testers S and R, `a5de0c0`). The finding's id is in each test's
@@ -237,10 +237,9 @@ test("R sizes: at 390 wide the report date fields and their Clear buttons are at
 test("S other: a sold-out line on the guest review cannot be increased", async ({ browser, watch }) => {
   test.setTimeout(300_000);
   const { outletId, brandId } = devLocal();
-  const floor = await register<{ data: { tables: { id: string; name: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
-  const table = floor.data.tables.find((t) => !t.order);
-  if (!table) throw new Error("No free table left in the demo outlet");
-  await register("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
+  const table = await freeTable();
+  const orderId = crypto.randomUUID();
+  await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
   const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
   const token = qr.data.url.split("/t/")[1]!;
   const products = await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?limit=50");
@@ -261,5 +260,6 @@ test("S other: a sold-out line on the guest review cannot be increased", async (
   } finally {
     await register("POST", "/v1/stock/restore", { outlet_id: outletId, product_id: kopi.id }).catch(() => undefined);
     await phone.close();
+    await settleOrder(orderId);
   }
 });
