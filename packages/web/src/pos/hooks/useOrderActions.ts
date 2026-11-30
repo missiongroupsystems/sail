@@ -8,6 +8,7 @@ import { OP_MIN_ROLE } from "@/lib/op-roles";
 import * as reg from "../api/register";
 import { reportUnreachable } from "../events/stream";
 import type { CheckPayment, CheckSnapshot, CompiledProduct, ManualRule, MutationResult, OrderSnapshot, OrderType, OverrideAction, OverrideSubject, PaymentIntent, PaymentResult, ReceiptChannel, RefundRequest, RefundResult, Role, SnapshotLine } from "../api/types";
+import { releasableHeldIds } from "../lib/waiting-lines";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
 import { applySnapshot, holdPendingLine, posKeys, refreshStock, releasePendingLine } from "./queries";
@@ -436,10 +437,11 @@ export function useOrderActions(orderId: string) {
     }
   }, [api, fail, orderId, run, showUndo, snapshot]);
 
-  const releaseHeld = useCallback(async () => {
+  /** Release all: every held line of the order's own. `waiting` (a waiting QR round's lines) stay held for Accept. */
+  const releaseHeld = useCallback(async (waiting: ReadonlySet<string>) => {
     const s = snapshot();
     if (!s) return null;
-    const ids = s.lines.filter((l) => l.status === "held").map((l) => l.id);
+    const ids = releasableHeldIds(s.lines, waiting);
     try {
       let last: OrderSnapshot | null = null;
       for (const id of ids) last = await run((expected) => reg.updateLine(api, orderId, id, { hold: false }, { expectedVersion: expected }));

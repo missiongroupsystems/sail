@@ -11,6 +11,7 @@ import { jobsForRound } from "./ReprintSheet";
 import { PANEL } from "./styles";
 import { ReopenedNote } from "./ReopenedNote";
 import { roundPrintStatus } from "../lib/print-status";
+import { opensLineSheet } from "../lib/waiting-lines";
 
 export type OrderSheetProps = {
   order: OrderSnapshot;
@@ -151,7 +152,7 @@ export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, 
       printStatus={printStatus}
       ready={status === "sent" && (readyLineIds?.has(l.id) ?? false)}
       chip={l.source === "guest" && !noAmount ? "QR" : null}
-      onPress={status === "voided" || status === "removed" || closed ? undefined : () => onLine(l)}
+      onPress={opensLineSheet(l.id, status, closed, pendingLineIds) ? () => onLine(l) : undefined}
     />
   );
 
@@ -209,7 +210,7 @@ export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, 
         ) : null}
         {held.length ? (
           <>
-            <GroupHeader label="Held" action={closed ? undefined : { label: "Release all", onPress: () => void actions.releaseHeld(), isDisabled: offline }} />
+            <GroupHeader label="Held" action={closed ? undefined : { label: "Release all", onPress: () => void actions.releaseHeld(pendingLineIds), isDisabled: offline }} />
             {held.map((l) => row(l, "held"))}
           </>
         ) : null}
