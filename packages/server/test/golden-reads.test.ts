@@ -19,6 +19,8 @@ const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})/g;
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
 const CLOCK = /\b\d{1,2}:\d{2}(:\d{2})?( ?[ap]m)?/g;
 const PRINTED_DATE = /(?<!\d)\d{1,2} [A-Z][a-z]{2} \d{4}\b/g;
+const PRINTED_STAMP_PADDED = /(?<!\d)(\d{1,2} [A-Z][a-z]{2} \d{4}), (\d{1,2}:\d{2}(?::\d{2})?(?: ?[ap]m)?)( {2,})/g;
+const RECORDED_STAMP = "30 Nov 2026, 2:46 pm";
 
 /** The menu's products and groups are keyed by id, in no fixed order: put them in name order so ids number the same way each run. */
 function byName(menu: { products: Record<string, { name: string }>; modifier_groups: Record<string, { name: string }> }) {
@@ -37,6 +39,9 @@ function normalise(value: unknown): string {
     .replace(ISO, "<time>")
     .replace(DATE, "<date>")
     .replace(/"age_seconds": \d+/g, '"age_seconds": "<seconds>"')
+    // The bill prints its date and time padded to the paper's width, so the padding changes with their length ("2:46 pm",
+    // "11:01 pm", "1 Dec 2026"). Pad as if they were as long as when the file was recorded ("30 Nov 2026, 2:46 pm").
+    .replace(PRINTED_STAMP_PADDED, (_m, date: string, clock: string, pad: string) => `<date>, <clock>${" ".repeat(Math.max(1, date.length + 2 + clock.length + pad.length - RECORDED_STAMP.length))}`)
     .replace(PRINTED_DATE, "<date>")
     .replace(CLOCK, "<clock>")
     .concat("\n");
