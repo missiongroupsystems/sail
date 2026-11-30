@@ -2,7 +2,7 @@
 
 import { ArrowRight, ChevronDown, Pause, Percent, ReceiptText, Utensils } from "lucide-react";
 import { ActionDock, ALLERGY_NOTE_CLASS, Button, cx, GroupHeader, Icon, LineRow, Menu, MenuItem, MenuTrigger, mentionsAllergy, SeatStrip, taxRows, TotalsBlock, type TaxRow, type TotalsRow, useLocale } from "@sail/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { GuestRound, ManualRule, OrderSnapshot, PrintJob, SnapshotLine } from "../api/types";
 import type { OrderActions } from "../hooks/useOrderActions";
 import { useUiStore } from "../state/ui";
@@ -11,10 +11,9 @@ import { jobsForRound } from "./ReprintSheet";
 import { PANEL } from "./styles";
 import { ReopenedNote } from "./ReopenedNote";
 import { roundPrintStatus } from "../lib/print-status";
-import { acceptFirstCourse, groupByCourse, sendFirstCourse, sendFirstLabel, showsCourses } from "../lib/courses";
+import { acceptFirstCourse, courseChip, groupByCourse, lineMark, roundCourseCaptions, showsCourses, type CourseChip } from "../lib/courses";
 import { opensLineSheet } from "../lib/waiting-lines";
 import { CourseHeader } from "./CourseHeader";
-import { DockMenu } from "./DockMenu";
 
 export type OrderSheetProps = {
   order: OrderSnapshot;
@@ -70,7 +69,8 @@ function usePricing(orderId: string): boolean {
  */
 const NONE: ReadonlySet<string> = new Set();
 const NO_COURSES: ReadonlySet<number> = new Set();
-const SEND_MENU = "Hold, or send one course and hold the rest";
+/** How long after an order opens its late course is still brought into view (the open tickets are read after it). */
+const LATE_SCROLL_MS = 5000;
 
 export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, onDiscount, onBill, onPay, onReprintRound, pendingRounds, onAcceptRound, accepting = NONE, onRejectRound, jobs, lateJobIds, readyLineIds, lateCourses = NO_COURSES, onReopen, onRefund }: OrderSheetProps) {
   const { money, clock } = useLocale();
@@ -143,7 +143,8 @@ export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, 
   /** ✓ printed, ◷ waiting or ⚠ not printed for a round, from the register's jobs. */
   const printStatusFor = (firedAt: string | null) => roundPrintStatus(jobsForRound(jobs, firedAt), lateJobIds, jobs);
 
-  const row = (l: SnapshotLine, status: "new" | "held" | "sent" | "voided" | "removed", printStatus: "printed" | "waiting" | "late" | null = null, noAmount = false) => (
+  // `marks`: under a course header, the line's Held and ready marks only where they differ from the course's pill.
+  const row = (l: SnapshotLine, status: "new" | "held" | "sent" | "voided" | "removed", printStatus: "printed" | "waiting" | "late" | null = null, noAmount = false, marks?: { held: boolean; ready: boolean }) => (
     <LineRow
       key={l.id}
       quantity={l.quantity}
@@ -153,12 +154,12 @@ export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, 
       seat={station.seats_enabled ? l.seat_no : null}
       amountCents={l.optimistic ? null : l.amounts.base}
       noAmount={noAmount}
-      status={l.optimistic ? "pending" : status}
+      status={l.optimistic ? "pending" : marks && status === "held" && !marks.held ? "new" : status}
       voidReason={l.void_reason}
       flash={flashes.has(l.id)}
       entering={entering.has(l.id)}
       printStatus={printStatus}
-      ready={status === "sent" && (readyLineIds?.has(l.id) ?? false)}
+      ready={status === "sent" && (marks ? marks.ready : (readyLineIds?.has(l.id) ?? false))}
       chip={l.source === "guest" && !noAmount ? "QR" : null}
       onPress={opensLineSheet(l.id, status, closed, pendingLineIds) ? () => onLine(l) : undefined}
     />
@@ -168,27 +169,41 @@ export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, 
   const managerPlus = ["manager", "finance", "admin"].includes(staff.role);
   const empty = live.length === 0 && rounds.length === 0 && pendingRounds.length === 0 && order.paid_total === 0;
 
-  // Courses (a dine-in order whose merchant has them, once a line has one): a header per course instead of New, Held
-  // and the sent rounds. Without them everything below renders exactly as before courses existed.
-  const byCourse = showsCourses(order) ? groupByCourse(order, pendingLineIds) : null;
+  // Courses (a dine-in order whose merchant has them, once a line has one): a header per course instead of the sent
+  // rounds, with the lines that have no course as before (New, Held, then the ones sent). Without them everything below
+  // renders exactly as before courses existed.
   const courseNames = useMemo(() => new Map((menu?.courses ?? []).map((c) => [c.course_no, c.name])), [menu?.courses]);
-  const firstCourse = byCourse && !closed ? sendFirstCourse(order.courses ?? []) : null;
-  const sectionRef = useRef<HTMLElement>(null);
-  const sendMenuAnchor = useRef<HTMLElement | null>(null);
-  const [sendMenu, setSendMenu] = useState(false);
-  const discountAction = { id: "discount", label: "Discount", icon: Percent, onPress: onDiscount, isDisabled: live.length === 0 || order.pricing_status === "frozen", needsApproval: rules ? rules.every((r) => !roleOk(staff.role, r.min_role)) : false, approvalLabel: rules?.length ? `${lowestRole(rules.map((r) => r.min_role))} approval` : undefined };
-  const billAction = { id: "bill", label: "Bill", icon: ReceiptText, onPress: onBill, mutates: false, isDisabled: live.length === 0 };
-  const splitSend = Boolean(firstCourse && sendable > 0 && order.balance >= 0);
-  const openSendMenu = () => {
-    sendMenuAnchor.current = sectionRef.current?.querySelector<HTMLElement>(`[role="toolbar"] button[aria-label="${SEND_MENU}"]`) ?? null;
-    setSendMenu(true);
-  };
-  const coursedRow = (l: SnapshotLine) => (l.status === "voided" ? row(l, l.fired_at ? "voided" : "removed", l.fired_at ? printStatusFor(l.fired_at) : null) : l.status === "fired" ? row(l, "sent", printStatusFor(l.fired_at)) : l.status === "held" ? row(l, "held") : row(l, "new"));
+  const byCourse = showsCourses(order, courseNames) ? groupByCourse(order, pendingLineIds, courseNames) : null;
+  const coursedRow = (l: SnapshotLine, chip: CourseChip | null) =>
+    l.status === "voided"
+      ? row(l, l.fired_at ? "voided" : "removed", l.fired_at ? printStatusFor(l.fired_at) : null)
+      : l.status === "fired"
+        ? row(l, "sent", printStatusFor(l.fired_at), false, lineMark(l, readyLineIds?.has(l.id) ?? false, chip))
+        : l.status === "held"
+          ? row(l, "held", null, false, lineMark(l, false, chip))
+          : row(l, "new");
+  const looseSent = byCourse?.loose.filter((l) => l.fire_round != null) ?? [];
+  const looseNew = [...(byCourse?.loose.filter((l) => l.fire_round == null && l.status === "pending") ?? [])].reverse();
+  const looseHeld = byCourse?.loose.filter((l) => l.fire_round == null && l.status === "held") ?? [];
+
+  // Opening an order with a late course: that course is brought into view once, so it is never left scrolled away. A
+  // course that turns late later, while someone works on the order, leaves the list where it is.
+  const scroller = useRef<HTMLDivElement>(null);
+  const opened = useRef<{ id: string; at: number; done: boolean } | null>(null);
+  if (opened.current?.id !== order.id) opened.current = { id: order.id, at: Date.now(), done: false };
+  const firstLate = byCourse ? (byCourse.groups.find((g) => lateCourses.has(g.course.course_no))?.course.course_no ?? null) : null;
+  useEffect(() => {
+    const o = opened.current!;
+    if (firstLate == null || o.done) return;
+    o.done = true;
+    if (Date.now() - o.at > LATE_SCROLL_MS) return;
+    scroller.current?.querySelector<HTMLElement>(`[data-course="${firstLate}"]`)?.scrollIntoView?.({ block: "nearest" });
+  }, [firstLate, order.id]);
 
   return (
-    <section ref={sectionRef} className={PANEL + " flex h-full w-[400px] shrink-0 flex-col overflow-hidden max-[1100px]:w-[360px] max-[900px]:w-[340px]"} aria-label="Order">
+    <section className={PANEL + " flex h-full w-[400px] shrink-0 flex-col overflow-hidden max-[1100px]:w-[360px] max-[900px]:w-[340px]"} aria-label="Order">
       {station.seats_enabled && order.order_type === "dine_in" && !closed ? <SeatStrip seats={seats} active={activeSeat} onChange={onSeat} onAddSeat={() => onSeat(seats + 1)} className="shrink-0 border-b border-rule px-3" /> : null}
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {/* A reopen's reversed payments: the first row of the order, in the flow of the lines, never over one (review 5 W4). */}
         {closed ? null : <ReopenedNote checks={order.checks} className="mx-2 mt-1 border-b border-rule-subtle" />}
         {empty ? (
@@ -235,20 +250,61 @@ export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, 
                   ) : null}
                 </span>
               </div>
-              {lines.map((l) => row(l, "new", null, true))}
+              {(() => {
+                // A round across more than one course names each of its courses over its lines, in the caption's type.
+                const byRoundCourse = byCourse ? roundCourseCaptions(lines, courseNames) : null;
+                if (!byRoundCourse || byRoundCourse.length < 2) return lines.map((l) => row(l, "new", null, true));
+                return byRoundCourse.map((g) => (
+                  <Fragment key={g.caption ?? "no-course"}>
+                    {g.caption ? <p className="px-2.5 pt-1 text-caption text-ink-3">{g.caption}</p> : null}
+                    {g.lines.map((l) => row(l, "new", null, true))}
+                  </Fragment>
+                ));
+              })()}
               {r.notes ? <p className={cx("px-4 text-caption break-words", mentionsAllergy(r.notes) ? ALLERGY_NOTE_CLASS : "text-ink-2 italic")}>{r.notes}</p> : null}
             </div>
           );
         })}
         {byCourse ? (
           <>
-            {byCourse.loose.map(coursedRow)}
-            {byCourse.groups.map(({ course, lines }) => (
-              <div key={`course-${course.course_no}`} role="group" aria-label={course.name}>
-                <CourseHeader course={course} late={lateCourses.has(course.course_no)} closed={closed} offline={offline} onSend={() => void actions.sendCourse(course.course_no, course.name)} onHold={() => void actions.holdCourse(course.course_no, course.name)} onRelease={() => void actions.releaseCourse(course.course_no, course.name)} />
-                {lines.map(coursedRow)}
-              </div>
-            ))}
+            {looseSent.map((l) => coursedRow(l, null))}
+            {looseNew.length ? (
+              <>
+                <GroupHeader label="New" />
+                {looseNew.map((l) => row(l, "new"))}
+              </>
+            ) : null}
+            {looseHeld.length ? (
+              <>
+                <GroupHeader label="Held" action={closed ? undefined : { label: "Release all", onPress: () => void actions.releaseHeld(pendingLineIds), isDisabled: offline }} />
+                {looseHeld.map((l) => row(l, "held"))}
+              </>
+            ) : null}
+            {byCourse.groups.map(({ course, lines }) => {
+              const late = lateCourses.has(course.course_no);
+              const chip = courseChip(course, late);
+              // A course already sent: what is added to it since is marked New, as the order's own new lines are.
+              const firstNew = lines.some((l) => l.fire_round != null) ? lines.find((l) => l.fire_round == null && l.status === "pending") : undefined;
+              return (
+                <div key={`course-${course.course_no}`} role="group" aria-label={course.name} data-course={course.course_no}>
+                  <CourseHeader
+                    course={course}
+                    courses={byCourse.groups.map((g) => g.course)}
+                    late={late}
+                    closed={closed}
+                    offline={offline}
+                    onSend={() => void actions.sendCourse(course.course_no, course.name)}
+                    onMenu={(k) => void (k === "hold-rest" ? actions.sendCourse(course.course_no, course.name, { holdLater: true }) : k === "hold" ? actions.holdCourse(course.course_no, course.name) : actions.releaseCourse(course.course_no, course.name))}
+                  />
+                  {lines.map((l) => (
+                    <Fragment key={l.id}>
+                      {l === firstNew ? <GroupHeader label="New" /> : null}
+                      {coursedRow(l, chip)}
+                    </Fragment>
+                  ))}
+                </div>
+              );
+            })}
             {byCourse.removed.length ? (
               <>
                 <GroupHeader label="Removed" />
@@ -322,24 +378,14 @@ export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, 
                     { id: "accept", label: "Accept QR order", ariaLabel: "Accept the QR order and send it to the kitchen", onPress: () => onAcceptRound(pendingRounds[0]!), isPending: accepting.has(pendingRounds[0]!.id) }
                 : { id: "pay", label: `Pay ${money(order.balance)}`, ariaLabel: `Pay ${money(order.balance)}`, onPress: onPay, isDisabled: live.length === 0 || (order.balance <= 0 && pendingRounds.length === 0), needsApproval: !["cashier", "manager", "finance", "admin"].includes(staff.role), approvalLabel: "Cashier approval" }
           }
-          secondaries={
-            splitSend
-              ? // More than one course to send: Hold sits next to Send and opens its menu, the second way to send (the first
-                // course, every later one held) above today's Hold all. It keeps Hold's width: a fourth button or a chevron
-                // put the dock on two rows in the 400pt column.
-                [discountAction, billAction, { id: "hold", label: "Hold", ariaLabel: SEND_MENU, isDisabled: unpriced, icon: Pause, onPress: openSendMenu }]
-              : [
-                  // Hold goes with Send: once nothing new is waiting, Pay takes the space so the dock fits the order column.
-                  ...(sendable > 0 || unpriced ? [{ id: "hold", label: "Hold", isDisabled: unpriced, icon: Pause, onPress: () => void actions.holdAllNew() }] : []),
-                  discountAction,
-                  billAction,
-                ]
-          }
+          secondaries={[
+            // Hold goes with Send: once nothing new is waiting, Pay takes the space so the dock fits the order column.
+            ...(sendable > 0 || unpriced ? [{ id: "hold", label: "Hold", isDisabled: unpriced, icon: Pause, onPress: () => void actions.holdAllNew() }] : []),
+            { id: "discount", label: "Discount", icon: Percent, onPress: onDiscount, isDisabled: live.length === 0 || order.pricing_status === "frozen", needsApproval: rules ? rules.every((r) => !roleOk(staff.role, r.min_role)) : false, approvalLabel: rules?.length ? `${lowestRole(rules.map((r) => r.min_role))} approval` : undefined },
+            { id: "bill", label: "Bill", icon: ReceiptText, onPress: onBill, mutates: false, isDisabled: live.length === 0 },
+          ]}
         />
       )}
-      {firstCourse ? (
-        <DockMenu label={SEND_MENU} anchor={sendMenuAnchor} isOpen={sendMenu} onOpenChange={setSendMenu} items={[{ id: "send-first", label: sendFirstLabel(firstCourse.name) }, { id: "hold", label: "Hold all" }]} onAction={(k) => void (k === "hold" ? actions.holdAllNew() : actions.sendCourse(firstCourse.course_no, firstCourse.name, { holdLater: true }))} />
-      ) : null}
     </section>
   );
 }

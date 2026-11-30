@@ -299,8 +299,8 @@ export function useOpenTicketLineIds(outletId: string | null, orderId: string | 
   });
 }
 
-/** Lines of every order on a kitchen display ticket still on the board: the floor's late courses read these. */
-export function useBoardTicketLineIds(outletId: string | null, enabled = true) {
+/** The outlet's tickets still on the kitchen display (every destination): the floor's late courses are read from these alone. */
+export function useBoardTickets(outletId: string | null, enabled = true) {
   const api = useApi();
   return useQuery({
     queryKey: posKeys.boardTickets(outletId ?? ""),
@@ -308,7 +308,7 @@ export function useBoardTicketLineIds(outletId: string | null, enabled = true) {
     enabled: Boolean(outletId) && enabled,
     staleTime: 5_000,
     refetchInterval: 60_000,
-    select: (page) => onOpenTicket(page.data),
+    select: (page) => page.data,
   });
 }
 

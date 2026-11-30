@@ -11,10 +11,17 @@ import { ApiError } from "@/lib/api";
 type Line = { id: string; status: string; course_no?: number | null; fire_round: number | null; sort: number; optimistic?: boolean };
 type Order = { order_type: string; courses?: OrderCourse[]; lines: Line[] };
 
-/** The order sheet groups lines by course: a dine-in order whose merchant has courses, with at least one course counted. */
-export function showsCourses(order: Order): boolean {
-  return order.order_type === "dine_in" && (order.courses?.length ?? 0) > 0;
+/**
+ * The order sheet groups lines by course: a dine-in order whose merchant has courses, with at least one course counted,
+ * or with a line being added to a course of the menu's `names` (its header is made at once, see `groupByCourse`).
+ */
+export function showsCourses(order: Order, names?: ReadonlyMap<number, string>): boolean {
+  if (order.order_type !== "dine_in") return false;
+  return (order.courses?.length ?? 0) > 0 || order.lines.some((l) => provisional(l, names));
 }
+
+/** A line on its way to the register whose course the menu names: it shows under that course at once. */
+const provisional = (l: Line, names?: ReadonlyMap<number, string>) => Boolean(l.optimistic && l.status !== "voided" && l.course_no != null && names?.has(l.course_no));
 
 export type CourseGroup<L> = { course: OrderCourse; lines: L[] };
 export type CourseGroups<L> = {
@@ -35,11 +42,18 @@ function byPlace(a: Line, b: Line): number {
 /**
  * The order's lines by course. A line of a guest's QR round still waiting for staff (`waiting`) is left out: it stays
  * in the round's Accept block. A line whose course has no entry (all its other lines voided, say) has no header to go
- * under, so it goes with the lines that have no course.
+ * under, so it goes with the lines that have no course, except a line being added to a course of the menu's `names`:
+ * its header is made for it there and then, with nothing to send yet, so the line never shows elsewhere and jumps.
  */
-export function groupByCourse<L extends Line>(order: { courses?: OrderCourse[]; lines: L[] }, waiting: ReadonlySet<string>): CourseGroups<L> {
-  const courses = [...(order.courses ?? [])].sort((a, b) => a.course_no - b.course_no);
+export function groupByCourse<L extends Line>(order: { courses?: OrderCourse[]; lines: L[] }, waiting: ReadonlySet<string>, names?: ReadonlyMap<number, string>): CourseGroups<L> {
+  const courses = [...(order.courses ?? [])];
   const known = new Set(courses.map((c) => c.course_no));
+  for (const l of order.lines) {
+    if (!provisional(l, names) || known.has(l.course_no!)) continue;
+    known.add(l.course_no!);
+    courses.push({ course_no: l.course_no!, name: names!.get(l.course_no!)!, state: "unsent", fired_at: null, ready_at: null, counts: { pending: 0, held: 0, sent: 0, ready: 0 } });
+  }
+  courses.sort((a, b) => a.course_no - b.course_no);
   const loose: L[] = [];
   const removed: L[] = [];
   const of = new Map<number, L[]>();
@@ -58,15 +72,19 @@ export function groupByCourse<L extends Line>(order: { courses?: OrderCourse[]; 
 
 export type CourseChip = { label: "Not sent" | "Held" | "Sent" | "Late" | "Ready"; tone: PillTone };
 
-/** The header's state chip. `late` turns Sent into the alert-tone Late (see `lateCourseNos`). */
-export function courseChip(course: Pick<OrderCourse, "state">, late = false): CourseChip {
+/**
+ * The header's state pill. `late` (see `lateCourseNos`) turns it into the alert-tone Late on a course with a line sent
+ * and not ready, whatever else it holds: a course partly sent with a new line reads Not sent, and late, Late.
+ */
+export function courseChip(course: Pick<OrderCourse, "state" | "counts">, late = false): CourseChip {
+  if (late && course.counts.sent > 0) return { label: "Late", tone: "alert" };
   switch (course.state) {
     case "unsent":
       return { label: "Not sent", tone: "neutral" };
     case "held":
       return { label: "Held", tone: "neutral" };
     case "sent":
-      return late ? { label: "Late", tone: "alert" } : { label: "Sent", tone: "sent" };
+      return { label: "Sent", tone: "sent" };
     case "ready":
       return { label: "Ready", tone: "paid" };
   }
@@ -85,17 +103,42 @@ export function courseActions(course: Pick<OrderCourse, "counts">, closed = fals
   return { send: courseHasUnsent(course), hold: course.counts.pending > 0, release: course.counts.held > 0 };
 }
 
+export type CourseMenuItem = { id: "hold-rest" | "hold" | "release"; label: string };
+
 /**
- * The dock's second way to send: the lowest course with something to send, sent with the lines that have no course,
- * every later course held. Offered only when more than one course has something to send. Null otherwise.
+ * The header's ⋯ menu, only what applies (empty: no menu button). "Send and hold the rest" sends this course and holds
+ * every later one: offered on the first course with something to send, when a later course has something to send too.
  */
-export function sendFirstCourse(courses: readonly OrderCourse[]): OrderCourse | null {
-  const unsent = courses.filter(courseHasUnsent).sort((a, b) => a.course_no - b.course_no);
-  return unsent.length > 1 ? unsent[0]! : null;
+export function courseMenu(course: OrderCourse, courses: readonly OrderCourse[], closed = false): CourseMenuItem[] {
+  const can = courseActions(course, closed);
+  const items: CourseMenuItem[] = [];
+  if (can.send) {
+    const unsent = courses.filter(courseHasUnsent).sort((a, b) => a.course_no - b.course_no);
+    if (unsent[0]?.course_no === course.course_no && unsent.length > 1) items.push({ id: "hold-rest", label: "Send and hold the rest" });
+  }
+  if (can.hold) items.push({ id: "hold", label: "Hold" });
+  if (can.release) items.push({ id: "release", label: "Release" });
+  return items;
 }
 
-/** "Send Starters, hold the rest". */
-export const sendFirstLabel = (name: string) => `Send ${name}, hold the rest`;
+/**
+ * A line's own Held or "ready" mark under a course header: only where it says something the course's pill (`chip`)
+ * does not. With no pill (a line with no course), the marks are as they are without courses.
+ */
+export function lineMark(line: { status: string }, ready: boolean, chip: CourseChip | null): { held: boolean; ready: boolean } {
+  return { held: line.status === "held" && chip?.label !== "Held", ready: ready && chip?.label !== "Ready" };
+}
+
+/**
+ * A guest round's waiting lines, by course with the course's name as a caption, when the round spans more than one
+ * course (the lines with no course first, under none); otherwise one group with no caption.
+ */
+export function roundCourseCaptions<L extends { course_no?: number | null }>(lines: readonly L[], names: ReadonlyMap<number, string>): { caption: string | null; lines: L[] }[] {
+  const nos = [...new Set(lines.map((l) => l.course_no ?? null).filter((n): n is number => n != null && names.has(n)))].sort((a, b) => a - b);
+  if (nos.length < 2) return [{ caption: null, lines: [...lines] }];
+  const none = lines.filter((l) => l.course_no == null || !names.has(l.course_no));
+  return [...(none.length ? [{ caption: null, lines: none }] : []), ...nos.map((n) => ({ caption: names.get(n)!, lines: lines.filter((l) => l.course_no === n) }))];
+}
 
 /* ---- Requests -------------------------------------------------------------------------------------------------- */
 
@@ -153,6 +196,52 @@ export function courseRefusal(e: unknown): CourseRefusal {
   return { kind: "other" };
 }
 
+export type CourseWriteStep =
+  /** The reply was lost: the identical request again (same key, same version) once the station is online. */
+  | { do: "replay" }
+  /** The register is still working on the same key: wait a moment and ask again with the identical request. */
+  | { do: "wait" }
+  /** A send that names its course met a version conflict: safe to send again without a version, under a new key. */
+  | { do: "unversioned" }
+  /** A version conflict on a first tap: today's words (the order changed on another station). */
+  | { do: "conflict" }
+  /** The send is done already; `say` is the word for a first tap, none for a retry. */
+  | { do: "done"; say: string | null }
+  /** Dropped, said in words; the order is read again, and `read` names what else is. */
+  | { do: "drop"; text: string; remedy: string; read: ("menu" | "rounds")[] }
+  /** Anything else: the register's own words, in red. */
+  | { do: "fail" };
+
+const STILL_PROCESSING = /still being processed/;
+
+/**
+ * What a course write does next after `e`. `retry`: this is a replay of a request whose reply was lost (it may have
+ * landed); `namedSend`: an `orders.fire` that names its course; `unversioned`: it already went without a version.
+ */
+export function courseWriteStep(e: unknown, at: { retry: boolean; namedSend: boolean; unversioned: boolean }): CourseWriteStep {
+  if (e instanceof ApiError && e.status === 0 && e.code === "unavailable") return { do: "replay" };
+  if (e instanceof ApiError && e.code === "version_conflict") {
+    if (at.namedSend && !at.unversioned) return { do: "unversioned" };
+    // Replayed with the version it was first sent with, its conflict may be this station's own queued write landing first.
+    return at.retry ? { do: "drop", text: "The order changed while offline", remedy: "Check the course and try again.", read: [] } : { do: "conflict" };
+  }
+  if (e instanceof ApiError && e.status === 409 && e.code === "state_conflict" && STILL_PROCESSING.test(e.message)) return at.retry ? { do: "wait" } : { do: "fail" };
+  const r = courseRefusal(e);
+  switch (r.kind) {
+    case "done":
+      // Another device sent it, or this one's earlier try landed: nothing is wrong, so a retry says nothing.
+      return { do: "done", say: at.retry ? null : "Already sent" };
+    case "stale":
+      return { do: "drop", text: r.text, remedy: r.remedy, read: ["menu"] };
+    case "waiting_round":
+      return { do: "drop", text: r.text, remedy: r.remedy, read: ["rounds"] };
+    case "line_sent":
+      return { do: "drop", text: r.text, remedy: r.remedy, read: [] };
+    case "other":
+      return { do: "fail" };
+  }
+}
+
 /* ---- Late ----------------------------------------------------------------------------------------------------- */
 
 type Ticket = { status: string; fired_at: string; lines: { order_line_id: string }[] };
@@ -175,8 +264,9 @@ export function onOpenTicket(tickets: readonly Ticket[]): Map<string, number> {
 }
 
 /**
- * Courses late in the kitchen: sent, not ready, with a sent line on a display ticket that has been on the board longer
- * than the kitchen's late minutes, by the register's clock (`registerNow`). It is the display's own rule for a ticket
+ * Courses late in the kitchen: a line sent and not ready (`counts.sent > 0`, whatever else the course holds: a new line
+ * added since makes it read "unsent", and it is still late), on a display ticket that has been on the board longer than
+ * the kitchen's late minutes, by the register's clock (`registerNow`). It is the display's own rule for a ticket
  * (`kitchen_late_minutes`), so a course is late exactly when the kitchen sees one of its tickets late. A course whose
  * lines reached no display (printed only) never becomes ready, so it is never marked late. Ready clears it; a recall
  * puts the ticket back on the board with its first send time, so the course is late again if it is past the minutes.
@@ -184,11 +274,46 @@ export function onOpenTicket(tickets: readonly Ticket[]): Map<string, number> {
 export function lateCourseNos(order: { courses?: OrderCourse[]; lines: Line[] }, openTicketLines: ReadonlyMap<string, number>, registerNow: number, lateMinutes: number): Set<number> {
   const late = new Set<number>();
   for (const c of order.courses ?? []) {
-    if (c.state !== "sent") continue;
+    if (c.counts.sent === 0) continue;
     const oldest = Math.min(...order.lines.filter((l) => l.course_no === c.course_no && l.status === "fired" && openTicketLines.has(l.id)).map((l) => openTicketLines.get(l.id)!));
     if (Number.isFinite(oldest) && registerNow - oldest >= lateMinutes * 60_000) late.add(c.course_no);
   }
   return late;
+}
+
+/** The order sheet reads the order's open tickets for Late: only while a course has a line sent and not ready. */
+export const readsLate = (order: { courses?: OrderCourse[] } | undefined) => Boolean(order?.courses?.some((c) => c.counts.sent > 0));
+
+type BoardTicket = { order_id: string; table_name: string | null; status: string; fired_at: string; lines: { course_no?: number | null; course_name?: string | null; quantity: number; voided_quantity: number }[] };
+export type LateTicketCourse = { order_id: string; table_name: string | null; course_no: number; course_name: string | null; since: number };
+
+/**
+ * The floor's late courses, from the outlet's open display tickets alone: a ticket still on the board (not bumped, not
+ * cancelled) holds sent lines that are not ready, so a course with a line on one older than the late minutes is late.
+ * Each course once, from its oldest open ticket, oldest first. The name is the one its ticket was sent with.
+ */
+export function lateTicketCourses(tickets: readonly BoardTicket[], registerNow: number, lateMinutes: number): LateTicketCourse[] {
+  const found = new Map<string, LateTicketCourse>();
+  for (const t of tickets) {
+    if (t.status === "ready" || t.status === "cancelled") continue;
+    const at = Date.parse(t.fired_at);
+    for (const l of t.lines) {
+      if (l.course_no == null || l.quantity <= l.voided_quantity) continue;
+      const k = `${t.order_id}:${l.course_no}`;
+      const before = found.get(k);
+      if (!before || at < before.since) found.set(k, { order_id: t.order_id, table_name: t.table_name, course_no: l.course_no, course_name: l.course_name ?? before?.course_name ?? null, since: at });
+    }
+  }
+  return [...found.values()].filter((c) => registerNow - c.since >= lateMinutes * 60_000).sort((a, b) => a.since - b.since || a.course_no - b.course_no);
+}
+
+/**
+ * What a kitchen ticket event (a bump or recall: a course between sent and ready, with no new order version) reads
+ * again besides the order's own tickets: the order, only when it has courses on screen (never a takeaway or a
+ * `courses: []` order), and the floor's open tickets, only while the merchant has courses.
+ */
+export function ticketEventReads(cached: { courses?: OrderCourse[] } | undefined, coursesOn: boolean): { order: boolean; board: boolean } {
+  return { order: (cached?.courses?.length ?? 0) > 0, board: coursesOn };
 }
 
 /** The register's clock, from a read that says when it was answered (`as_of`) and when this device got it. */

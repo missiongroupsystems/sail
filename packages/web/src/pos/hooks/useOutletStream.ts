@@ -6,6 +6,7 @@ import { POS_API_URL } from "../api/client";
 import { listEvents } from "../api/register";
 import type { CompiledMenu, OrderSnapshot, OutletEvent } from "../api/types";
 import { OutletStream } from "../events/stream";
+import { ticketEventReads } from "../lib/courses";
 import { useNavStore } from "../state/nav";
 import { useSessionStore } from "../state/session";
 import { useStationStore } from "../state/station";
@@ -76,13 +77,12 @@ export function useOutletStream(outletId: string | null, enabled: boolean, stati
         if (e.type.startsWith("kitchen_ticket.")) {
           const orderId = (e.payload as { order_id?: string } | undefined)?.order_id;
           if (orderId) void qc.invalidateQueries({ queryKey: posKeys.kitchenTickets(orderId) });
-          // With courses, a bump or recall moves a course between sent and ready without a new order version: the order
-          // and the floor's late marks are read again. Without courses nothing more is read than before.
-          if (orderId && qc.getQueryData<OrderSnapshot>(posKeys.order(orderId))?.courses !== undefined) void qc.invalidateQueries({ queryKey: posKeys.order(orderId) });
-          if (coursesOn()) {
-            void qc.invalidateQueries({ queryKey: posKeys.boardTickets(outletId) });
-            void qc.invalidateQueries({ queryKey: posKeys.orders(outletId) });
-          }
+          // With courses, a bump or recall moves a course between sent and ready without a new order version: an order on
+          // screen with courses, and the floor's open tickets (its late courses), are read again (`ticketEventReads`).
+          // Without courses, and for a takeaway or an order with no course line, nothing more is read than before.
+          const reads = ticketEventReads(orderId ? qc.getQueryData<OrderSnapshot>(posKeys.order(orderId)) : undefined, coursesOn());
+          if (orderId && reads.order) void qc.invalidateQueries({ queryKey: posKeys.order(orderId) });
+          if (reads.board) void qc.invalidateQueries({ queryKey: posKeys.boardTickets(outletId) });
         }
       }
       const openId = (() => {

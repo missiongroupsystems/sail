@@ -20,7 +20,7 @@ import { RejectRoundSheet, ReopenSheet, WaitingRoundSheet } from "../components/
 import { ReprintSheet } from "../components/ReprintSheet";
 import { useLateJobs, useManualRules, useMerchant, useOpenTicketLineIds, useOrder, useOrderPrintJobs, usePendingRounds, useReadyLineIds, useRegisterNow } from "../hooks/queries";
 import { roleAtLeast, useOrderActions } from "../hooks/useOrderActions";
-import { lateCourseNos } from "../lib/courses";
+import { lateCourseNos, readsLate } from "../lib/courses";
 import { useNow } from "../lib/device";
 import { countItems, formatElapsed, ORDER_TYPE_LABEL } from "../lib/format";
 import { useNavStore } from "../state/nav";
@@ -55,7 +55,8 @@ export function OrderScreen({ orderId }: { orderId: string }) {
   const lateJobIds = useMemo(() => new Set((late.data ?? []).map((j) => j.id)), [late.data]);
   // A course sent longer ago than the kitchen display's late minutes, by the register's clock, and still on a display.
   const lateMinutes = useMerchant().data?.settings.kitchen_late_minutes;
-  const sentCourse = Boolean(snap?.courses?.some((c) => c.state === "sent"));
+  // Judged on a line sent and not ready, not on the course's state: a course with a new line added reads "unsent".
+  const sentCourse = readsLate(snap);
   const openTicketLines = useOpenTicketLineIds(station.outlet_id, orderId, sentCourse);
   const registerNow = useRegisterNow(station.outlet_id);
   const lateCourses = useMemo(() => (snap && sentCourse && lateMinutes != null && openTicketLines.data ? lateCourseNos(snap, openTicketLines.data, registerNow, lateMinutes) : undefined), [snap, sentCourse, lateMinutes, openTicketLines.data, registerNow]);

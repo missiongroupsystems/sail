@@ -107,8 +107,14 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
     if ((notes.trim() || null) !== unchangedNote) patch.notes = notes.trim() || null;
     if (seat !== line.seat_no) patch.seat_no = seat;
     if (courseChanged) patch.course_no = course;
-    if (canEditModifiers) patch.modifiers = toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: 1 }));
-    const snap = await actions.patchLine(line.id, patch);
+    const modifiers = canEditModifiers ? toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: 1 })) : null;
+    if (modifiers) patch.modifiers = modifiers;
+    // A course move alone leaves an Undo that names it; its revert puts the line back in its course. With other changes
+    // in the same save there is none, as for any other edit here: an Undo must undo what it says and nothing more.
+    const modifiersChanged = modifiers != null && JSON.stringify(modifiers.map((m) => m.product_id)) !== JSON.stringify(line.modifiers.map((m) => m.product_id));
+    const onlyCourse = courseChanged && patch.quantity === undefined && patch.notes === undefined && patch.seat_no === undefined && !modifiersChanged;
+    const undo = onlyCourse ? `Moved ${line.name} to ${course == null ? "no course" : (courses.find((c) => c.course_no === course)?.name ?? "no course")}` : undefined;
+    const snap = await actions.patchLine(line.id, patch, undo);
     setBusy(false);
     if (snap) onClose();
   };

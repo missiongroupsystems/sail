@@ -11,11 +11,11 @@ import type { FloorTable, GuestRound } from "../api/types";
 import { Frame } from "../components/Frame";
 import { usePos } from "../components/PosContext";
 import { RejectRoundSheet } from "../components/ReasonSheets";
-import { useApplySnapshot, useBoardTicketLineIds, useFloor, useMerchant, useOpenOrders, useOpenServiceRequests, usePendingRounds, useRegisterNow } from "../hooks/queries";
+import { useApplySnapshot, useBoardTickets, useFloor, useMerchant, useOpenServiceRequests, usePendingRounds, useRegisterNow } from "../hooks/queries";
 import { useApi } from "../hooks/useApi";
 import { useNowActions } from "../hooks/useNowActions";
 import { roleAtLeast } from "../hooks/useOrderActions";
-import { lateCourseNos } from "../lib/courses";
+import { lateTicketCourses, type LateTicketCourse } from "../lib/courses";
 import { useNow } from "../lib/device";
 import { countItems, formatElapsed } from "../lib/format";
 import { useNavStore } from "../state/nav";
@@ -73,7 +73,8 @@ export function FloorScreen() {
   const area = snapshot?.areas.find((a) => a.id === areaId) ?? snapshot?.areas[0] ?? null;
   const tables = useMemo(() => (snapshot?.tables ?? []).filter((t) => t.area_id === area?.id), [snapshot, area]);
 
-  const lateOrders = useLateCourseOrders();
+  const late = useLateCourses();
+  const lateOrders = useMemo(() => new Set(late.courses.map((c) => c.order_id)), [late.courses]);
 
   const [seating, setSeating] = useState<FloorTable | null>(null);
   const [opening, setOpening] = useState(false);
@@ -176,6 +177,19 @@ export function FloorScreen() {
     if (!requests.data) {
       for (const t of snapshot.tables) if (t.requests_waiting > 0) items.push({ id: `reqs:${t.id}`, at: 0, title: `Table ${t.name} · ${t.requests_waiting} ${t.requests_waiting === 1 ? "request" : "requests"}`, detail: "Table request", actions: t.order ? [{ id: "view", label: "View", onPress: () => openOrderScreen(t.order!.id, "floor") }] : [] });
     }
+    // A course sent longer ago than the kitchen's late minutes and not ready: the table's mark says why here.
+    for (const c of late.courses) {
+      const table = snapshot.tables.find((t) => t.order?.id === c.order_id)?.name ?? c.table_name;
+      if (!table) continue;
+      const since = new Date(c.since).toISOString();
+      items.push({
+        id: `late:${c.order_id}:${c.course_no}`,
+        at: c.since + late.minutes * 60_000,
+        title: `Table ${table} · ${late.names.get(c.course_no) ?? c.course_name ?? `Course ${c.course_no}`} late`,
+        detail: `Sent ${clock(since)}`,
+        actions: [{ id: "view", label: "View", onPress: () => openOrderScreen(c.order_id, "floor") }],
+      });
+    }
     for (const o of snapshot.other_orders) {
       if (o.status === "ready") {
         items.push({
@@ -192,7 +206,7 @@ export function FloorScreen() {
     }
     return items.sort((a, b) => a.at - b.at).map(({ at: _at, ...it }) => it);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, rounds.data, requests.data, nowActions, offline, openOrderScreen]);
+  }, [snapshot, rounds.data, requests.data, late, nowActions, offline, openOrderScreen]);
 
   return (
     <Frame>
@@ -409,22 +423,20 @@ function FloorCanvas({ tables, now, receivedAt, lateOrders, disabled, onTable }:
   );
 }
 
-const NO_ORDERS: ReadonlySet<string> = new Set();
+const NO_LATE: { courses: LateTicketCourse[]; minutes: number; names: ReadonlyMap<number, string> } = { courses: [], minutes: 0, names: new Map() };
 
 /**
- * Orders with a course sent longer ago than the kitchen display's late minutes and still on a display (`lateCourseNos`),
- * by the register's clock: their table gets the floor's "needs you" mark until the course is ready. Read only while the
- * merchant has courses: the open orders (which carry their courses) and the tickets still on the kitchen display.
+ * Courses sent longer ago than the kitchen display's late minutes and still on a display, by the register's clock, read
+ * from the outlet's open tickets alone (`lateTicketCourses`): their table gets the floor's "needs you" mark and a row in
+ * Now until the course is ready. Read only while the merchant has courses. `names`: the courses' names now.
  */
-function useLateCourseOrders(): ReadonlySet<string> {
+function useLateCourses() {
   const { station, menu } = usePos();
   const on = (menu?.courses?.length ?? 0) > 0;
-  const orders = useOpenOrders(on ? station.outlet_id : null);
-  const board = useBoardTicketLineIds(station.outlet_id, on);
+  const board = useBoardTickets(station.outlet_id, on);
   const lateMinutes = useMerchant().data?.settings.kitchen_late_minutes;
   const registerNow = useRegisterNow(station.outlet_id);
-  return useMemo(() => {
-    if (!on || !orders.data || !board.data || lateMinutes == null) return NO_ORDERS;
-    return new Set(orders.data.filter((o) => o.order_type === "dine_in" && lateCourseNos(o, board.data, registerNow, lateMinutes).size > 0).map((o) => o.id));
-  }, [on, orders.data, board.data, lateMinutes, registerNow]);
+  const names = useMemo(() => new Map((menu?.courses ?? []).map((c) => [c.course_no, c.name])), [menu?.courses]);
+  const courses = useMemo(() => (on && board.data && lateMinutes != null ? lateTicketCourses(board.data, registerNow, lateMinutes) : NO_LATE.courses), [on, board.data, lateMinutes, registerNow]);
+  return useMemo(() => (courses.length ? { courses, minutes: lateMinutes ?? 0, names } : NO_LATE), [courses, lateMinutes, names]);
 }
