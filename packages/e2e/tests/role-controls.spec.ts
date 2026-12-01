@@ -26,6 +26,15 @@ async function signInAs(page: Page, role: StaffRole, path: string) {
   return who;
 }
 
+/**
+ * Orders writes the outlet it shows into its address (?outlet=) when there is no remembered scope (WebKit on production
+ * builds signs in by cookie, without one), so sign in on a page whose address stays put and open the order from there.
+ */
+async function openOrderAs(page: Page, role: StaffRole, orderId: string) {
+  await signInAs(page, role, "/menu/products");
+  await page.goto(`${WEB}/orders?order=${orderId}`);
+}
+
 const shotPath = (name: string) => test.info().outputPath(`${name}.png`);
 
 test.describe("controls a role may not use", () => {
@@ -56,7 +65,7 @@ test.describe("controls a role may not use", () => {
     try {
       for (const role of ["server", "cashier"] as const) {
         await page.context().clearCookies();
-        await signInAs(page, role, `/orders?order=${order.data.id}`);
+        await openOrderAs(page, role, order.data.id);
         const drawer = page.getByRole("dialog");
         await expect(drawer.getByText("Events", { exact: true })).toBeVisible();
         await page.waitForLoadState("networkidle").catch(() => undefined);
@@ -65,7 +74,7 @@ test.describe("controls a role may not use", () => {
         await expect(drawer.getByRole("alert")).toHaveCount(0);
       }
       await page.context().clearCookies();
-      await signInAs(page, "manager", `/orders?order=${order.data.id}`);
+      await openOrderAs(page, "manager", order.data.id);
       await expect(page.getByRole("dialog").getByText("Audit", { exact: true })).toBeVisible();
       await expect(page.getByRole("dialog").getByText(/Opened order/).first()).toBeVisible();
     } finally {
