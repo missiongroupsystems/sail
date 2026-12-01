@@ -86,12 +86,15 @@ test.describe("printing, reports and changes", () => {
     await expect(page.getByText("No entries match")).toBeVisible();
     await page.getByRole("button", { name: "Clear filters" }).click();
     await expect(page).toHaveURL(`${WEB}/audit`);
+    // The rail prefetches every section; WebKit reports a reload that cuts one short as a console error.
+    await page.waitForLoadState("networkidle").catch(() => undefined);
     await page.reload();
     await expect(page.getByText("No entries match")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
     await settledShot(page, "audit-cleared-reload");
 
     // One filter set back to Any leaves the address too.
+    await page.waitForLoadState("networkidle").catch(() => undefined);
     await page.goto(`${WEB}/audit?target=printer`);
     await page.getByRole("button", { name: /Target/ }).click();
     await page.getByRole("option", { name: "Any target" }).click();
@@ -110,6 +113,7 @@ test.describe("printing, reports and changes", () => {
       const after = (await register<{ data: { target_id: string }[] }>("GET", "/v1/audit?action=printers.update&limit=100")).data.filter((a) => a.target_id === printer.id).length;
       expect(after).toBe(before);
 
+      await page.waitForLoadState("networkidle").catch(() => undefined);
       await page.goto(`${WEB}/audit?action=printers.update`);
       const row = page.getByRole("row").filter({ hasText: "PRC details" }).first();
       await expect(row).toBeVisible();
