@@ -34,6 +34,12 @@ function runner(names: string[]) {
   runners.push(r);
   return r;
 }
+/** One pass of a process that then stops, so no tick it started in the background races the rest of the test. */
+async function drainOnce(names: string[]) {
+  const r = createConsumerRunner(names);
+  await r.drain();
+  await r.stop();
+}
 const BD = { cutoff: "04:00", timeZone: "Asia/Singapore" };
 
 beforeAll(async () => {
@@ -175,7 +181,7 @@ describe("order and completeness", () => {
     stop = true;
     await reader;
     expect(gaps).toEqual([]);
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     expect(seqs(f)).toEqual(Array.from({ length: 40 }, (_, i) => start + i + 1));
   });
 
@@ -190,7 +196,7 @@ describe("order and completeness", () => {
       consumerTestHooks.betweenReads = undefined;
       late = await append(A, A.outletId, "order.fired");
     };
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     expect(late).not.toBeNull();
     expect(seqs(f)).toEqual([late!.seq]);
     expect((await cursor(f.name, A.outletId))!.last_seq).toBe(late!.seq);
@@ -202,7 +208,7 @@ describe("order and completeness", () => {
     await append(A, A.outletId, "order.cancelled");
     const fired = await append(A, A.outletId, "order.fired");
     const last = await append(A, A.outletId, "order.cancelled");
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     expect(seqs(f)).toEqual([fired.seq]);
     expect((await cursor(f.name, A.outletId))!.last_seq).toBe(last.seq);
   });
@@ -220,7 +226,7 @@ describe("where a stream starts", () => {
     const first = await append(A, outlet3, "order.fired");
     const second = await append(A, outlet3, "order.fired");
     expect(first.seq).toBe(1);
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     expect(f.calls.filter((c) => c.event.outlet_id === outlet3).map((c) => c.event.seq)).toEqual([first.seq, second.seq]);
     expect(f.calls.map((c) => c.event.id)).not.toContain(before.id);
     // outlet.created is merchant-level, after enabling: delivered too.
@@ -248,7 +254,7 @@ describe("where a stream starts", () => {
     await until("more traffic", () => written.length > 40);
     writing = false;
     await Promise.all(writers);
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     const got = f.calls.filter((c) => c.event.outlet_id === A.outlet2Id).map((c) => c.event.seq);
     const high = Math.max(...written);
     const startedAfter = got[0]! - 1;
@@ -286,10 +292,10 @@ describe("leases", () => {
     expect(held.lease_token).not.toBeNull();
     expect(held.last_seq).toBe(ev.seq - 1);
     // While the lease holds, nobody else takes the event.
-    await runner(["ext.fake"]).drain();
+    await drainOnce(["ext.fake"]);
     expect(g.calls).toHaveLength(0);
     await leaseRunsOut("ext.fake");
-    await runner(["ext.fake"]).drain();
+    await drainOnce(["ext.fake"]);
     expect(g.calls.map((c) => [c.event.id, c.event.attempt])).toEqual([[ev.id, 2]]);
     expect((await cursor("ext.fake", A.outletId))!.last_seq).toBe(ev.seq);
   });
@@ -319,13 +325,13 @@ describe("leases", () => {
     await until("the first call", () => f.calls.length === 1);
     await leaseRunsOut(f.name);
     f.gate = null;
-    await runner([f.name]).drain(); // a second process delivers first and second
+    await drainOnce([f.name]); // a second process delivers first and second
     expect(seqs(f)).toEqual([first.seq, first.seq, second.seq]);
     expect((await cursor(f.name, A.outletId))!.last_seq).toBe(second.seq);
     held.open(); // the first call returns late: its update names a seq and token that are no longer there
     const moves = await db.sql<{ n: number }[]>`select count(*)::int as n from event_consumer_cursors where consumer = ${f.name} and last_seq = ${second.seq}`;
     await one.drain();
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     // Not moved back to `first` (which would hand `second` over again), and not moved twice.
     expect((await cursor(f.name, A.outletId))!.last_seq).toBe(second.seq);
     expect(moves[0]!.n).toBe(1);
@@ -346,7 +352,7 @@ describe("leases", () => {
     // The lease is 1 s long here, but the call has not settled, so this process keeps renewing it: no one takes the event.
     const first = (await cursor(f.name, A.outletId))!.leased_until!.getTime();
     await until("a renewal", async () => (await cursor(f.name, A.outletId))!.leased_until!.getTime() > first);
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     await one.tick();
     expect(f.calls).toHaveLength(1);
     f.settle!.resolve();
@@ -413,7 +419,7 @@ describe("failures", () => {
     const x2 = await append(A, A.outletId, "order.fired", X);
     const y2 = await append(A, A.outletId, "order.cancelled", Y);
     const x3 = await append(A, A.outletId, "order.cancelled", X);
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     // x1 twice (then parked), then y1 and y2; x2 and x3 never reach the handler.
     expect(f.calls.map((c) => [c.event.seq, c.event.attempt])).toEqual([
       [x1.seq, 1],
@@ -436,7 +442,7 @@ describe("failures", () => {
     // A replay that fails again stops at the first event and leaves the rest parked.
     const r1 = await call("POST", `/v1/event-consumers/${f.name}/replay`, { token: A.admin.token, body: { reason: "Accounting system was down", aggregate: { kind: "order", id: X } } });
     expect(r1.status, JSON.stringify(r1.body)).toBe(200);
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     expect(f.calls.slice(4).map((c) => c.event.seq)).toEqual([x1.seq]);
     expect((await db.sql`select 1 from event_consumer_parked where consumer = ${f.name} and replayed_at is null`).length).toBe(3);
     expect((await db.sql`select 1 from event_consumer_parked where consumer = ${f.name} and replay_requested_at is not null and replayed_at is null`).length).toBe(0);
@@ -445,11 +451,11 @@ describe("failures", () => {
     f.failAggregates.clear();
     const r2 = await call<{ data: { replaying: number } }>("POST", `/v1/event-consumers/${f.name}/replay`, { token: A.admin.token, body: { reason: "Fixed", aggregate: { kind: "order", id: X } } });
     expect(r2.body.data.replaying).toBe(3);
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     expect(f.calls.slice(5).map((c) => c.event.seq)).toEqual([x1.seq, x2.seq, x3.seq]);
     expect((await db.sql`select 1 from event_consumer_parked where consumer = ${f.name} and replayed_at is null`).length).toBe(0);
     const x4 = await append(A, A.outletId, "order.fired", X);
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     expect(f.calls.at(-1)!.event.seq).toBe(x4.seq);
     expect(await db.sql`select 1 from event_consumer_parked where consumer = ${f.name} and seq = ${x4.seq}`).toHaveLength(0);
   });
@@ -461,7 +467,7 @@ describe("failures", () => {
     const X = randomUUID();
     f.failAggregates.add(X);
     const x1 = await append(A, A.outletId, "order.fired", X);
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     f.failAggregates.clear();
     await call("POST", `/v1/event-consumers/${f.name}/replay`, { token: A.admin.token, body: { reason: "Again" } });
     const held = gate();
@@ -470,7 +476,7 @@ describe("failures", () => {
     await run.tick(); // the replay of x1 waits at the gate
     await until("the replay call", () => f.calls.length === 2);
     const x2 = await append(A, A.outletId, "order.fired", X);
-    await runner([f.name]).drain(); // the stream parks x2 behind x1, joining the replay
+    await drainOnce([f.name]); // the stream parks x2 behind x1, joining the replay
     f.gate = null;
     held.open();
     await run.drain();
@@ -486,14 +492,14 @@ describe("who gets what", () => {
     const a1 = await append(A, A.outletId, "order.fired");
     const a2 = await withTransaction(() => appendEvent({ merchantId: A.merchantId, outletId: null, type: "brand.updated", aggregate: { kind: "brand", id: A.brandId }, operationId: "test", correlationId: randomUUID(), businessDay: BD }));
     await append(B, B.outletId, "order.fired");
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     expect(f.calls.map((c) => c.event.id).sort()).toEqual([a1.id, a2.id].sort());
     expect(f.calls.every((c) => c.event.merchant_id === A.merchantId && c.ctx.merchantId === A.merchantId)).toBe(true);
     expect(await db.sql`select 1 from event_consumer_cursors where merchant_id = ${B.merchantId}`).toHaveLength(0);
 
     await enable(B, f.name);
     const b2 = await append(B, B.outletId, "order.fired");
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     expect(f.calls.at(-1)!.event).toMatchObject({ id: b2.id, merchant_id: B.merchantId });
     expect(f.calls.at(-1)!.ctx.merchantId).toBe(B.merchantId);
     expect(f.calls).toHaveLength(3);
@@ -505,10 +511,10 @@ describe("who gets what", () => {
     expect((await call("POST", `/v1/event-consumers/${f.name}/pause`, { token: A.admin.token, body: {} })).status).toBe(200);
     const e1 = await append(A, A.outletId, "order.fired");
     const e2 = await append(A, A.outletId, "order.fired");
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     expect(f.calls).toHaveLength(0);
     expect((await call("POST", `/v1/event-consumers/${f.name}/resume`, { token: A.admin.token, body: {} })).status).toBe(200);
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     expect(seqs(f)).toEqual([e1.seq, e2.seq]);
   });
 
@@ -531,7 +537,7 @@ describe("who gets what", () => {
     expect(upd.status, JSON.stringify(upd.body)).toBe(200);
     const staff = await call("POST", "/v1/staff", { token: A.admin.token, body: { id: randomUUID(), name: "Katherine Johnson", role: "server", email: "kj@alpha.test" } });
     expect(staff.status, JSON.stringify(staff.body)).toBe(201);
-    await runner([f.name]).drain();
+    await drainOnce([f.name]);
     // The order's two events are in one stream (the outlet's), the staff event in the merchant's: order holds within each.
     expect(f.calls.filter((c) => c.event.outlet_id === A.outletId).map((c) => c.event.type)).toEqual(["order.opened", "order.details_updated"]);
     expect(f.calls.filter((c) => c.event.outlet_id === null).map((c) => c.event.type)).toEqual(["staff.created"]);
@@ -580,7 +586,7 @@ describe("the Admin operations", () => {
     setConsumerLimitsForTests({ maxAttempts: 1 });
     f.failTimes = 1;
     await append(A, A.outletId, "order.fired");
-    await runner([name]).drain();
+    await drainOnce([name]);
     const replay = await call<{ events: { type: string }[] }>("POST", `/v1/event-consumers/${name}/replay`, { token: A.admin.token, body: { reason: "Stock system back" } });
     expect(replay.status).toBe(200);
     expect(replay.body.events.map((e) => e.type)).toEqual(["event_consumer.replay_requested"]);

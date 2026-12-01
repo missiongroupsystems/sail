@@ -323,6 +323,8 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
     tick,
     drain: async () => {
       for (;;) {
+        // A pump already running may have looked before the caller's last change: wait for it, then look afresh.
+        if (pumping) await pumping;
         const claimed = await tick();
         const waiting = [...calls].filter(([, s]) => !s.timedOut).map(([p]) => p);
         if (!claimed && !waiting.length) return;
