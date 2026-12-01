@@ -481,6 +481,50 @@ describe("leases", () => {
     expect(f.calls[1]!.event.attempt).toBe(2);
   });
 
+  it("a late failure on the last attempt, from a claim this process still holds, is fenced out: the cursor and parked events are untouched", async () => {
+    setConsumerLimitsForTests({ maxAttempts: 1 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    const first = await append(A, A.outletId, "order.fired");
+    const second = await append(A, A.outletId, "order.fired");
+    const held = gate();
+    f.gate = held.promise;
+    const one = runner([f.name]);
+    await one.tick(); // its call waits at the gate; its renewal (every 20 s) never runs, so it never learns it lost the lease
+    await until("the first call", () => f.calls.length === 1);
+    await leaseRunsOut(f.name);
+    f.gate = null;
+    setConsumerLimitsForTests({ maxAttempts: 2 }); // so the second process may make attempt 2
+    await drainOnce([f.name]); // a second process delivers both, and the cursor moves past them
+    const after = (await cursor(f.name, A.outletId))!;
+    expect(after.last_seq).toBe(second.seq);
+    // The first call now fails at its last attempt: unfenced, that would park `first` and move the cursor back to it.
+    setConsumerLimitsForTests({ maxAttempts: 1 });
+    f.failTimes = 1;
+    held.open();
+    await one.drain();
+    expect(f.calls[0]!.ctx.signal.aborted).toBe(false); // the claim was never marked lost: only the fence stopped it
+    expect(await cursor(f.name, A.outletId)).toEqual(after);
+    expect(await db.sql`select 1 from event_consumer_parked where consumer = ${f.name}`).toHaveLength(0);
+    expect(seqs(f)).toEqual([first.seq, first.seq, second.seq]);
+  });
+
+  it("at the default maximum, an event is parked after exactly 5 handler calls", async () => {
+    setConsumerLimitsForTests({ backoffBaseMs: 0 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    const ev = await append(A, A.outletId, "order.fired");
+    f.failTimes = 100;
+    for (let i = 0; i < 7; i++) {
+      await drainOnce([f.name]);
+      await backoffPasses(f.name);
+    }
+    expect(f.calls.map((c) => c.event.attempt)).toEqual([1, 2, 3, 4, 5]);
+    const [p] = await db.sql<{ seq: number; attempts: number }[]>`select seq, attempts from event_consumer_parked where consumer = ${f.name}`;
+    expect(p).toMatchObject({ seq: ev.seq, attempts: 5 });
+    expect((await cursor(f.name, A.outletId))!.last_seq).toBe(ev.seq);
+  });
+
   it("when renewing the lease fails, the call is aborted and this process records nothing for it; the event is delivered again", async () => {
     setConsumerLimitsForTests({ leaseMs: 60_000, renewMs: 50 });
     const f = consumer(["order.fired"]);
