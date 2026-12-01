@@ -488,8 +488,9 @@ function GuestAppInner({ token }: { token: string }) {
   if (phase.kind === "loading" || !session) return <LoadingMenu />;
   if (menuQuery.isError && !menu && toApiError(menuQuery.error).status !== 401) {
     const err = toApiError(menuQuery.error);
+    // A plain heading, with the register's words under it, as on the other notices (T10).
     return (
-      <Notice place={placeRef.current} icon={AlertTriangle} title={err.message} body={err.remedy ?? "Try again in a moment."}>
+      <Notice place={placeRef.current} icon={AlertTriangle} title="The menu didn't load." body={`${err.message.replace(/([^.!?])$/, "$1.")} ${err.remedy ?? "Try again in a moment."}`}>
         <RetryButton onPress={() => menuQuery.refetch()} />
       </Notice>
     );

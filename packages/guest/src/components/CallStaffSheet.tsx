@@ -1,6 +1,6 @@
 "use client";
 
-import { BottomSheet, cx, Icon } from "@sail/ui";
+import { BottomSheet, cx, Icon, InlineError } from "@sail/ui";
 import { Check, ConciergeBell, Flame, GlassWater, Layers, Loader2, ReceiptText, Utensils, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
@@ -68,8 +68,10 @@ export function CallStaffSheet({ isOpen, onOpenChange, api, requests, guestName,
                 <span className="min-w-0 flex-1 wrap-anywhere">{requestLabel(type)}</span>
                 {sent ? <Icon icon={Check} size={18} className="text-status-paid" /> : null}
               </AriaButton>
-              <p role="status" aria-live="polite" className={o ? "min-h-5 px-1 text-caption " + (o.kind === "error" ? "text-status-alert" : o.kind === "sent" ? "text-status-paid" : "text-ink-2") : "min-h-0"}>
-                {o?.kind === "sent" ? SENT : o?.kind === "too_soon" ? tooSoon(o.remedy) : o?.kind === "error" ? `${o.message}${o.remedy ? ` ${o.remedy}` : ""}` : ""}
+              {/* A refusal in the inline notice, as on the review page; what went, or was asked already, in a quiet line. */}
+              {o?.kind === "error" ? <InlineError error={{ message: o.message, remedy: o.remedy }} /> : null}
+              <p role="status" aria-live="polite" className={o && o.kind !== "error" ? "min-h-5 px-1 text-caption " + (o.kind === "sent" ? "text-status-paid" : "text-ink-2") : "min-h-0"}>
+                {o?.kind === "sent" ? SENT : o?.kind === "too_soon" ? tooSoon(o.remedy) : ""}
               </p>
             </li>
           );

@@ -141,9 +141,7 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
                     </p>
                   </div>
                   {goneKeys.has(item.key) ? (
-                    <p role="alert" className="text-[14.5px] leading-snug text-status-alert">
-                      {menu.products[item.product_id]?.sold_out || !menu.products[item.product_id] ? "Sold out." : (menu.products[item.product_id]?.unavailable_reason ?? "Not available right now.").replace(/([^.!?])$/, "$1.")} Remove it to send the rest.
-                    </p>
+                    <InlineError error={{ message: menu.products[item.product_id]?.sold_out || !menu.products[item.product_id] ? "Sold out." : (menu.products[item.product_id]?.unavailable_reason ?? "Not available right now.").replace(/([^.!?])$/, "$1."), remedy: "Remove it to send the rest." }} />
                   ) : null}
                   {itemError ? <InlineError error={{ message: itemError.message, remedy: itemError.remedy ?? (error?.kind === "group" ? "Tap the item to choose." : null) }} /> : null}
                   {/* Wraps rather than widening the page: stepper, Edit and Remove fit one row at 360 px, and never push past it. */}
@@ -198,9 +196,10 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
       {items.length > 0 ? (
         <Dock>
           <div className="flex flex-col gap-2">
+            {/* One round every few seconds from a phone: say why Send waits, so it does not read as a failed send (T10). */}
             {error?.kind === "rate_limited" && retryIn > 0 ? (
-              <p role="status" className="text-caption text-ink-2">
-                {error.error.message} · Try again in {retryIn} s
+              <p role="status" className="text-center text-caption text-ink-2">
+                You can send again in {retryIn} {retryIn === 1 ? "second" : "seconds"}.
               </p>
             ) : null}
             <BrandButton variant="accent" block className="min-h-14 text-[16.5px]" onPress={onSend} isPending={sending} isDisabled={!canOrder || retryIn > 0 || goneKeys.size > 0}>

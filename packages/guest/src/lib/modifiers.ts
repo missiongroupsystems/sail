@@ -52,12 +52,15 @@ export function ruleText(g: CompiledGroup): string {
 }
 
 /** The first unmet minimum, worded as the register words it ("Choose 1 more: Protein"), or null. */
-export function unmetRequirement(menu: CompiledMenu, product: CompiledProduct, selection: Selection): { group: CompiledGroup; message: string } | null {
+export function unmetRequirement(menu: CompiledMenu, product: CompiledProduct, selection: Selection): { group: CompiledGroup; message: string; /** Without the group's name ("Choose 1 more"), for a button too narrow for it. */ short: string } | null {
   for (const group of activeGroups(menu, product, selection)) {
     // Every unit counts, as the register counts it: three of one flavour are three of a box's four.
     const n = unitsIn(selection[group.id]);
     // Nothing chosen yet reads as the rule ("Choose 1: Protein"); part of the way there says how many more.
-    if (n < group.min_select) return { group, message: n === 0 ? `Choose ${group.min_select}: ${group.name}` : `Choose ${group.min_select - n} more: ${group.name}` };
+    if (n < group.min_select) {
+      const short = n === 0 ? `Choose ${group.min_select}` : `Choose ${group.min_select - n} more`;
+      return { group, message: `${short}: ${group.name}`, short };
+    }
   }
   return null;
 }

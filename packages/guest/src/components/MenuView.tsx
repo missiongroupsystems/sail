@@ -1,7 +1,7 @@
 "use client";
 
 import { Icon, MenuItemRow, ScrollTabs, type MenuItemState } from "@sail/ui";
-import { ChevronRight, ConciergeBell, ReceiptText, Search, X } from "lucide-react";
+import { ChevronRight, CircleX, ConciergeBell, ReceiptText, Search, X } from "lucide-react";
 import { Button as AriaButton, Input, SearchField } from "react-aria-components";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BasketItem } from "@/lib/basket";
@@ -32,6 +32,12 @@ export type MenuViewProps = {
 };
 
 type Group = { section: CompiledSection; children: CompiledSection[] };
+
+/** Keep a tapped chip until the page has not moved for a moment; the guest's next scroll follows the page again. */
+function holdUntilStill(timer: { current: ReturnType<typeof setTimeout> | null }) {
+  if (timer.current) clearTimeout(timer.current);
+  timer.current = setTimeout(() => (timer.current = null), 200);
+}
 
 function itemState(product: CompiledProduct, section: CompiledSection, canOrder: boolean): { state: MenuItemState; reason: string | null } {
   if (product.sold_out) return { state: "sold_out", reason: null };
@@ -74,10 +80,13 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
     setHeaderHeight(el.getBoundingClientRect().height);
     return () => ro.disconnect();
   }, []);
+  /** A tapped chip holds while the scroll it started runs: on the way, and at the end of a short section, another one fills more of the screen. */
+  const jumping = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     let raf = 0;
     const update = () => {
       raf = 0;
+      if (jumping.current) return;
       // The section that fills most of the screen under the bar is the current one, so a short last section ("Drinks")
       // that can never scroll up to the bar is still selected once it is what the guest sees (final review C Low).
       const top = headerRef.current?.getBoundingClientRect().bottom ?? 0;
@@ -97,6 +106,10 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
       setSelected(current);
     };
     const onScroll = () => {
+      if (jumping.current) {
+        holdUntilStill(jumping);
+        return;
+      }
       if (!raf) raf = requestAnimationFrame(update);
     };
     update();
@@ -104,11 +117,19 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
     return () => {
       window.removeEventListener("scroll", onScroll);
       if (raf) cancelAnimationFrame(raf);
+      if (jumping.current) clearTimeout(jumping.current);
+      jumping.current = null;
     };
   }, [groups]);
   const jumpTo = (id: string) => {
+    const el = document.getElementById(`section-${id}`);
     setSelected(id);
-    document.getElementById(`section-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!el) return;
+    holdUntilStill(jumping);
+    // The page's own scroll to the section's top under the sticky bar, not scrollIntoView with scroll-margin, which WebKit
+    // did not follow under a sticky bar (T10 B2). A section near the end goes as far as the page goes.
+    const top = el.getBoundingClientRect().top + window.scrollY - (headerRef.current?.getBoundingClientRect().height ?? headerHeight);
+    window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
   };
 
   // Search the loaded menu by name, on the phone (a round search button); the register is not asked.
@@ -181,11 +202,19 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
       {/* The one sticky bar: search, Call staff where the thumb finds it, then the section chips; searching, the field. */}
       <div ref={headerRef} className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-rule-subtle bg-surface pl-4">
         {searching ? (
-          <SearchField aria-label="Search the menu" value={query} onChange={setQuery} onClear={() => setQuery("")} autoFocus className="flex min-w-0 flex-1 items-center gap-2 pr-2">
-            <span className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-surface-2 px-4">
+          <div className="flex min-w-0 flex-1 items-center gap-2 pr-2">
+            {/* The field's own clear button, as on the POS search: the native one is hidden, and a phone has no Escape (T10 B3). */}
+            <SearchField aria-label="Search the menu" value={query} onChange={setQuery} onClear={() => setQuery("")} autoFocus className="group flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-surface-2 pl-4 data-[empty]:pr-4">
               <Icon icon={Search} size={18} className="shrink-0 text-ink-3" />
               <Input placeholder="Search the menu" className="min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none placeholder:text-ink-3 [&::-webkit-search-cancel-button]:hidden" />
-            </span>
+              <AriaButton
+                aria-label="Clear search"
+                className="press -ml-2 flex size-11 shrink-0 items-center justify-center rounded-full text-ink-2 outline-none group-data-[empty]:hidden data-[pressed]:bg-surface-3 data-[focus-visible]:outline-2 data-[focus-visible]:-outline-offset-2 data-[focus-visible]:outline-focus"
+              >
+                {/* A circled cross inside the field, so it does not read as Close search beside it. */}
+                <Icon icon={CircleX} size={18} />
+              </AriaButton>
+            </SearchField>
             <AriaButton
               onPress={() => {
                 setQuery("");
@@ -196,7 +225,7 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
             >
               <Icon icon={X} size={20} />
             </AriaButton>
-          </SearchField>
+          </div>
         ) : (
         <>
         <AriaButton

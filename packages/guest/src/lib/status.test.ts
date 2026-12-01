@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lineStatusLabel, lineStatusTone, roundStage, shownStatus } from "./status";
+import { lineStatusLabel, lineStatusTone, roundRemoved, roundStage, shownStatus } from "./status";
 
 describe("roundStage", () => {
   it("keeps round 2 Preparing while the order is ready from round 1's bump (final2 C-1)", () => {
@@ -66,5 +66,19 @@ describe("a round accepted with a later course held", () => {
     // The register's kitchen_done stays false while a line of the round is held; the phone follows it.
     expect(roundStage({ status: "fired", kitchen_done: false }, { status: "ready" })).toBe("preparing");
     expect(roundStage({ status: "accepted", kitchen_done: false }, { status: "open" })).toBe("accepted");
+  });
+});
+
+describe("roundRemoved", () => {
+  const view = { lines: [{ id: "a" }, { id: "b" }] } as Parameters<typeof roundRemoved>[1];
+  it("is a round staff took whose every line the register left out as voided (T10 B1)", () => {
+    expect(roundRemoved({ status: "accepted", line_ids: ["x"] }, view)).toBe(true);
+    expect(roundRemoved({ status: "fired", line_ids: ["x", "y"] }, view)).toBe(true);
+  });
+  it("is not a round with a line left, a waiting or turned-down round, or a view not read yet", () => {
+    expect(roundRemoved({ status: "accepted", line_ids: ["a", "x"] }, view)).toBe(false);
+    expect(roundRemoved({ status: "pending", line_ids: ["x"] }, view)).toBe(false);
+    expect(roundRemoved({ status: "rejected", line_ids: ["x"] }, view)).toBe(false);
+    expect(roundRemoved({ status: "accepted", line_ids: ["x"] }, null)).toBe(false);
   });
 });
