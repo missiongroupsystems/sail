@@ -339,13 +339,24 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
     return claimed;
   };
 
+  // A tick asked for while a pump runs (a call settled, or the poll) is not dropped: the pump looks once more when it
+  // is done, since it may already have passed the work that tick was for.
+  let again = false;
   const tick = (): Promise<number> => {
     if (stopped) return Promise.resolve(0);
-    if (pumping) return pumping;
+    if (pumping) {
+      again = true;
+      return pumping;
+    }
     pumping = (async () => {
       try {
-        await discoverStreams(names);
-        return await pump();
+        let claimed = 0;
+        do {
+          again = false;
+          await discoverStreams(names);
+          claimed += await pump();
+        } while (again && !stopped);
+        return claimed;
       } catch (err) {
         logger.error({ err }, "event consumer delivery failed");
         return 0;
