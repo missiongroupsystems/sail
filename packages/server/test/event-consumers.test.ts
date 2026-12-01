@@ -230,19 +230,27 @@ describe("order and completeness", () => {
     expect(seqs(f)).toEqual(Array.from({ length: 40 }, (_, i) => start + i + 1));
   });
 
-  it("an event committed between reading the high-water mark and reading the events is delivered, not skipped", async () => {
+  it("an event committed between reading the high-water mark and reading the events is delivered, not skipped, by the next claim", async () => {
     const f = consumer(["order.fired"]);
+    await append(A, A.outletId, "order.cancelled"); // so the stream has a place when it is enabled, even in a test run alone
     await enable(A, f.name);
+    const start = (await cursor(f.name, A.outletId))!.last_seq;
     // Work the consumer does not want: the claim moves the cursor over it to the high-water mark.
     await append(A, A.outletId, "order.cancelled");
     await append(A, A.outletId, "order.cancelled");
     let late: { seq: number } | null = null;
-    consumerTestHooks.betweenReads = async () => {
-      consumerTestHooks.betweenReads = undefined;
-      late = await append(A, A.outletId, "order.fired");
+    const claims: number[] = [];
+    consumerTestHooks.betweenReads = async (c) => {
+      if (c.outlet_id !== A.outletId) return;
+      claims.push(c.last_seq);
+      if (!late) late = await append(A, A.outletId, "order.fired");
     };
     await drainOnce([f.name]);
     expect(late).not.toBeNull();
+    expect(late!.seq).toBe(start + 3);
+    // The first claim read the mark (start + 2) before the late event committed, and never read past it: it moved the
+    // cursor to the mark. The late event, past the mark, went to the next claim.
+    expect(claims).toEqual([start, start + 2]);
     expect(seqs(f)).toEqual([late!.seq]);
     expect((await cursor(f.name, A.outletId))!.last_seq).toBe(late!.seq);
   });
@@ -348,6 +356,37 @@ describe("where a stream starts", () => {
     expect(startedAfter).toBeGreaterThanOrEqual(committedBefore);
     expect(startedAfter).toBeLessThanOrEqual(committedAfterEnable + 4); // at most the writers' transactions in flight
     expect(new Set(got).size).toBe(got.length);
+  });
+});
+
+describe("where a merchant-level stream starts", () => {
+  it("enabling while merchant-level events commit neither loses nor duplicates one", async () => {
+    const f = consumer(["brand.updated"]);
+    let writing = true;
+    const written: number[] = [];
+    const writers = Array.from({ length: 4 }, async () => {
+      while (writing) {
+        const e = await withTransaction(async (t) => {
+          const ev = await appendEvent({ merchantId: A.merchantId, outletId: null, type: "brand.updated", aggregate: { kind: "brand", id: A.brandId }, operationId: "test", correlationId: randomUUID(), businessDay: BD });
+          await t.sql`select pg_sleep(0.003)`;
+          return ev;
+        });
+        written.push(e.seq);
+      }
+    });
+    await until("traffic", () => written.length > 10);
+    const committedBefore = Math.max(...written);
+    await enable(A, f.name);
+    const start = (await cursor(f.name, null))!.last_seq;
+    await until("more traffic", () => written.length > 40);
+    writing = false;
+    await Promise.all(writers);
+    await drainOnce([f.name]);
+    const got = f.calls.filter((c) => c.event.outlet_id === null).map((c) => c.event.seq);
+    expect(start).toBeGreaterThanOrEqual(committedBefore);
+    // Exactly the events after the start, each once, in order; none at or before it.
+    expect(got).toEqual(written.filter((x) => x > start).sort((a, b) => a - b));
+    expect(got.length).toBeGreaterThan(0);
   });
 });
 
@@ -472,6 +511,34 @@ describe("leases", () => {
       [ev.seq, 2],
     ]);
     expect((await cursor(f.name, A.outletId))!.last_seq).toBe(ev.seq);
+  });
+
+  it("disabling and enabling again while a call holds a lease: the late outcome changes nothing, and delivery starts afresh", async () => {
+    setConsumerLimitsForTests({ renewMs: 50 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    const old = await append(A, A.outletId, "order.fired");
+    const held = gate();
+    f.gate = held.promise;
+    const one = runner([f.name]);
+    await one.tick();
+    await until("the call", () => f.calls.length === 1);
+    expect((await call("POST", `/v1/event-consumers/${f.name}/disable`, { token: A.admin.token, body: { reason: "Reconnecting" } })).status).toBe(200);
+    const between = await append(A, A.outletId, "order.fired"); // while disabled: never delivered
+    await enable(A, f.name);
+    const fresh = (await cursor(f.name, A.outletId))!;
+    expect(fresh.last_seq).toBe(between.seq);
+    // The old lease went with the old cursor: renewing it finds nothing, so the call is told to stop.
+    await until("the abort", () => f.calls[0]!.ctx.signal.aborted);
+    f.gate = null;
+    held.open();
+    await one.drain();
+    expect(await cursor(f.name, A.outletId)).toEqual(fresh);
+    expect(await db.sql`select 1 from event_consumer_parked where consumer = ${f.name}`).toHaveLength(0);
+    const next = await append(A, A.outletId, "order.fired");
+    await drainOnce([f.name]);
+    expect(f.calls.map((c) => c.event.seq)).toEqual([old.seq, next.seq]);
+    expect((await cursor(f.name, A.outletId))!.last_seq).toBe(next.seq);
   });
 
   it("a call past its time limit is aborted but not retried while it has not settled; when it resolves the event is done", async () => {
