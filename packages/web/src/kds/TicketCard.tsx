@@ -61,7 +61,7 @@ export function TicketCard({ ticket: t, now, warn, late, pending, onBump, recall
       isDisabled={pending || inert}
       aria-label={`${inert ? "" : recall ? "Recall " : clear ? "Clear " : "Bump "}${title}, ${items} ${items === 1 ? "item" : "items"}${bumpedAt ? `, bumped ${bumpedAt}` : ""}${tone === "late" ? ", late" : ""}${t.changed && !recall ? ", changed" : ""}${cancelled ? ", cancelled" : voided ? ", voided" : ""}${held ? `, held ${held}` : ""}`}
       className={cx(
-        "press pos-touch relative mb-4 flex w-full min-w-0 snap-start break-inside-avoid flex-col overflow-hidden rounded-panel border border-rule bg-surface text-left shadow-e1 outline-none",
+        "press pos-touch relative mb-4 flex w-full min-w-0 break-inside-avoid flex-col overflow-hidden rounded-panel border border-rule bg-surface text-left shadow-e1 outline-none",
         "transition-colors duration-[120ms] data-[pressed]:bg-surface-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-status-seated",
         inert ? "cursor-default" : "data-[disabled]:opacity-45",
         t.status === "recalled" && "shadow-e2",
@@ -170,7 +170,7 @@ function TicketLine({ line: l, quiet }: { line: KitchenTicketLine; quiet: boolea
           </span>
         ) : null}
         {struck || l.voided_quantity > 0 ? (
-          <Pill size="sm" tone={quiet ? "neutral" : "alert"} icon={Ban} className="mt-1">
+          <Pill size="sm" tone={quiet ? "neutral" : "alert"} icon={Ban} className="mt-1 min-[1600px]:h-7 min-[1600px]:px-2.5 min-[1600px]:text-[13px]">
             {struck ? "Voided" : `${l.voided_quantity} voided`}
           </Pill>
         ) : null}

@@ -312,6 +312,10 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
             </div>
             {/* Extends the board to whole pages, so the last page holds only its own columns. */}
             <span ref={board.spacer} aria-hidden className="pointer-events-none absolute top-0 left-0 h-px w-px" />
+            {/* Where a swipe comes to rest: one mark at the start of each column, outside the columns. WebKit placed a card's
+                own snap area in CSS columns one column gap to the right, so the board rested at 16 px, cutting the oldest
+                column and counting it as before (T9-1). */}
+            <span ref={board.snaps} aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-px" />
           </div>
         </section>
         <AllDay items={allDay.data ?? []} />
@@ -336,6 +340,7 @@ const COLUMN_GAP = 16;
 function useBoardPages(data: unknown) {
   const ref = useRef<HTMLDivElement>(null);
   const spacer = useRef<HTMLSpanElement>(null);
+  const snaps = useRef<HTMLSpanElement>(null);
   const [hidden, setHidden] = useState({ before: 0, after: 0 });
   const measure = useCallback(() => {
     const el = ref.current;
@@ -345,14 +350,29 @@ function useBoardPages(data: unknown) {
     let before = 0;
     let after = 0;
     let right = 0;
+    const starts = new Set<number>();
     for (const card of el.querySelectorAll<HTMLElement>("[data-ticket]")) {
       const r = card.getBoundingClientRect();
       right = Math.max(right, r.right - box.left + el.scrollLeft);
+      starts.add(Math.round(r.left - box.left + el.scrollLeft));
       if (r.right > box.right + 1) after++;
       else if (r.left < box.left - 1) before++;
     }
     const pages = Math.max(1, Math.ceil((right + COLUMN_GAP) / pageWidth - 0.01));
     if (spacer.current) spacer.current.style.left = `${pages * pageWidth - COLUMN_GAP - 1}px`;
+    // A snap mark at each column's start (and at 0), rebuilt only when the columns move.
+    const marks = snaps.current;
+    const lefts = [...new Set([0, ...starts])].sort((a, b) => a - b);
+    if (marks && marks.dataset.lefts !== lefts.join()) {
+      marks.dataset.lefts = lefts.join();
+      marks.replaceChildren(
+        ...lefts.map((left) => {
+          const m = document.createElement("span");
+          m.style.cssText = `position:absolute;top:0;left:${left}px;width:1px;height:1px;scroll-snap-align:start`;
+          return m;
+        }),
+      );
+    }
     setHidden((h) => (h.before === before && h.after === after ? h : { before, after }));
   }, []);
   useEffect(() => {
@@ -375,7 +395,7 @@ function useBoardPages(data: unknown) {
     const at = dir > 0 ? Math.floor(el.scrollLeft / pageWidth + 0.01) : Math.ceil(el.scrollLeft / pageWidth - 0.01);
     el.scrollTo({ left: Math.max(0, (at + dir) * pageWidth), behavior: "smooth" });
   };
-  return { ref, spacer, before: hidden.before, after: hidden.after, page };
+  return { ref, spacer, snaps, before: hidden.before, after: hidden.after, page };
 }
 
 /** The bar's icons grow with its type on a wall screen, by the cards' rule (from 1600 px wide, about a fifth larger). */

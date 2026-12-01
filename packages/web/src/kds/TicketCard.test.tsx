@@ -232,12 +232,12 @@ test("the meta line keeps each part whole: the server's name and 'round N' never
 test("a voided line shows the footer's Voided pill, not bare red text, and quiet in the Done list as the footer is", () => {
   const all = ticket({ status: "new", bumped_at: null, lines: [line({ voided_quantity: 2 }), line({ id: "l2", name: "Kopi" })] });
   const board = render(all, false);
-  assert.match(board, new RegExp(`<span class="${PILL} h-\\[22px\\] px-2 text-\\[11\\.5px\\] bg-status-alert-tint text-status-alert mt-1">.*?Voided</span>`));
+  assert.match(board, new RegExp(`<span class="${PILL} h-\\[22px\\] px-2 text-\\[11\\.5px\\] bg-status-alert-tint text-status-alert mt-1 [^"]*">.*?Voided</span>`));
   assert.doesNotMatch(board, /<span class="block text-\[13px\] font-medium text-status-alert/);
   const part = render(ticket({ status: "new", bumped_at: null, lines: [line({ voided_quantity: 1 })] }), false);
-  assert.match(part, new RegExp(`<span class="${PILL} [^"]*bg-status-alert-tint text-status-alert mt-1">.*?1 voided</span>`));
+  assert.match(part, new RegExp(`<span class="${PILL} [^"]*bg-status-alert-tint text-status-alert mt-1 [^"]*">.*?1 voided</span>`));
   const done = render(ticket({ lines: [line({ voided_quantity: 2 }), line({ id: "l2", name: "Kopi" })] }), true);
-  assert.match(done, new RegExp(`<span class="${PILL} [^"]*bg-surface-2 text-ink-2 mt-1">.*?Voided</span>`));
+  assert.match(done, new RegExp(`<span class="${PILL} [^"]*bg-surface-2 text-ink-2 mt-1 [^"]*">.*?Voided</span>`));
 });
 
 test("an allergy note keeps its emphasis and leads with the warning sign; another note has none", () => {
