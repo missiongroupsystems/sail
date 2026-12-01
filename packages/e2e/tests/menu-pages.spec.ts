@@ -56,8 +56,11 @@ test.describe("Menu pages as an Admin", () => {
     const a = await product(`zz Bulk down ${id} A`, 480, `BD-${id}-A`);
     const b = await product(`zz Bulk down ${id} B`, 1250, `BD-${id}-B`);
     await signIn(page, "/menu/products");
-    await page.getByRole("searchbox", { name: "Search products" }).fill(`BD-${id}`);
-    await expect(page.getByRole("row")).toHaveCount(3);
+    // Typed again until the list answers: a search typed before the page has hydrated is lost (WebKit, production).
+    await expect(async () => {
+      await page.getByRole("searchbox", { name: "Search products" }).fill(`BD-${id}`);
+      await expect(page.getByRole("row")).toHaveCount(3, { timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
     await page.getByRole("button", { name: "Bulk price edit" }).click();
     await page.getByRole("row", { name: new RegExp(a.name) }).click();
     await page.getByRole("row", { name: new RegExp(b.name) }).click();
@@ -83,8 +86,10 @@ test.describe("Menu pages as an Admin", () => {
     const id = run();
     await product(`zz Bulk bad ${id}`, 480, `BB-${id}`);
     await signIn(page, "/menu/products");
-    await page.getByRole("searchbox", { name: "Search products" }).fill(`BB-${id}`);
-    await expect(page.getByRole("row")).toHaveCount(2);
+    await expect(async () => {
+      await page.getByRole("searchbox", { name: "Search products" }).fill(`BB-${id}`);
+      await expect(page.getByRole("row")).toHaveCount(2, { timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
     await page.getByRole("button", { name: "Bulk price edit" }).click();
     await page.getByRole("row", { name: new RegExp(`zz Bulk bad ${id}`) }).click();
     await page.getByRole("button", { name: "Set prices for 1" }).click();

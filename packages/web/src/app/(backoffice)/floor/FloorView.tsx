@@ -271,8 +271,9 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
           <div className="flex min-w-0 flex-col gap-3">
             <nav aria-label="Areas" className="flex flex-wrap items-center gap-2">
-              {/* The same tabs as every other back-office switcher (36px, small rounded tiles), not a 44px pill. */}
-              <span className="inline-flex h-9 max-sm:h-auto max-w-full flex-wrap items-center gap-0.5 rounded-[10px] bg-surface-2 p-0.5">
+              {/* The same tabs as every other back-office switcher (36px, small rounded tiles), not a 44px pill. Many areas
+                  wrap onto more rows and the tile grows with them: at a fixed height they spilled over Rename below. */}
+              <span className="inline-flex min-h-9 max-w-full flex-wrap items-center gap-0.5 rounded-[10px] bg-surface-2 p-0.5">
                 {sortedAreas.map((a) => (
                   <Button
                     key={a.id}
