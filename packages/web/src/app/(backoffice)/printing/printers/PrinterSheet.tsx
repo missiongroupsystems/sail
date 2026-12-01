@@ -2,6 +2,7 @@
 
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { PRINTER_HOST } from "@sail/shared";
 import { Button, InlineError, Sheet, TagsField, FieldsLocked } from "@sail/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -19,11 +20,10 @@ import { useFreshErrors } from "@/lib/fresh-errors";
 export type PrinterSheetState = { mode: "create" } | { mode: "edit"; printer: Printer } | null;
 
 const NONE = "__none__";
-const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 
 const Schema = z.object({
   name: z.string().trim().min(1, "Enter a name"),
-  ip: z.string().trim().refine((v) => IPV4.test(v) || /^[a-z0-9.-]+$/i.test(v), "Enter an IPv4 address like 192.168.1.50"),
+  ip: z.string().trim().regex(PRINTER_HOST, "Enter an IPv4 address like 192.168.1.50"),
   port: z.string().regex(/^\d+$/, "Enter a port number").refine((v) => Number(v) >= 1 && Number(v) <= 65535, "Ports run from 1 to 65535"),
   paper_width: z.enum(["80mm", "58mm"]),
   role: z.enum(["kitchen", "receipt"]),

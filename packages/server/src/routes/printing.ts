@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
-import { registerOperations, type PrintJobPayload } from "@sail/shared";
+import { PRINTER_HOST, registerOperations, type PrintJobPayload } from "@sail/shared";
 import { db, withTransaction, type RequestTx } from "../db/client.js";
 import { auditLog, printJobs, printRelays, printers, relayPairingCodes } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -71,7 +71,7 @@ const PrinterCreate = z.object({
   id: z.uuid().optional(),
   outlet_id: z.uuid(),
   name: z.string().trim().min(1),
-  ip: z.string().regex(/^(\d{1,3}\.){3}\d{1,3}$|^[a-z0-9.-]+$/i),
+  ip: z.string().regex(PRINTER_HOST),
   port: z.number().int().min(1).max(65535).optional(),
   paper_width: z.enum(["80mm", "58mm"]).optional(),
   role: z.enum(["kitchen", "receipt"]).optional(),
