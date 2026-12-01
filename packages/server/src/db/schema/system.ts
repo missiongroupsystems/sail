@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { bigint, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { merchants, outlets } from "./org.js";
 
@@ -33,6 +34,9 @@ export const events = pgTable(
   (t) => [
     uniqueIndex("events_outlet_seq_uq").on(t.outletId, t.seq),
     index("events_merchant_seq_idx").on(t.merchantId, t.seq),
+    // The merchant-level stream: `events_outlet_seq_uq` treats every null outlet as distinct, so it neither finds nor
+    // constrains these. One merchant-level seq per merchant, as `appendEvent` assigns them.
+    uniqueIndex("events_merchant_level_seq_uq").on(t.merchantId, t.seq).where(sql`outlet_id is null`),
     index("events_aggregate_idx").on(t.aggregateKind, t.aggregateId),
     index("events_business_date_idx").on(t.merchantId, t.outletId, t.businessDate),
   ],

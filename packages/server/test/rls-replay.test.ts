@@ -30,6 +30,9 @@ beforeAll(async () => {
     await db.sql`insert into display_destinations (merchant_id, outlet_id, name) values (${m.merchantId}, ${m.outletId}, 'Kitchen screen')`;
     await db.sql`insert into payment_provider_accounts (merchant_id, provider, webhook_secret) values (${m.merchantId}, 'simulator', 'secret-for-the-replay-test')`;
     await db.sql`insert into payment_webhook_events (merchant_id, provider, event_id) values (${m.merchantId}, 'simulator', 'evt_1')`;
+    await db.sql`insert into event_consumer_merchants (consumer, merchant_id) values ('ext.test', ${m.merchantId})`;
+    await db.sql`insert into event_consumer_cursors (consumer, merchant_id, outlet_id, last_seq) values ('ext.test', ${m.merchantId}, ${m.outletId}, 0), ('ext.test', ${m.merchantId}, null, 0)`;
+    await db.sql`insert into event_consumer_parked (consumer, merchant_id, outlet_id, seq, event_id, event_type, aggregate_kind, aggregate_id, attempts, error) values ('ext.test', ${m.merchantId}, ${m.outletId}, 1, gen_random_uuid(), 'order.opened', 'order', gen_random_uuid(), 5, 'failed')`;
     await db.sql`with s as (insert into stations (merchant_id, outlet_id, name) values (${m.merchantId}, ${m.outletId}, 'S') returning id)
       insert into staff_sessions (merchant_id, staff_id, station_id, outlet_id) select ${m.merchantId}, ${m.admin.id}, s.id, ${m.outletId} from s`;
   }
@@ -95,7 +98,7 @@ describe("RLS replay", () => {
       expect(seen, `${t.table_name}: saw ${seen}, own ${ownRows!.n}, total ${total!.n}`).toBe(expected);
       expect(total!.n).toBeGreaterThan(expected); // there really were other-tenant rows to hide
     }
-    expect(exercised).toEqual(expect.arrayContaining(["merchant_settings", "brands", "outlets", "stations", "staff", "staff_sessions", "audit_log", "events", "outlet_sequences", "merchant_sequences", "idempotency_keys", "pin_attempts", "guest_rate_hits", "backoffice_logins", "backoffice_sessions", "backoffice_links", "display_destinations", "payment_provider_accounts", "payment_webhook_events"]));
+    expect(exercised).toEqual(expect.arrayContaining(["merchant_settings", "brands", "outlets", "stations", "staff", "staff_sessions", "audit_log", "events", "outlet_sequences", "merchant_sequences", "idempotency_keys", "pin_attempts", "guest_rate_hits", "backoffice_logins", "backoffice_sessions", "backoffice_links", "display_destinations", "payment_provider_accounts", "payment_webhook_events", "event_consumer_merchants", "event_consumer_cursors", "event_consumer_parked"]));
   });
 
   it("outlet scoping hides other outlets' rows for a limited staff member", async () => {
