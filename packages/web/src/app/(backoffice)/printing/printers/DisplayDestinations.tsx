@@ -15,6 +15,7 @@ import { api } from "@/lib/api.browser";
 import type { paths } from "@/lib/api/schema";
 import type { Station } from "@/lib/api/types";
 import { useFreshErrors } from "@/lib/fresh-errors";
+import { keys } from "@/lib/query";
 import { greyPill, greyPillAlert } from "@/components/office/parts";
 
 type Destination = paths["/v1/display-destinations"]["get"]["responses"][200]["content"]["application/json"]["data"][number];
@@ -43,7 +44,7 @@ export function DisplayDestinations({ outletId, stations, canEdit }: { outletId:
   // Archived ones come too, so one can be found and restored, as on the printers above.
   const [showArchived, setShowArchived] = useState(false);
   const destinations = useQuery({
-    queryKey: ["display-destinations", outletId],
+    queryKey: [...keys.displayDestinations(outletId), { includeArchived: true }],
     queryFn: () => req(api.GET("/v1/display-destinations", { params: { query: { outlet_id: outletId, include_archived: "true" } } })).then((r) => r.data),
   });
   const rows = (destinations.data ?? []).filter((d) => showArchived || !d.archived);
@@ -134,7 +135,7 @@ function DestinationSheet({ state, outletId, canEdit, onClose }: { state: SheetS
     if (state) reset(defaults(state.mode === "edit" ? state.destination : null));
   }, [state, reset]);
   const settle = async () => {
-    await qc.invalidateQueries({ queryKey: ["display-destinations", outletId] });
+    await qc.invalidateQueries({ queryKey: keys.displayDestinations(outletId) });
     onClose();
   };
   const save = useMutation<unknown, ApiError, Values>({

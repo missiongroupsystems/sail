@@ -67,4 +67,6 @@ export const keys = {
   orders: (outletId: string, filters: Record<string, string | undefined>) => ["orders", outletId, filters] as const,
   order: (id: string) => ["order", id] as const,
   outletEvents: (outletId: string) => ["outlet-events", outletId] as const,
+  /** The prefix to invalidate. Each read adds `{ includeArchived }`, so a list with archived rows and one without never share an answer. */
+  displayDestinations: (outletId: string) => ["display-destinations", outletId] as const,
 };

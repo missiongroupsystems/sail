@@ -150,7 +150,7 @@ function StationSheet({ state, live, outletId, brandName, onClose }: { state: Sh
   const kind = form.watch("kind");
   const destinationIds = form.watch("display_destination_ids");
   const destinations = useQuery({
-    queryKey: ["display-destinations", outletId],
+    queryKey: [...keys.displayDestinations(outletId), { includeArchived: false }],
     queryFn: () => req(api.GET("/v1/display-destinations", { params: { query: { outlet_id: outletId } } })).then((r) => r.data),
     enabled: state !== null && kind === "display",
   });
