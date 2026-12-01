@@ -550,6 +550,17 @@ describe("what the Done list offers is what recall accepts (review S7)", () => {
     expect((r.body as unknown as { message: string }).message).toMatch(/can be recalled\.$/);
   });
 
+  it("the bar's Recall keeps a ticket with one line voided after the bump and another still to make (T9-3)", async () => {
+    await bumpedTicket([{ product_id: ids.bread }]);
+    const part = await bumpedTicket([{ product_id: ids.bread }, { product_id: ids.bread }]);
+    expect(part.lineIds).toHaveLength(2);
+    await must("POST", `/v1/orders/${part.orderId}/lines/${part.lineIds[0]}/void`, tokens.manager, { reason_id: ids.reason });
+    // One line is still to make, so it is still the latest bump recall accepts, on the board and in Done.
+    expect((await list(tokens.d2)).body.last_bumped?.id).toBe(part.ticketId);
+    expect((await list(tokens.d2, "?done=true")).body.last_bumped?.id).toBe(part.ticketId);
+    expect((await act(tokens.d2, part.ticketId, "recall")).status).toBe(200);
+  });
+
   it("the bar's Recall is empty when no ticket bumped today has anything left to make (T9-3)", async () => {
     // Every ticket bumped so far today is moved to an earlier day, so only this test's voided one is today's.
     await db.sql`update kitchen_tickets set bumped_at = now() - interval '2 days' where outlet_id = ${A.outletId} and bumped_at is not null`;
