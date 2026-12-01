@@ -61,9 +61,15 @@ export function SoldOutView({ outlets, scope, initialOutletId, initialStock }: {
     mutationFn: (b) => req(api.POST("/v1/stock/daily-cap", { body: { outlet_id: outletId!, ...b } })),
     onSuccess: (r) => settle(r.warnings),
   });
+  // A row's Remove cap runs outside the sheet, so its refusal shows on the page, as Restore's does. The two share that
+  // one line: pressing either clears the other's refusal, so only the latest action's shows.
+  const removeCap = useMutation<{ warnings: string[] }, ApiError, string>({
+    mutationFn: (product_id) => req(api.POST("/v1/stock/daily-cap", { body: { outlet_id: outletId!, product_id, quantity: null } })),
+    onSuccess: (r) => settle(r.warnings),
+  });
 
   useFreshErrors(mode?.kind ?? null, { product: mode?.product?.id ?? null, cap, until, untilAt }, soldOut, dailyCap);
-  useFreshErrors(outletId, null, restore);
+  useFreshErrors(outletId, null, restore, removeCap);
   const columns: DataTableColumn<StockEntry>[] = useMemo(
     () => [
       { key: "product", header: "Product", isRowHeader: true, width: "2fr", render: (e) => <TwoLine primary={productName(byId, e.product_id)} /> },
@@ -93,14 +99,14 @@ export function SoldOutView({ outlets, scope, initialOutletId, initialStock }: {
         render: (e) => (
           <span className="flex flex-wrap justify-end gap-1">
             {!canSoldOut ? null : e.sold_out ? (
-              <Button onPress={() => restore.mutate(e.product_id)} isPending={restore.isPending && restore.variables === e.product_id}>
+              <Button onPress={() => { removeCap.reset(); restore.mutate(e.product_id); }} isPending={restore.isPending && restore.variables === e.product_id}>
                 Restore
               </Button>
             ) : (
               <Button onPress={() => setMode({ kind: "sold_out", product: byId.get(e.product_id) ?? null })}>Mark sold out</Button>
             )}
             {!canCap ? null : e.daily_cap !== null ? (
-              <Button variant="secondary" className={greyPill} onPress={() => dailyCap.mutate({ product_id: e.product_id, quantity: null })}>
+              <Button variant="secondary" className={greyPill} onPress={() => { restore.reset(); removeCap.mutate(e.product_id); }} isPending={removeCap.isPending && removeCap.variables === e.product_id}>
                 Remove cap
               </Button>
             ) : (
@@ -112,7 +118,7 @@ export function SoldOutView({ outlets, scope, initialOutletId, initialStock }: {
         ),
       },
     ],
-    [byId, restore, dailyCap, dayClock, canSoldOut, canCap],
+    [byId, restore, removeCap, dayClock, canSoldOut, canCap],
   );
 
   const picked = mode?.product ?? null;
@@ -148,7 +154,7 @@ export function SoldOutView({ outlets, scope, initialOutletId, initialStock }: {
           emptyState={<EmptyState variant="centred" title="Everything is available" hint={canSoldOut ? "Select Mark sold out when the kitchen runs out of something." : "Nothing is marked sold out at this outlet."} />}
         />
       )}
-      <InlineError error={stock.error ?? restore.error} className="mt-4" />
+      <InlineError error={stock.error ?? restore.error ?? removeCap.error} className="mt-4" />
       <Warnings warnings={warnings} className="mt-4" />
 
       <Sheet

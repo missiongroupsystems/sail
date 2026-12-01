@@ -7,6 +7,7 @@ import { createContext, useContext, useMemo, useState } from "react";
 import { req } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { AuditEntry, AuditPage, Outlet, Staff } from "@/lib/api/types";
+import { AUDIT_FILTER_ACTIONS } from "@/lib/audit-filter";
 import { auditActionLabel, auditTargetLabel } from "@/lib/format";
 import { useUrlState } from "@/lib/url-state";
 import { keys } from "@/lib/query";
@@ -15,19 +16,6 @@ import { useSession } from "@/lib/session-context";
 const ANY = "__any__";
 const PAGE = 50;
 
-/** Actions the register records in this phase (server routes). Later phases extend the list. */
-// Every action and target kind the register audits, not only settings ones (live-test E-L13).
-const ACTIONS = [
-  "merchants.update_settings", "brands.create", "brands.update", "outlets.create", "outlets.update", "stations.create", "stations.update", "stations.pairing_code",
-  "staff.create", "staff.update", "staff.invite", "staff.reset_password", "staff.revoke_access", "products.create", "products.update", "products.bulk_price",
-  "modifier_groups.create", "modifier_groups.update", "menus.create", "menus.update", "pricing_rules.create_version", "pricing_rules.archive", "tax_rates.set",
-  "stock.mark_sold_out", "stock.restore", "tables.rotate_qr_token", "orders.open", "orders.cancel", "orders.reopen", "adjustments.apply_manual", "adjustments.remove",
-  "payments.record", "payments.cancel", "refunds.create", "overrides.grant", "shifts.open", "shifts.close", "business_days.close", "imports.apply", "imports.applied",
-  "auth.sign_in", "auth.sign_out", "stock.set_daily_cap", "categories.create", "categories.update", "stations.unpair",
-  "lines.void_fired", "lines.add_open_price", "orders.move_table", "orders.change_type", "payments.void", "documents.issue_invoice", "rounds.accept", "rounds.reject",
-  "tables.qr_sheet", "tables.rotate_all_qr_tokens", "availability.create", "availability.update", "availability.delete", "imports.create", "customers.upsert",
-  "tax_classes.create", "tax_classes.update", "tax_rates.delete", "printers.create", "printers.update", "print_jobs.reprint", "print_jobs.reroute", "print_jobs.test",
-];
 const TARGET_KINDS = ["merchant", "brand", "outlet", "station", "staff", "order", "check", "payment", "order_line", "product", "report_category", "modifier_group", "menu", "pricing_rule", "availability_rule", "table", "tax_class", "customer", "import_job", "shift", "business_day", "printer", "relay"];
 
 /** Keys the register writes in minor units: shown as money, never as raw cents. Not `entered_value`: a percentage is in basis points. */
@@ -247,7 +235,7 @@ export function AuditView({ initialPage, staff, outlets, initial }: { initialPag
     <StaffInitials.Provider value={initials}>
     <TargetOutlets.Provider value={outletNames}>
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Select aria-label="Action" variant="toolbar" size="sm" selectedKey={filters.action ?? ANY} onSelectionChange={set("action")} items={[{ id: ANY, label: "Any action" }, ...ACTIONS.map((a) => ({ id: a, label: auditActionLabel(a) }))]} />
+        <Select aria-label="Action" variant="toolbar" size="sm" selectedKey={filters.action ?? ANY} onSelectionChange={set("action")} items={[{ id: ANY, label: "Any action" }, ...AUDIT_FILTER_ACTIONS.map((a) => ({ id: a, label: auditActionLabel(a) }))]} />
         <Select
           aria-label="Actor"
           variant="toolbar" size="sm"

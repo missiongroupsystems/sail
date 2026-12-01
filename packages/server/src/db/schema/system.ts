@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { bigint, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import type { AuditAction } from "@sail/shared";
 import { merchants, outlets } from "./org.js";
 
 /**
@@ -89,7 +90,8 @@ export const auditLog = pgTable(
     actorName: text("actor_name"),
     actorRole: text("actor_role"),
     onBehalfOf: text("on_behalf_of"),
-    action: text("action").notNull(),
+    // Typed with the shared action list, so a direct insert with an action the list does not name fails to compile.
+    action: text("action").$type<AuditAction>().notNull(),
     targetKind: text("target_kind").notNull(),
     targetId: text("target_id"),
     approverId: text("approver_id"),

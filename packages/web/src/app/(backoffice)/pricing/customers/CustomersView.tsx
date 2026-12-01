@@ -185,6 +185,8 @@ function CustomerFormSheet({ state, groups, onClose }: { state: CustomerSheet; g
     await qc.invalidateQueries({ queryKey: ["customers"] });
     onClose();
   };
+  // Group membership is a Manager's (customer_groups.set_members): below, the sheet leaves the groups out and never sends them.
+  const mayGroup = useCan("customer_groups.set_members").ok;
   const save = useMutation<unknown, ApiError, CustomerValues>({
     mutationFn: (v) => {
       const body: CustomerUpsert = {
@@ -194,7 +196,7 @@ function CustomerFormSheet({ state, groups, onClose }: { state: CustomerSheet; g
         email: v.email.trim() || null,
         marketing_consent: v.marketing_consent,
         notes: v.notes.trim() || null,
-        group_ids: v.group_ids,
+        ...(mayGroup ? { group_ids: v.group_ids } : {}),
       };
       return req(api.PUT("/v1/customers", { body }));
     },
@@ -204,7 +206,7 @@ function CustomerFormSheet({ state, groups, onClose }: { state: CustomerSheet; g
   const archive = useMutation<unknown, ApiError, boolean>({
     mutationFn: (archived) => {
       const c = customer!;
-      return req(api.PUT("/v1/customers", { body: { id: c.id, name: c.name, mobile: c.mobile, email: c.email, marketing_consent: c.marketing_consent, notes: c.notes, group_ids: c.group_ids, archived } }));
+      return req(api.PUT("/v1/customers", { body: { id: c.id, name: c.name, mobile: c.mobile, email: c.email, marketing_consent: c.marketing_consent, notes: c.notes, ...(mayGroup ? { group_ids: c.group_ids } : {}), archived } }));
     },
     onSuccess: settle,
   });
@@ -219,7 +221,7 @@ function CustomerFormSheet({ state, groups, onClose }: { state: CustomerSheet; g
       onOpenChange={(open) => !open && onClose()}
       isDismissable={!busy}
       title={customer ? customer.name : "New customer"}
-      description={customer ? (customer.archived ? "Archived" : "Edit the customer's details, consent and groups.") : "A customer is matched by mobile number on pickup and delivery orders."}
+      description={customer ? (customer.archived ? "Archived" : mayGroup ? "Edit the customer's details, consent and groups." : "Edit the customer's details and consent.") : "A customer is matched by mobile number on pickup and delivery orders."}
       footer={
         <>
           {customer ? (
@@ -251,9 +253,11 @@ function CustomerFormSheet({ state, groups, onClose }: { state: CustomerSheet; g
             Marketing consent
           </RhfSwitch>
         </FormSection>
-        <FormSection variant="label" title="Groups" hint="Pricing rules can apply to customers in a group.">
-          <RhfCheckboxGroup control={form.control} name="group_ids" aria-label="Groups" options={groups.filter((g) => !g.archived).map((g) => ({ id: g.id, label: g.name, description: g.description ?? undefined }))} columns={2} emptyHint="No groups yet. Add one on the right." />
-        </FormSection>
+        {mayGroup ? (
+          <FormSection variant="label" title="Groups" hint="Pricing rules can apply to customers in a group.">
+            <RhfCheckboxGroup control={form.control} name="group_ids" aria-label="Groups" options={groups.filter((g) => !g.archived).map((g) => ({ id: g.id, label: g.name, description: g.description ?? undefined }))} columns={2} emptyHint="No groups yet. Add one on the right." />
+          </FormSection>
+        ) : null}
         <InlineError error={save.error ?? archive.error} />
       </form>
       {confirm.dialog}

@@ -13,3 +13,5 @@ export * from "./presets.js";
 export * from "./time.js";
 export * from "./text.js";
 export * from "./events.js";
+export * from "./audit.js";
+export * from "./network.js";

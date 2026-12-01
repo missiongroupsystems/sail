@@ -4,6 +4,9 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Back office: controls a role may not use
+Below Manager, the back office no longer offers what the register then refuses: Export products CSV on Menu, the Audit section of the order drawer, the Pricing Simulator tab, and a customer's groups in the customer sheet (a Cashier can now add and edit customers; their groups are left as they are). A refused Remove cap on Sold out now says why on the page. The Changes page's Action filter lists every action the register audits, from `AUDIT_ACTIONS` in `@sail/shared`, which the server's audit writer also takes. **API:** a printer's `ip` must be an IPv4 address or a host name whose last label has a letter (`PRINTER_HOST`); `1.2.3` and `999.1.1.1` are now refused.
+
 ### Event consumers
 An extension's server module can now be handed the register's events, in order, durably, from a process of its own: for a stock system, an accounting system or anything else that follows the till. Nothing changes for a deployment without an extension: no consumer is registered, the new role stays idle, and no row is written. Details: [extensions](docs/extensions.md#event-consumers).
 
