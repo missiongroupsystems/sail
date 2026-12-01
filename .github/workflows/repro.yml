@@ -29,6 +29,13 @@ jobs:
       - name: Build the apps
         run: pnpm --filter @sail/e2e build:apps
       - name: Spec in Chromium and WebKit
-        run: pnpm --filter @sail/e2e exec playwright test tests/zz-probe.spec.ts tests/pos-register.spec.ts --trace off
+        run: mkdir -p "$POS_REGISTER_SHOTS" && pnpm --filter @sail/e2e exec playwright test tests/zz-probe.spec.ts tests/pos-register.spec.ts --trace off
         env:
           E2E_SERVERS: production
+          POS_REGISTER_SHOTS: ${{ runner.temp }}/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: before-shots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn

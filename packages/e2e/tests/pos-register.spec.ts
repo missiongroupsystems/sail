@@ -113,15 +113,17 @@ async function pairOnly(page: Page, stationId: string) {
 test("T8 1: a discount whose rule allows no override says who must be signed in, with no approval badge and no PIN sheet", async ({ page }) => {
   test.setTimeout(240_000);
   const ids = await productIds();
-  const ruleKey = `manager-only-${crypto.randomUUID().slice(0, 8)}`;
-  await register("POST", "/v1/pricing-rules", { rule_key: ruleKey, body: { id: ruleKey, kind: "discount", name: "Manager only 10%", calc: "percent", level: "order", value: { type: "fixed", amount: 1000 }, scope: { type: "all" }, priority: 70, application: "manual", min_role: "manager", override_allowed: false, reason_required: false, report_class: "promo" } });
-  const { table, orderId } = await sentTable([{ product_id: ids["Laksa"]!, quantity: 1 }]);
+  const tag = crypto.randomUUID().slice(0, 6);
+  const ruleKey = `manager-only-${tag}`;
+  const ruleName = `Manager only ${tag}`;
+  await register("POST", "/v1/pricing-rules", { rule_key: ruleKey, body: { id: ruleKey, kind: "discount", name: ruleName, calc: "percent", level: "order", value: { type: "fixed", amount: 1000 }, scope: { type: "all" }, priority: 70, application: "manual", min_role: "manager", override_allowed: false, reason_required: false, report_class: "promo" } });
+  const { table, orderId } = await sentTable([{ product_id: ids["Otah"]!, quantity: 1 }]);
   try {
     await pairAndSignIn(page, SERVER_PIN);
     await openTable(page, table.name);
     await page.getByRole("toolbar", { name: "Order actions" }).getByRole("button", { name: /^Discount/ }).click();
     const sheet = page.getByRole("dialog", { name: "Discount" });
-    const row = sheet.getByRole("button", { name: /Manager only 10%/ });
+    const row = sheet.getByRole("button", { name: new RegExp(ruleName) });
     await expect(row).toContainText("Needs a Manager or above signed in");
     await expect(row).not.toContainText("approval");
     await expect(row).toBeDisabled();
@@ -131,7 +133,7 @@ test("T8 1: a discount whose rule allows no override says who must be signed in,
     await expect(page.getByRole("dialog", { name: "Manager approval" })).toHaveCount(0);
   } finally {
     await settleOrder(orderId).catch(() => undefined);
-    await register("POST", `/v1/pricing-rules/${ruleKey}/archive`, {}).catch(() => undefined);
+    await register("POST", `/v1/pricing-rules/${ruleKey}/archive`, {});
   }
 });
 
@@ -168,7 +170,7 @@ test("T8 2: a Cashier cannot start closing a shift someone else opened, and is t
 test("T6 4: Add a seat shows the new seat and chooses it", async ({ page }) => {
   test.setTimeout(240_000);
   const ids = await productIds();
-  const { table, orderId } = await sentTable([{ product_id: ids["Laksa"]!, quantity: 1 }], 2);
+  const { table, orderId } = await sentTable([{ product_id: ids["Otah"]!, quantity: 1 }], 2);
   try {
     await pairAndSignIn(page, MANAGER_PIN);
     await openTable(page, table.name);
@@ -182,8 +184,10 @@ test("T6 4: Add a seat shows the new seat and chooses it", async ({ page }) => {
   }
 });
 
-test("T6 5, 7: the lock screen drops an old PIN error once the next PIN starts, and a lockout says why beside its countdown", async ({ page }) => {
+test("T6 5, 7: the lock screen drops an old PIN error once the next PIN starts, and a lockout says why beside its countdown", async ({ page, watch }) => {
   test.setTimeout(240_000);
+  watch.allow({ status: 401, url: /\/v1\/stations\/sessions$/, why: "wrong PINs on purpose" });
+  watch.allow({ status: 429, url: /\/v1\/stations\/sessions$/, why: "the lockout the wrong PINs cause" });
   const stationId = await ownStation("Register lock");
   await pairOnly(page, stationId);
   const pad = page.getByRole("group", { name: "PIN keys" });
@@ -208,7 +212,7 @@ test("T6 5, 7: the lock screen drops an old PIN error once the next PIN starts, 
 test("T7 B2: Pre-bill marks the bill as asked with no receipt printer, and says no printer is set up", async ({ page }) => {
   test.setTimeout(240_000);
   const ids = await productIds();
-  const { table, orderId } = await sentTable([{ product_id: ids["Laksa"]!, quantity: 1 }]);
+  const { table, orderId } = await sentTable([{ product_id: ids["Otah"]!, quantity: 1 }]);
   try {
     await pairAndSignIn(page, SERVER_PIN);
     await openTable(page, table.name);
@@ -227,7 +231,7 @@ test("T7 B2: Pre-bill marks the bill as asked with no receipt printer, and says 
 test("T7 B3: a Server's Pay with its approval chip stays inside a narrow bill card", async ({ page }) => {
   test.setTimeout(240_000);
   const ids = await productIds();
-  const { table, orderId } = await sentTable([{ product_id: ids["Laksa"]!, quantity: 1 }, { product_id: ids["Kopi"]!, quantity: 1 }, { product_id: ids["Mee Goreng"]!, quantity: 1 }]);
+  const { table, orderId } = await sentTable([{ product_id: ids["Otah"]!, quantity: 1 }, { product_id: ids["Kopi"]!, quantity: 1 }, { product_id: ids["Mee Goreng"]!, quantity: 1 }]);
   try {
     await pairAndSignIn(page, SERVER_PIN);
     await openTable(page, table.name);
@@ -249,9 +253,8 @@ test("T7 B3: a Server's Pay with its approval chip stays inside a narrow bill ca
       expect(pay.x + pay.width, `${name}'s Pay ends inside its card`).toBeLessThanOrEqual(card.x + card.width + 0.5);
     }
     await bothThemes(page, "T7-B3-bill-by-item");
-    await mode("One bill").click();
   } finally {
-    await settleOrder(orderId).catch(() => undefined);
+    await settleOrder(orderId);
   }
 });
 
@@ -299,4 +302,44 @@ test("item 12: an item with no price of its own, priced by a required choice, sh
   } finally {
     await put(first.items).catch(() => undefined);
   }
+});
+
+test("look: an approver refused on the approval sheet sees the product's inline error, not bare red text", async ({ page, watch }) => {
+  test.setTimeout(240_000);
+  watch.allow({ status: 403, url: /\/v1\/overrides$/, why: "a Cashier's PIN for a Manager's approval, on purpose" });
+  const ids = await productIds();
+  const { table, orderId } = await sentTable([{ product_id: ids["Otah"]!, quantity: 1 }]);
+  try {
+    await pairAndSignIn(page, SERVER_PIN);
+    await openTable(page, table.name);
+    await page.getByRole("toolbar", { name: "Order actions" }).getByRole("button", { name: /^Discount/ }).click();
+    const sheet = page.getByRole("dialog", { name: "Discount" });
+    await sheet.getByRole("button", { name: /Manager comp/ }).click();
+    const rule = page.getByRole("dialog", { name: "Manager comp" });
+    await rule.getByRole("button", { name: "Guest complaint" }).click();
+    await rule.getByRole("button", { name: /^Apply Manager comp/ }).click();
+    const approval = page.getByRole("dialog", { name: "Manager approval" });
+    await expect(approval).toBeVisible();
+    await keyIn(page, "PIN keys", CASHIER_PIN);
+    const refusal = approval.getByRole("alert");
+    await expect(refusal).toContainText("Cashier");
+    await bothThemes(page, "look-override-refused");
+  } finally {
+    await settleOrder(orderId).catch(() => undefined);
+  }
+});
+
+test("look: More than 8 guests labels its stepper and goes back to 1–8", async ({ page }) => {
+  test.setTimeout(240_000);
+  const table = await freeTable((await floorTables())[0]!.area_id);
+  await pairAndSignIn(page, MANAGER_PIN);
+  await destinations(page).getByRole("button", { name: "Floor", exact: true }).click();
+  await page.getByRole("button", { name: new RegExp(`^Table ${table.name},`) }).first().click();
+  const sheet = page.getByRole("dialog", { name: new RegExp(`Seat table ${table.name}`) });
+  await sheet.getByRole("button", { name: "More than 8…" }).click();
+  await expect(sheet.getByText("Guests", { exact: true })).toBeVisible();
+  await bothThemes(page, "look-seat-sheet-more");
+  await sheet.getByRole("button", { name: "Back to 1–8" }).click();
+  await expect(sheet.getByRole("button", { name: "4 guests" })).toBeVisible();
+  await sheet.getByRole("button", { name: "Close" }).click();
 });
