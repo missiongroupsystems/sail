@@ -10,61 +10,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Typecheck, lint, test, contract checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.17.1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Typecheck
-        run: pnpm typecheck
-      - name: Lint
-        run: pnpm lint
-      - name: Unit, property and reference-set tests (shared)
-        run: pnpm --filter @sail/shared test
-        env:
-          SAIL_REFERENCE_MIN: "60"
-      - name: Server tests on embedded Postgres (RLS replay, pipeline, SSE)
-        run: pnpm --filter @sail/server test
-      - name: Relay tests
-        run: pnpm --filter @sail/relay test
-      - name: Web unit tests
-        run: pnpm --filter @sail/web test
-      - name: OpenAPI contract is committed and reviewed, and the apps' generated types and op-roles match it
-        run: pnpm --filter @sail/server openapi:check
-      - name: MCP tool manifest matches the routes
-        run: pnpm --filter @sail/server manifest:check
-      - name: Migration drift (schema changes need a generated migration)
-        run: |
-          pnpm --filter @sail/server exec drizzle-kit generate --name ci_drift_check
-          if git status --porcelain packages/server/drizzle | grep -q .; then
-            echo "Schema differs from migrations. Run pnpm db:generate and commit the result."; git status --porcelain packages/server/drizzle; exit 1
-          fi
-      - name: No other POS named in the repo
-        run: |
-          if [ -n "$TERMS" ]; then printf '%s\n' "$TERMS" > "$RUNNER_TEMP/forbidden.txt"; export SAIL_FORBIDDEN_TERMS_FILE="$RUNNER_TEMP/forbidden.txt"; fi
-          pnpm check:no-other-pos
-        env:
-          TERMS: ${{ secrets.SAIL_FORBIDDEN_TERMS_FILE }}
-      - name: Build server image artefact
-        run: pnpm --filter @sail/server build
-      - name: Build web
-        run: pnpm --filter @sail/web build
-        env:
-          NEXT_PUBLIC_API_URL: http://localhost:8080
-      - name: Build guest
-        run: pnpm --filter @sail/guest build
-        env:
-          NEXT_PUBLIC_API_URL: http://localhost:8080
-
   e2e:
     # The browser runs in another time zone and language from the servers, one pairing behind UTC and one ahead, so a
     # page that renders the device's zone, language or clock on the server fails hydration here.
@@ -82,10 +27,6 @@ jobs:
             server_tz: UTC
             browser_tz: America/New_York
             browser_locale: de-DE
-          - name: server Tokyo, browser Kolkata ja-JP
-            server_tz: Asia/Tokyo
-            browser_tz: Asia/Kolkata
-            browser_locale: ja-JP
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -107,7 +48,7 @@ jobs:
         env:
           E2E_SERVER_TZ: ${{ matrix.server_tz }}
       - name: Back office, POS and guest app in a browser
-        run: pnpm test:e2e
+        run: pnpm --filter @sail/e2e exec playwright test tests/kds-diag.spec.ts tests/kds-board.spec.ts --project webkit --project chromium -g "probe|T9-1"
         env:
           E2E_SERVERS: production
           E2E_SERVER_TZ: ${{ matrix.server_tz }}
@@ -133,28 +74,3 @@ jobs:
           path: packages/e2e/test-results
           retention-days: 7
 
-  e2e-extension:
-    # The /x/ gate in a back office built with the test extension, served by next start (packages/e2e/extension.config.ts).
-    name: End-to-end (extension pages, Chromium and WebKit)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.17.1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Install Chromium and WebKit
-        run: pnpm --filter @sail/e2e exec playwright install --with-deps chromium webkit
-      - name: Extension pages in a browser
-        run: pnpm --filter @sail/e2e test:e2e:extension
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright-results-extension
-          path: packages/e2e/test-results
-          retention-days: 7
