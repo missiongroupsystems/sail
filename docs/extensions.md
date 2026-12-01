@@ -18,7 +18,7 @@ import { startServer } from "@sail/server";
 await startServer({ modules: [() => import("./notes.js")] });
 ```
 
-`startServer` starts the role named by `--role=app|worker|mcp` (or `SAIL_ROLE`) and returns `{ port, stop }`.
+`startServer` starts the role named by `--role=app|worker|consumers|mcp` (or `SAIL_ROLE`) and returns `{ port, stop }`.
 SIGTERM and SIGINT stop it; `stop()` removes those handlers again.
 
 Import everything from `@sail/server` (`packages/server/src/public.ts`), never a Sail file by path:
@@ -30,6 +30,7 @@ Import everything from `@sail/server` (`packages/server/src/public.ts`), never a
 | `db`, `tx`, `schema` | In a route handler: the caller's request transaction, under row-level security |
 | `AppError`, `appendEvent`, `outletVisible`, `principalCanSeeOutlet`, `principalRole` | Errors, events and the caller's scope in a handler |
 | `registerWorkerTask`, `registerPaymentProvider`, `registerOrderClosedHook`, `registerRepriceHook`, `onCancel`, `onFire`, `onVoid` | Worker tasks, a payment provider and order hooks |
+| `registerEventConsumer`, `EVENT_TYPES`, `EVENT_TYPE_ALIASES` | Event consumers (see Event consumers) |
 | `runMigrations`, `migrationSetsFromEnv` | A migrate file (see Migrations) |
 | `bootstrapMerchant`, `createMerchant`, `runImportJob`, `importInto`, `closePool` | A set-up script: a merchant with its first brand, outlet, station and Admin, and the CSV importer. `await closePool()` closes Sail's database connections so a script exits without `process.exit`: call it only at the end of a script, never inside a running server |
 
@@ -169,6 +170,77 @@ CREATE TRIGGER notes_outlet_brand BEFORE INSERT OR UPDATE OF brand_id, outlet_id
   caller at another brand's outlet, an agent's columns, another merchant's outlet, and nothing without a merchant.
   Sail's RLS replay test checks `public` only.
 
+## Event consumers
+
+An event consumer is handed the register's events, in order, from a process of its own: for a stock system, an
+accounting system or anything else that follows what happens on the till. It needs no change to Sail and adds nothing
+to a sale, a payment or a day close: they never wait for it or fail because of it.
+
+```ts
+import { registerEventConsumer } from "@sail/server";
+
+registerEventConsumer({
+  name: "ext.stock",                                   // unique, prefixed like your operation keys
+  types: ["order.fired", "line.voided", "order.cancelled"],
+  handle: async (event, { merchantId, signal, log }) => {
+    // Idempotent: the same event can come again. event.id is a natural key.
+    await stockSystem.apply(event.id, event.payload, { signal });
+  },
+});
+```
+
+Register it in a module, as you register a route or a worker task. Start-up fails if the name is not prefixed or is
+taken, or if a type is not one of Sail's.
+
+**Event types.** `EVENT_TYPES` (from `@sail/server` or `@sail/shared`) lists every type the register writes, the
+worker's `payment_intent.*` included. It is part of this contract: a test in Sail reads every place an event is
+written and fails when a type is missing or no longer written. A type that is renamed keeps its old name in
+`EVENT_TYPE_ALIASES` for one release: a consumer that names the old one still starts (with a warning in the log), and
+receives events stored under either name with the new name in `event.type`. After that release the old name is refused
+at start-up. Payloads are the register's own and can gain fields in any release; read what you need and ignore the
+rest.
+
+**What a handler gets.** The event as `events.list` returns it (`id`, `seq`, `outlet_id`, `business_date`,
+`occurred_at`, `type`, `aggregate`, `operation_id`, `actor`, `approval`, `reason`, `causation_id`, `correlation_id`,
+`payload`), plus `merchant_id` and `attempt` (1 the first time). Personal data is removed first: from payloads the
+keys `customer_ref` (a customer's name and mobile), `customer_name`, `guest_name`, `delivery_address`, `email`,
+`phone`, `mobile` and `approver_name`; from `staff.created` and `staff.updated` the person's `name` and `initials`;
+from `actor` the staff member's `name` (their id and role stay). Free text people type for the register (notes, void
+reasons) is passed as typed: treat it as untrusted. The context is `{ merchantId, signal, log }`; `records` is reserved
+for reading the merchant's records (an order as the register sees it), which a later release adds.
+
+**Delivery.** At least once, in `seq` order within a stream, and streams independent of each other. A stream is one
+outlet's events, or the merchant's merchant-level events (`outlet_id: null`). Events of types the consumer did not
+name only move its place on. One event of a stream is in a handler at a time. A handler that throws or rejects is
+tried again after 2, 4, 8 and 16 seconds; after the fifth failure the event is **parked** and the stream moves on.
+Every later event of the same aggregate (one order, say) is then parked behind it without calling the handler, so an
+order's events never arrive out of order, while other orders keep flowing. A replay delivers an aggregate's parked
+events again in order; when all succeed, that aggregate flows again, and at the first failure the replay stops.
+
+**Time limit.** A call has 30 seconds. Past that its `signal` is aborted, and the event waits until the call settles:
+it is not tried again while it may still be running. If it then resolves, the event is done; if it rejects, that was a
+failed attempt. If the process dies, the event is delivered again once the stream's lease runs out (2 minutes). The
+limits are fixed, not settings.
+
+**Turning it on.** A consumer receives nothing until a merchant's Admin enables it (`event_consumers.enable`). Then
+each stream that already has events starts after the latest one, and a stream that starts later (a new outlet) from
+its first event. An event committing at that very moment is delivered or not, but never lost after it nor delivered
+twice. The other operations (Admin only, staff only, not on MCP): `event_consumers.list` (per stream: the last seq done,
+how many events behind, the last error and how many are parked; and the parked events by aggregate),
+`event_consumers.pause` and `resume` (no handler is called; each stream keeps its place),
+`event_consumers.replay` (a reason is required; it is audited and writes an `event_consumer.replay_requested` event)
+and `event_consumers.disable` (forgets the consumer's place and parked events for the merchant). The API reads which
+consumers exist from its own modules, so load the same modules in every role.
+
+**Where it runs.** In the `consumers` role, from the same image, and nowhere else:
+`node dist/index.js --role=consumers` (or `startServer` with `SAIL_ROLE=consumers`). The worker, which polls card
+terminals and drains the payment outbox, never runs a consumer. Run one or more `consumers` instances; streams are
+leased, so two never deliver one stream at once. `dev:local` runs consumers in its one process. With no consumer
+registered the role starts, says so in its log, and does nothing: no timer and no query, and no row is ever written.
+A rejection a handler leaves unhandled (a promise it did not return) is logged instead of ending the process. The
+role's own bookkeeping uses two database connections of its own; at most four calls run at once in one process.
+
+
 ## A production image
 
 `@sail/server` exports TypeScript source, so a production server bundles the start file with Sail inlined:
@@ -211,3 +283,5 @@ built with `SAIL_EXTENSIONS` set (webpack) and served with `next start`.
 - New principal types or roles: an extension works with Sail's five roles and its staff, station, guest, relay and
   agent principals.
 - Changing Sail's own screens, operations or tables.
+- Moving an event consumer back to an earlier seq (only parked events can be replayed), or events of an extension's own
+  types reaching a consumer: consumers take Sail's types only.

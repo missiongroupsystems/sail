@@ -4,6 +4,19 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Event consumers
+An extension's server module can now be handed the register's events, in order, durably, from a process of its own: for a stock system, an accounting system or anything else that follows the till. Nothing changes for a deployment without an extension: no consumer is registered, the new role does nothing, and no row is written. Details: [extensions](docs/extensions.md#event-consumers).
+
+**For extensions.** `registerEventConsumer({ name, types, handle })` from `@sail/server`. Delivery is at least once, in `seq` order within a stream (an outlet, or the merchant's merchant-level events), one event per stream at a time under a lease. A handler gets the event as `events.list` returns it plus `merchant_id` and `attempt`, with personal data removed (a customer's name, mobile, email and address, a guest's name, staff names), and `{ merchantId, signal, log }`. A call has 30 seconds; failures are retried after 2, 4, 8 and 16 seconds, then the event is parked, and later events of the same aggregate are parked behind it while other aggregates flow.
+
+**Event types are part of the contract.** `EVENT_TYPES` (`@sail/shared`, re-exported from `@sail/server`) lists every type the register writes, the worker's `payment_intent.*` included; start-up refuses a consumer that names any other. A renamed type keeps its old name in `EVENT_TYPE_ALIASES` for one release. A test reads every place the server writes an event and fails when the list is missing a type or lists one no longer written.
+
+**Operations** (Admin only, staff only, not on MCP): `event_consumers.list`, `event_consumers.enable`, `event_consumers.disable`, `event_consumers.pause`, `event_consumers.resume` and `event_consumers.replay` (reason required). Each change is audited and writes a merchant-level `event_consumer.enabled`, `.disabled`, `.paused`, `.resumed` or `.replay_requested` event.
+
+**Deployment.** A new process role, `node dist/index.js --role=consumers`, runs delivery only; the worker never runs a consumer, so a slow extension cannot hold up card payments. Run it only with an extension that registers consumers. `dev:local` runs it in its one process.
+
+**Upgrade: one migration, 0063.** It adds three tables (`event_consumer_merchants`, `event_consumer_cursors`, `event_consumer_parked`) with row-level security, and a unique partial index `events_merchant_level_seq_uq` on `events (merchant_id, seq) where outlet_id is null`. Building the index holds back event appends until the migration commits, and the migration gives up after 2 seconds of waiting for the table; on a large `events` table, build the index first with `CREATE UNIQUE INDEX CONCURRENTLY` ([self-hosting](docs/self-hosting.md#indexes-on-large-tables)). Nothing else on the events write path changes. An older API ignores the new tables.
+
 ### Courses
 A dine-in order can be sent to the kitchen one course at a time: the starters now, the mains when the table is ready for them. Courses are off until a merchant names them, and a merchant without courses sees no change on any screen, ticket or print (golden tests hold the reads). How to set them up and what each screen shows: [configuration](docs/configuration.md#courses).
 

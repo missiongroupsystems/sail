@@ -8,6 +8,7 @@ Sail is beta software and has not run in production anywhere yet. Read the READM
 |-|-|-|-|
 | API | `server` | `node dist/index.js --role=app` | Stateless; run two or more behind HTTPS. Holds one `LISTEN` connection per process for SSE. |
 | Worker | `server` | `node dist/index.js --role=worker` | One instance. Scheduled rules, imports, print-claim re-queue, relay alerts, guest and proposal expiry, and the payment-provider outbox, polling and expiry. On SIGTERM it starts no new task and waits up to 8 s for the running ones before it closes the database pool, inside `docker stop`'s default 10 s grace period; give a platform with a shorter grace period at least that. |
+| Event consumers | `server` | `node dist/index.js --role=consumers` | Only for an extension that registers event consumers ([extensions.md](extensions.md#event-consumers)); with none it starts, logs that it has nothing to do and runs nothing. One or more instances: streams are leased, so two never deliver the same stream at once. It runs no worker task, and the worker runs no consumer, so an extension's handler never slows card payments. On SIGTERM it starts no new call and waits up to 8 s for the running ones; an event whose call it gave up on is delivered again once its lease runs out. |
 | MCP adapter | `server` | `PORT=8090 node dist/index.js --role=mcp` | Optional; only if you connect agents ([mcp.md](mcp.md)). Serves `/mcp`; give it its own `PORT`, since the default is 8080 like the API. |
 | Back office and POS | `web` | `pnpm --filter @sail/web build`, then `pnpm --filter @sail/web start` | Next.js on port 3000. The POS is `/pos`. |
 | Guest app | `guest` | `pnpm --filter @sail/guest build`, then `pnpm --filter @sail/guest start` | Next.js on port 3001. Give it its own host name; it is what table QR codes open. |
@@ -94,6 +95,12 @@ The migration runner applies each set in one transaction, where `CREATE INDEX CO
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "print_jobs_queued_created_idx" ON "print_jobs" USING btree ("created_at") WHERE status = 'queued';
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "print_jobs_reprint_of_idx" ON "print_jobs" USING btree ("reprint_of") WHERE reprint_of is not null;
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "kitchen_tickets_outlet_bumped_idx" ON "kitchen_tickets" USING btree ("outlet_id","bumped_at") WHERE bumped_at is not null;
+```
+
+If `events` is large, build migration `0063_event_consumers.sql`'s index the same way before you upgrade (while it builds, a plain build holds back every event append):
+
+```sql
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "events_merchant_level_seq_uq" ON "events" USING btree ("merchant_id","seq") WHERE outlet_id is null;
 ```
 
 The migration then finds them and skips them. A concurrent build that fails leaves an invalid index of that name, which the migration would also skip: drop it (`DROP INDEX CONCURRENTLY ...`) and build it again.
