@@ -6,6 +6,7 @@ import type { OrderSnapshot, SnapshotLine } from "../api/types";
 import { updateLine } from "../api/register";
 import { useApi } from "../hooks/useApi";
 import { useVoidReasons } from "../hooks/queries";
+import { SENT_LINE } from "../lib/courses";
 import type { useOrderActions } from "../hooks/useOrderActions";
 import { ModifierPicker, selectionFromLine, toModifiers, unmetRequirement, type Selection } from "./ModifierPicker";
 import { usePos } from "./PosContext";
@@ -212,7 +213,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
             <h3 className="text-[16px] font-medium text-ink">Quantity</h3>
             <QuantityStepper value={quantity} onChange={setQuantity} min={1} max={sent ? line.quantity : 999} />
           </section>
-          {sent ? <p className="text-body text-ink-2">A sent line cannot be changed. Lower the quantity to void part of it.</p> : null}
+          {sent ? <p className="text-body text-ink-2">{SENT_LINE}</p> : null}
           {currentKey === savedKey ? (
             <LineTotal line={line} taxMode={order.totals.tax_mode} />
           ) : !sent && priced?.key === currentKey ? (

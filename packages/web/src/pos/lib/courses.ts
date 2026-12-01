@@ -201,6 +201,9 @@ const STALE: Record<string, { text: string; remedy: string }> = {
   no_such_course: { text: "That course is no longer on the list", remedy: "Check the order's courses and try again." },
 };
 
+/** The POS's words for a line that is sent: a sent line's sheet says them, and so does a line change refused as sent. */
+export const SENT_LINE = "A sent line cannot be changed. Lower the quantity to void part of it.";
+
 /** What a course request's refusal means for the screen and for a queued retry. */
 export function courseRefusal(e: unknown): CourseRefusal {
   if (!(e instanceof ApiError)) return { kind: "other" };

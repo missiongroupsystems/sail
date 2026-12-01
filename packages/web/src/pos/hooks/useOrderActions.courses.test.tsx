@@ -57,6 +57,7 @@ async function mountActions(version = 1) {
 }
 
 const notices = () => useUiStore.getState().notices.map((n) => ({ text: n.text, tone: n.tone }));
+const remedies = () => useUiStore.getState().notices.map((n) => ({ text: n.text, remedy: n.remedy }));
 const fires = (calls: Call[]) => calls.filter((c) => c.path.endsWith("/fire"));
 
 beforeEach(() => {
@@ -188,8 +189,30 @@ test("Undo of a course move after another device sent the course: the POS's word
   await undo!.undo();
   await settle(10);
   assert.deepEqual(notices().filter((n) => n.tone === "alert"), [], "not the register's raw words in red");
-  assert.ok(notices().some((n) => n.text === "That item was sent meanwhile"), JSON.stringify(notices()));
+  assert.ok(remedies().some((n) => n.text === "That item was sent meanwhile" && n.remedy === "A sent item keeps its course."), JSON.stringify(remedies()));
   assert.equal(useUiStore.getState().undo, null, "no Undo is left to press again");
   assert.equal(qc.getQueryState(posKeys.order(ORDER))?.isInvalidated, true, "the order is read again");
   assert.equal(calls.filter((c) => c.path.endsWith("/l-soup")).length, 2);
+});
+
+const sentRefusal = () => refused(409, "state_conflict", "A sent line cannot be changed", { allowed_transitions: ["lines.void (Manager approval)"], reason: "line_sent" });
+
+test("a quantity save refused as sent: the POS's words for a sent line, never the course sentence, and the order read again", async () => {
+  const qc = await mountActions(3);
+  qc.setQueryData(posKeys.order(ORDER), { ...snap(3), lines: [{ id: "l-soup", name: "Soup", status: "pending", course_no: 1, quantity: 1, seat_no: null, notes: null }] } as unknown as OrderSnapshot);
+  stubRegister(() => sentRefusal());
+  await actions.patchLine("l-soup", { quantity: 2 });
+  await settle(10);
+  assert.deepEqual(remedies(), [{ text: "That item was sent meanwhile", remedy: "A sent line cannot be changed. Lower the quantity to void part of it." }]);
+  assert.equal(qc.getQueryState(posKeys.order(ORDER))?.isInvalidated, true, "the order is read again");
+});
+
+test("a course move refused as sent says a sent item keeps its course", async () => {
+  const qc = await mountActions(3);
+  qc.setQueryData(posKeys.order(ORDER), { ...snap(3), lines: [{ id: "l-soup", name: "Soup", status: "pending", course_no: 1, quantity: 1, seat_no: null, notes: null }] } as unknown as OrderSnapshot);
+  stubRegister(() => sentRefusal());
+  await actions.patchLine("l-soup", { course_no: 2 }, "Moved Soup to Mains");
+  await settle(10);
+  assert.deepEqual(remedies(), [{ text: "That item was sent meanwhile", remedy: "A sent item keeps its course." }]);
+  assert.equal(qc.getQueryState(posKeys.order(ORDER))?.isInvalidated, true, "the order is read again");
 });

@@ -8,7 +8,7 @@ import { OP_MIN_ROLE } from "@/lib/op-roles";
 import * as reg from "../api/register";
 import { reportUnreachable } from "../events/stream";
 import type { CheckPayment, CheckSnapshot, CompiledProduct, ManualRule, MutationResult, OrderSnapshot, OrderType, OverrideAction, OverrideSubject, PaymentIntent, PaymentResult, ReceiptChannel, RefundRequest, RefundResult, Role, SnapshotLine } from "../api/types";
-import { acceptHoldLaterBody, courseRefusal, courseWriteStep, fireCourseBody, fireHoldLaterBody, joinsHeldCourse } from "../lib/courses";
+import { acceptHoldLaterBody, courseRefusal, courseWriteStep, fireCourseBody, fireHoldLaterBody, joinsHeldCourse, SENT_LINE } from "../lib/courses";
 import { releasableHeldIds } from "../lib/waiting-lines";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
@@ -354,17 +354,18 @@ export function useOrderActions(orderId: string) {
   );
 
   /**
-   * A line change refused: a line another device sent meanwhile (409 `line_sent`) is said in the POS's words, as a course
-   * write says it, and the order is read again; anything else in the register's words. An Undo refused so is dropped:
-   * the line it would put back is with the kitchen.
+   * A line change refused: a line another device sent meanwhile (409 `line_sent`) is said in the POS's words and the
+   * order is read again; anything else in the register's words. Only a change that moved the line's course (`course`)
+   * says a sent item keeps its course, as a course write says it; any other change says what a sent line's sheet says.
+   * An Undo refused so is dropped: the line it would put back is with the kitchen.
    */
   const failLine = useCallback(
-    (e: unknown, opts: { undo?: boolean } = {}) => {
+    (e: unknown, opts: { undo?: boolean; course?: boolean } = {}) => {
       const r = courseRefusal(e);
       if (r.kind !== "line_sent") return fail(e);
       if (opts.undo) useUiStore.getState().clearUndo();
       void qc.invalidateQueries({ queryKey: key });
-      notify({ text: r.text, remedy: r.remedy, tone: "info", orderId }, 8000);
+      notify({ text: r.text, remedy: opts.course ? r.remedy : SENT_LINE, tone: "info", orderId }, 8000);
     },
     [fail, key, notify, orderId, qc],
   );
@@ -387,13 +388,13 @@ export function useOrderActions(orderId: string) {
             try {
               await run((expected) => reg.updateLine(api, orderId, lineId, revert, { expectedVersion: expected }));
             } catch (e) {
-              failLine(e, { undo: true });
+              failLine(e, { undo: true, course: revert.course_no !== undefined });
             }
           }, { screen: true });
         }
         return snap;
       } catch (e) {
-        failLine(e);
+        failLine(e, { course: patch.course_no !== undefined });
         return null;
       }
     },
