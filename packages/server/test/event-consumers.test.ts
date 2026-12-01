@@ -572,6 +572,8 @@ describe("a handler's error text, which every Admin of the merchant can read", (
     const t = consumerErrorText(new Error("customer grace.hopper+orders@navy.example (+65 9123 4567, 6591234567, card 4111111111111111) not found; order 123456 seq 42"));
     for (const personal of ["grace.hopper", "navy.example", "9123 4567", "6591234567", "4111111111111111"]) expect(t).not.toContain(personal);
     expect(t).toContain("order 123456 seq 42");
+    // An id is not a number: an aggregate's UUID stays readable, even where it has a long run of digits.
+    expect(consumerErrorText(new Error("fails for bb86646b-ac5f-42c0-a7e4-70c945127310"))).toBe("fails for bb86646b-ac5f-42c0-a7e4-70c945127310");
   });
 
   it("is scrubbed where it is stored: the stream's last error and the parked event", async () => {

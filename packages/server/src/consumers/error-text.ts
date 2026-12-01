@@ -16,11 +16,12 @@ const SCRUB: [RegExp, string][] = [
   [/\b([Bb]earer|Basic)\s+[A-Za-z0-9._~+/=-]{4,}/g, "$1 [redacted]"],
   // A query-string (or form) value of a key named like a credential: ?api_key=..., &access_token=..., &X-Amz-Signature=...
   [new RegExp(String.raw`(^|[?&;\s,{("'])(${SECRET_KEY})=[^&\s#;,"')}]*`, "gi"), "$1$2=[redacted]"],
-  // Personal data: an e-mail address, a phone number written with +, and any run of 7 or more digits.
+  // Personal data: an e-mail address (numbers below).
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, "[email]"],
-  [/\+\d(?:[\s.-]?\d){6,}/g, "[number]"],
-  [/\d{7,}/g, "[number]"],
 ];
+/** A phone number written with +, and any other run of 7 or more digits, but not the digits inside an id (a UUID). */
+const NUMBER = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\+\d(?:[\s.-]?\d){6,}|\d{7,}/gi;
+const UUID = /^[0-9a-f]{8}-/i;
 
 function rawText(e: unknown): string {
   try {
@@ -43,6 +44,7 @@ export function consumerErrorText(e: unknown): string {
   try {
     let t = rawText(e).slice(0, 4_000);
     for (const [re, to] of SCRUB) t = t.replace(re, to);
+    t = t.replace(NUMBER, (m) => (UUID.test(m) ? m : "[number]"));
     return t.slice(0, ERROR_TEXT_MAX) || "failed";
   } catch {
     return "failed";
