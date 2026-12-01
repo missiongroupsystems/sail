@@ -234,28 +234,68 @@ async function claimStreamOnce(names: string[], pick: (cursorId: string) => void
   });
 }
 
-/** Claims the first parked event of an aggregate a person asked to replay. */
-async function claimReplay(names: string[]): Promise<Claim | null> {
+type ReplayRow = { id: string; consumer: string; merchant_id: string; aggregate_kind: string; aggregate_id: string };
+
+/** Ends an aggregate's replay with `error` on its first parked event: the events stay parked until a person replays them again. */
+async function stopReplay(t: TransactionSql, p: ReplayRow, error: string) {
+  await t`update event_consumer_parked set error = ${error}, lease_token = null, leased_until = null where id = ${p.id}`;
+  await t`update event_consumer_parked set replay_requested_at = null where consumer = ${p.consumer} and merchant_id = ${p.merchant_id}
+    and aggregate_kind = ${p.aggregate_kind} and aggregate_id = ${p.aggregate_id} and replayed_at is null`;
+}
+
+export const REPLAY_NEVER_REPORTED =
+  "replay stopped: its attempt never reported an outcome (the process ended or stopped during the call, or the outcome could not be recorded). A replay is one attempt, so the handler was not called again; replay it again to retry";
+
+/**
+ * Claims the first parked event of an aggregate a person asked to replay. "moved" when it stopped a replay instead of
+ * claiming it; null when there is none to claim now.
+ *
+ * A replay is one attempt. A parked event still holding a lease token, past its lease, was claimed by an earlier
+ * replay attempt that never reported an outcome: the handler ended its process, the process died or stopped during the
+ * call, or the outcome could not be recorded. That attempt is the replay's one: the replay is stopped, with the reason
+ * as the event's error, without calling the handler again, so an event that kills the process cannot do it again and
+ * again (and take every other stream's calls down with it).
+ *
+ * Lock order as in `claimStreamOnce`: the enable row's KEY SHARE, the replay lock, then the parked row. None of them is
+ * waited for: if another session holds one, this returns null and the pump goes on to streams.
+ */
+async function claimReplay(names: string[], pick: (p: ReplayRow) => void = () => {}): Promise<Claim | "moved" | null> {
   const leaseFrom = performance.now();
   return withDeliveryTransaction(async (t) => {
-    const [p] = await t<{ id: string; consumer: string; event_id: string; attempts: number }[]>`
-      select p.id::text, p.consumer, p.event_id, p.attempts from event_consumer_parked p
+    const [c] = await t<ReplayRow[]>`
+      select p.id::text, p.consumer, p.merchant_id, p.aggregate_kind, p.aggregate_id::text from event_consumer_parked p
       join event_consumer_merchants e on e.consumer = p.consumer and e.merchant_id = p.merchant_id and not e.paused
       where p.consumer = any(${names}::text[]) and p.replayed_at is null and p.replay_requested_at is not null
         and (p.leased_until is null or p.leased_until < now())
         and p.id = (select min(q.id) from event_consumer_parked q where q.consumer = p.consumer and q.merchant_id = p.merchant_id
           and q.aggregate_kind = p.aggregate_kind and q.aggregate_id = p.aggregate_id and q.replayed_at is null)
       order by p.id
-      limit 1
-      for update of p skip locked`;
+      limit 1`;
+    if (!c) return null;
+    pick(c);
+    const [e] = await t`select 1 from event_consumer_merchants where consumer = ${c.consumer} and merchant_id = ${c.merchant_id} and not paused for key share skip locked`;
+    if (!e) return null;
+    const [l] = await t<{ ok: boolean }[]>`select pg_try_advisory_xact_lock(hashtextextended(${replayLockKey(c.consumer, c.merchant_id)}, 0)) as ok`;
+    if (!l?.ok) return null;
+    const [p] = await t<{ event_id: string; attempts: number; lease_token: string | null }[]>`
+      select event_id, attempts, lease_token from event_consumer_parked p
+      where id = ${c.id} and replayed_at is null and replay_requested_at is not null and (leased_until is null or leased_until < now())
+        and id = (select min(q.id) from event_consumer_parked q where q.consumer = p.consumer and q.merchant_id = p.merchant_id
+          and q.aggregate_kind = p.aggregate_kind and q.aggregate_id = p.aggregate_id and q.replayed_at is null)
+      for update skip locked`;
     if (!p) return null;
-    const consumer = eventConsumer(p.consumer);
-    if (!consumer) throw new Error(`event consumer ${p.consumer} is not registered in this process`);
+    if (p.lease_token) {
+      logger.warn({ consumer: c.consumer, merchant_id: c.merchant_id, parked_id: c.id }, "an event consumer's replay attempt never reported an outcome; the replay is stopped and the handler is not called again");
+      await stopReplay(t, c, REPLAY_NEVER_REPORTED);
+      return "moved";
+    }
+    const consumer = eventConsumer(c.consumer);
+    if (!consumer) throw new Error(`event consumer ${c.consumer} is not registered in this process`);
     const [row] = await t<EventRow[]>`select ${eventColumns(t)} from events where id = ${p.event_id}`;
     if (!row) throw new Error(`parked event ${p.event_id} is not in the event log`);
     const token = randomUUID();
-    await t`update event_consumer_parked set attempts = attempts + 1, lease_token = ${token}, leased_until = now() + make_interval(secs => ${leaseFor()}) where id = ${p.id}`;
-    return { kind: "replay", consumer, leaseId: p.id, token, expect: -1, row, attempt: p.attempts + 1, leaseFrom };
+    await t`update event_consumer_parked set attempts = attempts + 1, lease_token = ${token}, leased_until = now() + make_interval(secs => ${leaseFor()}) where id = ${c.id}`;
+    return { kind: "replay", consumer, leaseId: c.id, token, expect: -1, row, attempt: p.attempts + 1, leaseFrom };
   });
 }
 
@@ -274,10 +314,9 @@ async function finish(cl: Claim, out: Outcome): Promise<boolean> {
       await lockReplays(t, cl.consumer.name, row.merchantId);
       if (out.ok) return (await t`update event_consumer_parked set replayed_at = now(), lease_token = null, leased_until = null where id = ${cl.leaseId} and lease_token = ${cl.token} and replayed_at is null`).count === 1;
       // A replay stops at the first failure; the aggregate stays parked until a person replays it again.
-      const r = await t`update event_consumer_parked set error = ${out.error}, lease_token = null, leased_until = null where id = ${cl.leaseId} and lease_token = ${cl.token} and replayed_at is null`;
-      if (r.count !== 1) return false;
-      await t`update event_consumer_parked set replay_requested_at = null where consumer = ${cl.consumer.name} and merchant_id = ${row.merchantId}
-        and aggregate_kind = ${row.aggregateKind} and aggregate_id = ${row.aggregateId} and replayed_at is null`;
+      const [held] = await t`select 1 from event_consumer_parked where id = ${cl.leaseId} and lease_token = ${cl.token} and replayed_at is null for update`;
+      if (!held) return false;
+      await stopReplay(t, { id: cl.leaseId, consumer: cl.consumer.name, merchant_id: row.merchantId, aggregate_kind: row.aggregateKind, aggregate_id: row.aggregateId }, out.error);
       return true;
     }
     const fence = t`id = ${cl.leaseId} and last_seq = ${cl.expect} and lease_token = ${cl.token}`;

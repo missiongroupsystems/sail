@@ -220,7 +220,12 @@ attempt that never reports an outcome (the handler ended its process, or the pro
 after five, the event is parked without calling the handler again. Every later event of the same aggregate (one order,
 say) is then parked behind it without calling the handler, so an order's events never arrive out of order, while other
 orders keep flowing. A replay delivers an aggregate's parked events again in order; when all succeed, that aggregate
-flows again, and at the first failure the replay stops.
+flows again, and at the first failure the replay stops. **A replay is one attempt** per parked event: one replay attempt
+that never reports an outcome is allowed, and no second. If the handler ends its process, or the process dies or is
+stopped during the call (a deploy, say), the next claim of that event finds the attempt unreported, stops the replay
+without calling the handler again, and records why as the event's error ("replay stopped: its attempt never reported
+an outcome"); the events stay parked until an Admin replays them again. So an event that kills the process cannot do
+it again on every restart. Pressing Replay while that replay is still under way does not start another attempt.
 
 **Error text.** The message of what a handler throws is stored as the stream's last error and the parked event's
 error, and `event_consumers.list` shows it to every Admin of the merchant. Throw errors that carry no secret and no

@@ -442,6 +442,41 @@ describe("leases", () => {
     expect((await cursor("ext.fake", A.outletId))!).toMatchObject({ last_seq: next.seq, attempts: 0, lease_token: null });
   });
 
+  it("a replay of an event whose handler ends the process is one attempt: the next process stops the replay, says why, stays up and delivers the rest", async () => {
+    setConsumerLimitsForTests({ maxAttempts: 1 });
+    const g = fakeConsumer("ext.fake", ["order.fired"]);
+    fakes.push(g);
+    await enable(A, "ext.fake");
+    const X = randomUUID();
+    g.failAggregates.add(X);
+    const poison = await append(A, A.outletId, "order.fired", X);
+    await drainOnce(["ext.fake"]); // parked
+    const r = await call("POST", "/v1/event-consumers/ext.fake/replay", { token: A.admin.token, body: { reason: "Try it again", aggregate: { kind: "order", id: X } } });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const env = { FAKE_CONSUMER_MODE: "exit-on", FAKE_CONSUMER_EXIT_EVENT: poison.id };
+    // The replay's one attempt: the handler ends its process.
+    const first = spawnChild(env);
+    expect((await first.exited).code, first.err).toBe(3);
+    expect(first.out).toContain(`HANDLING ${poison.id} 2`);
+    await db.sql`update event_consumer_parked set leased_until = now() - interval '1 second' where consumer = 'ext.fake' and lease_token is not null`;
+    // The next process finds that attempt never reported: it stops the replay without calling the handler, and goes on.
+    const other = await append(A, A.outlet2Id, "order.fired");
+    const second = spawnChild(env);
+    try {
+      await until(`the other stream's event (${second.err})`, async () => second.out.includes(`HANDLING ${other.id} 1`) && (await cursor("ext.fake", A.outlet2Id))!.last_seq === other.seq, 30_000);
+      await until("the replay to be stopped", async () => (await db.sql`select 1 from event_consumer_parked where consumer = 'ext.fake' and replay_requested_at is null`).length === 1);
+      expect(second.out).not.toContain(`HANDLING ${poison.id}`);
+      expect(second.process.exitCode).toBeNull();
+    } finally {
+      second.process.kill("SIGKILL");
+    }
+    await second.exited;
+    const [p] = await db.sql<{ error: string; replay_requested_at: Date | null; replayed_at: Date | null; lease_token: string | null; attempts: number }[]>`select error, replay_requested_at, replayed_at, lease_token, attempts from event_consumer_parked where consumer = 'ext.fake'`;
+    expect(p).toMatchObject({ replay_requested_at: null, replayed_at: null, lease_token: null, attempts: 2 });
+    expect(p!.error).toMatch(/replay.*never reported an outcome/);
+    expect(g.calls).toHaveLength(1);
+  });
+
   it("two delivery processes on one stream never deliver it concurrently and deliver each event once", async () => {
     const f = consumer(["order.fired"]);
     await enable(A, f.name);
