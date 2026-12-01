@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { plural } from "@sail/shared";
 import type { TransactionSql } from "postgres";
 import { withDeliveryTransaction } from "../db/client.js";
 import type { events } from "../db/schema/index.js";
@@ -201,7 +202,7 @@ async function claimStreamOnce(names: string[], pick: (cursorId: string) => void
     // returned, or its outcome could not be recorded. Park it without calling the handler, so it cannot take the
     // process (and every other stream) down again.
     if (attempt > limits.maxAttempts) {
-      const error = `parked after ${c.attempts} attempts that never reported an outcome (the process ended or stopped during the call, or the outcome could not be recorded)`;
+      const error = `parked after ${plural(c.attempts, "attempt")} that never reported an outcome (the process ended or stopped during the call, or the outcome could not be recorded)`;
       await lockAggregate(t, consumer.name, row.merchantId, row.aggregateKind, row.aggregateId);
       await park(t, consumer.name, row, { behind: await parkedHead(t, consumer.name, row), attempts: c.attempts, error });
       await t`update event_consumer_cursors set last_seq = ${row.seq}, attempts = 0, last_error = ${error}, lease_token = null, leased_until = null, next_attempt_at = now(), updated_at = now() where id = ${c.id}`;
