@@ -350,6 +350,53 @@ test("look: More than 8 guests labels its stepper and goes back to 1–8", async
   await sheet.getByRole("button", { name: "Close" }).click();
 });
 
+test("T8 5, 6: the refund sheet shows no amount the register did not quote: a late quote for a choice since changed, or a failed quote", async ({ page, watch }) => {
+  test.setTimeout(240_000);
+  watch.allow({ status: 503, url: /\/refunds\/quote$/, why: "the quote fails on purpose" });
+  watch.allowConsole(/503/);
+  const ids = await productIds();
+  const { outletId, brandId } = devLocal();
+  const created = await register<{ data: { id: string; order_no: string } }>("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "takeaway", outlet_id: outletId, brand_id: brandId });
+  const orderId = created.data.id;
+  await register("POST", `/v1/orders/${orderId}/lines`, { lines: [{ line_id: crypto.randomUUID(), product_id: ids["Otah"]!, quantity: 1 }] });
+  await register("POST", `/v1/orders/${orderId}/fire`, {});
+  await settleOrder(orderId);
+  await pairAndSignIn(page, MANAGER_PIN);
+  await destinations(page).getByRole("button", { name: "Orders", exact: true }).click();
+  await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: "Today's closed" }).click();
+  await page.getByRole("button", { name: new RegExp(`^Takeaway ${created.data.order_no}\\b`) }).click();
+
+  // The whole bill's quote is held on the wire; Some items is chosen before it answers.
+  const held: (() => void)[] = [];
+  await page.route(/\/refunds\/quote$/, async (route) => {
+    await new Promise<void>((resolve) => held.push(resolve));
+    await route.continue();
+  });
+  await page.getByRole("listitem").filter({ hasText: /^Bill 1/ }).getByRole("button", { name: "Refund" }).click();
+  const sheet = page.getByRole("dialog", { name: "Refund" });
+  await sheet.getByRole("group", { name: "What to refund" }).getByRole("button", { name: "Whole bill" }).click();
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await sheet.getByRole("group", { name: "What to refund" }).getByRole("button", { name: "Some items" }).click();
+  for (const release of held.splice(0)) release();
+  const summary = sheet.getByRole("complementary", { name: "Refund summary" });
+  await page.waitForTimeout(1_000);
+  await expect(summary.locator("div").filter({ hasText: /^Back to/ }).last()).toContainText("—");
+  await expect(summary).not.toContainText("$");
+  await page.unroute(/\/refunds\/quote$/);
+
+  // A quote that fails: no tender amount and no refund total.
+  await page.route(/\/refunds\/quote$/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "The register did not reply", remedy: "Try again." }) }));
+  await sheet.getByRole("group", { name: "What to refund" }).getByRole("button", { name: "Whole bill" }).click();
+  await sheet.getByRole("button", { name: "Next: why" }).click();
+  await sheet.getByRole("button", { name: "Customer changed mind" }).click();
+  await sheet.getByRole("button", { name: "Next: back to" }).click();
+  await expect(sheet.getByText(/The register did not reply/).first()).toBeVisible();
+  await expect(summary.locator("div").filter({ hasText: /^Refund/ }).last()).toContainText("—");
+  await expect(sheet.getByRole("button", { name: /^Refund — to / })).toBeVisible();
+  await bothThemes(page, "T8-5-refund-quote-error");
+  await page.unroute(/\/refunds\/quote$/);
+});
+
 test("T6 3b: an iPad whose station was paired on another iPad goes to the pairing screen, not the lock screen", async ({ page, browser, watch }) => {
   test.setTimeout(240_000);
   watch.allow({ status: 401, url: /\/v1\//, why: "the station was paired on another iPad, on purpose" });

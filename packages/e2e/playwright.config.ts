@@ -72,7 +72,7 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  // The usability-review and role-control checks also run in WebKit, the engine of the iPad and of the guests' iPhones.
+  // The usability-review, role-control and register checks also run in WebKit, the engine of the iPad and of the guests' iPhones.
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"], timezoneId, locale } },
     { name: "webkit", use: { ...devices["Desktop Safari"], timezoneId, locale }, testMatch: /(ux-panel|role-controls|pos-register|zz-probe)\.spec\.ts$/ },
