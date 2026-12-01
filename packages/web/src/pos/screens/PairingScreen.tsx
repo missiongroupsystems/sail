@@ -121,7 +121,7 @@ export function PairingScreen({ device = "iPad", hint = "In the back office, ope
   // while there is none, so the block, centred on the screen, does not move the field under a finger when an error
   // appears or changes length.
   const alert = (
-    <div className="min-h-[calc(2lh+1.25rem)] text-body">
+    <div className="min-h-[calc(2*var(--lh-body)+var(--spacing)*5)]">
       <InlineError error={problem} />
     </div>
   );
