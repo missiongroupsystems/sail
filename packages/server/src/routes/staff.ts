@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
-import { RoleSchema } from "@sail/shared";
+import { RoleSchema, type AuditAction } from "@sail/shared";
 import { db } from "../db/client.js";
 import { withEveryOutlet } from "../db/every-outlet.js";
 import { auditLog, outlets, staff } from "../db/schema/index.js";
@@ -237,7 +237,8 @@ export function staffRoutes(app: OpenAPIHono<AppEnv>) {
         conds.push(brandOutlets.length > 0 ? or(and(isNull(auditLog.outletId), sql`not ${ofAnotherBrand}`), inArray(auditLog.outletId, brandOutlets))! : and(isNull(auditLog.outletId), sql`not ${ofAnotherBrand}`)!);
         everyBrand = true;
       }
-      if (q.action) conds.push(eq(auditLog.action, q.action));
+      // The filter is free text from the address and is compared as text, so an action outside the list finds its older rows.
+      if (q.action) conds.push(eq(auditLog.action, q.action as AuditAction));
       if (q.target_kind) conds.push(eq(auditLog.targetKind, q.target_kind));
       if (q.target_id) conds.push(eq(auditLog.targetId, q.target_id));
       if (q.order_id) conds.push(sql`(${auditLog.targetId} = ${q.order_id} or ${auditLog.details}->>'order_id' = ${q.order_id})`);

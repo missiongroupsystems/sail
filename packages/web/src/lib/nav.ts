@@ -92,7 +92,8 @@ export const MENU_TABS = [
 /** Pricing section tabs: rules, simulator, customer groups; tax classes and rounding live in settings. */
 export const PRICING_TABS = [
   { href: "/pricing/rules", label: "Rules" },
-  { href: "/pricing/simulator", label: "Simulator" },
+  // Running the simulator is a Manager's (pricing.simulate): the tab is left out below, as the page refuses them.
+  { href: "/pricing/simulator", label: "Simulator", minRole: "manager" },
   { href: "/pricing/customers", label: "Customers & groups" },
 ] as const;
 

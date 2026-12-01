@@ -38,7 +38,7 @@ const AUDIT_ACTION: Record<string, string> = {
   // Every other action the register audits, so none reads as its raw key (live-test final2 A P-A3).
   "tables.qr_sheet": "Printed the QR sheet", "tables.rotate_all_qr_tokens": "Rotated every table code", "availability.create": "Added an availability rule",
   "availability.update": "Changed an availability rule", "availability.delete": "Deleted an availability rule", "imports.create": "Uploaded a menu import",
-  "customers.upsert": "Saved a customer", "customer_groups.set_members": "Changed a customer group", "customer_groups.create": "Added a customer group", "customer_groups.update": "Changed a customer group",
+  "customers.upsert": "Saved a customer", "customer_groups.set_members": "Changed who is in a customer group", "customer_groups.create": "Added a customer group", "customer_groups.update": "Changed a customer group",
   "tax_classes.create": "Added a tax class", "tax_classes.update": "Changed a tax class", "tax_rates.delete": "Deleted tax rates",
   "layouts.create": "Added a POS layout", "layouts.update": "Changed a POS layout", "payment_providers.configure": "Set up card payments",
   "print_jobs.test": "Printed a test page", "relays.pairing_code": "Made a relay pairing code", "staff.login_linked": "Linked a sign-in",
@@ -47,6 +47,8 @@ const AUDIT_ACTION: Record<string, string> = {
   "printers.create": "Added a printer", "printers.update": "Changed a printer", "relays.create": "Added a print relay", "relays.update": "Changed a print relay",
   "areas.create": "Added an area", "areas.update": "Changed an area", "tables.create": "Added a table", "tables.update": "Changed a table",
   "tender_types.create": "Added a payment method", "tender_types.update": "Changed a payment method", "void_reasons.create": "Added a void reason", "void_reasons.update": "Changed a void reason",
+  "auth.sign_in_locked": "Locked sign-in after failed tries", "auth.accept_link": "Used an invite or reset link", "setup.create": "Set up the business", "merchant.bootstrap": "Created the business",
+  "event_consumers.enable": "Turned on an event consumer", "event_consumers.disable": "Turned off an event consumer", "event_consumers.pause": "Paused an event consumer", "event_consumers.resume": "Resumed an event consumer", "event_consumers.replay": "Replayed an event consumer's events",
   "channel_links.create": "Added a channel", "channel_links.update": "Changed a channel", "display_destinations.create": "Added a display route", "display_destinations.update": "Changed a display route",
 };
 /** "categories" → "category", "classes" → "class", "rules" → "rule" (E-N8: not "categorie"). */

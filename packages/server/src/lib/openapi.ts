@@ -113,7 +113,9 @@ export function plainIssue(i: Issue): string {
     case "invalid_type":
       return /received undefined/.test(i.message) ? `${field} is required` : `${field} has the wrong kind of value`;
     case "invalid_format":
-      return `${field} is not in the right format`;
+      // A format check given its own message (a printer's address) says what the field takes; the validator's own
+      // messages all start "Invalid".
+      return i.message.startsWith("Invalid") ? `${field} is not in the right format` : i.message;
     case "invalid_value":
       return i.values.length <= 6 ? `${field} must be one of: ${i.values.map(String).join(", ")}` : `${field} is not one of the allowed values`;
     case "invalid_union":

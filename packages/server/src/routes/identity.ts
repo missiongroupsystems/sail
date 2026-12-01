@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, eq, gt, isNull } from "drizzle-orm";
-import { RegionPresetKeyInput, REGION_PRESETS, type RegionPresetKey, registerOperations, RoleSchema, type OperationSpec } from "@sail/shared";
+import { RegionPresetKeyInput, REGION_PRESETS, type RegionPresetKey, registerOperations, RoleSchema, type OperationSpec, type AuditAction } from "@sail/shared";
 import { config, identityProviderKind } from "../config.js";
 import { db, sessionConnection, tx, withOwnTransaction, withTransaction } from "../db/client.js";
 import { backofficeLinks, backofficeLogins, backofficeSessions, staff } from "../db/schema/index.js";
@@ -110,7 +110,7 @@ const AccessOut = z.object({
 const LinkOut = z.object({ kind: z.enum(["link", "pre_authorised"]), email: z.string(), url: secret(z.string()).nullable(), expires_at: z.string().nullable() });
 const StaffParam = z.object({ id: z.uuid() });
 
-function audit(sql: Parameters<typeof issueSession>[0], member: { id: string; merchantId: string; name: string; role: string }, action: string, details: Record<string, string | number | boolean> = {}) {
+function audit(sql: Parameters<typeof issueSession>[0], member: { id: string; merchantId: string; name: string; role: string }, action: AuditAction, details: Record<string, string | number | boolean> = {}) {
   return sql`insert into audit_log (merchant_id, actor_type, actor_id, actor_name, actor_role, action, target_kind, target_id, details) values (${member.merchantId}, 'staff', ${member.id}, ${member.name}, ${member.role}, ${action}, 'staff', ${member.id}, ${JSON.stringify(details)}::jsonb)`;
 }
 

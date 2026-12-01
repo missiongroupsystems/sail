@@ -3,7 +3,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { isDeepStrictEqual } from "node:util";
-import { OPERATIONS, registerOperations, type OperationSpec, type PrincipalKind, type Role } from "@sail/shared";
+import { OPERATIONS, registerOperations, type OperationSpec, type PrincipalKind, type Role, type AuditAction } from "@sail/shared";
 import { db } from "../db/client.js";
 import { AppError } from "./errors.js";
 import type { AppEnv } from "./context.js";
@@ -18,9 +18,12 @@ import { outletVisible, type Principal } from "../auth/principal.js";
  * events, audit, tenancy and optional outlet scoping. Anything with nested
  * structure gets hand-written routes instead.
  */
+/** A group whose `.create` and `.update` are both audit actions. */
+type CrudGroup = { [A in AuditAction]: A extends `${infer G}.create` ? (`${G}.update` extends AuditAction ? G : never) : never }[AuditAction];
+
 export type CrudConfig<TTable extends PgTable, TApi extends z.ZodTypeAny, TCreate extends z.ZodTypeAny, TPatch extends z.ZodTypeAny> = {
-  /** Operation group, for example `tender_types` → ops `tender_types.list|get|create|update`. */
-  group: string;
+  /** Operation group, for example `tender_types` → ops `tender_types.list|get|create|update`. Its create and update are audited, so both must be AUDIT_ACTIONS. */
+  group: CrudGroup;
   path: string;
   tag: string;
   noun: string;
