@@ -279,6 +279,31 @@ describe("order and completeness", () => {
     expect((await cursor(f.name, A.outletId))!.last_error).toBeNull();
   });
 
+  it("a replay whose claim keeps failing does not hold up the streams: its failure is recorded, and after 3 the replay is stopped", async () => {
+    setConsumerLimitsForTests({ maxAttempts: 3 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    // A parked event whose event row cannot be read, with a replay asked for: claiming it fails every time.
+    const gone = randomUUID();
+    await db.sql`insert into event_consumer_parked (consumer, merchant_id, outlet_id, seq, event_id, event_type, aggregate_kind, aggregate_id, attempts, error, replay_requested_at)
+      values (${f.name}, ${A.merchantId}, ${A.outletId}, 1, ${gone}, 'order.fired', 'order', ${randomUUID()}, 5, 'downstream outage', now())`;
+    const ev = await append(A, A.outletId, "order.fired");
+    const run = runner([f.name]);
+    await run.tick();
+    // The same tick goes on to the streams.
+    await until("the stream's event", () => f.calls.length === 1);
+    expect(f.calls[0]!.event.id).toBe(ev.id);
+    const parked = async () => (await db.sql<{ error: string; replay_requested_at: Date | null }[]>`select error, replay_requested_at from event_consumer_parked where consumer = ${f.name}`)[0]!;
+    expect((await parked()).error).toMatch(new RegExp(`claiming the replay failed: parked event ${gone} is not in the event log`));
+    expect((await parked()).replay_requested_at).not.toBeNull();
+    await until("the replay to be stopped", async () => {
+      await run.tick();
+      return (await parked()).replay_requested_at === null;
+    });
+    expect((await parked()).error).toMatch(new RegExp(`replay stopped after 3 failed claims: parked event ${gone} is not in the event log`));
+    expect((await cursor(f.name, A.outletId))!.last_seq).toBe(ev.seq);
+  });
+
   it("crosses a long run of events it does not want in bounded steps, one claim per step", async () => {
     setConsumerLimitsForTests({ scanStep: 3 });
     const f = consumer(["order.fired"]);

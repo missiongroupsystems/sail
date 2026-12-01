@@ -243,7 +243,7 @@ async function stopReplay(t: TransactionSql, p: ReplayRow, error: string) {
     and aggregate_kind = ${p.aggregate_kind} and aggregate_id = ${p.aggregate_id} and replayed_at is null`;
 }
 
-export const REPLAY_NEVER_REPORTED =
+const REPLAY_NEVER_REPORTED =
   "replay stopped: its attempt never reported an outcome (the process ended or stopped during the call, or the outcome could not be recorded). A replay is one attempt, so the handler was not called again; replay it again to retry";
 
 /**
@@ -297,6 +297,43 @@ async function claimReplay(names: string[], pick: (p: ReplayRow) => void = () =>
     await t`update event_consumer_parked set attempts = attempts + 1, lease_token = ${token}, leased_until = now() + make_interval(secs => ${leaseFor()}) where id = ${c.id}`;
     return { kind: "replay", consumer, leaseId: c.id, token, expect: -1, row, attempt: p.attempts + 1, leaseFrom };
   });
+}
+
+/**
+ * `claimReplay`, never throwing. A replay claim that fails (a statement timeout, a parked event whose event row cannot
+ * be read) would fail the same way on every tick, before any stream is claimed. So a failure is recorded as the parked
+ * event's error, replays are not tried again in this pump (it goes on to streams), and after `maxAttempts` failures in
+ * this process the replay is stopped, with the error, until a person replays it again. "failed": no replay this pump.
+ */
+async function claimReplayOrRecord(names: string[], failures: Map<string, number>): Promise<Claim | "moved" | "failed" | null> {
+  let picked: ReplayRow | null = null;
+  try {
+    const claim = await claimReplay(names, (p) => (picked = p));
+    if (picked && claim) failures.delete((picked as ReplayRow).id);
+    return claim;
+  } catch (err) {
+    const p = picked as ReplayRow | null;
+    logger.warn({ err, parked_id: p?.id }, "claiming an event consumer's replay failed; replays wait for the next tick and the streams go on");
+    if (!p) return "failed";
+    const n = (failures.get(p.id) ?? 0) + 1;
+    failures.set(p.id, n);
+    const text = consumerErrorText(err);
+    try {
+      await withDeliveryTransaction(async (t) => {
+        // Lock order as in claimReplay; waiting is safe here, as nothing else is held.
+        await t`select 1 from event_consumer_merchants where consumer = ${p.consumer} and merchant_id = ${p.merchant_id} for key share`;
+        await lockReplays(t, p.consumer, p.merchant_id);
+        const [open] = await t`select 1 from event_consumer_parked where id = ${p.id} and replayed_at is null and replay_requested_at is not null and (leased_until is null or leased_until < now()) for update`;
+        if (!open) return;
+        if (n >= limits.maxAttempts) await stopReplay(t, p, `replay stopped after ${plural(n, "failed claim")}: ${text}`.slice(0, ERROR_TEXT_MAX));
+        else await t`update event_consumer_parked set error = ${`claiming the replay failed: ${text}`.slice(0, ERROR_TEXT_MAX)} where id = ${p.id}`;
+      });
+      if (n >= limits.maxAttempts) failures.delete(p.id);
+    } catch (e) {
+      logger.warn({ err: e, parked_id: p.id }, "recording that an event consumer's replay could not be claimed failed");
+    }
+    return "failed";
+  }
 }
 
 type Outcome = { ok: true } | { ok: false; error: string };
@@ -368,6 +405,7 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
   let active = 0;
   let pumping: Promise<number> | null = null;
   const claimFailures = new Map<string, number>();
+  const replayFailures = new Map<string, number>();
   // Since the last heartbeat (`beat`): what this process did, for the log line that says it is alive.
   let lastBeat = 0;
   let beating: Promise<void> | null = null;
@@ -487,8 +525,11 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
 
   const pump = async (): Promise<number> => {
     let claimed = 0;
+    let replays = true;
     while (!stopped && active < limits.inFlight) {
-      const cl = (await claimReplay(names)) ?? (await claimStream(names, claimFailures));
+      const replay = replays ? await claimReplayOrRecord(names, replayFailures) : null;
+      if (replay === "failed") replays = false;
+      const cl = (replay !== "failed" ? replay : null) ?? (await claimStream(names, claimFailures));
       if (!cl) break;
       claimed++;
       if (cl === "parked") counts.parked++;
