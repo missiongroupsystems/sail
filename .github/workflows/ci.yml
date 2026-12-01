@@ -48,7 +48,7 @@ jobs:
         env:
           E2E_SERVER_TZ: ${{ matrix.server_tz }}
       - name: Back office, POS and guest app in a browser
-        run: pnpm --filter @sail/e2e exec playwright test tests/kds-diag.spec.ts tests/kds-board.spec.ts --project webkit --project chromium -g "probe|T9-1"
+        run: pnpm --filter @sail/e2e exec playwright test tests/kds-diag.spec.ts tests/kds-board.spec.ts --project webkit --project chromium -g "probe|T9"
         env:
           E2E_SERVERS: production
           E2E_SERVER_TZ: ${{ matrix.server_tz }}
