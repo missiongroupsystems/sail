@@ -71,6 +71,16 @@ let orderId: string;
 let laksaLineId: string;
 
 describe("kitchen printing through the relay", () => {
+  it("a printer address that is neither an IPv4 address nor a host name is refused with what the field takes", async () => {
+    const hint = "Enter an IPv4 address or a host name, like 192.168.1.50 or kitchen-printer.local";
+    const created = await call<{ message: string }>("POST", "/v1/printers", { token: A.admin.token, body: { outlet_id: A.outletId, name: "Old", ip: "printer_1" } });
+    expect(created.status).toBe(400);
+    expect(created.body.message).toBe(hint);
+    const patched = await call<{ message: string }>("PATCH", `/v1/printers/${ids.backup}`, { token: A.admin.token, body: { ip: "192.168.01.5" } });
+    expect(patched.status).toBe(400);
+    expect(patched.body.message).toBe(hint);
+  });
+
   it("firing creates one job per target printer per copy, routed by tags, with the default printer for untagged items", async () => {
     const o = await call<Mut["body"]>("POST", "/v1/orders", { token: serverPin, body: { order_id: randomUUID(), order_type: "dine_in", table_id: ids.table, pax: 2 } });
     orderId = o.body.data.id;
