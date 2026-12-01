@@ -61,7 +61,8 @@ export function SoldOutView({ outlets, scope, initialOutletId, initialStock }: {
     mutationFn: (b) => req(api.POST("/v1/stock/daily-cap", { body: { outlet_id: outletId!, ...b } })),
     onSuccess: (r) => settle(r.warnings),
   });
-  // A row's Remove cap runs outside the sheet, so its refusal shows on the page, as Restore's does.
+  // A row's Remove cap runs outside the sheet, so its refusal shows on the page, as Restore's does. The two share that
+  // one line: pressing either clears the other's refusal, so only the latest action's shows.
   const removeCap = useMutation<{ warnings: string[] }, ApiError, string>({
     mutationFn: (product_id) => req(api.POST("/v1/stock/daily-cap", { body: { outlet_id: outletId!, product_id, quantity: null } })),
     onSuccess: (r) => settle(r.warnings),
@@ -98,14 +99,14 @@ export function SoldOutView({ outlets, scope, initialOutletId, initialStock }: {
         render: (e) => (
           <span className="flex flex-wrap justify-end gap-1">
             {!canSoldOut ? null : e.sold_out ? (
-              <Button onPress={() => restore.mutate(e.product_id)} isPending={restore.isPending && restore.variables === e.product_id}>
+              <Button onPress={() => { removeCap.reset(); restore.mutate(e.product_id); }} isPending={restore.isPending && restore.variables === e.product_id}>
                 Restore
               </Button>
             ) : (
               <Button onPress={() => setMode({ kind: "sold_out", product: byId.get(e.product_id) ?? null })}>Mark sold out</Button>
             )}
             {!canCap ? null : e.daily_cap !== null ? (
-              <Button variant="secondary" className={greyPill} onPress={() => removeCap.mutate(e.product_id)} isPending={removeCap.isPending && removeCap.variables === e.product_id}>
+              <Button variant="secondary" className={greyPill} onPress={() => { restore.reset(); removeCap.mutate(e.product_id); }} isPending={removeCap.isPending && removeCap.variables === e.product_id}>
                 Remove cap
               </Button>
             ) : (
