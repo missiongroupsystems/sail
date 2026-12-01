@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, devLocal, expect, register, shot, signInBackOffice, test, WEB } from "./fixtures";
+import { API, devLocal, expect, keepsAppCookies, register, shot, signInBackOffice, test, WEB } from "./fixtures";
 
 /**
  * A back-office control a role may not use is left out for that role, and an action the register refuses says why on
@@ -27,15 +27,13 @@ async function signInAs(page: Page, role: StaffRole, path: string) {
 }
 
 /**
- * Orders writes the outlet it shows into its address (?outlet=) when there is no remembered scope (WebKit on production
- * builds signs in by cookie, without one), so sign in on a page whose address stays put and open the order from there.
+ * Orders writes the outlet it shows into its address (?outlet=) when there is no remembered scope, which is how WebKit
+ * signs in on production builds (by cookie, keepsAppCookies false). The sign-in waits for the exact address it asked for,
+ * so there it asks for the outlet too, and the page keeps the address as it is.
  */
 async function openOrderAs(page: Page, role: StaffRole, orderId: string) {
-  await signInAs(page, role, "/menu/products");
-  // Leave only once the rail's prefetches are done: WebKit reports a prefetch a navigation cuts short as a console error.
-  await expect(page.getByRole("heading", { name: "Menu", level: 1 })).toBeVisible();
-  await page.waitForLoadState("networkidle");
-  await page.goto(`${WEB}/orders?order=${orderId}`);
+  const path = keepsAppCookies(page) ? `/orders?order=${orderId}` : `/orders?order=${orderId}&outlet=${devLocal().outletId}`;
+  await signInAs(page, role, path);
 }
 
 const shotPath = (name: string) => test.info().outputPath(`${name}.png`);
