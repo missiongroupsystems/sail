@@ -53,7 +53,7 @@ export type CompiledProduct = {
   /** The course a new line takes when none is chosen (the product's, else its section's). Absent while courses are off. */
   default_course_no?: number | null;
 };
-export type CompiledGroup = { id: string; name: string; min_select: number; max_select: number | null; max_per_modifier: number; options: { product_id: string; name: string; price: number; child_group_id: string | null; is_default: boolean; sort: number }[] };
+export type CompiledGroup = { id: string; name: string; min_select: number; max_select: number | null; max_per_modifier: number; options: { product_id: string; name: string; sku: string | null; price: number; child_group_id: string | null; is_default: boolean; sort: number }[] };
 
 export async function compileMenu(channelLinkId: string, at: Date): Promise<CompiledMenu> {
   const [link] = await db().select().from(channelLinks).where(eq(channelLinks.id, channelLinkId)).limit(1);
@@ -174,7 +174,7 @@ export async function compileMenu(channelLinkId: string, at: Date): Promise<Comp
         .filter((o) => o.groupId === g.id)
         .map((o) => {
           const mp = byProduct.get(o.productId);
-          return { product_id: o.productId, name: mp?.name ?? "?", price: o.priceOverride ?? mp?.price ?? 0, child_group_id: o.childGroupId, is_default: o.isDefault, sort: o.sort };
+          return { product_id: o.productId, name: mp?.name ?? "?", sku: mp?.sku ?? null, price: o.priceOverride ?? mp?.price ?? 0, child_group_id: o.childGroupId, is_default: o.isDefault, sort: o.sort };
         }),
     };
   }

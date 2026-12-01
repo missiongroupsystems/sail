@@ -47,7 +47,7 @@ export function resolveModifiers(menu: CompiledMenu, product: CompiledMenu["prod
     if (total > g.max_per_modifier) throw AppError.validation(`${opt.name}: at most ${g.max_per_modifier} per modifier in ${g.name}`, { group_id: g.id, max_per_modifier: g.max_per_modifier });
     countByGroup.set(g.id, (countByGroup.get(g.id) ?? 0) + qty);
     if (same) same.quantity = total;
-    else out.push({ modifier_id: `${g.id}:${opt.product_id}`, product_id: opt.product_id, name: opt.name, quantity: qty, price: opt.price, group_id: g.id });
+    else out.push({ modifier_id: `${g.id}:${opt.product_id}`, product_id: opt.product_id, name: opt.name, quantity: qty, price: opt.price, group_id: g.id, group_name: g.name, sku: opt.sku });
   }
   for (const gid of allowed) {
     const g = menu.modifier_groups[gid];

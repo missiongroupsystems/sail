@@ -263,9 +263,11 @@ async function assertReversible(payment: typeof payments.$inferSelect) {
 
 /**
  * Reverse a payment taken in error. The bill owes the amount again; an order it completed goes back to open; when no
- * recorded payment is left, the bills unlock and pricing unfreezes, as on a reopen.
+ * recorded payment is left, the bills unlock and pricing unfreezes, as on a reopen. Returns whether it took a completed
+ * order back to open: the caller then appends `order.reopened` as well, so the order's history says so for every reader.
  */
-export async function reversePayment(order: typeof orders.$inferSelect, payment: typeof payments.$inferSelect, reason: string, by: Principal, now = new Date()) {
+export async function reversePayment(order: typeof orders.$inferSelect, payment: typeof payments.$inferSelect, reason: string, by: Principal, now = new Date()): Promise<{ reopened: boolean }> {
+  const reopened = order.status === "completed";
   await db()
     .update(payments)
     .set({ status: "reversed", reversedAt: now, reversedBy: by.type === "staff" ? by.id : null, reversedReason: `voided: ${reason}` })
@@ -279,7 +281,7 @@ export async function reversePayment(order: typeof orders.$inferSelect, payment:
     await repriceOrder(order.id, now);
     await syncAllocations(order.id);
     await cancelInvoicesOfReversedBills(order.id, `Payment voided: ${reason}`, by, now);
-    return;
+    return { reopened };
   }
   await db()
     .update(checks)
@@ -287,6 +289,7 @@ export async function reversePayment(order: typeof orders.$inferSelect, payment:
     .where(eq(checks.id, payment.checkId));
   if (status !== order.status) await db().update(orders).set({ status, completedAt: null, updatedAt: now }).where(eq(orders.id, order.id));
   await cancelInvoicesOfReversedBills(order.id, `Payment voided: ${reason}`, by, now);
+  return { reopened };
 }
 
 /**

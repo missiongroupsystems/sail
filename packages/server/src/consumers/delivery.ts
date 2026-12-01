@@ -6,6 +6,7 @@ import type { events } from "../db/schema/index.js";
 import { logger } from "../logger.js";
 import { consumerErrorText, ERROR_TEXT_MAX } from "./error-text.js";
 import { toConsumerEvent } from "./event.js";
+import { consumerRecords } from "./records.js";
 import { eventConsumer, eventConsumers, type RegisteredConsumer } from "./registry.js";
 
 /**
@@ -553,7 +554,7 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
     try {
       const event = toConsumerEvent(cl.row, cl.attempt);
       // Through a promise, so a handler that throws before it returns one fails this attempt like a rejection.
-      await Promise.resolve().then(() => cl.consumer.handle(event, { merchantId: cl.row.merchantId, signal: state.abort.signal, log }));
+      await Promise.resolve().then(() => cl.consumer.handle(event, { merchantId: cl.row.merchantId, signal: state.abort.signal, log, records: consumerRecords(cl.row.merchantId, state.abort.signal) }));
       out = { ok: true };
     } catch (e) {
       out = { ok: false, error: consumerErrorText(e) };

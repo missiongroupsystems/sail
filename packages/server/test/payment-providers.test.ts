@@ -467,7 +467,8 @@ describe("payments.void", () => {
     const done = await voidIt(C, one.paymentId, C.token, { override_id: g.body.data.override_id });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
     expect(done.body.void.status).toBe("voided");
-    expect(done.body.events.map((e) => e.type)).toEqual(["payment.voided"]);
+    // It took a completed order back to open: a reopen, in the order's history too.
+    expect(done.body.events.map((e) => e.type)).toEqual(["payment.voided", "order.reopened"]);
     expect(done.body.data).toMatchObject({ status: "fired", balance: one.s.balance, pricing_status: "live" });
     expect(done.body.data.checks[0]).toMatchObject({ status: "open", paid_total: 0 });
     expect(done.body.data.checks[0]!.payments[0]!.status).toBe("reversed");
@@ -525,6 +526,8 @@ describe("payments.void", () => {
     expect((await snap(C, s.id))).toMatchObject({ status: "fired", balance: s.balance });
     const ev = await call<{ data: { type: string; payload: { payment_id?: string } }[] }>("GET", `/v1/outlets/${C.m.outletId}/events?after=0`, { token: C.token });
     expect(ev.body.data.filter((e) => e.payload.payment_id === payment!.id).map((e) => e.type)).toEqual(["payment.recorded", "payment_intent.approved", "payment.void_requested", "payment.voided"]);
+    // The confirmed void took the completed order back to open: the worker appends order.reopened as the route does.
+    expect(await db.sql`select operation_id from events where aggregate_id = ${s.id} and type = 'order.reopened'`).toEqual([{ operation_id: "payments.void" }]);
     const closed = await call("POST", `/v1/shifts/${shift.body.data.id}/close`, { token: C.token, body: { counted_cash_cents: 0 } });
     expect(closed.status, JSON.stringify(closed.body)).toBe(200);
   });

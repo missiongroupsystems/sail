@@ -251,9 +251,9 @@ export async function withRequestTransaction<T>(fn: (ctx: RequestTx) => Promise<
 }
 
 /** Swap an abandoned transaction's handles for ones that throw, so code still running cannot write through it. */
-function refuseFurtherQueries(ctx: RequestTx, ms: number) {
+function refuseFurtherQueries(ctx: RequestTx, ms: number, error: () => Error = () => new TxDeadlineError(ms)) {
   const refuse = () => {
-    throw new TxDeadlineError(ms);
+    throw error();
   };
   ctx.db = new Proxy({} as Db, { get: refuse });
   ctx.sql = new Proxy(refuse as unknown as TransactionSql, { apply: refuse, get: refuse });
@@ -271,6 +271,26 @@ async function endSession(marker: string): Promise<number> {
   } catch {
     // The session is gone already, or the database is unreachable: either way nothing of it can be handed on.
     return -1;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Give up on a transaction whose caller has gone (an event handler's aborted signal): its code's next query throws
+ * `reason`, and the statement it is running, if any, is cancelled. The session is found by the transaction's own
+ * `application_name` (`marker`, set with `set_config(..., true)`), which its commit or rollback resets, so a session
+ * since given to another client is never touched. The cancelled statement fails, postgres.js rolls the transaction back
+ * on its own connection, and the connection goes back to the pool clean. Cancelling, not ending, the session: an end
+ * would leave postgres.js writing the rollback to a closed connection. At most two seconds, and never throws.
+ */
+export async function cancelTransaction(ctx: RequestTx, marker: string, reason: Error): Promise<void> {
+  refuseFurtherQueries(ctx, 0, () => reason);
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([controlConnection()`select pg_cancel_backend(pid) from pg_stat_activity where application_name = ${marker} and pid <> pg_backend_pid()`, new Promise<null>((r) => (timer = setTimeout(() => r(null), 2_000)))]);
+  } catch {
+    // The session is gone already, or the database is unreachable: the statement timeout still bounds it.
   } finally {
     clearTimeout(timer);
   }

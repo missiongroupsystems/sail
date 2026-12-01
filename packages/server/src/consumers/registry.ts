@@ -1,5 +1,6 @@
 import { currentEventType, EVENT_TYPE_ALIASES, type EventType } from "@sail/shared";
 import { logger, type Logger } from "../logger.js";
+import type { ConsumerRecords } from "./records.js";
 
 /**
  * Event consumers: an extension's server module names the event types it wants and a handler, and the `consumers`
@@ -39,10 +40,10 @@ export type ConsumerContext = {
   /** A logger that names the consumer, merchant, stream and seq. */
   log: Logger;
   /**
-   * Reserved for read records: read functions over the merchant's own rows (an order as the register sees it, and so
-   * on), under row-level security as the event's merchant. Not built yet; always undefined in this release.
+   * Read records: the merchant's own rows in a versioned shape (`records.order(id)`: an order as the register stores
+   * it), each read in a short read-only transaction of its own under row-level security as the event's merchant.
    */
-  records?: undefined;
+  records: ConsumerRecords;
 };
 
 export type EventConsumer = {

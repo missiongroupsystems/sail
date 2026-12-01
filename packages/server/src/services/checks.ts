@@ -300,7 +300,7 @@ export type CheckSnapshot = {
   tax_note: string | null;
   /** `refunded_quantity` is how many units of the line were already refunded from this bill (a refund by amount refunds none). */
   allocations: { line_id: string; share: string; base: number; discount: number; fee: number; tax: number; taxes: TaxAmount[]; total: number; refunded_quantity: number }[];
-  payments: { id: string; tender_type_id: string; tender: string; is_cash: boolean; amount: number; rounding_cents: number; tendered: number | null; change_cents: number; tip_cents: number; reference: string | null; status: string; recorded_by: string | null; created_at: string }[];
+  payments: { id: string; tender_type_id: string; tender: string; is_cash: boolean; amount: number; rounding_cents: number; tendered: number | null; change_cents: number; tip_cents: number; reference: string | null; status: string; recorded_by: string | null; created_at: string; reversal: "void" | "reopen" | null; reversed_at: string | null }[];
 };
 
 export async function checkSnapshots(orderId: string): Promise<CheckSnapshot[]> {

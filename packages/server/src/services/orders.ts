@@ -2,12 +2,13 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_AMOUNT, price, PricingContextSchema, sumCents, sumTaxBreakdowns, type Adjustment, type ManualApplication, type OrderType, type PricedLine, type PricingContext, type PricingLineInput, type PricingResult, type PricingRule, type TaxBreakdown, type TaxRate, ORDER_NUMBER_PREFIX, type ChannelType, type OrderCoursesFields } from "@sail/shared";
 import { assertNotSettled, db, maybeTx, tx } from "../db/client.js";
-import { checkAllocations, checks, customerGroupMembers, kitchenTicketLines, kitchenTickets, orderAdjustmentLines, orderAdjustments, orderLines, orderManualApplications, orders, tables } from "../db/schema/index.js";
+import { type LineModifier, checkAllocations, checks, customerGroupMembers, kitchenTicketLines, kitchenTickets, orderAdjustmentLines, orderAdjustments, orderLines, orderManualApplications, orders, tables } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { activeRules } from "./pricing-rules.js";
 import { orderTaxRates, usedTaxClasses } from "./tax.js";
 import { courseNamesFor, orderCourses, presentedCourseNo, type SnapshotCourse } from "./courses.js";
 import { OPEN_STATUSES, waitingLineIds } from "./open-orders.js";
+import type { CheckSnapshot } from "./checks.js";
 
 /**
  * Order services: the register's own view of an order. Every mutation ends
@@ -53,7 +54,7 @@ export type OrderSnapshot = {
   /** Who applied and who approved, by name (the adjustments carry their ids). */
   manual_applications: { id: string; rule_key: string; entered_value: number | null; line_ids: string[] | null; applied_by: string | null; approved_by: string | null; reason: string | null }[];
   /** Filled by v0.6: checks, payments and balances. */
-  checks: unknown[];
+  checks: CheckSnapshot[];
   paid_total: number;
   /** Sum of the bills' refunded totals (v0.7), so clients never add bills up. */
   refunded_total: number;
@@ -72,7 +73,7 @@ export type SnapshotLine = {
   /** One item with its options: `unit_price` plus each modifier's price per item, so "each" reads right beside a size or extra. */
   unit_amount: number;
   open_price: number | null;
-  modifiers: { modifier_id: string; product_id: string; name: string; quantity: number; price: number; group_id: string }[];
+  modifiers: LineModifier[];
   notes: string | null;
   seat_no: number | null;
   /** Present only while the merchant has course names. Null = no course, and also on an order that is not dine-in or for a number beyond the list. */

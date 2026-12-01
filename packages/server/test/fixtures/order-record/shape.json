@@ -1,0 +1,484 @@
+{
+  "version": "1.0",
+  "shape": {
+    "": [
+      "object"
+    ],
+    "adjustments": [
+      "array"
+    ],
+    "adjustments[]": [
+      "object"
+    ],
+    "adjustments[].id": [
+      "string"
+    ],
+    "adjustments[].kind": [
+      "string"
+    ],
+    "adjustments[].level": [
+      "string"
+    ],
+    "adjustments[].lines": [
+      "array"
+    ],
+    "adjustments[].lines[]": [
+      "object"
+    ],
+    "adjustments[].lines[].amount": [
+      "number"
+    ],
+    "adjustments[].lines[].line_id": [
+      "string"
+    ],
+    "adjustments[].lines[].tax_amount": [
+      "number"
+    ],
+    "adjustments[].name": [
+      "string"
+    ],
+    "adjustments[].report_class": [
+      "string"
+    ],
+    "adjustments[].rule_key": [
+      "string"
+    ],
+    "adjustments[].tax_total": [
+      "number"
+    ],
+    "adjustments[].total": [
+      "number"
+    ],
+    "brand_id": [
+      "string"
+    ],
+    "business_date": [
+      "string"
+    ],
+    "cancelled_at": [
+      "null",
+      "string"
+    ],
+    "channel": [
+      "string"
+    ],
+    "channel_link_id": [
+      "string"
+    ],
+    "completed_at": [
+      "null",
+      "string"
+    ],
+    "currency": [
+      "string"
+    ],
+    "currency_exponent": [
+      "number"
+    ],
+    "customer_id": [
+      "null",
+      "string"
+    ],
+    "first_fired_at": [
+      "null",
+      "string"
+    ],
+    "id": [
+      "string"
+    ],
+    "lines": [
+      "array"
+    ],
+    "lines[]": [
+      "object"
+    ],
+    "lines[].amounts": [
+      "object"
+    ],
+    "lines[].amounts.base": [
+      "number"
+    ],
+    "lines[].amounts.discount": [
+      "number"
+    ],
+    "lines[].amounts.fee": [
+      "number"
+    ],
+    "lines[].amounts.net": [
+      "number"
+    ],
+    "lines[].amounts.tax": [
+      "number"
+    ],
+    "lines[].amounts.total": [
+      "number"
+    ],
+    "lines[].category_id": [
+      "null"
+    ],
+    "lines[].fired_at": [
+      "null",
+      "string"
+    ],
+    "lines[].id": [
+      "string"
+    ],
+    "lines[].modifiers": [
+      "array"
+    ],
+    "lines[].modifiers[]": [
+      "object"
+    ],
+    "lines[].modifiers[].group_id": [
+      "string"
+    ],
+    "lines[].modifiers[].group_name": [
+      "string"
+    ],
+    "lines[].modifiers[].modifier_id": [
+      "string"
+    ],
+    "lines[].modifiers[].name": [
+      "string"
+    ],
+    "lines[].modifiers[].price": [
+      "number"
+    ],
+    "lines[].modifiers[].product_id": [
+      "string"
+    ],
+    "lines[].modifiers[].quantity": [
+      "number"
+    ],
+    "lines[].modifiers[].sku": [
+      "null",
+      "string"
+    ],
+    "lines[].name": [
+      "string"
+    ],
+    "lines[].notes": [
+      "null",
+      "string"
+    ],
+    "lines[].open_price": [
+      "null",
+      "number"
+    ],
+    "lines[].product_id": [
+      "string"
+    ],
+    "lines[].quantity": [
+      "number"
+    ],
+    "lines[].seat_no": [
+      "null"
+    ],
+    "lines[].sku": [
+      "null",
+      "string"
+    ],
+    "lines[].status": [
+      "string"
+    ],
+    "lines[].tax_class_id": [
+      "string"
+    ],
+    "lines[].taxes": [
+      "array"
+    ],
+    "lines[].taxes[]": [
+      "object"
+    ],
+    "lines[].taxes[].amount": [
+      "number"
+    ],
+    "lines[].taxes[].bps": [
+      "number"
+    ],
+    "lines[].taxes[].name": [
+      "string"
+    ],
+    "lines[].taxes[].taxable": [
+      "number"
+    ],
+    "lines[].unit_amount": [
+      "number"
+    ],
+    "lines[].unit_price": [
+      "number"
+    ],
+    "lines[].voided": [
+      "boolean"
+    ],
+    "lines[].voided_at": [
+      "null",
+      "string"
+    ],
+    "merchant_id": [
+      "string"
+    ],
+    "notes": [
+      "null",
+      "string"
+    ],
+    "opened_at": [
+      "string"
+    ],
+    "opened_by_id": [
+      "string"
+    ],
+    "order_no": [
+      "string"
+    ],
+    "order_type": [
+      "string"
+    ],
+    "order_version": [
+      "number"
+    ],
+    "outlet_id": [
+      "string"
+    ],
+    "pax": [
+      "null",
+      "number"
+    ],
+    "payments": [
+      "array"
+    ],
+    "payments[]": [
+      "object"
+    ],
+    "payments[].amount": [
+      "number"
+    ],
+    "payments[].check_id": [
+      "string"
+    ],
+    "payments[].created_at": [
+      "string"
+    ],
+    "payments[].id": [
+      "string"
+    ],
+    "payments[].is_cash": [
+      "boolean"
+    ],
+    "payments[].reference": [
+      "null",
+      "string"
+    ],
+    "payments[].reversal": [
+      "null",
+      "string"
+    ],
+    "payments[].reversed_at": [
+      "null",
+      "string"
+    ],
+    "payments[].rounding": [
+      "number"
+    ],
+    "payments[].status": [
+      "string"
+    ],
+    "payments[].tender": [
+      "string"
+    ],
+    "payments[].tender_type_id": [
+      "string"
+    ],
+    "payments[].tip": [
+      "number"
+    ],
+    "refunds": [
+      "array"
+    ],
+    "refunds[]": [
+      "object"
+    ],
+    "refunds[].business_date": [
+      "string"
+    ],
+    "refunds[].check_id": [
+      "string"
+    ],
+    "refunds[].created_at": [
+      "string"
+    ],
+    "refunds[].id": [
+      "string"
+    ],
+    "refunds[].kind": [
+      "string"
+    ],
+    "refunds[].lines": [
+      "array"
+    ],
+    "refunds[].lines[]": [
+      "object"
+    ],
+    "refunds[].lines[].base": [
+      "number"
+    ],
+    "refunds[].lines[].discount": [
+      "number"
+    ],
+    "refunds[].lines[].fee": [
+      "number"
+    ],
+    "refunds[].lines[].line_id": [
+      "string"
+    ],
+    "refunds[].lines[].quantity": [
+      "number"
+    ],
+    "refunds[].lines[].tax": [
+      "number"
+    ],
+    "refunds[].lines[].total": [
+      "number"
+    ],
+    "refunds[].tenders": [
+      "array"
+    ],
+    "refunds[].tenders[]": [
+      "object"
+    ],
+    "refunds[].tenders[].amount": [
+      "number"
+    ],
+    "refunds[].tenders[].is_cash": [
+      "boolean"
+    ],
+    "refunds[].tenders[].payment_id": [
+      "string"
+    ],
+    "refunds[].tenders[].rounding": [
+      "number"
+    ],
+    "refunds[].tenders[].tender": [
+      "string"
+    ],
+    "refunds[].tenders[].tip": [
+      "number"
+    ],
+    "refunds[].tip": [
+      "number"
+    ],
+    "refunds[].totals": [
+      "object"
+    ],
+    "refunds[].totals.base": [
+      "number"
+    ],
+    "refunds[].totals.discount": [
+      "number"
+    ],
+    "refunds[].totals.fee": [
+      "number"
+    ],
+    "refunds[].totals.tax": [
+      "number"
+    ],
+    "refunds[].totals.taxes": [
+      "array"
+    ],
+    "refunds[].totals.taxes[]": [
+      "object"
+    ],
+    "refunds[].totals.taxes[].amount": [
+      "number"
+    ],
+    "refunds[].totals.taxes[].bps": [
+      "number"
+    ],
+    "refunds[].totals.taxes[].name": [
+      "string"
+    ],
+    "refunds[].totals.total": [
+      "number"
+    ],
+    "reopen_count": [
+      "number"
+    ],
+    "reopened": [
+      "boolean"
+    ],
+    "station_id": [
+      "null",
+      "string"
+    ],
+    "status": [
+      "string"
+    ],
+    "table": [
+      "null",
+      "object"
+    ],
+    "table.id": [
+      "string"
+    ],
+    "table.name": [
+      "string"
+    ],
+    "totals": [
+      "object"
+    ],
+    "totals.balance": [
+      "number"
+    ],
+    "totals.discount_total": [
+      "number"
+    ],
+    "totals.fee_total": [
+      "number"
+    ],
+    "totals.paid_total": [
+      "number"
+    ],
+    "totals.refunded_total": [
+      "number"
+    ],
+    "totals.rounding_total": [
+      "number"
+    ],
+    "totals.subtotal": [
+      "number"
+    ],
+    "totals.tax_mode": [
+      "string"
+    ],
+    "totals.tax_total": [
+      "number"
+    ],
+    "totals.taxes": [
+      "array"
+    ],
+    "totals.taxes[]": [
+      "object"
+    ],
+    "totals.taxes[].amount": [
+      "number"
+    ],
+    "totals.taxes[].bps": [
+      "number"
+    ],
+    "totals.taxes[].name": [
+      "string"
+    ],
+    "totals.taxes[].taxable": [
+      "number"
+    ],
+    "totals.tip_total": [
+      "number"
+    ],
+    "totals.total": [
+      "number"
+    ],
+    "version": [
+      "string"
+    ]
+  }
+}

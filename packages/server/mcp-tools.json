@@ -4932,7 +4932,8 @@
       ],
       "emits": [
         "payment.voided",
-        "payment.void_requested"
+        "payment.void_requested",
+        "order.reopened"
       ],
       "untrusted": [
         "added_by",
@@ -4955,7 +4956,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Void a payment recorded in error\n\nReverses one recorded payment so the bill owes it again (a wrong payment method, a duplicate). Manager+, or a lower role with a manager's approval bound to this payment. Reason required. Only while the payment's shift is open, its business day is not closed and nothing has been refunded from the bill; after that, use a refund. A payment taken on a terminal is voided at the provider first: the response says the void is pending, and the payment is reversed (`payment.voided`) when the provider confirms.\n\nRisk tier T3. Needs role manager or above. A reason is required. Emits payment.voided, payment.void_requested.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Void a payment recorded in error\n\nReverses one recorded payment so the bill owes it again (a wrong payment method, a duplicate). Manager+, or a lower role with a manager's approval bound to this payment. Reason required. Only while the payment's shift is open, its business day is not closed and nothing has been refunded from the bill; after that, use a refund. A payment taken on a terminal is voided at the provider first: the response says the void is pending, and the payment is reversed (`payment.voided`) when the provider confirms.\n\nRisk tier T3. Needs role manager or above. A reason is required. Emits payment.voided, payment.void_requested, order.reopened.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {

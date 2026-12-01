@@ -45,7 +45,7 @@ export const refunds = pgTable(
     creditNoteDocument: jsonb("credit_note_document").$type<unknown>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("refunds_check_idx").on(t.checkId), index("refunds_outlet_date_idx").on(t.outletId, t.businessDate)],
+  (t) => [index("refunds_check_idx").on(t.checkId), index("refunds_outlet_date_idx").on(t.outletId, t.businessDate), index("refunds_order_idx").on(t.orderId)],
 );
 
 export const refundLines = pgTable(
