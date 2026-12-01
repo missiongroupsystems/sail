@@ -122,7 +122,8 @@ test("kitchen display: pair a screen, see a sent order, bump it to ready on the 
       await expect(recallCards.first().getByText(/^Bumped \d/)).toBeVisible();
       await expect(recallCards.first()).not.toContainText("Changed");
       await expect(tickets.getByRole("button", { name: new RegExp(`^Recall Table ${table},`) })).toBeVisible();
-      await expect(kds.getByText(/^\d+ done$/)).toBeVisible();
+      // The count, or past the display's cap of 50 the cap: the suite shares one register, and a day of runs bumps more.
+      await expect(kds.getByText(/^(?:\d+|Latest 50) done$/)).toBeVisible();
       // The earlier table, though another was bumped after it.
       await tickets.getByRole("button", { name: new RegExp(`^Recall Table ${table},`) }).click();
       await expect(kds.getByRole("status").filter({ hasText: `Table ${table} recalled` })).toBeVisible();
