@@ -3817,7 +3817,7 @@ export interface paths {
         };
         /**
          * Event consumers and where they are
-         * @description Every event consumer an extension registered (and any the merchant enabled that this register no longer has), with the event types it takes, whether it is enabled and paused, and per stream (an outlet, or `outlet_id: null` for merchant-level events): the last seq done, the latest seq, how many events it is behind, the last error and how many events are parked. Then the parked events by aggregate, oldest first, at most 100.
+         * @description Every event consumer an extension registered (and any the merchant enabled that this register no longer has), with the event types it takes, whether it is enabled and paused, and per stream (an outlet, or `outlet_id: null` for merchant-level events): the last seq done, the latest seq, how many events it is behind, the last error and how many events are parked. Then the parked events by aggregate, oldest first, at most 100. An Admin limited to some outlets sees only their streams and parked events (and the merchant-level stream), and `other_outlets_hidden` says so.
          */
         get: operations["event_consumers.list"];
         put?: never;
@@ -3879,7 +3879,7 @@ export interface paths {
         put?: never;
         /**
          * Pause an event consumer
-         * @description No handler is called while paused; each stream keeps its place, and on resume the consumer catches up from there.
+         * @description No handler is called while paused; each stream keeps its place, and on resume the consumer catches up from there. Needs an Admin with every outlet and brand.
          */
         post: operations["event_consumers.pause"];
         delete?: never;
@@ -3899,7 +3899,7 @@ export interface paths {
         put?: never;
         /**
          * Resume a paused event consumer
-         * @description Delivery carries on from where each stream stopped.
+         * @description Delivery carries on from where each stream stopped. Needs an Admin with every outlet and brand.
          */
         post: operations["event_consumers.resume"];
         delete?: never;
@@ -3919,7 +3919,7 @@ export interface paths {
         put?: never;
         /**
          * Replay parked events
-         * @description Delivers an aggregate's parked events again, in order (or every parked event of the consumer, without `aggregate`). When all of an aggregate's succeed, its events flow again; at the first failure the replay stops and the rest stay parked. Reason required.
+         * @description Delivers an aggregate's parked events again, in order (or every parked event of the consumer, without `aggregate`). When all of an aggregate's succeed, its events flow again; at the first failure the replay stops and the rest stay parked. Reason required. Needs an Admin with every outlet and brand.
          */
         post: operations["event_consumers.replay"];
         delete?: never;
@@ -37591,6 +37591,8 @@ export interface operations {
                             }[];
                         }[];
                         next_cursor: string | null;
+                        /** @description True when the caller works with only some outlets: the streams and parked events of the others are not shown. */
+                        other_outlets_hidden: boolean;
                     };
                 };
             };

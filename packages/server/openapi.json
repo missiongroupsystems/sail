@@ -97386,7 +97386,7 @@
           "event consumers"
         ],
         "operationId": "event_consumers.list",
-        "description": "Every event consumer an extension registered (and any the merchant enabled that this register no longer has), with the event types it takes, whether it is enabled and paused, and per stream (an outlet, or `outlet_id: null` for merchant-level events): the last seq done, the latest seq, how many events it is behind, the last error and how many events are parked. Then the parked events by aggregate, oldest first, at most 100.",
+        "description": "Every event consumer an extension registered (and any the merchant enabled that this register no longer has), with the event types it takes, whether it is enabled and paused, and per stream (an outlet, or `outlet_id: null` for merchant-level events): the last seq done, the latest seq, how many events it is behind, the last error and how many events are parked. Then the parked events by aggregate, oldest first, at most 100. An Admin limited to some outlets sees only their streams and parked events (and the merchant-level stream), and `other_outlets_hidden` says so.",
         "summary": "Event consumers and where they are",
         "x-sail": {
           "op": "event_consumers.list",
@@ -97560,11 +97560,16 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "other_outlets_hidden": {
+                      "type": "boolean",
+                      "description": "True when the caller works with only some outlets: the streams and parked events of the others are not shown."
                     }
                   },
                   "required": [
                     "data",
-                    "next_cursor"
+                    "next_cursor",
+                    "other_outlets_hidden"
                   ]
                 }
               }
@@ -98643,7 +98648,7 @@
           "event consumers"
         ],
         "operationId": "event_consumers.pause",
-        "description": "No handler is called while paused; each stream keeps its place, and on resume the consumer catches up from there.",
+        "description": "No handler is called while paused; each stream keeps its place, and on resume the consumer catches up from there. Needs an Admin with every outlet and brand.",
         "summary": "Pause an event consumer",
         "x-sail": {
           "op": "event_consumers.pause",
@@ -99040,7 +99045,7 @@
           "event consumers"
         ],
         "operationId": "event_consumers.resume",
-        "description": "Delivery carries on from where each stream stopped.",
+        "description": "Delivery carries on from where each stream stopped. Needs an Admin with every outlet and brand.",
         "summary": "Resume a paused event consumer",
         "x-sail": {
           "op": "event_consumers.resume",
@@ -99437,7 +99442,7 @@
           "event consumers"
         ],
         "operationId": "event_consumers.replay",
-        "description": "Delivers an aggregate's parked events again, in order (or every parked event of the consumer, without `aggregate`). When all of an aggregate's succeed, its events flow again; at the first failure the replay stops and the rest stay parked. Reason required.",
+        "description": "Delivers an aggregate's parked events again, in order (or every parked event of the consumer, without `aggregate`). When all of an aggregate's succeed, its events flow again; at the first failure the replay stops and the rest stay parked. Reason required. Needs an Admin with every outlet and brand.",
         "summary": "Replay parked events",
         "x-sail": {
           "op": "event_consumers.replay",

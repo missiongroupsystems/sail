@@ -828,6 +828,40 @@ describe("the Admin operations", () => {
     }
   });
 
+  it("refuse disable, pause, resume and replay to an Admin limited to some outlets, and change nothing; list says what it hides", async () => {
+    setConsumerLimitsForTests({ maxAttempts: 1 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    f.failTimes = 1;
+    await append(A, A.outletId, "order.fired"); // parked at outlet 1
+    await append(A, A.outlet2Id, "order.cancelled"); // outlet 2's stream moves on
+    await drainOnce([f.name]);
+    const before = await db.sql`select outlet_id, last_seq from event_consumer_cursors where consumer = ${f.name} order by outlet_id nulls first`;
+    const full = await call<{ other_outlets_hidden: boolean; data: { name: string; streams: unknown[] }[] }>("GET", "/v1/event-consumers", { token: A.admin.token });
+    expect(full.body.other_outlets_hidden).toBe(false);
+    const allStreams = full.body.data.find((c) => c.name === f.name)!.streams.length;
+    await db.sql`update staff set outlet_ids = ${[A.outlet2Id]} where id = ${A.admin.id}`;
+    try {
+      for (const [verb, body] of [["disable", { reason: "Not needed" }], ["pause", {}], ["resume", {}], ["replay", { reason: "Try again" }]] as const) {
+        const r = await call<{ message: string; remedy: string }>("POST", `/v1/event-consumers/${f.name}/${verb}`, { token: A.admin.token, body });
+        expect(r.status, `${verb} ${JSON.stringify(r.body)}`).toBe(409);
+        expect(r.body.message).toMatch(/every outlet and brand/);
+        expect(r.body.remedy).toMatch(/Admin who works with every outlet and brand/);
+      }
+      const limited = await call<{ other_outlets_hidden: boolean; data: { name: string; streams: { outlet_id: string | null }[] }[] }>("GET", "/v1/event-consumers", { token: A.admin.token });
+      expect(limited.status).toBe(200);
+      expect(limited.body.other_outlets_hidden).toBe(true);
+      const mine = limited.body.data.find((c) => c.name === f.name)!;
+      expect(mine.streams.length).toBeLessThan(allStreams);
+      expect(mine.streams.map((x) => x.outlet_id)).not.toContain(A.outletId);
+    } finally {
+      await db.sql`update staff set outlet_ids = '{}' where id = ${A.admin.id}`;
+    }
+    expect(await db.sql`select outlet_id, last_seq from event_consumer_cursors where consumer = ${f.name} order by outlet_id nulls first`).toEqual(before);
+    expect(await db.sql`select 1 from event_consumer_parked where consumer = ${f.name} and replayed_at is null and replay_requested_at is null`).toHaveLength(1);
+    expect((await db.sql<{ paused: boolean }[]>`select paused from event_consumer_merchants where consumer = ${f.name}`)[0]!.paused).toBe(false);
+  });
+
   it("list shows how far behind each stream is", async () => {
     const f = consumer(["order.fired"]);
     await enable(A, f.name);
