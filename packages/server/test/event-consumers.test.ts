@@ -69,6 +69,7 @@ afterEach(async () => {
   await Promise.all(runners.splice(0).map((r) => r.stop({ timeoutMs: 2_000 })));
   fakes.splice(0).forEach((f) => f.unregister());
   consumerTestHooks.betweenReads = undefined;
+  consumerTestHooks.renew = undefined;
   setConsumerLimitsForTests(null);
   await db.sql`delete from event_consumer_merchants`;
 });
@@ -374,6 +375,38 @@ describe("leases", () => {
     expect(moves[0]!.n).toBe(1);
     expect(seqs(f)).toEqual([first.seq, first.seq, second.seq]);
     expect(f.calls[1]!.event.attempt).toBe(2);
+  });
+
+  it("when renewing the lease fails, the call is aborted and this process records nothing for it; the event is delivered again", async () => {
+    setConsumerLimitsForTests({ leaseMs: 60_000, renewMs: 50 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    const ev = await append(A, A.outletId, "order.fired");
+    const held = gate();
+    f.gate = held.promise;
+    const one = runner([f.name]);
+    await one.tick();
+    await until("the call", () => f.calls.length === 1);
+    const leased = (await cursor(f.name, A.outletId))!;
+    consumerTestHooks.renew = async () => {
+      throw new Error("connection reset");
+    };
+    await until("the abort", () => f.calls[0]!.ctx.signal.aborted);
+    expect(String((f.calls[0]!.ctx.signal.reason as Error).message)).toMatch(/lease/);
+    consumerTestHooks.renew = undefined;
+    // The call then succeeds, but this process no longer counts on its claim: nothing is written for it.
+    f.gate = null;
+    held.open();
+    await one.drain();
+    expect((await cursor(f.name, A.outletId))!).toEqual(leased);
+    // Once the lease runs out, the event is delivered again.
+    await leaseRunsOut(f.name);
+    await drainOnce([f.name]);
+    expect(f.calls.map((c) => [c.event.seq, c.event.attempt])).toEqual([
+      [ev.seq, 1],
+      [ev.seq, 2],
+    ]);
+    expect((await cursor(f.name, A.outletId))!.last_seq).toBe(ev.seq);
   });
 
   it("a call past its time limit is aborted but not retried while it has not settled; when it resolves the event is done", async () => {

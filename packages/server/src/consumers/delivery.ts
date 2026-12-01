@@ -40,8 +40,11 @@ let limits: Limits = { ...CONSUMER_LIMITS };
 export function setConsumerLimitsForTests(over: Partial<Limits> | null) {
   limits = { ...CONSUMER_LIMITS, ...over };
 }
-/** For tests: runs between reading a stream's high-water mark and reading its events (the lost-event case). */
-export const consumerTestHooks: { betweenReads?: () => Promise<void> } = {};
+/**
+ * For tests. `betweenReads` runs between reading a stream's high-water mark and reading its events (the lost-event
+ * case); `renew` runs before a lease is renewed (a throw stands for a failed renewal).
+ */
+export const consumerTestHooks: { betweenReads?: () => Promise<void>; renew?: () => Promise<void> } = {};
 
 export function consumerBackoffMs(attempt: number): number {
   return Math.min(limits.backoffBaseMs * 2 ** (attempt - 1), limits.backoffMaxMs);
@@ -221,6 +224,7 @@ async function finish(cl: Claim, out: Outcome): Promise<boolean> {
 }
 
 async function renew(cl: Claim): Promise<boolean> {
+  await consumerTestHooks.renew?.();
   return withDeliveryTransaction(async (t) => {
     const until = t`now() + make_interval(secs => ${leaseFor()})`;
     const r = cl.kind === "stream" ? await t`update event_consumer_cursors set leased_until = ${until} where id = ${cl.leaseId} and lease_token = ${cl.token}` : await t`update event_consumer_parked set leased_until = ${until} where id = ${cl.leaseId} and lease_token = ${cl.token}`;
@@ -247,16 +251,27 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
   let stopped = false;
   let active = 0;
   let pumping: Promise<number> | null = null;
-  const calls = new Map<Promise<void>, { timedOut: boolean; abort: AbortController; stopRenewing: () => void }>();
+  type CallState = { timedOut: boolean; lost: boolean; settled: boolean; abort: AbortController; stopRenewing: () => void };
+  const calls = new Map<Promise<void>, CallState>();
 
-  const deliver = async (cl: Claim, release: () => void, state: { timedOut: boolean; abort: AbortController; stopRenewing: () => void }) => {
+  const deliver = async (cl: Claim, release: () => void, state: CallState) => {
     const log = logger.child({ consumer: cl.consumer.name, merchant_id: cl.row.merchantId, outlet_id: cl.row.outletId, seq: cl.row.seq, attempt: cl.attempt, replay: cl.kind === "replay" });
+    // A lease this process cannot renew may run out while the call runs, and another process may then deliver this
+    // event and the next ones. So a failed renewal counts as losing the claim: the call is aborted, renewal stops, and
+    // nothing more is written for it, whatever it returns.
+    const lose = (why: string, err?: unknown) => {
+      if (state.lost || state.settled) return;
+      state.lost = true;
+      clearInterval(renewal);
+      log.warn({ err }, `event consumer's claim lost (${why}): the call is aborted and its outcome will not be recorded; the event is delivered again once the lease runs out`);
+      if (!state.abort.signal.aborted) state.abort.abort(new Error(`the stream's lease was lost (${why})`));
+    };
     const renewal = setInterval(() => {
       renew(cl)
         .then((held) => {
-          if (!held && !state.abort.signal.aborted) state.abort.abort(new Error("the stream's lease was lost"));
+          if (!held) lose("another process holds the lease now");
         })
-        .catch((err: unknown) => log.warn({ err }, "renewing an event consumer's lease failed"));
+        .catch((err: unknown) => lose("renewing the lease failed", err));
     }, limits.renewMs);
     state.stopRenewing = () => clearInterval(renewal);
     const limit = setTimeout(() => {
@@ -265,7 +280,7 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
       state.abort.abort(new Error(`time limit of ${limits.handlerMs} ms passed`));
       log.warn({ limit_ms: limits.handlerMs }, "event consumer passed its time limit; waiting for it to settle");
       release();
-      noteTimeout(cl).catch((err: unknown) => log.warn({ err }, "recording an event consumer's time limit failed"));
+      if (!state.lost) noteTimeout(cl).catch((err: unknown) => log.warn({ err }, "recording an event consumer's time limit failed"));
     }, limits.handlerMs);
     // Nothing between the call settling and `finish` can throw: the error text is total and the log is guarded, so an
     // outcome is always recorded (or the lease is knowingly left to run out).
@@ -283,8 +298,13 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
         log.warn({ error: out.error }, "event consumer failed");
       }
     } finally {
+      state.settled = true;
       clearTimeout(limit);
       clearInterval(renewal);
+    }
+    if (state.lost) {
+      log.warn({ ok: out.ok }, "event consumer's call settled after its claim was lost; its outcome is not recorded");
+      return;
     }
     if (stopped && !out.ok && state.abort.signal.aborted) return; // stopped under it: the lease runs out and it is delivered again
     try {
@@ -309,7 +329,7 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
         active--;
         if (!stopped) void tick();
       };
-      const state = { timedOut: false, abort: new AbortController(), stopRenewing: () => {} };
+      const state: CallState = { timedOut: false, lost: false, settled: false, abort: new AbortController(), stopRenewing: () => {} };
       const p: Promise<void> = deliver(cl, release, state).finally(() => {
         release();
         calls.delete(p);
