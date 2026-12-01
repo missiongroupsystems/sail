@@ -23,11 +23,11 @@ export async function loadModules(modules: StartOptions["modules"] = []) {
 }
 
 /**
- * Starts one role of the register: `--role=app|worker|mcp`. `index.ts` calls it with no extra modules; a
+ * Starts one role of the register: `--role=app|worker|consumers|mcp`. `index.ts` calls it with no extra modules; a
  * downstream start file calls it with its own. SIGTERM and SIGINT stop it and end the process.
  */
 export async function startServer({ modules = [] }: StartOptions = {}): Promise<Started> {
-  const role = processRole() as "app" | "worker" | "mcp";
+  const role = processRole() as "app" | "worker" | "consumers" | "mcp";
   process.env.SAIL_ROLE = role;
   const cfg = config();
   await loadModules(modules);
@@ -56,6 +56,16 @@ export async function startServer({ modules = [] }: StartOptions = {}): Promise<
   } else if (role === "worker") {
     const { runWorker } = await import("./worker/index.js");
     const stop = await runWorker();
+    started = {
+      stop: async () => {
+        await stop();
+        await closePool();
+      },
+    };
+  } else if (role === "consumers") {
+    // Event consumers only, in a process of their own: an extension's handler never slows the worker's card payments.
+    const { runConsumers } = await import("./consumers/delivery.js");
+    const stop = await runConsumers();
     started = {
       stop: async () => {
         await stop();

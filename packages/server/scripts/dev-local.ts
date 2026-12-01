@@ -98,6 +98,9 @@ const app = buildApp();
 await startListener();
 const { runWorker } = await import("../src/worker/index.js");
 const stopWorker = await runWorker(); // imports, scheduled rules, stale print claims, guest session expiry
+// All in one: event consumers too, which do nothing unless a module (SAIL_DEV_MODULES) registered one.
+const { runConsumers } = await import("../src/consumers/delivery.js");
+const stopConsumers = await runConsumers();
 const port = Number(process.env.PORT);
 serve({ fetch: app.fetch, port }, () => {
   if (!boot || !bootEu) {
@@ -115,6 +118,7 @@ const shutdown = async () => {
   stopping = true;
   // The worker's tasks still running finish before the database goes away.
   await stopWorker();
+  await stopConsumers();
   await sim.stop();
   await pg.stop();
   process.exit(0);
