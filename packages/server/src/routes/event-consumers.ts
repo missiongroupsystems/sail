@@ -19,7 +19,7 @@ import { eventConsumer, eventConsumers } from "../consumers/registry.js";
 const op = (o: Partial<OperationSpec> & { op: string; summary: string; description: string }): OperationSpec => ({ tier: "T3", minRole: "admin", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff"], emits: [], mcp: { expose: false, toolsets: [] }, permission: "config.edit", ...o });
 
 registerOperations({
-  "event_consumers.list": op({ op: "event_consumers.list", summary: "Event consumers and where they are", description: "Every event consumer an extension registered (and any the merchant enabled that this register no longer has), with the event types it takes, whether it is enabled and paused, and per stream (an outlet, or `outlet_id: null` for merchant-level events): the last seq done, the latest seq, how many events it is behind, the last error and how many events are parked. Then the parked events by aggregate, oldest first, at most 100. An Admin limited to some outlets sees only their streams and parked events (and the merchant-level stream), and `other_outlets_hidden` says so.", tier: "T0" }),
+  "event_consumers.list": op({ op: "event_consumers.list", summary: "Event consumers and where they are", description: "Every event consumer an extension registered (and any the merchant enabled that this register no longer has), with the event types it takes, whether it is enabled and paused, when a consumers process last looked for its work (`last_tick_at`), and per stream (an outlet, or `outlet_id: null` for merchant-level events): the last seq done, the latest seq, how many events it is behind, the last error and how many events are parked. Then the parked events by aggregate, oldest first, at most 100. An Admin limited to some outlets sees only their streams and parked events (and the merchant-level stream), and `other_outlets_hidden` says so.", tier: "T0" }),
   "event_consumers.enable": op({ op: "event_consumers.enable", summary: "Turn an event consumer on", description: "The consumer receives the merchant's events from now: each stream that already has events starts after its latest one, and a stream that starts later (a new outlet) from its first event. Needs an Admin with every outlet and brand, since it covers them all.", emits: ["event_consumer.enabled"] }),
   "event_consumers.disable": op({ op: "event_consumers.disable", summary: "Turn an event consumer off", description: "Stops delivery to the consumer for the merchant and deletes its place in every stream and its parked events. What it had not delivered yet (the events each stream was behind) and its parked events are lost: no operation brings them back, and enabling it again starts after the latest event. The audit row and the `event_consumer.disabled` event record how many streams were behind, by how many events in all, and how many parked events were dropped. Reason required. Needs an Admin with every outlet and brand.", reasonRequired: true, emits: ["event_consumer.disabled"] }),
   "event_consumers.pause": op({ op: "event_consumers.pause", summary: "Pause an event consumer", description: "No handler is called while paused; each stream keeps its place, and on resume the consumer catches up from there. Needs an Admin with every outlet and brand.", emits: ["event_consumer.paused"] }),
@@ -30,7 +30,17 @@ registerOperations({
 const Name = z.string().min(3).max(100).regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/);
 const Stream = z.object({ outlet_id: z.string().nullable(), last_seq: z.number().int(), latest_seq: z.number().int(), behind: z.number().int(), attempts: z.number().int(), last_error: z.string().nullable(), parked: z.number().int() });
 const Parked = z.object({ aggregate: z.object({ kind: z.string(), id: z.string() }), events: z.number().int(), first_seq: z.number().int(), outlet_id: z.string().nullable(), error: z.string(), attempts: z.number().int(), parked_at: z.string(), replay_requested: z.boolean() });
-const Consumer = z.object({ name: z.string(), registered: z.boolean(), types: z.array(z.string()), enabled: z.boolean(), enabled_at: z.string().nullable(), paused: z.boolean(), streams: z.array(Stream), parked: z.array(Parked) });
+const Consumer = z.object({
+  name: z.string(),
+  registered: z.boolean(),
+  types: z.array(z.string()),
+  enabled: z.boolean(),
+  enabled_at: z.string().nullable(),
+  paused: z.boolean(),
+  last_tick_at: z.string().nullable().describe("When a consumers process last looked for this consumer's work at this merchant: about once a minute while one runs, paused or not. Null before the first. Older than a few minutes while enabled: no consumers process is running it."),
+  streams: z.array(Stream),
+  parked: z.array(Parked),
+});
 const State = z.object({ name: z.string(), enabled: z.boolean(), paused: z.boolean() });
 
 /**
@@ -42,7 +52,7 @@ function requireEveryOutlet(p: Principal, what: string) {
   if (outletScopeFor(p) !== "*" || brandScopeFor(p) !== "*") throw AppError.state(`${what} covers every outlet and brand`, [], "Ask an Admin who works with every outlet and brand, signed in to the back office.");
 }
 
-type EnabledRow = { consumer: string; enabled_at: Date | string; paused: boolean };
+type EnabledRow = { consumer: string; enabled_at: Date | string; paused: boolean; last_tick_at?: Date | string | null };
 async function enabledRow(merchantId: string, name: string, lock = false): Promise<EnabledRow | null> {
   const sql = tx();
   const [r] = lock
@@ -64,7 +74,7 @@ export function eventConsumerRoutes(app: OpenAPIHono<AppEnv>) {
     const sql = tx();
     // Row-level security shows a caller limited to some outlets only theirs (and the merchant-level stream).
     const hidden = outletScopeFor(p) !== "*";
-    const enabled = await sql<EnabledRow[]>`select consumer, enabled_at, paused from event_consumer_merchants where merchant_id = ${p.merchantId} order by consumer`;
+    const enabled = await sql<EnabledRow[]>`select consumer, enabled_at, paused, last_tick_at from event_consumer_merchants where merchant_id = ${p.merchantId} order by consumer`;
     const names = [...new Set([...eventConsumers().map((x) => x.name), ...enabled.map((e) => e.consumer)])].sort();
     if (!names.length) return c.json({ data: [], next_cursor: null, other_outlets_hidden: hidden }, 200);
     const streams = await sql<{ consumer: string; outlet_id: string | null; last_seq: number; latest_seq: number | null; attempts: number; last_error: string | null; parked: number }[]>`
@@ -90,6 +100,7 @@ export function eventConsumerRoutes(app: OpenAPIHono<AppEnv>) {
         enabled: !!en,
         enabled_at: en ? new Date(en.enabled_at).toISOString() : null,
         paused: en?.paused ?? false,
+        last_tick_at: en?.last_tick_at ? new Date(en.last_tick_at).toISOString() : null,
         streams: streams
           .filter((s) => s.consumer === name)
           .map((s) => {

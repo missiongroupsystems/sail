@@ -254,7 +254,10 @@ leased, so two never deliver one stream at once. `dev:local` runs consumers in i
 registered the role starts, says so in its log, and stays up idle until it is stopped: no query, no polling, and no row
 is ever written.
 A rejection a handler leaves unhandled (a promise it did not return) is logged instead of ending the process. The
-role's own bookkeeping uses two database connections of its own; at most four calls run at once in one process.
+role's own bookkeeping uses two database connections of its own; at most four calls run at once in one process. It
+listens on no port: it logs `event consumers alive` with counts about once a minute, and `event_consumers.list` gives
+each consumer's `last_tick_at` ([self-hosting](self-hosting.md#the-consumers-role) has how to check it and how long it
+takes to stop).
 
 
 ## A production image

@@ -3817,7 +3817,7 @@ export interface paths {
         };
         /**
          * Event consumers and where they are
-         * @description Every event consumer an extension registered (and any the merchant enabled that this register no longer has), with the event types it takes, whether it is enabled and paused, and per stream (an outlet, or `outlet_id: null` for merchant-level events): the last seq done, the latest seq, how many events it is behind, the last error and how many events are parked. Then the parked events by aggregate, oldest first, at most 100. An Admin limited to some outlets sees only their streams and parked events (and the merchant-level stream), and `other_outlets_hidden` says so.
+         * @description Every event consumer an extension registered (and any the merchant enabled that this register no longer has), with the event types it takes, whether it is enabled and paused, when a consumers process last looked for its work (`last_tick_at`), and per stream (an outlet, or `outlet_id: null` for merchant-level events): the last seq done, the latest seq, how many events it is behind, the last error and how many events are parked. Then the parked events by aggregate, oldest first, at most 100. An Admin limited to some outlets sees only their streams and parked events (and the merchant-level stream), and `other_outlets_hidden` says so.
          */
         get: operations["event_consumers.list"];
         put?: never;
@@ -37567,6 +37567,8 @@ export interface operations {
                             enabled: boolean;
                             enabled_at: string | null;
                             paused: boolean;
+                            /** @description When a consumers process last looked for this consumer's work at this merchant: about once a minute while one runs, paused or not. Null before the first. Older than a few minutes while enabled: no consumers process is running it. */
+                            last_tick_at: string | null;
                             streams: {
                                 outlet_id: string | null;
                                 last_seq: number;

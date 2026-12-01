@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { currentEventType, OPERATIONS, registerOperations } from "@sail/shared";
 import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
@@ -10,6 +10,7 @@ import { appendEvent } from "../src/lib/events.js";
 import { consumerErrorText, consumerTestHooks, createConsumerRunner, runConsumers, setConsumerLimitsForTests } from "../src/consumers/delivery.js";
 import { eventConsumers, registerEventConsumer } from "../src/consumers/registry.js";
 import { PERSONAL_KEYS } from "../src/consumers/event.js";
+import { logger } from "../src/logger.js";
 import * as pub from "../src/public.js";
 import { runAllTasksOnce, workerTasks } from "../src/worker/index.js";
 import { fakeConsumer, gate, type FakeConsumer } from "./fixtures/event-consumers/fake.js";
@@ -927,6 +928,27 @@ describe("the Admin operations", () => {
 });
 
 describe("the consumers role", () => {
+  it("shows it is alive: list gives each consumer's last_tick_at, and the log has a line with counts", async () => {
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    const lastTick = async () => (await call<{ data: { name: string; last_tick_at: string | null }[] }>("GET", "/v1/event-consumers", { token: A.admin.token })).body.data.find((c) => c.name === f.name)!.last_tick_at;
+    expect(await lastTick()).toBeNull();
+    await append(A, A.outletId, "order.fired");
+    const info = vi.spyOn(logger, "info");
+    try {
+      await drainOnce([f.name]);
+      const line = info.mock.calls.find((c) => c[1] === "event consumers alive");
+      expect(line?.[0]).toMatchObject({ consumers: [f.name], running: 0, past_time_limit: 0 });
+      expect(line?.[0]).toHaveProperty("delivered");
+      expect(line?.[0]).toHaveProperty("parked");
+    } finally {
+      info.mockRestore();
+    }
+    const at = await lastTick();
+    expect(at).not.toBeNull();
+    expect(Math.abs(Date.now() - new Date(at!).getTime())).toBeLessThan(60_000);
+  });
+
   it("installs a last-resort handler for unhandled rejections while it runs, and delivers on its own", async () => {
     setConsumerLimitsForTests({ pollMs: 50 });
     const f = consumer(["order.fired"]);

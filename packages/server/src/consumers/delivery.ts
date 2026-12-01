@@ -34,8 +34,10 @@ export const CONSUMER_LIMITS = Object.freeze({
   pollMs: 1_000,
   /** A claim crosses at most this many events the consumer did not ask for; the next claim carries on from there. */
   scanStep: 10_000,
-  /** How long a stop waits for calls already running, inside `docker stop`'s 10 s grace (as the worker's). */
+  /** How long a stop waits for calls already running (then up to 5 s to close the connections: docs/self-hosting.md). */
   stopWaitMs: 8_000,
+  /** How often a process says it is alive: `last_tick_at` on each enabled consumer, and a log line with counts. */
+  heartbeatMs: 60_000,
 });
 type Limits = { -readonly [K in keyof typeof CONSUMER_LIMITS]: number };
 let limits: Limits = { ...CONSUMER_LIMITS };
@@ -119,13 +121,13 @@ async function discoverStreams(names: string[]) {
 /**
  * Claims the next event of one stream that has work. "moved" when the cursor moved without a handler call (only types
  * the consumer did not ask for, or an event parked behind its aggregate) or the claim failed and its stream was put
- * back; null when no stream has work.
+ * back; "parked" when its event was parked out of attempts; null when no stream has work.
  *
  * A claim that fails (a statement timeout, say) changes nothing in its transaction, so the same stream, waiting longest,
  * would be picked first again on every tick and hold up every other. So its stream waits before it is tried again
  * (2, 4, 8 s and on, at most 60 s, counted in `failures`), with the error as its last error.
  */
-async function claimStream(names: string[], failures: Map<string, number>): Promise<Claim | "moved" | null> {
+async function claimStream(names: string[], failures: Map<string, number>): Promise<Claim | "moved" | "parked" | null> {
   let picked: string | null = null;
   try {
     const claim = await claimStreamOnce(names, (id) => (picked = id));
@@ -147,7 +149,7 @@ async function claimStream(names: string[], failures: Map<string, number>): Prom
   }
 }
 
-async function claimStreamOnce(names: string[], pick: (cursorId: string) => void): Promise<Claim | "moved" | null> {
+async function claimStreamOnce(names: string[], pick: (cursorId: string) => void): Promise<Claim | "moved" | "parked" | null> {
   return withDeliveryTransaction(async (t) => {
     // 1. A stream with work and its high-water mark, in one statement: the committed counter, so every event up to it
     // is committed and visible to the next statement.
@@ -203,7 +205,7 @@ async function claimStreamOnce(names: string[], pick: (cursorId: string) => void
       await lockAggregate(t, consumer.name, row.merchantId, row.aggregateKind, row.aggregateId);
       await park(t, consumer.name, row, { behind: await parkedHead(t, consumer.name, row), attempts: c.attempts, error });
       await t`update event_consumer_cursors set last_seq = ${row.seq}, attempts = 0, last_error = ${error}, lease_token = null, leased_until = null, next_attempt_at = now(), updated_at = now() where id = ${c.id}`;
-      return "moved";
+      return "parked";
     }
     const token = randomUUID();
     await t`update event_consumer_cursors set last_seq = ${row.seq - 1}, attempts = ${attempt}, lease_token = ${token},
@@ -296,6 +298,17 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
   let active = 0;
   let pumping: Promise<number> | null = null;
   const claimFailures = new Map<string, number>();
+  // Since the last heartbeat (`beat`): what this process did, for the log line that says it is alive.
+  let lastBeat = 0;
+  const counts = { delivered: 0, failed: 0, parked: 0, lost: 0 };
+  const beat = async () => {
+    if (Date.now() - lastBeat < limits.heartbeatMs) return;
+    lastBeat = Date.now();
+    await withDeliveryTransaction((t) => t`update event_consumer_merchants set last_tick_at = now() where consumer = any(${names}::text[])`);
+    const running = [...calls.values()];
+    logger.info({ consumers: names, running: running.filter((c) => !c.timedOut).length, past_time_limit: running.filter((c) => c.timedOut).length, ...counts }, "event consumers alive");
+    counts.delivered = counts.failed = counts.parked = counts.lost = 0;
+  };
   type CallState = { timedOut: boolean; lost: boolean; settled: boolean; abort: AbortController; stopRenewing: () => void };
   const calls = new Map<Promise<void>, CallState>();
 
@@ -348,12 +361,17 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
       clearInterval(renewal);
     }
     if (state.lost) {
+      counts.lost++;
       log.warn({ ok: out.ok }, "event consumer's call settled after its claim was lost; its outcome is not recorded");
       return;
     }
     if (stopped && !out.ok && state.abort.signal.aborted) return; // stopped under it: the lease runs out and it is delivered again
     try {
-      if (!(await finish(cl, out))) log.warn("event consumer's lease was no longer held; its outcome was not recorded");
+      const recorded = await finish(cl, out);
+      if (!recorded) log.warn("event consumer's lease was no longer held; its outcome was not recorded");
+      else if (out.ok) counts.delivered++;
+      else if (cl.kind === "stream" && cl.attempt >= limits.maxAttempts) counts.parked++;
+      else counts.failed++;
     } catch (err) {
       log.error({ err }, "recording an event consumer's outcome failed; the lease runs out and the event is delivered again");
     }
@@ -365,7 +383,8 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
       const cl = (await claimReplay(names)) ?? (await claimStream(names, claimFailures));
       if (!cl) break;
       claimed++;
-      if (cl === "moved") continue;
+      if (cl === "parked") counts.parked++;
+      if (cl === "moved" || cl === "parked") continue;
       active++;
       let released = false;
       const release = () => {
@@ -399,6 +418,7 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
         do {
           again = false;
           await discoverStreams(names);
+          await beat().catch((err: unknown) => logger.warn({ err }, "recording that the event consumers are alive failed"));
           claimed += await pump();
         } while (again && !stopped);
         return claimed;

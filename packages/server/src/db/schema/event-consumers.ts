@@ -8,7 +8,10 @@ import { merchants } from "./org.js";
  * and nothing reads them.
  */
 
-/** One row per consumer a merchant has enabled. Paused: the cursors stay where they are and no handler is called. */
+/**
+ * One row per consumer a merchant has enabled. Paused: the cursors stay where they are and no handler is called.
+ * `last_tick_at`: when a consumers process last looked for this consumer's work (about once a minute while one runs).
+ */
 export const eventConsumerMerchants = pgTable(
   "event_consumer_merchants",
   {
@@ -18,6 +21,7 @@ export const eventConsumerMerchants = pgTable(
       .references(() => merchants.id, { onDelete: "cascade" }),
     enabledAt: timestamp("enabled_at", { withTimezone: true }).notNull().defaultNow(),
     paused: boolean("paused").notNull().default(false),
+    lastTickAt: timestamp("last_tick_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.consumer, t.merchantId] })],
