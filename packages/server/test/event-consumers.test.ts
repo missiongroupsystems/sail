@@ -134,7 +134,7 @@ describe("registering a consumer", () => {
 });
 
 describe("with no consumer registered", () => {
-  it("the consumers role does nothing: no timer, no connection, no row, and event writes are unchanged", async () => {
+  it("the consumers role does nothing: no query, no connection, no row, and event writes are unchanged", async () => {
     expect(eventConsumers()).toEqual([]);
     const listeners = process.listenerCount("unhandledRejection");
     const stop = await runConsumers();
@@ -148,6 +148,29 @@ describe("with no consumer registered", () => {
     // The Admin list answers with nothing and reads no consumer table.
     const r = await call<{ data: unknown[] }>("GET", "/v1/event-consumers", { token: A.admin.token });
     expect(r.body.data).toEqual([]);
+  });
+
+  it("the role stays up and idle, holding one timer and nothing else, until it is stopped", async () => {
+    const timers = () => process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+    const before = timers();
+    const stop = await runConsumers();
+    // Something must keep the process running, or it ends at once and a restart-always policy starts it again and again.
+    expect(timers()).toBe(before + 1);
+    expect(await db.sql`select 1 from pg_stat_activity where application_name = 'sail-consumers'`).toHaveLength(0);
+    await stop();
+    expect(timers()).toBe(before);
+  });
+
+  it("as a process of its own, stays up until SIGTERM, then stops cleanly", async () => {
+    const child = spawnChild({ FAKE_CONSUMER_MODE: "none", LOG_LEVEL: "info" });
+    await until(`the child to start (${child.err})`, () => child.out.includes("STILL RUNNING") || child.process.exitCode !== null, 30_000);
+    expect(child.out).toContain("STILL RUNNING");
+    child.process.kill("SIGTERM");
+    const exit = await child.exited;
+    expect(child.out).not.toContain("EXITED BY ITSELF");
+    expect(child.out).toMatch(/nothing to do/);
+    expect(child.out).toMatch(/"signal":"SIGTERM".*shutting down/);
+    expect(exit).toEqual({ code: 0, signal: null });
   });
 
   it("starts and stops the consumers role cleanly", async () => {

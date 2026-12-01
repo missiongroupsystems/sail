@@ -251,7 +251,8 @@ consumers exist from its own modules, so load the same modules in every role.
 `node dist/index.js --role=consumers` (or `startServer` with `SAIL_ROLE=consumers`). The worker, which polls card
 terminals and drains the payment outbox, never runs a consumer. Run one or more `consumers` instances; streams are
 leased, so two never deliver one stream at once. `dev:local` runs consumers in its one process. With no consumer
-registered the role starts, says so in its log, and does nothing: no timer and no query, and no row is ever written.
+registered the role starts, says so in its log, and stays up idle until it is stopped: no query, no polling, and no row
+is ever written.
 A rejection a handler leaves unhandled (a promise it did not return) is logged instead of ending the process. The
 role's own bookkeeping uses two database connections of its own; at most four calls run at once in one process.
 

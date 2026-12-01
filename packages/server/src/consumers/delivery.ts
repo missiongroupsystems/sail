@@ -442,15 +442,17 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
 }
 
 /**
- * The `consumers` role. With no consumer registered it does nothing at all: no timer, no query. Otherwise it delivers
- * until stopped, and a promise rejection a handler leaves unhandled is logged instead of ending the process (a
- * rejection the handler returns, or a throw, fails that attempt: retried, then parked).
+ * The `consumers` role. With no consumer registered it stays up and idle until stopped: no query, no polling, only a
+ * timer that never fires so that the process does not end (and a restart-always policy does not start it again and
+ * again). Otherwise it delivers until stopped, and a promise rejection a handler leaves unhandled is logged instead of
+ * ending the process (a rejection the handler returns, or a throw, fails that attempt: retried, then parked).
  */
 export async function runConsumers(): Promise<(opts?: { timeoutMs?: number }) => Promise<void>> {
   const names = eventConsumers().map((c) => c.name);
   if (!names.length) {
-    logger.info("no event consumers are registered; the consumers role has nothing to do");
-    return async () => {};
+    logger.info("no event consumers are registered; the consumers role has nothing to do and stays idle until it is stopped");
+    const idle = setInterval(() => {}, 2 ** 31 - 1);
+    return async () => clearInterval(idle);
   }
   const onRejection = (reason: unknown) => logger.error({ err: reason }, "an event consumer left a promise rejection unhandled; the process carries on");
   process.on("unhandledRejection", onRejection);
