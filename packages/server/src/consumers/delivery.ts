@@ -52,8 +52,8 @@ export function setConsumerLimitsForTests(over: Partial<Limits> | null) {
 export const consumerTestHooks: {
   betweenReads?: (cursor: { outlet_id: string | null; last_seq: number }) => Promise<void>;
   renew?: () => Promise<void>;
-  /** Runs when a claim has read, under the replay lock, the parked event it will park this one behind. */
-  beforeParkBehind?: (seq: number) => Promise<void>;
+  /** Runs just before an event is parked, under the replay lock: at a claim (behind its aggregate, or out of attempts) or a finish. */
+  beforePark?: (seq: number) => Promise<void>;
 } = {};
 
 export function consumerBackoffMs(attempt: number): number {
@@ -106,20 +106,26 @@ async function parkedHead(t: TransactionSql, consumer: string, row: EventRow): P
 }
 
 async function park(t: TransactionSql, consumer: string, row: EventRow, p: { behind: { id: string; requested: Date | null } | null; attempts: number; error: string }) {
+  await consumerTestHooks.beforePark?.(row.seq);
   await t`insert into event_consumer_parked (consumer, merchant_id, outlet_id, seq, event_id, event_type, aggregate_kind, aggregate_id, behind_id, attempts, error, replay_requested_at)
     values (${consumer}, ${row.merchantId}, ${row.outletId}, ${row.seq}, ${row.id}, ${row.type}, ${row.aggregateKind}, ${row.aggregateId}, ${p.behind?.id ?? null}, ${p.attempts}, ${p.error}, ${p.behind?.requested ?? null})
     on conflict (consumer, event_id) do nothing`;
 }
 
-/** Cursors for streams that appeared after the consumer was enabled (enabling wrote the others): they start at 0. */
+/**
+ * Cursors for streams that appeared after the consumer was enabled (enabling wrote the others): they start at 0. The
+ * enable rows are taken first, and one another session holds (pause, resume, disable) is skipped until the next tick,
+ * so this never waits for an Admin request (lock order: `claimStreamOnce`).
+ */
 async function discoverStreams(names: string[]) {
   await withDeliveryTransaction(
-    (t) => t`insert into event_consumer_cursors (consumer, merchant_id, outlet_id, last_seq)
-      select e.consumer, s.merchant_id, s.outlet_id, 0 from event_consumer_merchants e join outlet_sequences s on s.merchant_id = e.merchant_id
-      where e.consumer = any(${names}::text[]) and not exists (select 1 from event_consumer_cursors c where c.consumer = e.consumer and c.merchant_id = e.merchant_id and c.outlet_id = s.outlet_id)
+    (t) => t`with e as (select consumer, merchant_id from event_consumer_merchants where consumer = any(${names}::text[]) for key share skip locked)
+      insert into event_consumer_cursors (consumer, merchant_id, outlet_id, last_seq)
+      select e.consumer, s.merchant_id, s.outlet_id, 0 from e join outlet_sequences s on s.merchant_id = e.merchant_id
+      where not exists (select 1 from event_consumer_cursors c where c.consumer = e.consumer and c.merchant_id = e.merchant_id and c.outlet_id = s.outlet_id)
       union all
-      select e.consumer, s.merchant_id, null, 0 from event_consumer_merchants e join merchant_sequences s on s.merchant_id = e.merchant_id
-      where e.consumer = any(${names}::text[]) and not exists (select 1 from event_consumer_cursors c where c.consumer = e.consumer and c.merchant_id = e.merchant_id and c.outlet_id is null)
+      select e.consumer, s.merchant_id, null, 0 from e join merchant_sequences s on s.merchant_id = e.merchant_id
+      where not exists (select 1 from event_consumer_cursors c where c.consumer = e.consumer and c.merchant_id = e.merchant_id and c.outlet_id is null)
       on conflict do nothing`,
   );
 }
@@ -128,6 +134,14 @@ async function discoverStreams(names: string[]) {
  * Claims the next event of one stream that has work. "moved" when the cursor moved without a handler call (only types
  * the consumer did not ask for, or an event parked behind its aggregate) or the claim failed and its stream was put
  * back; "parked" when its event was parked out of attempts; null when no stream has work.
+ *
+ * Lock order, the same in every transaction that delivers, parks, replays or disables, so none can deadlock another:
+ * the enable row (KEY SHARE; disable takes it FOR UPDATE, pause and resume too), then cursor rows, then the replay
+ * lock (`lockReplays`), then parked rows. A claim takes its cursor row and the enable row's KEY SHARE in one statement,
+ * skipping either when another session holds it, so it never waits there; inserting a parked row then needs no further
+ * lock on the enable row (its foreign key check takes the KEY SHARE the claim already holds). Disable, which locks the
+ * enable row and then deletes cursors and parked rows by the cascade, waits for a delivery transaction to end, or
+ * finds the enable row gone once it has, and never holds what a delivery transaction waits for.
  *
  * A claim that fails (a statement timeout, say) changes nothing in its transaction, so the same stream, waiting longest,
  * would be picked first again on every tick and hold up every other. So its stream waits before it is tried again
@@ -170,7 +184,7 @@ async function claimStreamOnce(names: string[], pick: (cursorId: string) => void
         and coalesce(os.next_seq, ms.next_seq) - 1 > c.last_seq
       order by c.next_attempt_at
       limit 1
-      for update of c skip locked`;
+      for update of c skip locked for key share of e skip locked`;
     if (!c) return null;
     pick(c.id);
     const consumer = eventConsumer(c.consumer);
@@ -196,7 +210,6 @@ async function claimStreamOnce(names: string[], pick: (cursorId: string) => void
       head = await parkedHead(t, consumer.name, row);
     }
     if (head) {
-      await consumerTestHooks.beforeParkBehind?.(row.seq);
       await park(t, consumer.name, row, { behind: head, attempts: 0, error: `parked behind parked event ${head.id} of the same ${row.aggregateKind}` });
       await t`update event_consumer_cursors set last_seq = ${row.seq}, attempts = 0, last_error = null, next_attempt_at = now(), updated_at = now() where id = ${c.id}`;
       return "moved";
@@ -248,10 +261,15 @@ async function claimReplay(names: string[]): Promise<Claim | null> {
 
 type Outcome = { ok: true } | { ok: false; error: string };
 
-/** Records the outcome with an update fenced by the lease. False when the lease was no longer this call's. */
+/**
+ * Records the outcome with an update fenced by the lease. False when the lease was no longer this call's, or the
+ * consumer was disabled meanwhile. The enable row's KEY SHARE comes first (lock order: `claimStreamOnce`).
+ */
 async function finish(cl: Claim, out: Outcome): Promise<boolean> {
   return withDeliveryTransaction(async (t) => {
     const { row } = cl;
+    const [enabled] = await t`select 1 from event_consumer_merchants where consumer = ${cl.consumer.name} and merchant_id = ${row.merchantId} for key share`;
+    if (!enabled) return false;
     if (cl.kind === "replay") {
       await lockReplays(t, cl.consumer.name, row.merchantId);
       if (out.ok) return (await t`update event_consumer_parked set replayed_at = now(), lease_token = null, leased_until = null where id = ${cl.leaseId} and lease_token = ${cl.token} and replayed_at is null`).count === 1;

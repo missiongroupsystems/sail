@@ -53,11 +53,17 @@ function requireEveryOutlet(p: Principal, what: string) {
 }
 
 type EnabledRow = { consumer: string; enabled_at: Date | string; paused: boolean; last_tick_at?: Date | string | null };
-async function enabledRow(merchantId: string, name: string, lock = false): Promise<EnabledRow | null> {
+/**
+ * The enable row, locked: FOR UPDATE to change or delete it (pause, resume, disable), KEY SHARE to keep it while the
+ * request changes the consumer's other rows (replay). Taken first, as delivery takes it (lock order:
+ * `consumers/delivery.ts`, `claimStreamOnce`), so a request and delivery never deadlock.
+ */
+async function enabledRow(merchantId: string, name: string, lock: "update" | "key share"): Promise<EnabledRow | null> {
   const sql = tx();
-  const [r] = lock
-    ? await sql<EnabledRow[]>`select consumer, enabled_at, paused from event_consumer_merchants where consumer = ${name} and merchant_id = ${merchantId} for update`
-    : await sql<EnabledRow[]>`select consumer, enabled_at, paused from event_consumer_merchants where consumer = ${name} and merchant_id = ${merchantId}`;
+  const [r] =
+    lock === "update"
+      ? await sql<EnabledRow[]>`select consumer, enabled_at, paused from event_consumer_merchants where consumer = ${name} and merchant_id = ${merchantId} for update`
+      : await sql<EnabledRow[]>`select consumer, enabled_at, paused from event_consumer_merchants where consumer = ${name} and merchant_id = ${merchantId} for key share`;
   return r ?? null;
 }
 
@@ -143,7 +149,7 @@ export function eventConsumerRoutes(app: OpenAPIHono<AppEnv>) {
     const { name } = c.req.valid("param");
     const b = c.req.valid("json");
     requireEveryOutlet(p, "Turning off an event consumer");
-    if (!(await enabledRow(p.merchantId, name, true))) throw AppError.notFound("enabled event consumer", name);
+    if (!(await enabledRow(p.merchantId, name, "update"))) throw AppError.notFound("enabled event consumer", name);
     // What is lost, counted as the list shows it: each stream's latest seq less its place, and the parked events.
     const [lost] = await tx()<{ streams_behind: number; events_behind: number; parked_dropped: number }[]>`
       select count(*) filter (where s.latest > c.last_seq)::int as streams_behind, coalesce(sum(greatest(s.latest - c.last_seq, 0)), 0)::int as events_behind,
@@ -164,7 +170,7 @@ export function eventConsumerRoutes(app: OpenAPIHono<AppEnv>) {
       const p = c.get("principal");
       const { name } = c.req.valid("param");
       requireEveryOutlet(p, `${paused ? "Pausing" : "Resuming"} an event consumer`);
-      const row = await enabledRow(p.merchantId, name, true);
+      const row = await enabledRow(p.merchantId, name, "update");
       if (!row) throw AppError.notFound("enabled event consumer", name);
       if (row.paused === paused) throw AppError.state(`${name} is already ${paused ? "paused" : "running"}`, [paused ? "resume" : "pause"]);
       await tx()`update event_consumer_merchants set paused = ${paused}, updated_at = now() where consumer = ${name} and merchant_id = ${p.merchantId}`;
@@ -189,7 +195,7 @@ export function eventConsumerRoutes(app: OpenAPIHono<AppEnv>) {
       const { name } = c.req.valid("param");
       const b = c.req.valid("json");
       requireEveryOutlet(p, "Replaying an event consumer's parked events");
-      if (!(await enabledRow(p.merchantId, name))) throw AppError.notFound("enabled event consumer", name);
+      if (!(await enabledRow(p.merchantId, name, "key share"))) throw AppError.notFound("enabled event consumer", name);
       const sql = tx();
       const only = b.aggregate ? sql`and aggregate_kind = ${b.aggregate.kind} and aggregate_id = ${b.aggregate.id}` : sql``;
       // The consumer's replay lock at this merchant first, as parking takes it: a claim parking an event behind a parked

@@ -70,7 +70,7 @@ afterEach(async () => {
   fakes.splice(0).forEach((f) => f.unregister());
   consumerTestHooks.betweenReads = undefined;
   consumerTestHooks.renew = undefined;
-  consumerTestHooks.beforeParkBehind = undefined;
+  consumerTestHooks.beforePark = undefined;
   setConsumerLimitsForTests(null);
   await db.sql`delete from event_consumer_merchants`;
 });
@@ -776,7 +776,7 @@ describe("failures", () => {
     // The claim parking x3 has read that no replay is asked for; before it commits, an Admin asks for one.
     let replay: Promise<{ status: number; body: { data: { replaying: number } } }> | null = null;
     let answered = false;
-    consumerTestHooks.beforeParkBehind = async (seq) => {
+    consumerTestHooks.beforePark = async (seq) => {
       if (seq !== x3.seq) return;
       replay = call<{ data: { replaying: number } }>("POST", `/v1/event-consumers/${f.name}/replay`, { token: A.admin.token, body: { reason: "Ledger back", aggregate: { kind: "order", id: X } } }).finally(() => (answered = true));
       // Either the request finishes now, or it waits for this claim's lock on the aggregate.
@@ -873,6 +873,62 @@ describe("failures", () => {
     await run.drain();
     expect(f.calls.map((c) => c.event.seq)).toEqual([x1.seq, x1.seq, x2.seq]);
     expect(await db.sql`select 1 from event_consumer_parked where consumer = ${f.name} and replayed_at is null`).toHaveLength(0);
+  });
+});
+
+describe("disabling while an event is being parked", () => {
+  /**
+   * When the event at `seq` is about to be parked, an Admin disables the consumer: the request is sent from another
+   * connection, and the delivery transaction goes on once the request waits for a lock it holds (or has answered).
+   */
+  function disableWhenParking(name: string, seq: number) {
+    let disabled: Promise<{ status: number; body: unknown }> | null = null;
+    consumerTestHooks.beforePark = async (s) => {
+      if (s !== seq || disabled) return;
+      let answered = false;
+      disabled = call("POST", `/v1/event-consumers/${name}/disable`, { token: A.admin.token, body: { reason: "Switching systems" } }).finally(() => (answered = true));
+      await until("the disable request to wait", async () => answered || (await db.sql`select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.application_name <> 'sail-consumers'`).length > 0);
+    };
+    return () => disabled;
+  }
+  /** Runs delivery and checks that nothing failed on either side (no deadlock), and that the disable removed everything. */
+  async function deliverAndDisable(name: string, disabled: () => Promise<{ status: number; body: unknown }> | null) {
+    const warn = vi.spyOn(logger, "warn");
+    const error = vi.spyOn(logger, "error");
+    try {
+      await drainOnce([name]);
+      const r = await disabled();
+      expect(r?.status, JSON.stringify(r?.body)).toBe(200);
+      const said = [...warn.mock.calls, ...error.mock.calls].map((c) => JSON.stringify(c)).filter((c) => /deadlock|claiming|outcome failed|delivery failed/.test(c));
+      expect(said).toEqual([]);
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+    }
+    expect(await db.sql`select 1 from event_consumer_cursors where consumer = ${name} union all select 1 from event_consumer_parked where consumer = ${name} union all select 1 from event_consumer_merchants where consumer = ${name}`).toHaveLength(0);
+  }
+
+  it("at a claim that parks an event behind its aggregate: the disable waits for the claim, and neither fails", async () => {
+    setConsumerLimitsForTests({ maxAttempts: 1, backoffBaseMs: 0 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    const X = randomUUID();
+    f.failAggregates.add(X);
+    await append(A, A.outletId, "order.fired", X);
+    await drainOnce([f.name]); // parked
+    const x2 = await append(A, A.outletId, "order.fired", X);
+    await deliverAndDisable(f.name, disableWhenParking(f.name, x2.seq));
+    expect(f.calls).toHaveLength(1);
+  });
+
+  it("at a finish that parks an event out of attempts: the disable waits for the finish, and neither fails", async () => {
+    setConsumerLimitsForTests({ maxAttempts: 1, backoffBaseMs: 0 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    const ev = await append(A, A.outletId, "order.fired");
+    f.failTimes = 1;
+    await deliverAndDisable(f.name, disableWhenParking(f.name, ev.seq));
+    expect(f.calls).toHaveLength(1);
   });
 });
 
