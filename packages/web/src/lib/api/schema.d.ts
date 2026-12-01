@@ -3027,7 +3027,7 @@ export interface paths {
         put?: never;
         /**
          * Send a round to the table's order
-         * @description Lines in the same shape as lines.add, validated against the channel menu, availability and caps. With hold orders on, the round waits for staff acceptance. With it off, it fires and prints straight away from the seating's first phone and from a phone staff have accepted a round from; another phone's round waits for staff acceptance first. A line of a round sent at once whose course the order holds (dine-in, a held unsent line in that course) is held with it, as on rounds.accept. Never takes payment.
+         * @description Lines in the same shape as lines.add, validated against the channel menu, availability and caps. With hold orders on, the round waits for staff acceptance. With it off, it fires and prints straight away from the seating's first phone and from a phone staff have accepted a round from; another phone's round waits for staff acceptance first. A round sent at once goes out whole, even into a course staff are holding: no staff step sees it, so none of its lines is kept back (rounds.accept keeps a line of a held course held). Never takes payment.
          */
         post: operations["rounds.submit"];
         delete?: never;

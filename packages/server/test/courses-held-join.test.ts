@@ -7,9 +7,10 @@ import type { TestDb } from "./helpers.js";
 /**
  * A line that joins a held course starts held. Once a course is held (by `orders.fire {hold_later}` or `courses.hold`),
  * an unsent line that enters it, added by staff (`lines.add`), moved into it (`lines.update` with `course_no`) or
- * accepted with a guest's QR round, is held with it: a plain send never takes one main alone to the kitchen under
+ * accepted with a guest's QR round by staff, is held with it: a plain send never takes one main alone to the kitchen under
  * '-- Mains --' while the same ticket still says 'Held: Mains'. An explicit `hold` in the request wins. A line moved out
- * keeps its status: the register cannot tell a line held by hand from one held with its course.
+ * keeps its status: the register cannot tell a line held by hand from one held with its course. A guest's round sent
+ * at once (hold orders off) is the exception: no staff step sees it, so it goes to the kitchen whole.
  */
 
 let db: TestDb;
@@ -208,14 +209,26 @@ describe("a guest's round accepted into a held course", () => {
     expect(statusOf(r.body.data, g.lineIds[0]!)).toBe("fired");
   });
 
-  it("a round sent at once (hold orders off) keeps its main held with the order's Mains", async () => {
+  it("a round sent at once (hold orders off) goes out whole, even into a course staff are holding by hand", async () => {
     await must("PATCH", `/v1/channel-links/${ids.qrLink}`, w.m.admin.token, { hold_orders: false });
     try {
-      const o = await heldLater();
-      const g = await guestRound(o.table, [ids.soup, ids.steak]);
-      const s = await snap(o.id);
-      expect([statusOf(s, g.lineIds[0]!), statusOf(s, g.lineIds[1]!)]).toEqual(["fired", "held"]);
-      expect(await guestStatus(g.guest, g.lineIds[1]!)).toBe("held");
+      // Staff hold one Main by hand; the guest's phone then sends a Main straight through.
+      const id = await openDineIn();
+      const { ids: [handHeld] } = await add(id, [{ product_id: ids.steak, hold: true }]);
+      const g = await guestRound(tables[nextTable - 1]!, [ids.steak]);
+      const s = await snap(id);
+      expect([statusOf(s, handHeld!), statusOf(s, g.lineIds[0]!)]).toEqual(["held", "fired"]);
+      // A ticket with the guest's Main under its course, and the order's Mains still held on it.
+      const tickets = (await must<{ data: { order_id: string; lines: { order_line_id: string; course_no?: number | null }[]; held_courses?: { course_no: number; quantity: number }[] }[] }>("GET", `/v1/outlets/${w.m.outletId}/kitchen-tickets`, w.pins.server)).data.filter((t) => t.order_id === id);
+      const ticket = tickets.find((t) => t.lines.some((l) => l.order_line_id === g.lineIds[0]));
+      expect(ticket?.lines.find((l) => l.order_line_id === g.lineIds[0])?.course_no).toBe(2);
+      expect(ticket?.held_courses?.map((c) => [c.course_no, c.quantity])).toEqual([[2, 1]]);
+      const fired = (await must<{ data: { type: string; payload: Record<string, unknown> }[] }>("GET", `/v1/outlets/${w.m.outletId}/events?types=order.fired&limit=1000`, w.m.admin.token)).data.find((e) => e.payload.round_id === g.roundId);
+      expect(fired?.payload.line_ids).toEqual([g.lineIds[0]]);
+      const submitted = (await must<{ data: { type: string; payload: Record<string, unknown> }[] }>("GET", `/v1/outlets/${w.m.outletId}/events?types=round.submitted&limit=1000`, w.m.admin.token)).data.find((e) => e.payload.round_id === g.roundId);
+      expect(submitted?.payload.held).toBe(false);
+      // The guest's phone reads the line as sent.
+      expect(await guestStatus(g.guest, g.lineIds[0]!)).toBe("fired");
     } finally {
       await must("PATCH", `/v1/channel-links/${ids.qrLink}`, w.m.admin.token, { hold_orders: true });
     }

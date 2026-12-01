@@ -41,7 +41,7 @@ Courses let a dine-in table get its food in stages: the starters now, the mains 
 
 **What the kitchen sees.** A kitchen display ticket lists its items under a heading per course, and the table's newest ticket says what is still to come: "Held: Mains 1 · Desserts 1". A printed kitchen ticket uses `-- Mains --` headings and ends with `Held: Mains, Desserts`. Nothing is printed or shown for a course until it is sent. A bar display or printer only hears of held items it would make.
 
-**What the guest sees.** Guests cannot choose a course: their items take the defaults. When staff accept a QR order with "Accept, send Starters, hold the rest", the guest's held items read Accepted, and the order reads Done only once all of it has been sent and made. On a QR link that sends orders straight to the kitchen, without staff accepting them, a guest's order goes out whole, except an item for a course staff are holding at that table: it waits with that course, as it does when staff accept the order.
+**What the guest sees.** Guests cannot choose a course: their items take the defaults. When staff accept a QR order with "Accept, send Starters, hold the rest", the guest's held items read Accepted, and the order reads Done only once all of it has been sent and made. On a QR link that sends orders straight to the kitchen, without staff accepting them, a guest's order goes out whole: a round sent at once goes out whole, even into a course staff are holding. When staff accept the order instead, an item for a course they are holding at that table waits with that course.
 
 ## Region presets
 

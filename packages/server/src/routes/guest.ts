@@ -33,7 +33,7 @@ const op = (o: Partial<OperationSpec> & { op: string; summary: string; descripti
 registerOperations({
   "guest_sessions.create": op({ op: "guest_sessions.create", summary: "Start a guest session from a table QR code", description: "Exchanges the table token for a short-lived guest token scoped to the table and its open order. Rate-limited per device and per table. Ordering is possible only while the table has an open order, unless the channel allows opening on first scan.", tier: "T0", principals: [], mcp: { expose: false, toolsets: [] } }),
   "guest.order": op({ op: "guest.order", summary: "What the table has ordered", description: "The table's lines (menu prices only, no fees or totals), round statuses, the guest's requests, and whether ordering is possible (`can_order`). A session started before the table was seated is bound to the table's order here, so no new session is needed.", tier: "T0" }),
-  "rounds.submit": op({ op: "rounds.submit", summary: "Send a round to the table's order", description: "Lines in the same shape as lines.add, validated against the channel menu, availability and caps. With hold orders on, the round waits for staff acceptance. With it off, it fires and prints straight away from the seating's first phone and from a phone staff have accepted a round from; another phone's round waits for staff acceptance first. A line of a round sent at once whose course the order holds (dine-in, a held unsent line in that course) is held with it, as on rounds.accept. Never takes payment.", emits: ["round.submitted", "line.added", "order.repriced", "order.fired"] }),
+  "rounds.submit": op({ op: "rounds.submit", summary: "Send a round to the table's order", description: "Lines in the same shape as lines.add, validated against the channel menu, availability and caps. With hold orders on, the round waits for staff acceptance. With it off, it fires and prints straight away from the seating's first phone and from a phone staff have accepted a round from; another phone's round waits for staff acceptance first. A round sent at once goes out whole, even into a course staff are holding: no staff step sees it, so none of its lines is kept back (rounds.accept keeps a line of a held course held). Never takes payment.", emits: ["round.submitted", "line.added", "order.repriced", "order.fired"] }),
   "rounds.quote": op({ op: "rounds.quote", summary: "Price a round before it is sent", description: "Prices the given lines (the same shape as rounds.submit) against the channel menu as the register would: each line's amount (menu price and choices, before discounts) and the round's total of those amounts, which are the amounts the table's order then shows for them. Pure: writes nothing and reserves no daily cap.", tier: "T0" }),
   "service_requests.create": op({ op: "service_requests.create", summary: "Call staff", description: "One of the channel's configured requests or `call_for_bill`, which also marks the table as bill requested. Rate-limited.", emits: ["service_request.created", "order.bill_requested"] }),
   "guest.stream": op({ op: "guest.stream", summary: "Guest live-update stream (SSE)", description: "Signals changes to the table's order (round accepted, order ready). Poll guest.order when there is no order yet.", tier: "T0", mcp: { expose: false, toolsets: [] } }),
@@ -213,7 +213,9 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
       const events: AppendedEvent[] = [];
       events.push(await appendEvent({ merchantId: p.merchantId, outletId: p.outletId, type: "round.submitted", aggregate: { kind: "order", id: orderId, version: order.version }, operationId: "rounds.submit", payload: { round_id: b.round_id, line_ids: built.map((l) => l.id), held: hold, guest_name: b.guest_name ?? null }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: bd }, p));
       let warnings: string[] = [];
-      if (!hold) warnings = await fireRound(c.get("correlationId"), p, order, b.round_id, bd, "rounds.submit", (await roundJoiningHeld(order, b.round_id)).keep);
+      // Sent at once, the round goes out whole, even into a course staff are holding: no staff step would ever see a line
+      // kept back, so the guest's food would wait unseen. `rounds.accept` applies `heldCourseNos`; staff are looking then.
+      if (!hold) warnings = await fireRound(c.get("correlationId"), p, order, b.round_id, bd);
       events.push(await appendEvent({ merchantId: p.merchantId, outletId: p.outletId, type: "order.repriced", aggregate: { kind: "order", id: orderId, version }, operationId: "rounds.submit", payload: { source: "guest" }, correlationId: c.get("correlationId"), businessDay: bd }, p));
       return { orderId, openedNow, hold, warnings };
     });
@@ -497,8 +499,8 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
 }
 
 /**
- * The lines of a guest's round that join a course the order holds (`heldCourseNos`): they stay held when the round is
- * accepted or sent at once, as a line staff add there would. Dine-in only, while the merchant has course names (`unsent`
+ * The lines of a guest's round that join a course the order holds (`heldCourseNos`): they stay held when staff accept
+ * the round, as a line staff add there would. A round sent at once (hold orders off) goes out whole instead. Dine-in only, while the merchant has course names (`unsent`
  * is null otherwise). Call it under the order lock, once the round is no longer waiting.
  */
 async function roundJoiningHeld(order: typeof orders.$inferSelect, roundId: string): Promise<{ unsent: UnsentCourseLine[] | null; keep: Set<string> }> {
@@ -514,8 +516,7 @@ async function roundJoiningHeld(order: typeof orders.$inferSelect, roundId: stri
  * takes a `ready` order back to `fired`: the order is ready only when every ticket it sent is bumped.
  */
 async function fireRound(correlationId: string, p: Principal, order: typeof orders.$inferSelect, roundId: string, bd: { cutoff: string; timeZone: string }, operationId: "rounds.submit" | "rounds.accept" = "rounds.submit", keepHeld: Set<string> = new Set()): Promise<string[]> {
-  // Lines kept back wait held (a round sent at once stored them pending).
-  if (keepHeld.size) await db().update(orderLines).set({ status: "held", updatedAt: new Date() }).where(and(inArray(orderLines.id, [...keepHeld]), eq(orderLines.status, "pending")));
+  // Lines kept back (`rounds.accept` only) were stored held while the round waited, and stay so.
   const lines = (await db().select().from(orderLines).where(and(eq(orderLines.roundId, roundId), inArray(orderLines.status, ["pending", "held"])))).filter((l) => !keepHeld.has(l.id));
   if (lines.length === 0) return [];
   const now = new Date();

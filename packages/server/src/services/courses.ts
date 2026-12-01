@@ -251,8 +251,9 @@ export async function unsentCourseLines(order: { id: string; orderType: string }
  * The courses of an order that are held: each with at least one of the order's own unsent lines held (a guest's QR round
  * still waiting for staff is already left out by `unsentCourseLines`). An unsent line that enters one starts held with
  * it, so a plain send never takes it to the kitchen alone while the rest of its course waits: a line added by staff
- * (`lines.add`), one moved into it (`lines.update` with `course_no`) and a guest round's line accepted or sent at once.
- * An explicit `hold` in the request wins. `except` leaves lines out of the count, such as the line being moved or the
+ * (`lines.add`), one moved into it (`lines.update` with `course_no`) and a guest round's line accepted by staff. A guest's
+ * round sent at once (hold orders off) goes out whole: no staff step would see a line kept back. An explicit `hold` in
+ * the request wins. `except` leaves lines out of the count, such as the line being moved or the
  * round being taken. The register does not record why a line is held, so a line moved out of a held course keeps its
  * status: a line held by hand looks the same as one held with its course.
  */
