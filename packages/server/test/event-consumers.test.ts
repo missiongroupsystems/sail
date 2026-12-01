@@ -7,7 +7,7 @@ import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
 import { appendEvent } from "../src/lib/events.js";
-import { consumerErrorText, consumerTestHooks, createConsumerRunner, runConsumers, setConsumerLimitsForTests } from "../src/consumers/delivery.js";
+import { consumerErrorText, consumerTestHooks, createConsumerRunner, replayLockKey, runConsumers, setConsumerLimitsForTests } from "../src/consumers/delivery.js";
 import { eventConsumers, registerEventConsumer } from "../src/consumers/registry.js";
 import { logger } from "../src/logger.js";
 import * as pub from "../src/public.js";
@@ -789,6 +789,66 @@ describe("failures", () => {
     expect(f.calls.filter((c) => c.event.attempt > 1 || c.event.seq !== x1.seq).map((c) => c.event.seq)).toEqual([x1.seq, x2.seq, x3.seq]);
     expect(await db.sql`select 1 from event_consumer_parked where consumer = ${f.name} and replayed_at is null`).toHaveLength(0);
     expect(r.body.data.replaying).toBe(3);
+  });
+
+  it("a claim that parks an event behind the aggregate while a replay request holds the lock waits for it, and copies the request", async () => {
+    setConsumerLimitsForTests({ maxAttempts: 1, backoffBaseMs: 0 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    const X = randomUUID();
+    f.failAggregates.add(X);
+    const x1 = await append(A, A.outletId, "order.fired", X);
+    await drainOnce([f.name]); // parked
+    const x2 = await append(A, A.outletId, "order.fired", X);
+    await drainOnce([f.name]); // parked behind x1
+    f.failAggregates.clear();
+    const x3 = await append(A, A.outletId, "order.fired", X);
+    const waiting = async (app: "consumers" | "other") =>
+      (await db.sql`select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.locktype = 'advisory' and not l.granted and (a.application_name = 'sail-consumers') = ${app === "consumers"}`).length;
+    // This session holds the consumer's replay lock for the merchant, so the request takes it first and the claim after.
+    let replay!: Promise<{ status: number; body: { data: { replaying: number } } }>;
+    let drained!: Promise<void>;
+    await db.sql.begin(async (t) => {
+      await t`select pg_advisory_xact_lock(hashtextextended(${replayLockKey(f.name, A.merchantId)}, 0))`;
+      replay = call<{ data: { replaying: number } }>("POST", `/v1/event-consumers/${f.name}/replay`, { token: A.admin.token, body: { reason: "Ledger back", aggregate: { kind: "order", id: X } } });
+      await until("the replay request to wait for the lock", async () => (await waiting("other")) === 1);
+      drained = drainOnce([f.name]);
+      await until("the claim parking x3 to wait for the lock", async () => (await waiting("consumers")) === 1);
+    });
+    const r = await replay;
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.data.replaying).toBe(2); // x1 and x2: x3 was not parked yet
+    await drained;
+    await drainOnce([f.name]);
+    // x3 was parked with the request copied, so the replay went through it too.
+    expect(f.calls.filter((c) => c.event.attempt > 1 || c.event.seq !== x1.seq).map((c) => c.event.seq)).toEqual([x1.seq, x2.seq, x3.seq]);
+    expect(await db.sql`select 1 from event_consumer_parked where consumer = ${f.name} and replayed_at is null`).toHaveLength(0);
+  });
+
+  it("a replay of every parked event takes one advisory lock, however many aggregates are parked (5,000 here), and completes", async () => {
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    await db.sql`insert into event_consumer_parked (consumer, merchant_id, outlet_id, seq, event_id, event_type, aggregate_kind, aggregate_id, attempts, error)
+      select ${f.name}, ${A.merchantId}, ${A.outletId}, g, gen_random_uuid(), 'order.fired', 'order', gen_random_uuid(), 5, 'downstream outage' from generate_series(1, 5000) g`;
+    let replay!: Promise<{ status: number; body: { data: { replaying: number } } }>;
+    const locks = await db.sql.begin(async (t) => {
+      // One parked row held here, so the request stops at it with every lock it took still held.
+      await t`select 1 from event_consumer_parked where consumer = ${f.name} and seq = 2500 for update`;
+      replay = call<{ data: { replaying: number } }>("POST", `/v1/event-consumers/${f.name}/replay`, { token: A.admin.token, body: { reason: "Outage over" } });
+      let pid = 0;
+      await until("the request to wait for the held row", async () => {
+        const [a] = await db.sql<{ pid: number }[]>`select pid from pg_stat_activity where wait_event_type = 'Lock' and query ilike '%set replay_requested_at = now()%'`;
+        pid = a?.pid ?? 0;
+        return pid > 0;
+      });
+      return (await db.sql<{ advisory: number; all: number }[]>`select count(*) filter (where locktype = 'advisory')::int as advisory, count(*)::int as all from pg_locks where pid = ${pid} and granted`)[0]!;
+    });
+    expect(locks.advisory).toBe(1);
+    expect(locks.all).toBeLessThan(50); // relation locks on the tables and indexes it touches, and its own ids: none per row
+    const r = await replay;
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.data.replaying).toBe(5000);
+    expect((await db.sql<{ n: number }[]>`select count(*)::int as n from event_consumer_parked where consumer = ${f.name} and replay_requested_at is not null`)[0]!.n).toBe(5000);
   });
 
   it("an event of the aggregate that arrives while its replay runs is delivered in turn, after the replayed ones", async () => {

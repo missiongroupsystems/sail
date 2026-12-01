@@ -7,7 +7,7 @@ import { defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutatio
 import { appendEvent } from "../lib/events.js";
 import { recordAudit } from "../lib/audit.js";
 import { brandScopeFor, outletScopeFor, type Principal } from "../auth/principal.js";
-import { aggregateLockKey } from "../consumers/delivery.js";
+import { replayLockKey } from "../consumers/delivery.js";
 import { eventConsumer, eventConsumers } from "../consumers/registry.js";
 
 /**
@@ -192,17 +192,12 @@ export function eventConsumerRoutes(app: OpenAPIHono<AppEnv>) {
       if (!(await enabledRow(p.merchantId, name))) throw AppError.notFound("enabled event consumer", name);
       const sql = tx();
       const only = b.aggregate ? sql`and aggregate_kind = ${b.aggregate.kind} and aggregate_id = ${b.aggregate.id}` : sql``;
-      // Each aggregate's lock first, as parking takes it: a claim parking an event behind one of them has then either
-      // committed (and the update below marks its row too) or waits, and copies the request when it parks. Otherwise
-      // that event would stay parked behind a replay that stops before it. Sorted, so two requests cannot deadlock.
-      const aggs = await sql<{ kind: string; id: string }[]>`select distinct aggregate_kind as kind, aggregate_id::text as id from event_consumer_parked
-        where consumer = ${name} and merchant_id = ${p.merchantId} and replayed_at is null ${only}`;
-      const keys = aggs.map((a) => aggregateLockKey(name, p.merchantId, a.kind, a.id)).sort();
-      if (keys.length) await sql`select pg_advisory_xact_lock(hashtextextended(k, 0)) from unnest(${keys}::text[]) as k`;
-      const rows = aggs.length
-        ? await sql`update event_consumer_parked set replay_requested_at = now() where consumer = ${name} and merchant_id = ${p.merchantId} and replayed_at is null
-            and (aggregate_kind, aggregate_id) in (select * from unnest(${aggs.map((a) => a.kind)}::text[], ${aggs.map((a) => a.id)}::uuid[])) returning 1`
-        : { count: 0 };
+      // The consumer's replay lock at this merchant first, as parking takes it: a claim parking an event behind a parked
+      // one has then either committed (and the update below marks its row too) or waits, and copies the request when it
+      // parks. Otherwise that event would stay parked behind a replay that stops before it. One lock however many
+      // aggregates are parked, so replaying thousands of them does not fill the lock table.
+      await sql`select pg_advisory_xact_lock(hashtextextended(${replayLockKey(name, p.merchantId)}, 0))`;
+      const rows = await sql`update event_consumer_parked set replay_requested_at = now() where consumer = ${name} and merchant_id = ${p.merchantId} and replayed_at is null ${only}`;
       if (!rows.count) throw AppError.state(b.aggregate ? `Nothing of that ${b.aggregate.kind} is parked for ${name}` : `Nothing is parked for ${name}`, []);
       await recordAudit(p, { action: "event_consumers.replay", targetKind: "event_consumer", targetId: name, reason: b.reason, details: { aggregate: b.aggregate ?? null, events: rows.count } });
       const ev = await emit(c, p, "event_consumer.replay_requested", { consumer: name, aggregate: b.aggregate ?? null, events: rows.count }, b.reason);

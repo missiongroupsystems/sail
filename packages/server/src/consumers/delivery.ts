@@ -52,7 +52,7 @@ export function setConsumerLimitsForTests(over: Partial<Limits> | null) {
 export const consumerTestHooks: {
   betweenReads?: (cursor: { outlet_id: string | null; last_seq: number }) => Promise<void>;
   renew?: () => Promise<void>;
-  /** Runs when a claim has read, under the aggregate's lock, the parked event it will park this one behind. */
+  /** Runs when a claim has read, under the replay lock, the parked event it will park this one behind. */
   beforeParkBehind?: (seq: number) => Promise<void>;
 } = {};
 
@@ -84,15 +84,18 @@ const eventColumns = (t: TransactionSql) =>
 const leaseFor = () => limits.leaseMs / 1000;
 export { consumerErrorText };
 
-/** The key of an aggregate's lock for one consumer (`lockAggregate`, and the replay operation). */
-export const aggregateLockKey = (consumer: string, merchantId: string, kind: string, id: string) => `event-consumer:${consumer}:${merchantId}:${kind}:${id}`;
+/** The key of a consumer's replay lock at one merchant (`lockReplays`, and the replay operation). */
+export const replayLockKey = (consumer: string, merchantId: string) => `event-consumer-replay:${consumer}:${merchantId}`;
 
 /**
- * Serialises parking, replay and a replay request for one aggregate of one consumer, so none misses a row another
- * just wrote. A delivery transaction takes at most one of these locks.
+ * One advisory lock per (consumer, merchant), held until commit. Parking an event (which reads the aggregate's parked
+ * head and its replay request), recording a replay's outcome (which marks rows replayed or clears the request) and
+ * a replay request (which marks every open parked row) take it, so none misses a row another has just written. One
+ * lock, not one per aggregate: a request to replay thousands of parked aggregates takes a constant number of locks.
+ * A transaction takes it at most once, after any cursor row it holds and before it writes a parked row.
  */
-async function lockAggregate(t: TransactionSql, consumer: string, merchantId: string, kind: string, id: string) {
-  await t`select pg_advisory_xact_lock(hashtextextended(${aggregateLockKey(consumer, merchantId, kind, id)}, 0))`;
+async function lockReplays(t: TransactionSql, consumer: string, merchantId: string) {
+  await t`select pg_advisory_xact_lock(hashtextextended(${replayLockKey(consumer, merchantId)}, 0))`;
 }
 
 /** The aggregate's first parked event not yet replayed, if any, and whether a replay of the aggregate is under way. */
@@ -189,7 +192,7 @@ async function claimStreamOnce(names: string[], pick: (cursorId: string) => void
     // 3. An earlier event of its aggregate is parked: park this one behind it, without calling the handler.
     let head = await parkedHead(t, consumer.name, row);
     if (head) {
-      await lockAggregate(t, consumer.name, row.merchantId, row.aggregateKind, row.aggregateId);
+      await lockReplays(t, consumer.name, row.merchantId);
       head = await parkedHead(t, consumer.name, row);
     }
     if (head) {
@@ -206,7 +209,7 @@ async function claimStreamOnce(names: string[], pick: (cursorId: string) => void
     // process (and every other stream) down again.
     if (attempt > limits.maxAttempts) {
       const error = `parked after ${plural(c.attempts, "attempt")} that never reported an outcome (the process ended or stopped during the call, or the outcome could not be recorded)`;
-      await lockAggregate(t, consumer.name, row.merchantId, row.aggregateKind, row.aggregateId);
+      await lockReplays(t, consumer.name, row.merchantId);
       await park(t, consumer.name, row, { behind: await parkedHead(t, consumer.name, row), attempts: c.attempts, error });
       await t`update event_consumer_cursors set last_seq = ${row.seq}, attempts = 0, last_error = ${error}, lease_token = null, leased_until = null, next_attempt_at = now(), updated_at = now() where id = ${c.id}`;
       return "parked";
@@ -250,7 +253,7 @@ async function finish(cl: Claim, out: Outcome): Promise<boolean> {
   return withDeliveryTransaction(async (t) => {
     const { row } = cl;
     if (cl.kind === "replay") {
-      await lockAggregate(t, cl.consumer.name, row.merchantId, row.aggregateKind, row.aggregateId);
+      await lockReplays(t, cl.consumer.name, row.merchantId);
       if (out.ok) return (await t`update event_consumer_parked set replayed_at = now(), lease_token = null, leased_until = null where id = ${cl.leaseId} and lease_token = ${cl.token} and replayed_at is null`).count === 1;
       // A replay stops at the first failure; the aggregate stays parked until a person replays it again.
       const r = await t`update event_consumer_parked set error = ${out.error}, lease_token = null, leased_until = null where id = ${cl.leaseId} and lease_token = ${cl.token} and replayed_at is null`;
@@ -268,7 +271,7 @@ async function finish(cl: Claim, out: Outcome): Promise<boolean> {
     // Out of attempts: park it and move on. Later events of its aggregate are parked behind it.
     const r = await t`update event_consumer_cursors set last_seq = ${row.seq}, attempts = 0, last_error = ${out.error}, lease_token = null, leased_until = null, next_attempt_at = now(), updated_at = now() where ${fence}`;
     if (r.count !== 1) return false;
-    await lockAggregate(t, cl.consumer.name, row.merchantId, row.aggregateKind, row.aggregateId);
+    await lockReplays(t, cl.consumer.name, row.merchantId);
     await park(t, cl.consumer.name, row, { behind: await parkedHead(t, cl.consumer.name, row), attempts: cl.attempt, error: out.error });
     return true;
   });
