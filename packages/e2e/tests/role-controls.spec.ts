@@ -32,6 +32,9 @@ async function signInAs(page: Page, role: StaffRole, path: string) {
  */
 async function openOrderAs(page: Page, role: StaffRole, orderId: string) {
   await signInAs(page, role, "/menu/products");
+  // Leave only once the rail's prefetches are done: WebKit reports a prefetch a navigation cuts short as a console error.
+  await expect(page.getByRole("heading", { name: "Menu", level: 1 })).toBeVisible();
+  await page.waitForLoadState("networkidle");
   await page.goto(`${WEB}/orders?order=${orderId}`);
 }
 
