@@ -29,7 +29,7 @@ export function RelaysView({ outlets, scope, initialOutletId, initialRelays, ini
   const [newName, setNewName] = useState("");
 
   const relays = useQuery({
-    queryKey: boKeys.relays(outletId ?? ""),
+    queryKey: [...boKeys.relays(outletId ?? ""), { includeArchived: true }],
     queryFn: () => req(api.GET("/v1/relays", { params: { query: { outlet_id: outletId!, include_archived: "true" } } })).then((r) => r.data),
     enabled: outletId !== null,
     initialData: outletId === initialOutletId ? initialRelays : undefined,

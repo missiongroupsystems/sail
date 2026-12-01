@@ -8,6 +8,7 @@ import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletCho
 import { label } from "@/components/backoffice/labels";
 import { useAllProducts } from "@/components/backoffice/products";
 import { boKeys, can, PRINTER_ROLE_LABEL, plural, type CreatedJob, type Printer, type Relay } from "@/components/backoffice/register";
+import { keys } from "@/lib/query";
 import { RelayCard } from "@/components/backoffice/RelayPairingPanel";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { req, type ApiError } from "@/lib/api";
@@ -77,14 +78,14 @@ export function PrintersView({ outlets, scope, initialOutletId, initialPrinters,
     initialData: outletId === initialOutletId ? initialPrinters : undefined,
   });
   const relays = useQuery({
-    queryKey: boKeys.relays(outletId ?? ""),
+    queryKey: [...boKeys.relays(outletId ?? ""), { includeArchived: false }],
     queryFn: () => req(api.GET("/v1/relays", { params: { query: { outlet_id: outletId! } } })).then((r) => r.data),
     enabled: outletId !== null,
     initialData: outletId === initialOutletId ? initialRelays : undefined,
     refetchInterval: 30_000,
   });
   const stations = useQuery({
-    queryKey: ["stations", outletId ?? ""],
+    queryKey: [...keys.stations(outletId ?? ""), { includeArchived: false }],
     queryFn: () => req(api.GET("/v1/outlets/{id}/stations", { params: { path: { id: outletId! } } })).then((r) => r.data),
     enabled: outletId !== null,
     initialData: outletId === initialOutletId ? initialStations : undefined,

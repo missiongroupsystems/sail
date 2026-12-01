@@ -123,7 +123,7 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
   }, [state, reset]);
 
   const groups = useQuery({
-    queryKey: keys.modifierGroups,
+    queryKey: [...keys.modifierGroups, { includeArchived: false }],
     queryFn: () => req(api.GET("/v1/modifier-groups", { params: { query: { limit: 500 } } })).then((r) => r.data),
     enabled: state !== null,
     staleTime: 60_000,

@@ -35,7 +35,10 @@ export function QueryProvider({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
-/** Query keys, by resource. Invalidate by prefix after a mutation. */
+/**
+ * Query keys, by resource. Invalidate by prefix after a mutation. Two reads that send different parameters (with or
+ * without the archived rows, say) need different keys under the prefix, or one gets the other's answer.
+ */
 export const keys = {
   merchant: ["merchant"] as const,
   brands: (includeArchived: boolean) => ["brands", { includeArchived }] as const,
