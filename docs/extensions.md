@@ -263,7 +263,7 @@ another process delivers the same event. A stream whose
 next event cannot be claimed (a statement timeout, say) waits a little and shows the error in the list, while other
 streams go on. A replay whose event cannot be claimed (its event cannot be read, say) shows the error as the parked
 event's, is tried again on the next ticks while the streams go on, and after 5 failures the replay is stopped with
-that error. The limits are fixed, not settings.
+that error (failures more than 15 minutes apart, or with a claim that went through between them, do not add up). The limits are fixed, not settings.
 
 **Turning it on.** A consumer receives nothing until a merchant's Admin enables it (`event_consumers.enable`). Then
 each stream that already has events starts after the latest one, and a stream that starts later (a new outlet) from

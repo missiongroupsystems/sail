@@ -44,6 +44,8 @@ export const CONSUMER_LIMITS = Object.freeze({
    * outcome waits this long before it is recorded again; the stream's lease still holds.
    */
   adminWaitMs: 50,
+  /** A replay's failed claims are counted again from 1 once this long has passed since the last one. */
+  replayFailureQuietMs: 15 * 60_000,
 });
 type Limits = { -readonly [K in keyof typeof CONSUMER_LIMITS]: number };
 let limits: Limits = { ...CONSUMER_LIMITS };
@@ -353,8 +355,10 @@ async function claimReplay(names: string[], skip: Set<string>, pick: (p: ReplayR
  * be read) would fail the same way on every tick, before any stream is claimed. So a failure is recorded as the parked
  * event's error, replays are not tried again in this pump (it goes on to streams), and after `maxAttempts` failures in
  * this process the replay is stopped, with the error, until a person replays it again. "failed": no replay this pump.
+ * The count starts again after a claim of that parked event goes through, or once `replayFailureQuietMs` has passed
+ * since its last failure, so failures scattered over hours do not add up to a stopped replay.
  */
-async function claimReplayOrRecord(names: string[], skip: Set<string>, failures: Map<string, number>): Promise<Claim | Busy | "moved" | "failed" | null> {
+async function claimReplayOrRecord(names: string[], skip: Set<string>, failures: Map<string, { n: number; at: number }>): Promise<Claim | Busy | "moved" | "failed" | null> {
   let picked: ReplayRow | null = null;
   try {
     const claim = await claimReplay(names, skip, (p) => (picked = p));
@@ -364,8 +368,10 @@ async function claimReplayOrRecord(names: string[], skip: Set<string>, failures:
     const p = picked as ReplayRow | null;
     logger.warn({ err, parked_id: p?.id }, "claiming an event consumer's replay failed; replays wait for the next tick and the streams go on");
     if (!p) return "failed";
-    const n = (failures.get(p.id) ?? 0) + 1;
-    failures.set(p.id, n);
+    const now = performance.now();
+    const last = failures.get(p.id);
+    const n = last && now - last.at < limits.replayFailureQuietMs ? last.n + 1 : 1;
+    failures.set(p.id, { n, at: now });
     const text = consumerErrorText(err);
     try {
       await withDeliveryTransaction(async (t) => {
@@ -459,7 +465,7 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
   let active = 0;
   let pumping: Promise<number> | null = null;
   const claimFailures = new Map<string, number>();
-  const replayFailures = new Map<string, number>();
+  const replayFailures = new Map<string, { n: number; at: number }>();
   // Since the last heartbeat (`beat`): what this process did, for the log line that says it is alive.
   let lastBeat = 0;
   let beating: Promise<void> | null = null;
