@@ -99,8 +99,29 @@ test.describe("courses on the POS order screen", () => {
     await page.waitForTimeout(300);
   }
 
+  /**
+   * Once the page holds still: its finite animations done (a line sliding in, a menu rising) and no scroll box moving
+   * across two frames. On a production build the next read comes milliseconds after the change that started them.
+   */
+  async function still(page: Page) {
+    await page.evaluate(async () => {
+      await Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined)));
+      const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+      const positions = () => Array.from(document.querySelectorAll<HTMLElement>(".overflow-y-auto"), (el) => el.scrollTop).join(",");
+      for (let last = positions(), n = 0; n < 120; n++) {
+        await frame();
+        await frame();
+        const now = positions();
+        if (now === last) return;
+        last = now;
+      }
+      throw new Error("The page's lists were still scrolling after 120 frames");
+    });
+  }
+
   /** Nothing in the order sheet is cut off or hidden past its edge, and the dock is one row. */
   async function fits(page: Page) {
+    await still(page);
     const report = await page.evaluate(() => {
       const sheet = document.querySelector('section[aria-label="Order"]')!;
       const box = sheet.getBoundingClientRect();
@@ -325,10 +346,17 @@ test.describe("courses on the POS order screen", () => {
       await register("POST", `/v1/orders/${orderId}/fire`, { line_ids: drinks });
       await now.locator("li").filter({ hasText: `Table ${mine.name} · Starters late` }).getByRole("button", { name: "View" }).click();
       await expect(course("Starters")).toBeInViewport();
-      const list = order.locator(".overflow-y-auto").first();
-      // The sheet's list was scrolled to it, and at its top the Starters would be out of sight.
-      expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-      expect(await list.evaluate((el) => el.querySelector<HTMLElement>('[role="group"][aria-label="Starters"]')!.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop > el.clientHeight)).toBe(true);
+      // Read once the list holds still (a second read of the order can bring the course into view again), in one go:
+      // the Starters' header is inside the list's visible box, the list was scrolled to show it, and at the list's top
+      // the Starters would be out of sight.
+      await still(page);
+      const view = await order.locator(".overflow-y-auto").first().evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const starters = el.querySelector<HTMLElement>('[role="group"][aria-label="Starters"]')!.getBoundingClientRect();
+        return { scrolled: el.scrollTop, inside: starters.top >= box.top - 0.5 && starters.top < box.bottom, belowFoldAtTop: starters.top - box.top + el.scrollTop > el.clientHeight };
+      });
+      expect(view).toEqual({ scrolled: expect.any(Number), inside: true, belowFoldAtTop: true });
+      expect(view.scrolled).toBeGreaterThan(0);
     });
 
     await test.step("the Starters sent and bumped on the kitchen display: Ready, and Late is gone", async () => {

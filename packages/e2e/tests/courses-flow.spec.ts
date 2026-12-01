@@ -1,5 +1,5 @@
 import type { Browser, BrowserContext, Page } from "@playwright/test";
-import { devLocal, expect, freeTable, GUEST, pairAndSignIn, pairedDisplay, register, settleOrder, SG_ADMIN, test, WEB } from "./fixtures";
+import { devLocal, expect, freeTable, GUEST, pairAndSignIn, pairedDisplay, register, settleOrder, SG_ADMIN, signInBackOffice, test, WEB } from "./fixtures";
 
 const MANAGER_PIN = "222222"; // Mia Manager (dev seed): sends, holds, releases and takes payment without asking anyone
 
@@ -9,15 +9,9 @@ type Section = { id: string; name: string; parent_id: string | null; sort: numbe
 type Floor = { data: { tables: { id: string; name: string; status: string; order: { id: string } | null }[] } };
 type Snapshot = { id: string; status: string; lines: { id: string; name: string; status: string; course_no?: number | null }[]; checks: { id: string; balance: number }[] };
 
-/** Sign in to the back office as the seeded Admin; done once Today has rendered, so the next navigation is not cut short. */
+/** Sign in (fixtures' signInBackOffice: by cookie where WebKit on a production build would drop the session) to the back office as the seeded Admin; done once Today has rendered, so the next navigation is not cut short. */
 async function signIn(page: Page) {
-  await page.goto(`${WEB}/login`);
-  await expect(async () => {
-    await page.getByLabel("Email").fill(SG_ADMIN);
-    await page.getByLabel("Password").fill(devLocal().admin_password);
-    await page.getByRole("button", { name: "Sign in" }).click({ timeout: 10_000 });
-    await page.waitForURL(`${WEB}/today`, { timeout: 30_000 });
-  }).toPass({ timeout: 300_000 });
+  await signInBackOffice(page, SG_ADMIN, devLocal().admin_password);
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
 }
 

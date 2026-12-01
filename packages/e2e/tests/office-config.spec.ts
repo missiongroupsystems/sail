@@ -1,15 +1,9 @@
 import type { Page } from "@playwright/test";
-import { devLocal, expect, freeTable, register, settleOrder, SG_ADMIN, test, WEB } from "./fixtures";
+import { devLocal, expect, freeTable, register, settleOrder, SG_ADMIN, signInBackOffice, test, WEB } from "./fixtures";
 
-/** Sign in as the seeded Admin; done once Today has rendered, so the next navigation is not cut short. */
+/** Sign in (fixtures' signInBackOffice: by cookie where WebKit on a production build would drop the session) as the seeded Admin; done once Today has rendered, so the next navigation is not cut short. */
 async function signIn(page: Page) {
-  await page.goto(`${WEB}/login`);
-  await expect(async () => {
-    await page.getByLabel("Email").fill(SG_ADMIN);
-    await page.getByLabel("Password").fill(devLocal().admin_password);
-    await page.getByRole("button", { name: "Sign in" }).click({ timeout: 10_000 });
-    await page.waitForURL(`${WEB}/today`, { timeout: 30_000 });
-  }).toPass({ timeout: 300_000 });
+  await signInBackOffice(page, SG_ADMIN, devLocal().admin_password);
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
 }
 
