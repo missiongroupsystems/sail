@@ -139,10 +139,8 @@ export function defineCrud<TTable extends PgTable, TApi extends z.ZodTypeAny, TC
     const set = cfg.fromPatch(body) as Record<string, unknown>;
     if (cfg.columns.archivedAt && body.archived !== undefined) set["archivedAt"] = body.archived ? new Date() : null;
     if (Object.keys(set).length === 0) throw AppError.validation("Nothing to update");
-    if (cfg.checkUpdate) {
-      const [stored] = await db().select().from(cfg.table as PgTable).where(and(eq(cfg.columns.id, id), eq(cfg.columns.merchantId, p.merchantId))).limit(1);
-      if (stored) await cfg.checkUpdate({ ...(stored as TTable["$inferSelect"]), ...set } as TTable["$inferSelect"]);
-    }
+    const [stored] = await db().select().from(cfg.table as PgTable).where(and(eq(cfg.columns.id, id), eq(cfg.columns.merchantId, p.merchantId))).limit(1);
+    if (stored && cfg.checkUpdate) await cfg.checkUpdate({ ...(stored as TTable["$inferSelect"]), ...set } as TTable["$inferSelect"]);
     const [row] = await db()
       .update(cfg.table as PgTable)
       .set(set as never)
@@ -152,9 +150,24 @@ export function defineCrud<TTable extends PgTable, TApi extends z.ZodTypeAny, TC
     const apiRow = cfg.toApi(row as TTable["$inferSelect"]);
     const outletId = ((row as Record<string, unknown>)["outletId"] as string | undefined) ?? null;
     const ev = await appendEvent({ merchantId: p.merchantId, outletId, type: `${cfg.aggregateKind}.updated`, aggregate: { kind: cfg.aggregateKind, id }, operationId: `${g}.update`, payload: body, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
-    await recordAudit(p, { action: `${g}.update`, targetKind: cfg.aggregateKind, targetId: id, outletId, details: body as Record<string, unknown> });
+    // The audit names what the save changed: a sheet sends every field, and a save that changed nothing leaves no entry.
+    const changed = stored ? changedFields(body as Record<string, unknown>, cfg.toApi(stored as TTable["$inferSelect"]) as Record<string, unknown>, apiRow as Record<string, unknown>) : (body as Record<string, unknown>);
+    if (Object.keys(changed).length > 0) await recordAudit(p, { action: `${g}.update`, targetKind: cfg.aggregateKind, targetId: id, outletId, details: changed });
     return c.json({ data: apiRow, events: [ev], warnings: [] }, 200);
   }) as never);
+}
+
+/**
+ * The fields of a PATCH body whose value differs between the record before and after it. A field the API does not read
+ * back (no key in `after`) counts as changed, since there is nothing to compare it with.
+ */
+export function changedFields(body: Record<string, unknown>, before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(body)) {
+    if (v === undefined) continue;
+    if (!(k in after) || JSON.stringify(before[k]) !== JSON.stringify(after[k])) out[k] = v;
+  }
+  return out;
 }
 
 /** Drop undefined keys so a PATCH only touches the fields it names. */

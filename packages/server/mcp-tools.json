@@ -386,7 +386,8 @@
             "default": 100
           },
           "cursor": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^\\d{1,19}_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
           }
         },
         "required": [],

@@ -6,6 +6,15 @@ export function formatBps(bps: number): string {
   return `${Number.isInteger(pct) ? pct : pct.toFixed(2)}%`;
 }
 
+/** A float counted by denomination, `{ "10000": 2 }` -> "2 × $100", largest note first, in the merchant's currency. Display only. */
+export function formatFloatCounts(counts: Record<string, number>, money: LocaleFormat["money"]): string {
+  return Object.entries(counts)
+    .map(([cents, n]) => [Number(cents), n] as const)
+    .sort((a, b) => b[0] - a[0])
+    .map(([cents, n]) => `${n} × ${money(cents, { dropZeroFraction: true })}`)
+    .join(", ");
+}
+
 /** Cash rounding increment in minor units -> "$0.05", "$1", or "Off", in the merchant's currency. Display only. */
 export function formatRounding(increment: number | null, money: LocaleFormat["money"]): string {
   return increment ? money(increment, { dropZeroFraction: true }) : "Off";

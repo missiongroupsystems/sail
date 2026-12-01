@@ -106,7 +106,10 @@ export function buildKitchenTicketDocument(data: KitchenTicket, cols: number): D
   // Reference and order facts.
   for (const t of columns(h.order_no, ORDER_TYPE_LABELS[h.order_type], cols)) doc.push(text(t, { bold: true }));
   const round = h.round_no !== undefined ? `Round ${h.round_no}` : "";
-  for (const t of justify(referenceLabel(h), round, cols, { indent: 0 })) doc.push(large(t, { bold: true }));
+  // With no table or customer the reference is the order type, already on the line above: printed once, as on a bill.
+  const reference = referenceLabel(h);
+  const named = reference !== ORDER_TYPE_LABELS[h.order_type] ? reference : "";
+  if (named || round) for (const t of justify(named, round, cols, { indent: 0 })) doc.push(large(t, { bold: true }));
   if (h.order_type !== "dine_in" && h.table_name && h.customer_ref) {
     // A pickup collected at a table, say: the table is the reference, the customer still matters.
     const who = [h.customer_ref.name, h.customer_ref.mobile].filter((p): p is string => !!p).join(" ");

@@ -247,13 +247,15 @@ export async function rerouteJobs(jobs: JobRow[], targetPrinterId: string | null
 
 export async function testJob(printer: PrinterRow, principal: Principal, correlationId: string): Promise<CreatedJob> {
   const [outlet] = await db().select().from(outlets).where(eq(outlets.id, printer.outletId)).limit(1);
+  // Headed as the outlet's real tickets are (its brand, as headerFor does); the printer is named on the item line, not as a station.
+  const [brand] = outlet ? await db().select({ name: brands.name }).from(brands).where(eq(brands.id, outlet.brandId)).limit(1) : [];
   const payload: PrintJobPayload = {
     template: "kitchen_ticket",
     data: {
-      header: { outlet_name: outlet?.name ?? "Outlet", brand_name: "Sail", order_no: "TEST", order_type: "dine_in", printed_at: new Date().toISOString(), job_id: "pending", station_name: printer.name, server_name: "name" in principal ? principal.name : undefined, ...(await printLocale(printer.merchantId)) },
+      header: { outlet_name: outlet?.name ?? "Outlet", brand_name: brand?.name ?? "Brand", order_no: "TEST", order_type: "dine_in", printed_at: new Date().toISOString(), job_id: "pending", server_name: "name" in principal ? principal.name : undefined, ...(await printLocale(printer.merchantId)) },
       kind: "kitchen",
       banner: "TEST PRINT",
-      lines: [{ quantity: 1, name: `Test print on ${printer.name}`, modifiers: [`${printer.ip}:${printer.port}`, `${printer.paperWidth} paper`], notes: "If you can read this, the relay and printer are working." }],
+      lines: [{ quantity: 1, name: `Printer: ${printer.name}`, modifiers: [`${printer.ip}:${printer.port}`, `${printer.paperWidth} paper`], notes: "If you can read this, the relay and printer are working." }],
     },
   };
   return insertJob({ merchantId: printer.merchantId, outletId: printer.outletId, printer, kind: "test", payload, requestedBy: principal.id, principal, correlationId });
