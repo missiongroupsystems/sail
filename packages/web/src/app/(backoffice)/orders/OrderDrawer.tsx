@@ -47,6 +47,8 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
   const canInvoice = !readOnly && can(me, "documents.issue_invoice");
   const canPrint = !readOnly && can(me, "receipts.print");
   const canReprint = !readOnly && can(me, "print_jobs.reprint");
+  // The audit trail is a Manager's (audit.list), as the Changes page is: below, the section is left out and never read.
+  const canAudit = can(me, "audit.list");
 
   const [refund, setRefund] = useState<{ checkId: string | null } | null>(null);
   const [reopen, setReopen] = useState(false);
@@ -69,7 +71,7 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
     // Everything about the order, its lines (a void is audited on the line) and its bills included.
     queryKey: keys.audit({ order_id: orderId ?? undefined }),
     queryFn: () => req(api.GET("/v1/audit", { params: { query: { order_id: orderId!, limit: 100 } } })).then((r) => r.data),
-    enabled: orderId !== null,
+    enabled: orderId !== null && canAudit,
   });
   const refunds = useQuery({
     queryKey: boKeys.orderRefunds(orderId ?? ""),
@@ -539,31 +541,33 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
             ) : null}
           </SheetSection>
 
-          <SheetSection label="Audit" aside={<span className="text-caption text-ink-3 tabular">{audit.data ? `${audit.data.length}` : "loading"}</span>}>
-            {audit.isPending ? <Skeleton lines={3} /> : null}
-            <InlineError error={audit.error} />
-            {audit.data && audit.data.length === 0 ? <p className="text-ink-2">No audit entries name this order.</p> : null}
-            {(audit.data ?? []).length ? (
-              <Group>
-                <ol className="flex flex-col divide-y divide-rule-subtle">
-                  {(audit.data ?? []).map((a) => (
-                    <li key={a.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5">
-                      <span className="tabular whitespace-nowrap text-ink-2" title={fullStamp(a.occurred_at)}>
-                        {dayClock(a.occurred_at)}
-                      </span>
-                      <span className="text-caption text-ink">{auditActionLabel(a.action)}</span>
-                      <span className="text-caption text-ink-2">
-                        {a.actor_name ?? a.actor_type}
-                        {a.actor_role ? ` (${a.actor_role})` : ""}
-                        {a.approver_name ? ` · approved by ${a.approver_name}` : ""}
-                        {a.reason ? ` · ${a.reason}` : ""}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </Group>
-            ) : null}
-          </SheetSection>
+          {canAudit ? (
+            <SheetSection label="Audit" aside={<span className="text-caption text-ink-3 tabular">{audit.data ? `${audit.data.length}` : "loading"}</span>}>
+              {audit.isPending ? <Skeleton lines={3} /> : null}
+              <InlineError error={audit.error} />
+              {audit.data && audit.data.length === 0 ? <p className="text-ink-2">No audit entries name this order.</p> : null}
+              {(audit.data ?? []).length ? (
+                <Group>
+                  <ol className="flex flex-col divide-y divide-rule-subtle">
+                    {(audit.data ?? []).map((a) => (
+                      <li key={a.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5">
+                        <span className="tabular whitespace-nowrap text-ink-2" title={fullStamp(a.occurred_at)}>
+                          {dayClock(a.occurred_at)}
+                        </span>
+                        <span className="text-caption text-ink">{auditActionLabel(a.action)}</span>
+                        <span className="text-caption text-ink-2">
+                          {a.actor_name ?? a.actor_type}
+                          {a.actor_role ? ` (${a.actor_role})` : ""}
+                          {a.approver_name ? ` · approved by ${a.approver_name}` : ""}
+                          {a.reason ? ` · ${a.reason}` : ""}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </Group>
+              ) : null}
+            </SheetSection>
+          ) : null}
         </div>
       ) : null}
       {o ? <RefundSheet order={o} checks={checks} initialCheckId={refund?.checkId ?? null} isOpen={refund !== null} onClose={() => setRefund(null)} /> : null}
