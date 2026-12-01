@@ -840,7 +840,7 @@ describe("failures", () => {
       [y1.seq, 1],
       [y2.seq, 1],
     ]);
-    const parked = await db.sql<{ id: string; seq: number; behind_id: string | null; attempts: number; error: string }[]>`select id::text, seq, behind_id::text, attempts, error from event_consumer_parked where consumer = ${f.name} order by id`;
+    const parked = await db.sql<{ id: string; seq: number; behind_id: string | null; attempts: number; error: string }[]>`select p.id::text, seq, behind_id::text, attempts, error from event_consumer_parked p where consumer = ${f.name} order by p.id`;
     expect(parked.map((p) => p.seq)).toEqual([x1.seq, x2.seq, x3.seq]);
     expect(parked[0]).toMatchObject({ behind_id: null, attempts: 2, error: `fails for ${X}` });
     expect(parked.slice(1).map((p) => p.behind_id)).toEqual([parked[0]!.id, parked[0]!.id]);
