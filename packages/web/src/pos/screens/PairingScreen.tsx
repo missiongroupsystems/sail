@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, cx, PinPad, TextField } from "@sail/ui";
+import { Button, cx, InlineError, PinPad, TextField } from "@sail/ui";
 import { ProductLogo } from "@/components/ProductLogo";
 import { useEffect, useRef, useState } from "react";
 import { toApiError, type ApiError } from "@/lib/api";
@@ -117,12 +117,13 @@ export function PairingScreen({ device = "iPad", hint = "In the back office, ope
       <TextField label={`Name for this ${device}`} value={label} onChange={setLabel} placeholder="Bar iPad" inputClassName="min-h-14 text-line" maxLength={80} />
     </div>
   );
-  // The error once. How to get a code is the line above. Its two lines are kept free while there is none, so the block,
-  // centred on the screen, does not move the field under a finger when an error appears or changes length.
+  // The error once, in the product's inline error. How to get a code is the line above. Room for its two lines is kept
+  // while there is none, so the block, centred on the screen, does not move the field under a finger when an error
+  // appears or changes length.
   const alert = (
-    <p role="alert" className="min-h-[2lh] text-body text-status-alert">
-      {problem}
-    </p>
+    <div className="min-h-[calc(2lh+1.25rem)] text-body">
+      <InlineError error={problem} />
+    </div>
   );
   const button = (
     // On the iPad it is the form's submit button, so Enter in the code or the name field pairs; the display has no form.
