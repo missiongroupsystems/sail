@@ -3859,7 +3859,7 @@ export interface paths {
         put?: never;
         /**
          * Turn an event consumer off
-         * @description Stops delivery to the consumer for the merchant and forgets its place and its parked events. Enabling it again starts from that moment.
+         * @description Stops delivery to the consumer for the merchant and deletes its place in every stream and its parked events. What it had not delivered yet (the events each stream was behind) and its parked events are lost: no operation brings them back, and enabling it again starts after the latest event. The audit row and the `event_consumer.disabled` event record how many streams were behind, by how many events in all, and how many parked events were dropped. Reason required. Needs an Admin with every outlet and brand.
          */
         post: operations["event_consumers.disable"];
         delete?: never;
@@ -37855,7 +37855,9 @@ export interface operations {
         /** @description Request body */
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    reason: string;
+                };
             };
         };
         responses: {

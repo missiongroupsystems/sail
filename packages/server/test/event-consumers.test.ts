@@ -772,6 +772,7 @@ describe("the Admin operations", () => {
       expect(OPERATIONS[op]).toMatchObject({ minRole: "admin", principals: ["staff"], mcp: { expose: false, toolsets: [] } });
     }
     expect(OPERATIONS["event_consumers.replay"]!.reasonRequired).toBe(true);
+    expect(OPERATIONS["event_consumers.disable"]!.reasonRequired).toBe(true);
     expect(() => registerOperations({ "event_consumers.list": OPERATIONS["event_consumers.list"]! })).toThrow(/already registered/);
   });
 
@@ -779,8 +780,8 @@ describe("the Admin operations", () => {
     const f = consumer();
     for (const token of [A.manager.token, A.cashier.token]) {
       expect((await call("GET", "/v1/event-consumers", { token })).status).toBe(403);
-      for (const verb of ["enable", "disable", "pause", "resume"]) expect((await call("POST", `/v1/event-consumers/${f.name}/${verb}`, { token, body: {} })).status).toBe(403);
-      expect((await call("POST", `/v1/event-consumers/${f.name}/replay`, { token, body: { reason: "x" } })).status).toBe(403);
+      for (const verb of ["enable", "pause", "resume"]) expect((await call("POST", `/v1/event-consumers/${f.name}/${verb}`, { token, body: {} })).status).toBe(403);
+      for (const verb of ["disable", "replay"]) expect((await call("POST", `/v1/event-consumers/${f.name}/${verb}`, { token, body: { reason: "x" } })).status).toBe(403);
     }
   });
 
@@ -803,8 +804,9 @@ describe("the Admin operations", () => {
     const replay = await call<{ events: { type: string }[] }>("POST", `/v1/event-consumers/${name}/replay`, { token: A.admin.token, body: { reason: "Stock system back" } });
     expect(replay.status).toBe(200);
     expect(replay.body.events.map((e) => e.type)).toEqual(["event_consumer.replay_requested"]);
-    expect((await call("POST", `/v1/event-consumers/${name}/disable`, { token: A.admin.token, body: {} })).status).toBe(200);
-    expect((await call("POST", `/v1/event-consumers/${name}/disable`, { token: A.admin.token, body: {} })).status).toBe(404);
+    expect((await call("POST", `/v1/event-consumers/${name}/disable`, { token: A.admin.token, body: {} })).status).toBe(400);
+    expect((await call("POST", `/v1/event-consumers/${name}/disable`, { token: A.admin.token, body: { reason: "Stock system retired" } })).status).toBe(200);
+    expect((await call("POST", `/v1/event-consumers/${name}/disable`, { token: A.admin.token, body: { reason: "Again" } })).status).toBe(404);
     const audit = await db.sql<{ action: string; reason: string | null; actor_id: string }[]>`select action, reason, actor_id from audit_log where target_kind = 'event_consumer' and target_id = ${name} order by occurred_at, action`;
     expect(audit.map((a) => a.action)).toEqual(["event_consumers.enable", "event_consumers.pause", "event_consumers.resume", "event_consumers.replay", "event_consumers.disable"]);
     expect(audit.find((a) => a.action === "event_consumers.replay")!.reason).toBe("Stock system back");
@@ -815,6 +817,32 @@ describe("the Admin operations", () => {
     expect(evs[3]!.reason).toEqual({ text: "Stock system back" });
     // Disabling removed its place and its parked events.
     expect(await db.sql`select 1 from event_consumer_cursors where consumer = ${name} union all select 1 from event_consumer_parked where consumer = ${name}`).toHaveLength(0);
+  });
+
+  it("disable needs a reason and records how many streams were behind, by how many events, and how many parked events it dropped", async () => {
+    setConsumerLimitsForTests({ maxAttempts: 1 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    f.failTimes = 1;
+    await append(A, A.outletId, "order.fired");
+    await drainOnce([f.name]); // one parked event
+    await call("POST", `/v1/event-consumers/${f.name}/pause`, { token: A.admin.token, body: {} });
+    for (let i = 0; i < 3; i++) await append(A, A.outletId, "order.fired");
+    for (let i = 0; i < 2; i++) await append(A, A.outlet2Id, "order.cancelled");
+    await drainOnce([f.name]); // paused: nothing is delivered, but a stream new since enabling gets its place
+    const list = await call<{ data: { name: string; streams: { behind: number }[] }[] }>("GET", "/v1/event-consumers", { token: A.admin.token });
+    const streams = list.body.data.find((c) => c.name === f.name)!.streams;
+    const behind = { streams: streams.filter((x) => x.behind > 0).length, events: streams.reduce((n, x) => n + x.behind, 0) };
+    expect(behind.streams).toBeGreaterThanOrEqual(2);
+    expect(behind.events).toBeGreaterThanOrEqual(5);
+    expect((await call("POST", `/v1/event-consumers/${f.name}/disable`, { token: A.admin.token, body: {} })).status).toBe(400);
+    const r = await call<{ events: { id: string }[] }>("POST", `/v1/event-consumers/${f.name}/disable`, { token: A.admin.token, body: { reason: "Moving to another stock system" } });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const want = { streams_behind: behind.streams, events_behind: behind.events, parked_dropped: 1 };
+    const [audit] = await db.sql<{ reason: string; details: Record<string, unknown> }[]>`select reason, details from audit_log where action = 'event_consumers.disable' and target_id = ${f.name}`;
+    expect(audit).toMatchObject({ reason: "Moving to another stock system", details: want });
+    const [ev] = await db.sql<{ payload: Record<string, unknown>; reason: { text: string } }[]>`select payload, reason from events where id = ${r.body.events[0]!.id}`;
+    expect(ev).toMatchObject({ payload: { consumer: f.name, ...want }, reason: { text: "Moving to another stock system" } });
   });
 
   it("refuse enabling to an Admin limited to some outlets, since it covers them all", async () => {

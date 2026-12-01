@@ -98251,14 +98251,14 @@
           "event consumers"
         ],
         "operationId": "event_consumers.disable",
-        "description": "Stops delivery to the consumer for the merchant and forgets its place and its parked events. Enabling it again starts from that moment.",
+        "description": "Stops delivery to the consumer for the merchant and deletes its place in every stream and its parked events. What it had not delivered yet (the events each stream was behind) and its parked events are lost: no operation brings them back, and enabling it again starts after the latest event. The audit row and the `event_consumer.disabled` event record how many streams were behind, by how many events in all, and how many parked events were dropped. Reason required. Needs an Admin with every outlet and brand.",
         "summary": "Turn an event consumer off",
         "x-sail": {
           "op": "event_consumers.disable",
           "tier": "T3",
           "min_role": "admin",
           "override_allowed": false,
-          "reason_required": false,
+          "reason_required": true,
           "dry_run": false,
           "principals": [
             "staff"
@@ -98291,7 +98291,17 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {}
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-sail-untrusted": true
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
               }
             }
           }

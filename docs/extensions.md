@@ -238,7 +238,13 @@ twice. The other operations (Admin only, staff only, not on MCP): `event_consume
 how many events behind, the last error and how many are parked; and the parked events by aggregate),
 `event_consumers.pause` and `resume` (no handler is called; each stream keeps its place),
 `event_consumers.replay` (a reason is required; it is audited and writes an `event_consumer.replay_requested` event)
-and `event_consumers.disable` (forgets the consumer's place and parked events for the merchant). The API reads which
+and `event_consumers.disable` (a reason is required). **Disabling loses the backlog:** it deletes the consumer's place
+in every stream and its parked events for the merchant, so the events it had not delivered yet and the parked ones are
+never delivered, and no operation brings them back; enabling it again starts after the latest event. Its audit row and
+`event_consumer.disabled` event record how many streams were behind, by how many events in all, and how many parked
+events were dropped. Every operation but `list` needs an Admin who works with every outlet and brand (409 otherwise);
+for an Admin limited to some outlets, `list` shows only their streams and parked events and says so
+(`other_outlets_hidden`). The API reads which
 consumers exist from its own modules, so load the same modules in every role.
 
 **Where it runs.** In the `consumers` role, from the same image, and nowhere else:

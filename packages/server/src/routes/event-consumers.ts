@@ -21,7 +21,7 @@ const op = (o: Partial<OperationSpec> & { op: string; summary: string; descripti
 registerOperations({
   "event_consumers.list": op({ op: "event_consumers.list", summary: "Event consumers and where they are", description: "Every event consumer an extension registered (and any the merchant enabled that this register no longer has), with the event types it takes, whether it is enabled and paused, and per stream (an outlet, or `outlet_id: null` for merchant-level events): the last seq done, the latest seq, how many events it is behind, the last error and how many events are parked. Then the parked events by aggregate, oldest first, at most 100. An Admin limited to some outlets sees only their streams and parked events (and the merchant-level stream), and `other_outlets_hidden` says so.", tier: "T0" }),
   "event_consumers.enable": op({ op: "event_consumers.enable", summary: "Turn an event consumer on", description: "The consumer receives the merchant's events from now: each stream that already has events starts after its latest one, and a stream that starts later (a new outlet) from its first event. Needs an Admin with every outlet and brand, since it covers them all.", emits: ["event_consumer.enabled"] }),
-  "event_consumers.disable": op({ op: "event_consumers.disable", summary: "Turn an event consumer off", description: "Stops delivery to the consumer for the merchant and forgets its place and its parked events. Enabling it again starts from that moment.", emits: ["event_consumer.disabled"] }),
+  "event_consumers.disable": op({ op: "event_consumers.disable", summary: "Turn an event consumer off", description: "Stops delivery to the consumer for the merchant and deletes its place in every stream and its parked events. What it had not delivered yet (the events each stream was behind) and its parked events are lost: no operation brings them back, and enabling it again starts after the latest event. The audit row and the `event_consumer.disabled` event record how many streams were behind, by how many events in all, and how many parked events were dropped. Reason required. Needs an Admin with every outlet and brand.", reasonRequired: true, emits: ["event_consumer.disabled"] }),
   "event_consumers.pause": op({ op: "event_consumers.pause", summary: "Pause an event consumer", description: "No handler is called while paused; each stream keeps its place, and on resume the consumer catches up from there. Needs an Admin with every outlet and brand.", emits: ["event_consumer.paused"] }),
   "event_consumers.resume": op({ op: "event_consumers.resume", summary: "Resume a paused event consumer", description: "Delivery carries on from where each stream stopped. Needs an Admin with every outlet and brand.", emits: ["event_consumer.resumed"] }),
   "event_consumers.replay": op({ op: "event_consumers.replay", summary: "Replay parked events", description: "Delivers an aggregate's parked events again, in order (or every parked event of the consumer, without `aggregate`). When all of an aggregate's succeed, its events flow again; at the first failure the replay stops and the rest stay parked. Reason required. Needs an Admin with every outlet and brand.", reasonRequired: true, emits: ["event_consumer.replay_requested"] }),
@@ -127,17 +127,24 @@ export function eventConsumerRoutes(app: OpenAPIHono<AppEnv>) {
     return c.json({ data: { name, enabled: true, paused: false }, events: [ev], warnings: [] }, 200);
   });
 
-  defineOp(app, { op: "event_consumers.disable", method: "post", path: "/v1/event-consumers/{name}/disable", tags: ["event consumers"], request: { params, body: empty }, responses: { 200: jsonResponse(mutationResponse(State)), ...errorResponses } }, async (c) => {
+  defineOp(app, { op: "event_consumers.disable", method: "post", path: "/v1/event-consumers/{name}/disable", tags: ["event consumers"], request: { params, body: jsonBody(z.object({ reason: untrusted(z.string().trim().min(1).max(200)) })) }, responses: { 200: jsonResponse(mutationResponse(State)), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
     const { name } = c.req.valid("param");
+    const b = c.req.valid("json");
     requireEveryOutlet(p, "Turning off an event consumer");
     if (!(await enabledRow(p.merchantId, name, true))) throw AppError.notFound("enabled event consumer", name);
-    const [count] = await tx()<{ parked: number }[]>`select count(*)::int as parked from event_consumer_parked where consumer = ${name} and merchant_id = ${p.merchantId} and replayed_at is null`;
-    const parked = count?.parked ?? 0;
+    // What is lost, counted as the list shows it: each stream's latest seq less its place, and the parked events.
+    const [lost] = await tx()<{ streams_behind: number; events_behind: number; parked_dropped: number }[]>`
+      select count(*) filter (where s.latest > c.last_seq)::int as streams_behind, coalesce(sum(greatest(s.latest - c.last_seq, 0)), 0)::int as events_behind,
+        (select count(*)::int from event_consumer_parked where consumer = ${name} and merchant_id = ${p.merchantId} and replayed_at is null) as parked_dropped
+      from event_consumer_cursors c
+      cross join lateral (select coalesce((select next_seq from outlet_sequences where c.outlet_id is not null and outlet_id = c.outlet_id), (select next_seq from merchant_sequences where c.outlet_id is null and merchant_id = c.merchant_id), 1) - 1 as latest) s
+      where c.consumer = ${name} and c.merchant_id = ${p.merchantId}`;
+    const dropped = { streams_behind: lost?.streams_behind ?? 0, events_behind: lost?.events_behind ?? 0, parked_dropped: lost?.parked_dropped ?? 0 };
     // The cursors and parked events go with it (foreign keys, on delete cascade).
     await tx()`delete from event_consumer_merchants where consumer = ${name} and merchant_id = ${p.merchantId}`;
-    await recordAudit(p, { action: "event_consumers.disable", targetKind: "event_consumer", targetId: name, details: { parked_dropped: parked } });
-    const ev = await emit(c, p, "event_consumer.disabled", { consumer: name, parked_dropped: parked });
+    await recordAudit(p, { action: "event_consumers.disable", targetKind: "event_consumer", targetId: name, reason: b.reason, details: dropped });
+    const ev = await emit(c, p, "event_consumer.disabled", { consumer: name, ...dropped }, b.reason);
     return c.json({ data: { name, enabled: false, paused: false }, events: [ev], warnings: [] }, 200);
   });
 
