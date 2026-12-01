@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { OPERATIONS, registerOperations } from "@sail/shared";
+import { currentEventType, OPERATIONS, registerOperations } from "@sail/shared";
 import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
@@ -108,6 +108,14 @@ describe("registering a consumer", () => {
     const f = consumer();
     expect(() => registerEventConsumer({ name: f.name, types: ["order.fired"], handle: async () => {} })).toThrow(/already registered/);
     expect(() => registerEventConsumer({ name: "ext.none", types: [], handle: async () => {} })).toThrow(/no event types/);
+  });
+
+  it("refuses the names of an object's own members (constructor, toString, __proto__, hasOwnProperty) as event types", () => {
+    for (const t of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf"]) {
+      expect(() => registerEventConsumer({ name: "ext.proto", types: [t], handle: async () => {} }), t).toThrow(/is not a Sail event type/);
+      expect(currentEventType(t), t).toBeNull();
+    }
+    expect(eventConsumers().map((c) => c.name)).not.toContain("ext.proto");
   });
 });
 

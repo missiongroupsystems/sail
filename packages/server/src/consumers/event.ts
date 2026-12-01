@@ -23,7 +23,7 @@ export function toConsumerEvent(row: typeof events.$inferSelect, attempt: number
   const e = toEvent(row);
   const type = currentEventType(e.type);
   if (!type) throw new Error(`event ${e.id} has the type ${e.type}, which is not in EVENT_TYPES`);
-  const byType = PERSONAL_KEYS_BY_TYPE[type];
+  const byType = Object.hasOwn(PERSONAL_KEYS_BY_TYPE, type) ? PERSONAL_KEYS_BY_TYPE[type] : undefined;
   const payloadKeys = byType ? new Set([...PERSONAL_KEYS, ...byType]) : PERSONAL_KEYS;
   const { name: _actorName, ...actor } = e.actor;
   return {

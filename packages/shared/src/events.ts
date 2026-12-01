@@ -158,8 +158,12 @@ export const EVENT_TYPE_ALIASES: Readonly<Record<string, EventType>> = {};
 
 const KNOWN = new Set<string>(EVENT_TYPES);
 
-/** The current name of an event type, following an alias; null when the name is neither listed nor an alias. */
+/**
+ * The current name of an event type, following an alias; null when the name is neither listed nor an alias. Only the
+ * aliases' own keys count, so a name such as "constructor" or "__proto__" is not found on the object's prototype.
+ */
 export function currentEventType(name: string): EventType | null {
+  if (typeof name !== "string") return null;
   if (KNOWN.has(name)) return name as EventType;
-  return EVENT_TYPE_ALIASES[name] ?? null;
+  return Object.hasOwn(EVENT_TYPE_ALIASES, name) ? (EVENT_TYPE_ALIASES[name] ?? null) : null;
 }
