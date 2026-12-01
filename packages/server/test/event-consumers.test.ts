@@ -1110,6 +1110,31 @@ describe("the consumers role", () => {
     expect(Math.abs(Date.now() - new Date(at!).getTime())).toBeLessThan(60_000);
   });
 
+  it("an Admin request holding a merchant's enable row does not delay delivery: the heartbeat skips that row, and the pump does not wait for it", async () => {
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    await enable(B, f.name);
+    await drainOnce([f.name]); // finds every stream, so that no cursor is written below
+    const tickAt = (m: SeededMerchant) => db.sql<{ at: Date | null }[]>`select last_tick_at as at from event_consumer_merchants where consumer = ${f.name} and merchant_id = ${m.merchantId}`.then((r) => r[0]!.at!.getTime());
+    const [beforeA, beforeB] = [await tickAt(A), await tickAt(B)];
+    const ev = await append(A, A.outletId, "order.fired");
+    const run = runner([f.name]);
+    // Another session holds B's enable row as pause, resume and disable do, for longer than the lock timeout.
+    const ticked = await db.sql.begin(async (t) => {
+      await t`select 1 from event_consumer_merchants where consumer = ${f.name} and merchant_id = ${B.merchantId} for update`;
+      const start = Date.now();
+      await run.tick();
+      await until("A's event", () => f.calls.length === 1, 3_000);
+      const ms = Date.now() - start;
+      await until("the heartbeat", async () => (await tickAt(A)) > beforeA, 3_000);
+      return ms;
+    });
+    expect(ticked).toBeLessThan(2_000);
+    expect(f.calls[0]!.event.id).toBe(ev.id);
+    // The row held meanwhile was skipped, not waited for.
+    expect(await tickAt(B)).toBe(beforeB);
+  });
+
   it("installs a last-resort handler for unhandled rejections while it runs, and delivers on its own", async () => {
     setConsumerLimitsForTests({ pollMs: 50 });
     const f = consumer(["order.fired"]);

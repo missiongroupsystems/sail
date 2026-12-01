@@ -27,7 +27,8 @@ there is no health URL to check. Two signals say it is alive:
   lease this process could not keep). Alert when the line stops.
 - **`event_consumers.list`.** Each consumer has `last_tick_at`, when a consumers process last looked for its work at
   that merchant (about once a minute, paused or not). Older than a few minutes while the consumer is enabled: no
-  consumers process is running it.
+  consumers process is running it. Writing it never holds up delivery: it runs beside it, and a merchant whose row an
+  Admin's pause, resume or disable holds at that moment is skipped until the next minute.
 
 A handler call that never settles (it ignores its abort signal) holds its stream: after 30 s its signal is aborted and
 the stream's last error in the list says it "passed its time limit and has not settled", but the event is not tried

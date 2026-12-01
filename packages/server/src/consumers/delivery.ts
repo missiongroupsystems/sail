@@ -310,14 +310,29 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
   const claimFailures = new Map<string, number>();
   // Since the last heartbeat (`beat`): what this process did, for the log line that says it is alive.
   let lastBeat = 0;
+  let beating: Promise<void> | null = null;
   const counts = { delivered: 0, failed: 0, parked: 0, lost: 0 };
-  const beat = async () => {
-    if (Date.now() - lastBeat < limits.heartbeatMs) return;
+  // The heartbeat runs beside the pump, never before it, and cannot hold it up: an enable row another session holds
+  // (pause, resume and disable lock it) is skipped this time, and any other lock gives up after 1 s. A failure is
+  // logged and the next heartbeat tries again.
+  const beat = () => {
+    if (beating || Date.now() - lastBeat < limits.heartbeatMs) return;
     lastBeat = Date.now();
-    await withDeliveryTransaction((t) => t`update event_consumer_merchants set last_tick_at = now() where consumer = any(${names}::text[])`);
-    const running = [...calls.values()];
-    logger.info({ consumers: names, running: running.filter((c) => !c.timedOut).length, past_time_limit: running.filter((c) => c.timedOut).length, ...counts }, "event consumers alive");
-    counts.delivered = counts.failed = counts.parked = counts.lost = 0;
+    beating = (async () => {
+      try {
+        await withDeliveryTransaction(async (t) => {
+          await t`select set_config('lock_timeout', '1000ms', true)`;
+          await t`update event_consumer_merchants e set last_tick_at = now()
+            from (select consumer, merchant_id from event_consumer_merchants where consumer = any(${names}::text[]) for no key update skip locked) l
+            where e.consumer = l.consumer and e.merchant_id = l.merchant_id`;
+        });
+      } catch (err) {
+        logger.warn({ err }, "recording that the event consumers are alive failed");
+      }
+      const running = [...calls.values()];
+      logger.info({ consumers: names, running: running.filter((c) => !c.timedOut).length, past_time_limit: running.filter((c) => c.timedOut).length, ...counts }, "event consumers alive");
+      counts.delivered = counts.failed = counts.parked = counts.lost = 0;
+    })().finally(() => (beating = null));
   };
   type CallState = { timedOut: boolean; lost: boolean; settled: boolean; abort: AbortController; stopRenewing: () => void };
   const calls = new Map<Promise<void>, CallState>();
@@ -451,7 +466,7 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
         do {
           again = false;
           await discoverStreams(names);
-          await beat().catch((err: unknown) => logger.warn({ err }, "recording that the event consumers are alive failed"));
+          beat();
           claimed += await pump();
         } while (again && !stopped);
         return claimed;
@@ -480,6 +495,7 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
     stop: async ({ timeoutMs = limits.stopWaitMs } = {}) => {
       stopped = true;
       await pumping;
+      await beating;
       let bound: NodeJS.Timeout | undefined;
       const waiting = [...calls].filter(([, s]) => !s.timedOut).map(([p]) => p);
       const gaveUp = await Promise.race([Promise.all(waiting).then(() => false), new Promise<boolean>((ok) => (bound = setTimeout(() => ok(true), timeoutMs)))]);

@@ -69,6 +69,18 @@ describe("migration 0063", () => {
     expect(await db.sql`select 1 from event_consumer_cursors where consumer = 'ext.mig' union all select 1 from event_consumer_parked where consumer = 'ext.mig'`).toHaveLength(0);
   });
 
+  it("lets staff set paused but not last_tick_at, which only the consumers role writes (migration 0064)", async () => {
+    await db.sql`insert into event_consumer_merchants (consumer, merchant_id) values ('ext.tick', ${m.merchantId})`;
+    try {
+      expect(await asStaff((t) => t`update event_consumer_merchants set paused = true, updated_at = now() where consumer = 'ext.tick' returning 1`)).toHaveLength(1);
+      expect(await asStaff((t) => t`select 1 from event_consumer_merchants where consumer = 'ext.tick' for update`)).toHaveLength(1);
+      await expect(asStaff((t) => t`update event_consumer_merchants set last_tick_at = now() where consumer = 'ext.tick'`)).rejects.toMatchObject({ code: "42501" });
+      await db.sql`update event_consumer_merchants set last_tick_at = now() where consumer = 'ext.tick'`;
+    } finally {
+      await db.sql`delete from event_consumer_merchants where consumer = 'ext.tick'`;
+    }
+  });
+
   it("gives agents nothing", async () => {
     const grants = await db.sql<{ table_name: string }[]>`select table_name from information_schema.role_table_grants where grantee = 'app_agent' and table_name like 'event_consumer%'`;
     expect(grants).toEqual([]);
