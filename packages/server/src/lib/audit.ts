@@ -1,10 +1,12 @@
+import type { AuditAction } from "@sail/shared";
 import { db } from "../db/client.js";
 import { auditLog } from "../db/schema/index.js";
 import type { Principal } from "../auth/principal.js";
 import { principalRole } from "../auth/principal.js";
 
 export type AuditInput = {
-  action: string;
+  /** One of the shared AUDIT_ACTIONS: the back office's Action filter lists the same set. */
+  action: AuditAction;
   targetKind: string;
   targetId?: string | null;
   outletId?: string | null;

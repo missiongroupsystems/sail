@@ -107,7 +107,7 @@ export function paymentIntentRoutes(app: OpenAPIHono<AppEnv>) {
       // The approval names this payment and its amount, so it cannot be spent on another.
       const approval = await requireRoleOrOverride(p, principalRole(p), PERMISSIONS["payments.void"].minRole, { action: "payments.void", targetId: id, args: { amount: payment!.amount }, overrideId: b.override_id, overrideAllowed: PERMISSIONS["payments.void"].overrideAllowed });
       const bd = await businessDayInputs(order.merchantId, order.outletId);
-      const audit = { action: "payments.void", targetKind: "payment", targetId: id, outletId: order.outletId, reason: b.reason, approver: approval, overrideId: b.override_id ?? null };
+      const audit = { action: "payments.void" as const, targetKind: "payment", targetId: id, outletId: order.outletId, reason: b.reason, approver: approval, overrideId: b.override_id ?? null };
       const approvalRef = approval ? { override_id: b.override_id, approver_id: approval.id, approver_name: approval.name ?? undefined } : null;
       const events: AppendedEvent[] = [];
       if (intent) {
