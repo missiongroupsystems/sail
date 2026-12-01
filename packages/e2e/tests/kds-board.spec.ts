@@ -255,6 +255,62 @@ test.describe("the display at 1180×820", () => {
     await expect(alert).toBeVisible();
     // The tinted box with its warning sign, not bare red text.
     await expect(alert.locator("svg")).toHaveCount(1);
-    expect(await alert.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+    expect(await alert.locator("> div").evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
   });
 });
+
+/** Every answer the pairing call can give a device, as the screen words it: the register's, and the client's own. */
+const pairingErrors: { name: string; says: string; answer: (route: import("@playwright/test").Route) => Promise<void> }[] = [
+  ...[
+    { code: "unauthenticated", message: "Wrong code", remedy: "Check the 6 digits shown in the back office." },
+    { code: "unauthenticated", message: "This code has expired or was replaced", remedy: "Get a new one in the back office: Settings › Stations." },
+    { code: "validation", message: "This code is for a kitchen display station", remedy: "Open /kds on the screen and enter the code there." },
+    { code: "validation", message: "This code is for a POS station", remedy: "Use a code from a kitchen display station, or open /pos on the iPad." },
+  ].map((body) => ({ name: body.message, says: `${body.message}. ${body.remedy}`, answer: (route: import("@playwright/test").Route) => route.fulfill({ status: body.code === "validation" ? 400 : 401, contentType: "application/json", body: JSON.stringify(body) }) })),
+  { name: "a 5xx with no body", says: "The register replied with status 503. Try again.", answer: (route) => route.fulfill({ status: 503, body: "" }) },
+  { name: "no reply (the client's network error)", says: "The register could not be reached. Check the connection and that the API is running, then try again.", answer: (route) => route.abort("connectionrefused") },
+];
+
+test.describe("the pairing error at the narrowest supported sizes", () => {
+  for (const at of [
+    { device: "screen", path: "/kds", width: 1180, height: 820 },
+    { device: "iPad", path: "/pos", width: 1024, height: 768 },
+  ]) {
+    test(`on the ${at.device === "screen" ? "kitchen display" : "POS"} at ${at.width}×${at.height}: a live region is there before any error, and no message moves the field (T9 look 14)`, async ({ page, watch }) => {
+      await page.setViewportSize({ width: at.width, height: at.height });
+      const pairUrl = /\/v1\/stations\/pair$/;
+      watch.allow({ status: 401, url: pairUrl, why: "pairing errors on purpose" });
+      watch.allow({ status: 400, url: pairUrl, why: "pairing errors on purpose" });
+      watch.allow({ status: 503, url: pairUrl, why: "pairing errors on purpose" });
+      watch.allowConsole(/ERR_CONNECTION_REFUSED/);
+      await page.goto(`${WEB}${at.path}`);
+      const heading = page.getByRole("heading", { name: `Pair this ${at.device} to a station` });
+      await expect(heading).toBeVisible({ timeout: 180_000 });
+      const button = page.getByRole("button", { name: `Pair this ${at.device}`, exact: true });
+      const name = page.getByRole("textbox", { name: `Name for this ${at.device}` });
+      const live = page.locator("main").getByRole("alert");
+      // The live region is in the page, empty, before anything goes wrong.
+      await expect(live).toHaveCount(1);
+      await expect(live).toHaveText("");
+      if (at.device === "screen") await keyIn(page, "PIN keys", "135790");
+      else await page.getByRole("textbox", { name: "Pairing code from the back office" }).fill("135790");
+      const where = async () => ({ heading: await heading.boundingBox(), name: await name.boundingBox(), button: await button.boundingBox() });
+      const before = await where();
+      for (const e of pairingErrors) {
+        await page.unroute(pairUrl);
+        await page.route(pairUrl, (route) => e.answer(route));
+        await button.click();
+        await expect(live, e.name).toHaveText(e.says);
+        // The tinted box with its warning sign, inside the region that was already there.
+        await expect(live.locator("svg")).toHaveCount(1);
+        expect(await live.locator("> div").evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+        const box = await live.locator("> div").boundingBox();
+        const region = await live.boundingBox();
+        expect(box!.y + box!.height, `${e.name}: its box fits in the room kept for it`).toBeLessThanOrEqual(region!.y + region!.height + 0.5);
+        expect(await where(), `${e.name}: the heading, the name field and the button stay where they were`).toEqual(before);
+      }
+      await page.unroute(pairUrl);
+    });
+  }
+});
+

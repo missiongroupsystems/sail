@@ -117,12 +117,13 @@ export function PairingScreen({ device = "iPad", hint = "In the back office, ope
       <TextField label={`Name for this ${device}`} value={label} onChange={setLabel} placeholder="Bar iPad" inputClassName="min-h-14 text-line" maxLength={80} />
     </div>
   );
-  // The error once, in the product's inline error. How to get a code is the line above. Room for its two lines is kept
-  // while there is none, so the block, centred on the screen, does not move the field under a finger when an error
-  // appears or changes length.
+  // The error once, in the product's inline error, inside a live region that is always in the page (one added with the
+  // error is announced less reliably). How to get a code is the line above. Room for its two lines is kept while there
+  // is none, so the block, centred on the screen, does not move the field under a finger when an error appears or
+  // changes length.
   const alert = (
-    <div className="min-h-[calc(2*var(--lh-body)+var(--spacing)*5)]">
-      <InlineError error={problem} />
+    <div role="alert" className="min-h-[calc(2*var(--lh-body)+var(--spacing)*5)]">
+      <InlineError error={problem} announce={false} />
     </div>
   );
   const button = (

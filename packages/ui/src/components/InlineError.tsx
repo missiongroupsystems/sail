@@ -8,18 +8,23 @@ export type InlineErrorSource = { message: string; remedy?: string | null; code?
 export type InlineErrorProps = {
   error: InlineErrorSource;
   className?: string;
+  /**
+   * False when the caller holds the error in a live region of its own that is always in the page: a live region added
+   * only as the error appears is announced less reliably by some screen readers.
+   */
+  announce?: boolean;
 };
 
 /**
  * Says what happened and what to do, where the action was (7.8). Uses the API's
  * `remedy` verbatim. Never "Something went wrong".
  */
-export function InlineError({ error, className }: InlineErrorProps) {
+export function InlineError({ error, className, announce = true }: InlineErrorProps) {
   if (!error) return null;
   const message = typeof error === "string" ? error : error.message;
   const remedy = typeof error === "string" ? null : error.remedy;
   return (
-    <div role="alert" className={cx("flex items-start gap-2 rounded-field bg-status-alert-tint px-3 py-2.5 text-body", className)}>
+    <div role={announce ? "alert" : undefined} className={cx("flex items-start gap-2 rounded-field bg-status-alert-tint px-3 py-2.5 text-body", className)}>
       <Icon icon={AlertTriangle} size={18} className="mt-0.5 text-status-alert" />
       <div className="min-w-0">
         <p className="text-ink">{message}</p>
