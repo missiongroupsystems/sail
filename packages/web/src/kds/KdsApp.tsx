@@ -68,10 +68,26 @@ function Board({ station }: { station: Station }) {
     refetchInterval: (q) => (q.state.data === undefined && q.state.status === "error" && registerUnreachable(q.state.error) ? retryDelay(q.state.errorUpdateCount) : false),
     refetchIntervalInBackground: true,
   });
+  // A read of a query with no data clears its error while it is on the wire: the last failure stays on screen until an
+  // answer replaces it, and Try again looks busy only after a press, not during the screen's own reads.
+  const [failed, setFailed] = useState<unknown>(null);
+  if (merchant.error && merchant.error !== failed) setFailed(merchant.error);
+  const [pressed, setPressed] = useState(false);
+  const error = merchant.error ?? (merchant.isFetching ? failed : null);
   if (!merchant.data) {
     return (
       <main className="flex h-dvh w-full flex-col items-center justify-center bg-bg px-8">
-        {merchant.error ? <NotReached station={station} error={merchant.error} retrying={merchant.isFetching} onRetry={() => void merchant.refetch()} /> : null}
+        {error ? (
+          <NotReached
+            station={station}
+            error={error}
+            retrying={pressed}
+            onRetry={() => {
+              setPressed(true);
+              void merchant.refetch().finally(() => setPressed(false));
+            }}
+          />
+        ) : null}
       </main>
     );
   }

@@ -170,6 +170,30 @@ test.describe("the display at 1180×820", () => {
       await expect(tickets).toBeVisible({ timeout: 2_500 });
     });
 
+    await test.step("Try again looks busy only after a press, not during the screen's own reads", async () => {
+      let waiting = 0;
+      await page.route(merchant, async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        waiting++;
+        await new Promise((r) => setTimeout(r, 1500));
+        waiting--;
+        return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "The register is restarting" }) });
+      });
+      await page.reload();
+      const retry = page.getByRole("button", { name: "Try again" });
+      await expect(retry).toBeVisible();
+      // A read the screen made by itself is on the wire: the screen stays as it is, and so does the button.
+      await expect.poll(() => waiting, { timeout: 10_000 }).toBe(1);
+      expect(await page.getByRole("heading", { name: "The register is not answering" }).isVisible(), "the outage stays on screen").toBe(true);
+      expect(await retry.isVisible() && (await retry.getAttribute("data-pending")) === null, "Try again is not busy").toBe(true);
+      expect(waiting, "still during the screen's own read").toBe(1);
+      await expect.poll(() => waiting, { timeout: 10_000 }).toBe(0);
+      await retry.click();
+      await expect(retry).toHaveAttribute("data-pending");
+      await expect(retry).not.toHaveAttribute("data-pending", { timeout: 5_000 });
+      await up();
+    });
+
     await test.step("a refusal shows the register's words, Try again, and pairing again as the quiet last resort", async () => {
       await down(403, { code: "forbidden", message: "This station may not read the merchant", remedy: "Ask an Admin to check the station." });
       await page.reload();
