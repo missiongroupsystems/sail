@@ -5,7 +5,7 @@ import { Check, ChefHat, ChevronLeft, ChevronRight, RotateCcw } from "lucide-rea
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject, type ReactNode, type Ref } from "react";
 import { Button as AriaButton } from "react-aria-components";
-import { ApiError, idempotencyKey, onOutcomeUnknown } from "@/lib/api";
+import { ApiError, idempotencyKey, onOutcomeUnknown, toApiError } from "@/lib/api";
 import { merchantLocale } from "@/lib/locale";
 import { createPosApi, POS_API_URL, type PosApi } from "@/pos/api/client";
 import { actOnKitchenTicket, getMerchant, kitchenAllDay, listEvents, listKitchenTickets } from "@/pos/api/register";
@@ -98,7 +98,7 @@ function NotReached({ station, error, retrying, onRetry }: { station: Station; e
         </h1>
         {outage ? <p className="mt-2 text-[14.5px] text-ink-2">This screen is still paired. The tickets come back on their own as soon as the register answers.</p> : null}
       </div>
-      {outage ? null : <InlineError error={error as ApiError} />}
+      {outage ? null : <InlineError error={toApiError(error)} />}
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="secondary" size="lg" isPending={retrying} onPress={onRetry}>
           Try again
