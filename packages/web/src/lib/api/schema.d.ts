@@ -683,7 +683,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk price edit
-         * @description Sets base prices for many products at once. Prices are integers in the currency's minor units.
+         * @description Changes base prices for many products at once. Send either `changes` (each product's new price) or `product_ids` with one `change` that the register applies to each product's stored price: `set` one price, `add` a signed amount, or `percent` a signed change in basis points (-500 lowers each price by 5%, rounded to the nearest minor unit, never below zero). Prices are integers in the currency's minor units.
          */
         post: operations["products.bulk_price"];
         delete?: never;
@@ -9825,6 +9825,28 @@ export interface operations {
                             delivery?: number;
                         };
                     }[];
+                } | {
+                    product_ids: string[];
+                    change: {
+                        /** @enum {string} */
+                        kind: "set";
+                        price: number;
+                    } | {
+                        /** @enum {string} */
+                        kind: "add";
+                        /** @description Signed, in minor units: -50 lowers each price by 0.50. */
+                        amount: number;
+                    } | {
+                        /** @enum {string} */
+                        kind: "percent";
+                        /** @description Signed basis points: -500 lowers each price by 5%, 1000 raises it by 10%. */
+                        bps: number;
+                    };
+                    /**
+                     * @description For add and percent: change each per-order-type price the same way. A set price leaves them as they are.
+                     * @default true
+                     */
+                    order_type_prices?: boolean;
                 };
             };
         };

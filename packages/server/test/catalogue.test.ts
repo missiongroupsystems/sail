@@ -65,10 +65,42 @@ describe("catalogue", () => {
     expect((await call("GET", "/v1/products", { token: B.admin.token })).body).toMatchObject({ data: [] });
   });
 
-  it("duplicate SKUs are refused and the request rolls back", async () => {
+  it("duplicate SKUs are refused in words, under the SKU field, and the request rolls back", async () => {
     const r = await call<{ code: string }>("POST", "/v1/products", { token: A.admin.token, body: { name: "Dup", sku: "LAK-001", price: 1 } });
     expect(r.status).toBe(409);
-    expect(r.body.code).toBe("state_conflict");
+    expect(r.body).toEqual({ code: "state_conflict", message: "Another product already uses this SKU", remedy: "Use a different SKU, or edit the product that has it.", details: { field: "sku" } });
+    // Changing another product to that SKU is refused the same way.
+    const other = await call<{ data: { id: string } }>("POST", "/v1/products", { token: A.admin.token, body: { name: "Other", sku: "OTH-001", price: 1 } });
+    const moved = await call("PATCH", `/v1/products/${other.body.data.id}`, { token: A.admin.token, body: { sku: "LAK-001" } });
+    expect(moved.status).toBe(409);
+    expect(moved.body).toMatchObject({ details: { field: "sku" } });
+  });
+
+  it("bulk price edit: the register applies one change to each stored price, and a negative percentage lowers them", async () => {
+    const mk = async (name: string, price: number, prices_by_order_type?: Record<string, number>) => (await call<{ data: { id: string } }>("POST", "/v1/products", { token: A.admin.token, body: { name, price, prices_by_order_type } })).body.data.id;
+    const tea = await mk("Bulk tea", 480, { delivery: 560 });
+    const cake = await mk("Bulk cake", 1250);
+    const priceOf = async (id: string) => (await call<{ data: { price: number; prices_by_order_type: Record<string, number> } }>("GET", `/v1/products/${id}`, { token: A.admin.token })).body.data;
+
+    const down = await call<{ data: { updated: number } }>("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { product_ids: [tea, cake], change: { kind: "percent", bps: -500 } } });
+    expect(down.status, JSON.stringify(down.body)).toBe(200);
+    expect(down.body.data.updated).toBe(2);
+    expect(await priceOf(tea)).toMatchObject({ price: 456, prices_by_order_type: { delivery: 532 } });
+    expect((await priceOf(cake)).price).toBe(1188);
+
+    // Order-type prices left as they are when asked; an amount is signed; a set price leaves order-type prices alone.
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { product_ids: [tea], change: { kind: "add", amount: -56 }, order_type_prices: false } })).status).toBe(200);
+    expect(await priceOf(tea)).toMatchObject({ price: 400, prices_by_order_type: { delivery: 532 } });
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { product_ids: [tea], change: { kind: "set", price: 500 } } })).status).toBe(200);
+    expect(await priceOf(tea)).toMatchObject({ price: 500, prices_by_order_type: { delivery: 532 } });
+
+    // Nothing below zero, nothing past the register's largest price, and another merchant's product refuses the whole edit.
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { product_ids: [cake], change: { kind: "percent", bps: -10_000 } } })).status).toBe(200);
+    expect((await priceOf(cake)).price).toBe(0);
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { product_ids: [tea], change: { kind: "percent", bps: -10_001 } } })).status).toBe(400);
+    const other = (await call<{ data: { id: string } }>("POST", "/v1/products", { token: B.admin.token, body: { name: "Not yours", price: 100 } })).body.data.id;
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { product_ids: [tea, other], change: { kind: "percent", bps: 1000 } } })).status).toBe(404);
+    expect((await priceOf(tea)).price).toBe(500);
   });
 
   it("compiles the channel link's menu with resolved modifier prices, parent categories, availability and stock", async () => {

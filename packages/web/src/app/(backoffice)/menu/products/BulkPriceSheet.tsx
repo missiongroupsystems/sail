@@ -10,18 +10,22 @@ import { api } from "@/lib/api.browser";
 import type { Product } from "@/lib/api/types";
 import { useFreshErrors } from "@/lib/fresh-errors";
 import { useCan } from "@/lib/can";
+import { changedPrice, type PriceChange } from "@sail/shared";
 
 type Mode = "set" | "add" | "percent";
 
-/** Integer cents in, integer cents out; a change that would go below zero stops at zero. */
-function newPrice(current: number, mode: Mode, amount: number | null, bps: number | null): number {
-  if (mode === "set") return Math.max(0, amount ?? current);
-  if (mode === "add") return Math.max(0, current + (amount ?? 0));
-  const delta = Math.round((current * (bps ?? 0)) / 10_000);
-  return Math.max(0, current + delta);
+/** The change as the person chose it, or null while its value is not typed yet. */
+function toChange(mode: Mode, amount: number | null, bps: number | null): PriceChange | null {
+  if (mode === "set") return amount === null ? null : { kind: "set", price: amount };
+  if (mode === "add") return amount === null ? null : { kind: "add", amount };
+  return bps === null ? null : { kind: "percent", bps };
 }
 
-/** Select rows, set prices, one call to /v1/products/bulk-price. Per-order-type prices move with the base price. */
+/**
+ * Select rows, choose one change, one call to /v1/products/bulk-price. The change itself is sent and the register works
+ * out each new price from the price it has stored; the preview works it out with the same rule (@sail/shared), so what
+ * is shown is what is saved. Per-order-type prices move with the base price.
+ */
 export function BulkPriceSheet({ isOpen, products, onClose, onSaved }: { isOpen: boolean; products: Product[]; onClose: () => void; onSaved: () => void }) {
   const { moneyText } = useLocale();
   const qc = useQueryClient();
@@ -31,28 +35,11 @@ export function BulkPriceSheet({ isOpen, products, onClose, onSaved }: { isOpen:
   const [alsoByOrderType, setAlsoByOrderType] = useState(true);
   const [warnings, setWarnings] = useState<string[]>([]);
 
-  const changes = useMemo(
-    () =>
-      products.map((p) => {
-        const price = newPrice(p.price, mode, amount, bps);
-        const by: Record<string, number> = {};
-        if (alsoByOrderType && mode !== "set") {
-          for (const [k, v] of Object.entries(p.prices_by_order_type)) if (typeof v === "number") by[k] = newPrice(v, mode, amount, bps);
-        }
-        return { product: p, price, prices_by_order_type: alsoByOrderType && mode !== "set" ? by : undefined };
-      }),
-    [products, mode, amount, bps, alsoByOrderType],
-  );
+  const change = useMemo(() => toChange(mode, amount, bps), [mode, amount, bps]);
+  const changes = useMemo(() => products.map((p) => ({ product: p, price: change ? changedPrice(p.price, change) : p.price })), [products, change]);
 
   const save = useMutation<{ data: { updated: number }; warnings: string[] }, ApiError>({
-    mutationFn: () =>
-      req(
-        api.POST("/v1/products/bulk-price", {
-          body: {
-            changes: changes.map((c) => ({ product_id: c.product.id, price: c.price, ...(c.prices_by_order_type && Object.keys(c.prices_by_order_type).length ? { prices_by_order_type: c.prices_by_order_type } : {}) })),
-          },
-        }),
-      ),
+    mutationFn: () => req(api.POST("/v1/products/bulk-price", { body: { product_ids: products.map((p) => p.id), change: change!, order_type_prices: alsoByOrderType } })),
     onSuccess: async (res) => {
       await qc.invalidateQueries({ queryKey: ["products"] });
       if (res.warnings.length) setWarnings(res.warnings);
@@ -60,7 +47,7 @@ export function BulkPriceSheet({ isOpen, products, onClose, onSaved }: { isOpen:
     },
   });
 
-  const ready = mode === "set" ? amount !== null : mode === "add" ? amount !== null && amount !== 0 : bps !== null && bps !== 0;
+  const ready = change !== null && (change.kind === "set" || (change.kind === "add" ? change.amount !== 0 : change.bps !== 0));
 
   const mayEdit = useCan("products.bulk_price");
   useFreshErrors(isOpen, { mode, amount, bps, alsoByOrderType }, save);
@@ -98,7 +85,7 @@ export function BulkPriceSheet({ isOpen, products, onClose, onSaved }: { isOpen:
             ]}
           />
           {mode === "percent" ? (
-            <PercentField label="Percentage" value={bps} onChange={setBps} placeholder="10" description="Negative values are not supported; use an amount to reduce." />
+            <PercentField signed label="Percentage" value={bps} onChange={setBps} placeholder="10" description="Use a minus sign to reduce." />
           ) : (
             <MoneyField label={mode === "set" ? "New base price" : "Amount"} value={amount} onChange={setAmount} placeholder={mode === "set" ? undefined : moneyText(50)} />
           )}

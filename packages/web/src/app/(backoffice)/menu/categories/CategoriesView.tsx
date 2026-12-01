@@ -6,12 +6,12 @@ import { Button, EmptyState, Icon, InlineError, Sheet, Switch, useLocale, Pill, 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { greyPill, greyPillAlert, SheetSection } from "@/components/office/parts";
 import { applyServerErrors } from "@/components/office/server-errors";
 import { RhfSelect, RhfTextField } from "@/components/forms/fields";
-import { req, type ApiError } from "@/lib/api";
+import { idempotencyKey, req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Category } from "@/lib/api/types";
 import { keys } from "@/lib/query";
@@ -55,11 +55,13 @@ export function CategoriesView({ initialCategories }: { initialCategories: Categ
 
   const reorder = useMutation<unknown, ApiError, { siblings: Category[]; from: number; to: number }>({
     mutationFn: async ({ siblings, from, to }) => {
-      // Renumber the siblings in their new order; only the ones whose sort changed are written.
+      // Renumber the siblings in their new order; only the ones whose sort changed are written. Each write carries a key
+      // of its own: a move back sends a write word for word like one a second earlier, and the client's double-click
+      // guard answered it with the earlier answer instead of sending it, so the row landed one place off (T2 bug 8).
       const next = siblings.slice();
       const [moved] = next.splice(from, 1);
       next.splice(to, 0, moved!);
-      await Promise.all(next.map((c, i) => (c.sort === i ? null : req(api.PATCH("/v1/categories/{id}", { params: { path: { id: c.id } }, body: { sort: i } })))).filter(Boolean));
+      await Promise.all(next.map((c, i) => (c.sort === i ? null : req(api.PATCH("/v1/categories/{id}", { params: { path: { id: c.id } }, body: { sort: i }, headers: { "Idempotency-Key": idempotencyKey() } })))).filter(Boolean));
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.categories }),
   });
@@ -71,7 +73,6 @@ export function CategoriesView({ initialCategories }: { initialCategories: Categ
         <Button variant="quiet" className="min-w-0 flex-1 basis-[160px] justify-start rounded-field px-2 text-left font-normal" onPress={() => setSheet({ mode: "edit", category: c })}>
           <span className={`truncate ${depth ? "text-[14px]" : "font-medium"} ${c.archived ? "text-ink-2" : "text-ink"}`}>{c.name}</span>
           {c.archived ? <Pill size="sm" tone="neutral" className="ml-1">Archived</Pill> : null}
-          {c.legacy_id ? <span className="ml-1 truncate text-[12px] text-ink-3">{c.legacy_id}</span> : null}
         </Button>
         {depth === 0 && canCreate.ok ? (
           <Button variant="quiet" onPress={() => setSheet({ mode: "create", parentId: c.id })} className="text-[13px] text-ink-2">
@@ -124,12 +125,12 @@ export function CategoriesView({ initialCategories }: { initialCategories: Categ
         </ul>
       )}
       <InlineError error={reorder.error} className="mt-4" />
-      <CategorySheet state={sheet} parents={categories.data.filter((c) => !c.parent_id && !c.archived)} parentIds={new Set(categories.data.map((c) => c.parent_id).filter((x): x is string => !!x))} onClose={() => setSheet(null)} />
+      <CategorySheet state={sheet} all={categories.data} parents={categories.data.filter((c) => !c.parent_id && !c.archived)} parentIds={new Set(categories.data.map((c) => c.parent_id).filter((x): x is string => !!x))} onClose={() => setSheet(null)} />
     </>
   );
 }
 
-function CategorySheet({ state, parents, parentIds, onClose }: { state: SheetState; parents: Category[]; parentIds: Set<string>; onClose: () => void }) {
+function CategorySheet({ state, all, parents, parentIds, onClose }: { state: SheetState; all: Category[]; parents: Category[]; parentIds: Set<string>; onClose: () => void }) {
   const confirm = useConfirm();
   const qc = useQueryClient();
   const category = state?.mode === "edit" ? state.category : null;
@@ -158,6 +159,10 @@ function CategorySheet({ state, parents, parentIds, onClose }: { state: SheetSta
     onSuccess: settle,
   });
   const busy = save.isPending || archive.isPending;
+  // A second category of one name under the same parent is allowed but said, as on the product sheet (T2 bug 6).
+  const typedName = (useWatch({ control: form.control, name: "name" }) ?? "").trim().toLowerCase();
+  const typedParent = useWatch({ control: form.control, name: "parent_id" });
+  const sameName = typedName ? (all.find((c) => c.id !== category?.id && !c.archived && (c.parent_id ?? ROOT) === typedParent && c.name.trim().toLowerCase() === typedName)?.name ?? null) : null;
   // A category with sub-categories stays at the top level (two levels only).
   const canHaveParent = !category || !parentIds.has(category.id);
 
@@ -189,7 +194,7 @@ function CategorySheet({ state, parents, parentIds, onClose }: { state: SheetSta
     >
       <form id="category-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} className="flex flex-col gap-6">
         <SheetSection>
-          <RhfTextField control={form.control} name="name" label="Name" autoFocus />
+          <RhfTextField control={form.control} name="name" label="Name" autoFocus description={sameName ? `Another category is already called ${sameName}${typedParent === ROOT ? " at the top level" : " under this parent"}. Two of one name are hard to tell apart in reports and pricing.` : undefined} />
           {canHaveParent ? (
             <RhfSelect
               control={form.control}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { allocateByShares, allocateLargestRemainder, currencyExponent, formatMoney, isCurrencyCode, parseMoney, percentOfCents, roundCash, sumCents } from "./money.js";
+import { allocateByShares, allocateLargestRemainder, changedPrice, currencyExponent, formatMoney, isCurrencyCode, parseMoney, percentOfCents, roundCash, sumCents } from "./money.js";
 
 describe("allocateLargestRemainder", () => {
   it("splits evenly with ties going to earlier parts", () => {
@@ -242,5 +242,36 @@ describe("roundCash in minor units", () => {
     expect(roundCash(12_350, 100)).toEqual({ rounded: 12_400, roundingCents: 50 });
     expect(roundCash(1234, 10)).toEqual({ rounded: 1230, roundingCents: -4 });
     expect(roundCash(1_002, 5)).toEqual({ rounded: 1_000, roundingCents: -2 });
+  });
+});
+
+describe("changedPrice (bulk price edit)", () => {
+  it("lowers by a negative percentage and raises by a positive one, halves rounded up", () => {
+    expect(changedPrice(480, { kind: "percent", bps: -500 })).toBe(456);
+    expect(changedPrice(480, { kind: "percent", bps: 500 })).toBe(504);
+    expect(changedPrice(1250, { kind: "percent", bps: -500 })).toBe(1188);
+    expect(changedPrice(1250, { kind: "percent", bps: 250 })).toBe(1281);
+    expect(changedPrice(999, { kind: "percent", bps: -3333 })).toBe(666);
+  });
+  it("never goes below zero", () => {
+    expect(changedPrice(480, { kind: "percent", bps: -10_000 })).toBe(0);
+    expect(changedPrice(480, { kind: "percent", bps: -25_000 })).toBe(0);
+    expect(changedPrice(480, { kind: "add", amount: -500 })).toBe(0);
+    expect(changedPrice(0, { kind: "percent", bps: 500 })).toBe(0);
+  });
+  it("adds a signed amount and sets one price", () => {
+    expect(changedPrice(480, { kind: "add", amount: -30 })).toBe(450);
+    expect(changedPrice(480, { kind: "add", amount: 20 })).toBe(500);
+    expect(changedPrice(480, { kind: "set", price: 1200 })).toBe(1200);
+  });
+  it("moves a price the way the percentage's sign says, and never further than the percentage", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 100_000_000 }), fc.integer({ min: -9_999, max: 100_000 }).filter((b) => b !== 0), (price, bps) => {
+        const after = changedPrice(price, { kind: "percent", bps });
+        if (bps < 0) expect(after).toBeLessThanOrEqual(price);
+        else expect(after).toBeGreaterThanOrEqual(price);
+        expect(Math.abs(after - price * (1 + bps / 10_000))).toBeLessThanOrEqual(0.5 + 1e-6 * price);
+      }),
+    );
   });
 });
