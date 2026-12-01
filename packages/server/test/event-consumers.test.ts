@@ -685,13 +685,17 @@ describe("leases", () => {
     held.open();
     await until("the call to settle", () => f.running === 0);
     expect((await cursor(f.name, A.outletId))!).toEqual(leased);
-    // The lease has run out in the database too, and the event is delivered again.
-    await drainOnce([f.name]);
+    // Once the lease has run out in the database too (its expiry there can be a few ms after this process's), the event
+    // is delivered again.
+    const again = runner([f.name]);
+    await until("the event to be delivered again", async () => {
+      await again.tick();
+      return f.calls.length === 2 && (await cursor(f.name, A.outletId))!.last_seq === ev.seq;
+    });
     expect(f.calls.map((c) => [c.event.seq, c.event.attempt])).toEqual([
       [ev.seq, 1],
       [ev.seq, 2],
     ]);
-    expect((await cursor(f.name, A.outletId))!.last_seq).toBe(ev.seq);
   });
 
   it("disabling and enabling again while a call holds a lease: the late outcome changes nothing, and delivery starts afresh", async () => {
