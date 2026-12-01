@@ -103,7 +103,8 @@ export function courseHasUnsent(c: { counts: Pick<CourseCounts, "pending" | "hel
  * - `orders.fire` with `hold_later` and no `course_no`: the counts are the order's own, so the next course is the lowest
  *   with a pending line.
  * - `rounds.accept` with `hold_later`: the round's own lines count as pending, so it is the lowest course with a pending
- *   line or a line of the round being accepted.
+ *   line or a line of the round being accepted; a course the order holds (a held line in it) counts as no pending line,
+ *   even with one: the round's lines there stay held with it, so it is never the round's next course.
  * A course with only held lines is never next: it goes out only when it is named (`orders.fire` `course_no`). Null
  * when no course has a pending line. `hold_later` leaves the pending lines of an earlier course as they are, and on an
  * accept holds only the round's own lines of later courses. A POS should always send `course_no` with `hold_later` on

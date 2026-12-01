@@ -211,6 +211,26 @@ describe("a guest's round accepted into a held course", () => {
     expect(statusOf(r.body.data, g.lineIds[0]!)).toBe("held");
   });
 
+  it("accepted with hold_later: a held course that also has a pending line is not the round's next course", async () => {
+    // Mains: one held by hand and one released (pending). The round's Main joins the held Mains, so Mains cannot be the
+    // course this accept sends: its next course is Desserts, the one the POS names on the button.
+    const id = await openDineIn();
+    const { ids: [held, released] } = await add(id, [{ product_id: ids.steak, hold: true }, { product_id: ids.steak, hold: false }]);
+    const g = await guestRound(tables[nextTable - 1]!, [ids.steak, ids.cake]);
+    const r = await call<Res>("POST", `/v1/rounds/${g.roundId}/accept`, { token: w.pins.server, body: { hold_later: true } });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect([statusOf(r.body.data, g.lineIds[0]!), statusOf(r.body.data, g.lineIds[1]!)]).toEqual(["held", "fired"]);
+    expect([statusOf(r.body.data, held!), statusOf(r.body.data, released!)]).toEqual(["held", "pending"]);
+  });
+
+  it("orders.fire hold_later keeps its own rule: a held course with a pending line is next", async () => {
+    const id = await openDineIn();
+    const { ids: [held, released, cake] } = await add(id, [{ product_id: ids.steak, hold: true }, { product_id: ids.steak, hold: false }, { product_id: ids.cake }]);
+    const r = await fire(id, { hold_later: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect([statusOf(r.body.data, held!), statusOf(r.body.data, released!), statusOf(r.body.data, cake!)]).toEqual(["fired", "fired", "held"]);
+  });
+
   it("a round into courses with no held line is sent as before", async () => {
     const id = await openDineIn();
     await add(id, [{ product_id: ids.soup }]);
