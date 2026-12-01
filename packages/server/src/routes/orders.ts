@@ -403,7 +403,11 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     dryRunFrom(c, b);
     const o = await lockOrder(id, b.expected_version);
     assertOpen(o);
-    await db().update(orders).set({ customerId: null }).where(eq(orders.id, id));
+    // The order's name was the attached customer's (attach copies it): it goes with them, from the header, receipts and
+    // the kitchen tickets. A pickup or delivery order keeps its name, which it needs to be collected or delivered.
+    const keepsName = o.orderType === "pickup" || o.orderType === "delivery";
+    await db().update(orders).set(keepsName ? { customerId: null } : { customerId: null, customerRef: null }).where(eq(orders.id, id));
+    if (!keepsName) await asSystem(() => db().update(kitchenTickets).set({ customerName: null }).where(and(eq(kitchenTickets.orderId, id), eq(kitchenTickets.merchantId, o.merchantId))));
     return finish(c, p, id, [() => emit(c, p, o, "order.customer_detached", { customer_id: o.customerId })]);
   });
 

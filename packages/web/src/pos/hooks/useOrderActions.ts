@@ -9,6 +9,7 @@ import * as reg from "../api/register";
 import { reportUnreachable } from "../events/stream";
 import type { CheckPayment, CheckSnapshot, CompiledProduct, ManualRule, MutationResult, OrderSnapshot, OrderType, OverrideAction, OverrideSubject, PaymentIntent, PaymentResult, ReceiptChannel, RefundRequest, RefundResult, Role, SnapshotLine } from "../api/types";
 import { acceptHoldLaterBody, courseRefusal, courseWriteStep, fireCourseBody, fireHoldLaterBody, joinsHeldCourse, SENT_LINE } from "../lib/courses";
+import { needsSignedIn } from "../lib/format";
 import { releasableHeldIds } from "../lib/waiting-lines";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
@@ -671,6 +672,11 @@ export function useOrderActions(orderId: string) {
       try {
         // Above this role, the approver is shown what it does in money first: the register's dry run of it, never a
         // figure worked out here (final review B-P15). Without one the sheet still names the action.
+        // A rule no override can stand in for: say so now, rather than ask for a PIN the register then refuses.
+        if (!roleAtLeast(role, rule.min_role) && !rule.override_allowed) {
+          notify({ text: `${rule.name} ${needsSignedIn(rule.min_role).replace(/^Needs/, "needs")}`, remedy: "Switch user to apply it.", tone: "alert", orderId }, 8000);
+          return null;
+        }
         let effect: string | null = null;
         if (!roleAtLeast(role, rule.min_role)) {
           try {
@@ -693,7 +699,7 @@ export function useOrderActions(orderId: string) {
         return null;
       }
     },
-    [api, fail, money, orderId, role, run, withApproval],
+    [api, fail, money, notify, orderId, role, run, withApproval],
   );
 
   const removeDiscount = useCallback(

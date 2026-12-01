@@ -126,7 +126,7 @@ export function PairingScreen({ device = "iPad", hint = "In the back office, ope
   );
   const button = (
     // On the iPad it is the form's submit button, so Enter in the code or the name field pairs; the display has no form.
-    <Button variant="primary" size="lg" type={keys ? "button" : "submit"} isDisabled={code.length !== 6 || !label.trim()} isPending={pending} onPress={keys ? () => void pair() : undefined} className="w-full data-[disabled]:bg-transparent!">
+    <Button variant="primary" size="lg" type={keys ? "button" : "submit"} isDisabled={code.length !== 6 || !label.trim()} isPending={pending} onPress={keys ? () => void pair() : undefined} className="w-full">
       Pair this {device}
     </Button>
   );

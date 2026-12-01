@@ -1,6 +1,6 @@
 "use client";
 
-import { Icon, MenuItemRow, ScrollTabs, type MenuItemState } from "@sail/ui";
+import { fromPrice, Icon, MenuItemRow, ScrollTabs, type MenuItemState } from "@sail/ui";
 import { ChevronRight, ConciergeBell, ReceiptText, Search, X } from "lucide-react";
 import { Button as AriaButton, Input, SearchField } from "react-aria-components";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -43,6 +43,12 @@ function itemState(product: CompiledProduct, section: CompiledSection, canOrder:
 /** An open-price item needs staff to key its price (and a manager to approve it), so a guest never sees it. */
 function guestOrderable(p: CompiledProduct | undefined): p is CompiledProduct {
   return p !== undefined && !p.open_price;
+}
+
+/** The price a menu row shows: its own, or "from" the lowest its required choices allow when it has none of its own. */
+function listedPrice(menu: CompiledMenu, p: CompiledProduct): { price: number; priceFrom: boolean } {
+  const from = fromPrice(p.price, p.modifier_groups.map((g) => menu.modifier_groups[g]));
+  return from != null ? { price: from, priceFrom: true } : { price: p.price, priceFrom: false };
 }
 
 /** The landing screen: outlet and brand with the table pill, one sticky bar (Call staff and the section chips), then the menu. */
@@ -142,7 +148,7 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
       .map((p) => {
         const { state, reason } = itemState(p, section, canOrder);
         const note = p.cap_remaining != null && p.cap_remaining > 0 && p.cap_remaining <= 5 ? `Only ${p.cap_remaining} left today` : null;
-        return <MenuItemRow key={p.id} name={p.name} description={p.description} price={p.price} state={state} reason={reason} note={note} inBasket={inBasket.get(p.id)} onPress={() => onOpenItem(p.id)} />;
+        return <MenuItemRow key={p.id} name={p.name} description={p.description} {...listedPrice(menu, p)} state={state} reason={reason} note={note} inBasket={inBasket.get(p.id)} onPress={() => onOpenItem(p.id)} />;
       });
 
   const brandRow = (
@@ -230,7 +236,7 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
             <div className="flex flex-col divide-y divide-rule-subtle">
               {found.map(({ p, section }) => {
                 const { state, reason } = itemState(p, section, canOrder);
-                return <MenuItemRow key={p.id} name={p.name} description={p.description} price={p.price} state={state} reason={reason} inBasket={inBasket.get(p.id)} onPress={() => onOpenItem(p.id)} />;
+                return <MenuItemRow key={p.id} name={p.name} description={p.description} {...listedPrice(menu, p)} state={state} reason={reason} inBasket={inBasket.get(p.id)} onPress={() => onOpenItem(p.id)} />;
               })}
             </div>
           </section>

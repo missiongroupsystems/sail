@@ -421,6 +421,8 @@ export type Shift = {
   status: "open" | "closed";
   business_date: string;
   opened_by: string | null;
+  /** Who opened it (staff id; null when not a person). Below Manager, only the opener may close it. */
+  opened_by_id?: string | null;
   opened_at: string;
   float_cents: number;
   float_counts: Record<string, number> | null;

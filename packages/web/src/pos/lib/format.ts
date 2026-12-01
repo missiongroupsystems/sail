@@ -24,6 +24,12 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = { open: "New", fi
 
 export const ROLE_LABEL: Record<string, string> = { server: "Server", cashier: "Cashier", manager: "Manager", finance: "Finance", admin: "Admin" };
 
+/** "Needs a Manager or above signed in": an action no approval can stand in for. */
+export function needsSignedIn(role: string): string {
+  const name = ROLE_LABEL[role] ?? role;
+  return `Needs ${/^[AEIOU]/.test(name) ? "an" : "a"} ${name} or above signed in`;
+}
+
 /** "10%", "1–50%", "$0.01–$1,000.00": the rule's value or range, for the Discount list. */
 export function describeRuleValue(rule: ManualRule, money: LocaleFormat["money"]): string {
   if (rule.value.type === "fixed") {
