@@ -225,9 +225,22 @@ flows again, and at the first failure the replay stops.
 **Error text.** The message of what a handler throws is stored as the stream's last error and the parked event's
 error, and `event_consumers.list` shows it to every Admin of the merchant. Throw errors that carry no secret and no
 personal data: not a URL with a key in it, not a response body, not a customer's name. As a safety net only, Sail
-keeps the first 300 characters and hides what looks like a credential (query-string values of keys named like key,
-token, secret, password, signature or authorization; `Bearer` and `Basic` credentials; a user and password in a URL),
-e-mail addresses and runs of 7 or more digits. Your own log (`ctx.log`) is yours to keep clean.
+reads the first 4,000 characters, hides what looks like a credential or personal data there, and keeps the first 300:
+
+- the value of a name/value pair whose name is a credential's, after `=` or `:`, quoted or not (query strings, form
+  bodies, JSON, headers): a name one of whose parts (split at `_`, `-`, `.` and a change to upper case) is key, token,
+  secret, password, passwd, pwd, signature, sig, auth, authorization, credential, session, cookie or jwt, or one such
+  as `apikey` or `accesstoken` written as one word. So `api_key`, `apiKey`, `x-api-key`, `access_token`, `auth_token`
+  and `client_secret` are hidden, and `design`, `author`, `assignee` and `monkey` are not;
+- `Bearer` and `Basic` credentials, a user and password in a URL, a JSON web token (three base64url parts joined by
+  points, starting `eyJ`), and a long opaque token: 32 or more letters, digits, `+`, `_`, `=` or `-` in a row with at
+  least one letter and one digit, not counting the UUIDs in it;
+- e-mail addresses, and a run of 7 or more digits, optionally after `+` and with single spaces, points or hyphens
+  between them (a phone or card number). Digits in a UUID, an ISO date or date and time (`2026-12-01T09:54:09Z`) and a
+  decimal amount (`1234567.89`: digits, a point and 1 to 3 digits) stay, and so do shorter runs (an order number, a
+  seq, an HTTP status).
+
+It takes time linear in those 4,000 characters. Your own log (`ctx.log`) is yours to keep clean.
 
 **Time limit.** A call has 30 seconds. Past that its `signal` is aborted, and the event waits until the call settles:
 it is not tried again while it may still be running. If it then resolves, the event is done; if it rejects, that was a
