@@ -535,6 +535,30 @@ describe("what the Done list offers is what recall accepts (review S7)", () => {
     expect((await list(tokens.d2)).body.data.some((x) => x.id === ticketId)).toBe(false);
   });
 
+  it("the bar's Recall names the latest ticket recall accepts: one bumped after it with every line voided is passed over (T9-3)", async () => {
+    const earlier = await bumpedTicket([{ product_id: ids.bread }]);
+    const voided = await bumpedTicket([{ product_id: ids.bread }]);
+    expect((await list(tokens.d2)).body.last_bumped?.id).toBe(voided.ticketId);
+    await must("POST", `/v1/orders/${voided.orderId}/lines/${voided.lineIds[0]}/void`, tokens.manager, { reason_id: ids.reason });
+    // The board and the Done list both name the earlier ticket, the one a press would bring back.
+    expect((await list(tokens.d2)).body.last_bumped?.id).toBe(earlier.ticketId);
+    expect((await list(tokens.d2, "?done=true")).body.last_bumped?.id).toBe(earlier.ticketId);
+    // The voided ticket is still shown in Done (inert), and recall still refuses it, in a sentence.
+    expect(await inDone(voided.ticketId)).toBe(true);
+    const r = await act(tokens.d2, voided.ticketId, "recall");
+    expect(r.status).toBe(409);
+    expect((r.body as unknown as { message: string }).message).toMatch(/can be recalled\.$/);
+  });
+
+  it("the bar's Recall is empty when no ticket bumped today has anything left to make (T9-3)", async () => {
+    // Every ticket bumped so far today is moved to an earlier day, so only this test's voided one is today's.
+    await db.sql`update kitchen_tickets set bumped_at = now() - interval '2 days' where outlet_id = ${A.outletId} and bumped_at is not null`;
+    const voided = await bumpedTicket([{ product_id: ids.bread }]);
+    await must("POST", `/v1/orders/${voided.orderId}/lines/${voided.lineIds[0]}/void`, tokens.manager, { reason_id: ids.reason });
+    expect((await list(tokens.d2)).body.last_bumped).toBeNull();
+    expect((await list(tokens.d2, "?done=true")).body.last_bumped).toBeNull();
+  });
+
   it("the Done list for a caller who sees every destination reads one day of an index, not the outlet's history (S8)", async () => {
     const plan = (await db.sql.begin(async (t) => {
       await t`set local enable_seqscan = off`;
