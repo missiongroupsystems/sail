@@ -3,7 +3,7 @@ import { IPV4_ADDRESS, PRINTER_HOST } from "./network.js";
 
 describe("printer host", () => {
   it("takes an IPv4 address or a host name", () => {
-    for (const v of ["192.168.1.50", "10.0.0.1", "0.0.0.0", "255.255.255.255", "kitchen", "kitchen-printer.local", "PRINTER-2.Lan", "epson-tm.office.example"]) expect(PRINTER_HOST.test(v), v).toBe(true);
+    for (const v of ["192.168.1.50", "10.0.0.1", "0.0.0.0", "255.255.255.255", "kitchen", "kitchen-printer.local", "PRINTER-2.Lan", "receipt-1.office.example"]) expect(PRINTER_HOST.test(v), v).toBe(true);
   });
 
   it("refuses numbers that only look like an address, and anything that is not a host", () => {
