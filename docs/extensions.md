@@ -232,18 +232,21 @@ error, and `event_consumers.list` shows it to every Admin of the merchant. Throw
 personal data: not a URL with a key in it, not a response body, not a customer's name. As a safety net only, Sail
 reads the first 4,000 characters, hides what looks like a credential or personal data there, and keeps the first 300:
 
-- the value of a name/value pair whose name is a credential's, after `=` or `:`, quoted or not (query strings, form
-  bodies, JSON, headers): a name one of whose parts (split at `_`, `-`, `.` and a change to upper case) is key, token,
-  secret, password, passwd, pwd, signature, sig, auth, authorization, credential, session, cookie or jwt, or one such
-  as `apikey` or `accesstoken` written as one word. So `api_key`, `apiKey`, `x-api-key`, `access_token`, `auth_token`
-  and `client_secret` are hidden, and `design`, `author`, `assignee` and `monkey` are not;
-- `Bearer` and `Basic` credentials, a user and password in a URL, a JSON web token (three base64url parts joined by
-  points, starting `eyJ`), and a long opaque token: 32 or more letters, digits, `+`, `_`, `=` or `-` in a row with at
-  least one letter and one digit, not counting the UUIDs in it;
-- e-mail addresses, and a run of 7 or more digits, optionally after `+` and with single spaces, points or hyphens
-  between them (a phone or card number). Digits in a UUID, an ISO date or date and time (`2026-12-01T09:54:09Z`) and a
-  decimal amount (`1234567.89`: digits, a point and 1 to 3 digits) stay, and so do shorter runs (an order number, a
-  seq, an HTTP status).
+- the value of a name/value pair whose name is a credential's, after `=` or `:` (with up to 64 spaces or line breaks
+  around it), quoted or not (query strings, form bodies, JSON, headers), however long the value is. Safety comes
+  first: a name is a credential's when, in lower case and with its letters run together, it ends in key, token,
+  secret, password, passwd, pwd, signature or credential(s), or has secret, password or token anywhere in it, or when
+  one of its parts (split at `_`, `-`, `.` and a change to upper case) is sig, auth, authorization, session, cookie,
+  jwt or another such word. So `api_key`, `apiKey`, `x-api-key`, `appkey`, `apitoken`, `dbpassword`, `webhooksecret`
+  and `tokens_used` are hidden, and **every name ending in `key` is hidden**, `monkey` included; `design`, `author`,
+  `assignee`, `keyboard` and `keys` are not;
+- `Bearer` and `Basic` credentials, a user and password in a URL (however long), a JSON web token (three base64url
+  parts joined by points, starting `eyJ`), and a long opaque token: 32 or more letters, digits, `+`, `_`, `=` or `-` in
+  a row with at least one letter and one digit, not counting the UUIDs in it;
+- e-mail addresses (the whole local part, however long), and a run of 7 or more digits, optionally after `+` and with
+  single spaces, points or hyphens between them (a phone or card number). Digits in a UUID, an ISO date or date and
+  time (`2026-12-01T09:54:09Z`) and a decimal amount (`1234567.89`: digits, a point and 1 to 3 digits) stay, and so do
+  shorter runs (an order number, a seq, an HTTP status).
 
 It takes time linear in those 4,000 characters. Your own log (`ctx.log`) is yours to keep clean.
 

@@ -5,46 +5,54 @@
  * client's error with a key in the URL or a customer's e-mail address in a response body. Total: any value, never throws.
  *
  * It reads the first 4,000 characters, hides what it finds there, then keeps the first 300. Every pattern below does a
- * bounded amount of work at each position (names at most 64 characters, quoted values at most 200, at most 3 spaces
- * around a separator, and so on), or is anchored to a literal and never backtracks over what it matched, so scrubbing
- * is linear in those 4,000 characters.
+ * bounded amount of work at each position, or is anchored to a literal and skips what it has hidden, so scrubbing is
+ * linear in those 4,000 characters: a pair's name is at most 64 characters and at most 64 spaces or line breaks stand
+ * on each side of its separator and after a scheme word (at most about 200 steps at each position); a value is read
+ * once and skipped once hidden; a URL's user and password are read once from each of the at most 31 positions before
+ * its `://`; an e-mail address starts only where its local part starts (and its domain is at most 9 parts of 63).
  */
 export const ERROR_TEXT_MAX = 300;
 const READ_MAX = 4_000;
 
 /**
- * A name is a credential's when one of its parts is one of these words, or when its parts run together are one of
- * `JOINED`. Parts are split at `_`, `-`, `.` and a change from lower to upper case: `api_key`, `apiKey`, `x-api-key`,
- * `access_token` and `X-Request-Signature` are credentials; `design`, `author`, `assignee`, `monkey` and `tokens_used`
- * are not.
+ * A name is a credential's when, in lower case and with everything but letters left out, it ends in (or is) one of
+ * `ENDINGS` or has one of `ANYWHERE` in it, or when one of its parts is one of `WORDS` (parts are split at `_`, `-`, `.`
+ * and a change from lower to upper case). Safety comes first: `api_key`, `apiKey`, `x-api-key`, `appkey`, `apitoken`,
+ * `dbpassword`, `webhooksecret`, `X-Request-Signature`, `tokens_used` and `key_id` are credentials, and so is any name
+ * ending in `key` (`monkey`); `design`, `author`, `assignee`, `keyboard` and `keys` are not.
  */
+const ENDINGS = ["key", "token", "secret", "password", "passwd", "pwd", "signature", "credential", "credentials"];
+const ANYWHERE = ["secret", "password", "token"];
 const WORDS = new Set(["key", "apikey", "token", "secret", "password", "passwd", "pwd", "passphrase", "signature", "sig", "auth", "authorization", "credential", "credentials", "session", "sessionid", "cookie", "jwt", "bearer", "otp"]);
-const JOINED = new Set(["accesstoken", "authtoken", "refreshtoken", "idtoken", "sessiontoken", "clientsecret", "secretkey", "privatekey", "accesskey"]);
 
 export function isCredentialName(name: string): boolean {
+  const letters = name.toLowerCase().replace(/[^a-z]/g, "");
+  if (ENDINGS.some((w) => letters.endsWith(w)) || ANYWHERE.some((w) => letters.includes(w))) return true;
   const parts = name
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
-  return parts.some((p) => WORDS.has(p)) || JOINED.has(parts.join(""));
+  return parts.some((p) => WORDS.has(p));
 }
 
 /**
- * A name and its separator: `name=`, `name:`, `"name":`, `'name' = `. The name starts where no name character is just
- * before it, so a long name is never matched from its middle.
+ * A name and its separator: `name=`, `name:`, `"name":`, `'name' = `, with up to 64 spaces or line breaks on each side
+ * of the separator. The name starts where no name character is just before it, so a long name is never matched from
+ * its middle.
  */
-const PAIR = /(?<![\w.-])(["']?)([A-Za-z_][\w.-]{0,63})\1[ \t]{0,3}[:=][ \t]{0,3}/g;
+const PAIR = /(?<![\w.-])(["']?)([A-Za-z_][\w.-]{0,63})\1\s{0,64}[:=]\s{0,64}/g;
 /** Where an unquoted value ends. */
 const VALUE_END = /[\s&,;"'#)}\]<>]/;
-const SCHEME = /^(?:bearer|basic|token|digest)[ \t]{1,3}/i;
+const SCHEME = /^(?:bearer|basic|token|digest)\s{1,64}/i;
 
 /**
  * Hides the value of every name/value pair whose name is a credential's (`isCredentialName`), quoted or not, after `=`
- * or `:`: query strings, form bodies, JSON and headers. A value is quoted (up to its closing quote, at most 200
- * characters) or runs to the next space or one of `& , ; " ' # ) } ] < >`; a scheme word before it (`Bearer`, `Basic`)
- * goes too. Each character is read at most a bounded number of times: a pair's value is skipped once it is hidden.
+ * or `:`: query strings, form bodies, JSON and headers. A value is quoted (up to its closing quote, past any quote
+ * escaped with a backslash, however long; to the end of the text when it has none) or runs to the next space or one of
+ * `& , ; " ' # ) } ] < >`; a scheme word before it (`Bearer`, `Basic`) goes too. Each character is read at most a
+ * bounded number of times: a pair's value is skipped once it is hidden.
  */
 function hidePairs(t: string): string {
   let out = "";
@@ -53,13 +61,14 @@ function hidePairs(t: string): string {
   for (let m = PAIR.exec(t); m; m = PAIR.exec(t)) {
     if (!isCredentialName(m[2]!)) continue;
     let at = PAIR.lastIndex;
-    const scheme = SCHEME.exec(t.slice(at, at + 12));
+    const scheme = SCHEME.exec(t.slice(at, at + 72));
     if (scheme) at += scheme[0].length;
     const q = t[at];
     let end: number;
     if (q === '"' || q === "'") {
-      const close = t.indexOf(q, at + 1);
-      end = close !== -1 && close - at <= 201 ? close + 1 : Math.min(t.length, at + 201);
+      end = at + 1;
+      while (end < t.length && t[end] !== q) end += t[end] === "\\" ? 2 : 1;
+      end = Math.min(t.length, end + 1);
     } else {
       end = at;
       while (end < t.length && !VALUE_END.test(t[end]!)) end++;
@@ -100,16 +109,16 @@ const NUMBER = new RegExp(
   "gi",
 );
 
-/** The user and password in a URL: https://user:pass@host */
-const USERINFO = /\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s/?#@]{1,200}@/gi;
+/** The user and password in a URL, however long: https://user:pass@host */
+const USERINFO = /\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s/?#@]+@/gi;
 /** After the pairs: a credential written on its own, then personal data and long tokens. */
 const SCRUB: [RegExp, string | ((m: string) => string)][] = [
   // A bearer or basic credential on its own.
-  [/\b([Bb]earer|Basic)[ \t]{1,3}[A-Za-z0-9._~+/=-]{4,}/g, "$1 [redacted]"],
+  [/\b([Bb]earer|Basic)\s{1,64}[A-Za-z0-9._~+/=-]{4,}/g, "$1 [redacted]"],
   // A JSON web token: three base64url parts joined by points, the first starting `eyJ`.
   [/\beyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*/g, "[token]"],
-  // Personal data: an e-mail address.
-  [/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}/g, "[email]"],
+  // Personal data: an e-mail address, from the start of its local part however long that is.
+  [/(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}/g, "[email]"],
   [/[A-Za-z0-9+_=-]{32,}/g, hideOpaque],
 ];
 
