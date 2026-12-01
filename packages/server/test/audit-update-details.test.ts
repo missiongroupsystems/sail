@@ -40,6 +40,26 @@ describe("audited updates", () => {
     expect(entry!.details).toEqual({ name: "Hot kitchen", include_tags: ["hot", "grill"] });
   });
 
+  it("audits a save that reverts a change committed while it was being made", async () => {
+    // A reads name X; B saves name Y and commits; A saves name X. A replaces Y, so its change is audited.
+    const id = randomUUID();
+    expect((await call("POST", "/v1/printers", { token: A.admin.token, body: { id, outlet_id: A.outletId, name: "Pass", ip: "10.0.0.2" } })).status).toBe(201);
+    let saveA: Promise<{ status: number }> | undefined;
+    await db.sql.begin(async (b) => {
+      await b`update printers set name = 'Grill' where id = ${id}`;
+      saveA = call("PATCH", `/v1/printers/${id}`, { token: A.admin.token, body: { name: "Pass", ip: "10.0.0.2" } });
+      // B commits once A is waiting on the row B holds.
+      for (let i = 0; i < 200; i++) {
+        const [w] = await db.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
+        if (w!.n > 0) break;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+    });
+    expect((await saveA!).status).toBe(200);
+    const entries = (await call<{ data: Entry[] }>("GET", "/v1/audit?action=printers.update&limit=50", { token: A.admin.token })).body.data.filter((a) => a.target_id === id);
+    expect(entries.map((e) => e.details)).toEqual([{ name: "Pass" }]);
+  });
+
   it("records an archive", async () => {
     expect((await call("PATCH", `/v1/printers/${printer}`, { token: A.admin.token, body: { archived: true } })).status).toBe(200);
     expect((await updates())[0]!.details).toEqual({ archived: true });

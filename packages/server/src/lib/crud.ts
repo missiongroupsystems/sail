@@ -139,7 +139,8 @@ export function defineCrud<TTable extends PgTable, TApi extends z.ZodTypeAny, TC
     const set = cfg.fromPatch(body) as Record<string, unknown>;
     if (cfg.columns.archivedAt && body.archived !== undefined) set["archivedAt"] = body.archived ? new Date() : null;
     if (Object.keys(set).length === 0) throw AppError.validation("Nothing to update");
-    const [stored] = await db().select().from(cfg.table as PgTable).where(and(eq(cfg.columns.id, id), eq(cfg.columns.merchantId, p.merchantId))).limit(1);
+    // Locked, so the audit compares against the row this update replaces, not one a concurrent save has since changed.
+    const [stored] = await db().select().from(cfg.table as PgTable).where(and(eq(cfg.columns.id, id), eq(cfg.columns.merchantId, p.merchantId))).limit(1).for("update");
     if (stored && cfg.checkUpdate) await cfg.checkUpdate({ ...(stored as TTable["$inferSelect"]), ...set } as TTable["$inferSelect"]);
     const [row] = await db()
       .update(cfg.table as PgTable)
