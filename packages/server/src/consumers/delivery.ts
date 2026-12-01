@@ -3,6 +3,7 @@ import type { TransactionSql } from "postgres";
 import { withDeliveryTransaction } from "../db/client.js";
 import type { events } from "../db/schema/index.js";
 import { logger } from "../logger.js";
+import { consumerErrorText } from "./error-text.js";
 import { toConsumerEvent } from "./event.js";
 import { eventConsumer, eventConsumers, type RegisteredConsumer } from "./registry.js";
 
@@ -66,7 +67,7 @@ const eventColumns = (t: TransactionSql) =>
     idempotency_key as "idempotencyKey", actor, approval, reason, causation_id as "causationId", correlation_id as "correlationId", payload`;
 
 const leaseFor = () => limits.leaseMs / 1000;
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 2000) || "failed";
+export { consumerErrorText };
 
 /** Serialises parking and replay for one aggregate of one consumer, so neither misses a row the other just wrote. */
 async function lockAggregate(t: TransactionSql, consumer: string, merchantId: string, kind: string, id: string) {
@@ -256,15 +257,21 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
       release();
       noteTimeout(cl).catch((err: unknown) => log.warn({ err }, "recording an event consumer's time limit failed"));
     }, limits.handlerMs);
-    let out: Outcome;
+    // Nothing between the call settling and `finish` can throw: the error text is total and the log is guarded, so an
+    // outcome is always recorded (or the lease is knowingly left to run out).
+    let out: Outcome = { ok: false, error: "failed" };
     try {
       const event = toConsumerEvent(cl.row, cl.attempt);
       // Through a promise, so a handler that throws before it returns one fails this attempt like a rejection.
       await Promise.resolve().then(() => cl.consumer.handle(event, { merchantId: cl.row.merchantId, signal: state.abort.signal, log }));
       out = { ok: true };
     } catch (e) {
-      out = { ok: false, error: errorText(e) };
-      log.warn({ err: e }, "event consumer failed");
+      out = { ok: false, error: consumerErrorText(e) };
+      try {
+        log.warn({ err: e }, "event consumer failed");
+      } catch {
+        log.warn({ error: out.error }, "event consumer failed");
+      }
     } finally {
       clearTimeout(limit);
       clearInterval(renewal);

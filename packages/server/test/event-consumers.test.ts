@@ -7,7 +7,7 @@ import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
 import { appendEvent } from "../src/lib/events.js";
-import { consumerTestHooks, createConsumerRunner, runConsumers, setConsumerLimitsForTests } from "../src/consumers/delivery.js";
+import { consumerErrorText, consumerTestHooks, createConsumerRunner, runConsumers, setConsumerLimitsForTests } from "../src/consumers/delivery.js";
 import { eventConsumers, registerEventConsumer } from "../src/consumers/registry.js";
 import { PERSONAL_KEYS } from "../src/consumers/event.js";
 import * as pub from "../src/public.js";
@@ -415,6 +415,32 @@ describe("failures", () => {
     expect((await cursor(f.name, A.outletId))!.last_seq).toBe(ev.seq);
   });
 
+  it("records the failure whatever the handler rejects with: an object with no prototype, or one whose toString throws", async () => {
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    f.mode = "reject-with";
+    const values: [unknown, RegExp][] = [
+      [Object.create(null), /cannot be shown|object/i],
+      [{ toString: () => { throw new Error("no text for you"); } }, /cannot be shown|object/i],
+      ["a plain string", /^a plain string$/],
+      [undefined, /undefined|failed/],
+    ];
+    for (const [value, text] of values) {
+      f.rejectWith = value;
+      const ev = await append(A, A.outletId, "order.fired");
+      await drainOnce([f.name]);
+      const c = (await cursor(f.name, A.outletId))!;
+      // The attempt was recorded (the lease let go, a retry waiting), not left to the lease to run out.
+      expect([c.last_seq, c.attempts, c.lease_token], String(text)).toEqual([ev.seq - 1, 1, null]);
+      expect(c.last_error).toMatch(text);
+      f.mode = "ok";
+      await backoffPasses(f.name);
+      await drainOnce([f.name]);
+      expect((await cursor(f.name, A.outletId))!.last_seq).toBe(ev.seq);
+      f.mode = "reject-with";
+    }
+  });
+
   it("parks an event after its last attempt and parks later events of its aggregate behind it; other orders flow; replay restores the order", async () => {
     setConsumerLimitsForTests({ maxAttempts: 2, backoffBaseMs: 0 });
     const f = consumer(["order.fired", "order.cancelled"]);
@@ -490,6 +516,49 @@ describe("failures", () => {
     await run.drain();
     expect(f.calls.map((c) => c.event.seq)).toEqual([x1.seq, x1.seq, x2.seq]);
     expect(await db.sql`select 1 from event_consumer_parked where consumer = ${f.name} and replayed_at is null`).toHaveLength(0);
+  });
+});
+
+describe("a handler's error text, which every Admin of the merchant can read", () => {
+  it("is shortened to 300 characters", () => {
+    expect(consumerErrorText(new Error("x".repeat(5_000)))).toHaveLength(300);
+    expect(consumerErrorText(new Error(""))).toBe("failed");
+  });
+
+  it("hides query-string values of keys named like a credential", () => {
+    const t = consumerErrorText(new Error("GET https://stock.example/v2/items?api_key=AKIA1234SECRET&page=2&access_token=tok_abc.def&client_secret=s3cr3t&password=hunter2&sig=a1b2&X-Amz-Signature=deadbeef&Authorization=xyz failed with 401"));
+    for (const secret of ["AKIA1234SECRET", "tok_abc.def", "s3cr3t", "hunter2", "a1b2", "deadbeef", "xyz failed"]) expect(t).not.toContain(secret);
+    expect(t).toContain("page=2");
+    expect(t).toContain("api_key=[redacted]");
+    expect(t).toContain("401");
+  });
+
+  it("hides a bearer token, an authorization header and the user and password in a URL", () => {
+    const t = consumerErrorText(new Error("request failed: Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig-_x and Basic dXNlcjpwYXNz at https://admin:pa55word@ledger.example:8443/api"));
+    for (const secret of ["eyJhbGciOiJIUzI1NiJ9", "dXNlcjpwYXNz", "admin:", "pa55word"]) expect(t).not.toContain(secret);
+    expect(t).toContain("ledger.example:8443/api");
+  });
+
+  it("hides e-mail addresses and runs of 7 or more digits, such as a phone or card number", () => {
+    const t = consumerErrorText(new Error("customer grace.hopper+orders@navy.example (+65 9123 4567, 6591234567, card 4111111111111111) not found; order 123456 seq 42"));
+    for (const personal of ["grace.hopper", "navy.example", "9123 4567", "6591234567", "4111111111111111"]) expect(t).not.toContain(personal);
+    expect(t).toContain("order 123456 seq 42");
+  });
+
+  it("is scrubbed where it is stored: the stream's last error and the parked event", async () => {
+    setConsumerLimitsForTests({ maxAttempts: 1 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    f.mode = "reject-with";
+    f.rejectWith = new Error(`POST https://u:p4ss@acct.example/journal?token=abc123 for ann@shop.example: ${"y".repeat(1_000)}`);
+    await append(A, A.outletId, "order.fired");
+    await drainOnce([f.name]);
+    const [p] = await db.sql<{ error: string }[]>`select error from event_consumer_parked where consumer = ${f.name}`;
+    const c = (await cursor(f.name, A.outletId))!;
+    for (const text of [p!.error, c.last_error!]) {
+      expect(text.length).toBeLessThanOrEqual(300);
+      for (const secret of ["p4ss", "abc123", "ann@shop"]) expect(text).not.toContain(secret);
+    }
   });
 });
 

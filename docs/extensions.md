@@ -217,6 +217,13 @@ Every later event of the same aggregate (one order, say) is then parked behind i
 order's events never arrive out of order, while other orders keep flowing. A replay delivers an aggregate's parked
 events again in order; when all succeed, that aggregate flows again, and at the first failure the replay stops.
 
+**Error text.** The message of what a handler throws is stored as the stream's last error and the parked event's error,
+and `event_consumers.list` shows it to every Admin of the merchant. Throw errors that carry no secret and no personal
+data: not a URL with a key in it, not a response body, not a customer's name. As a safety net only, Sail keeps the first
+300 characters and hides what looks like a credential (query-string values of keys named like key, token, secret,
+password, signature or authorization; `Bearer` and `Basic` credentials; a user and password in a URL), e-mail
+addresses and runs of 7 or more digits. Your own log (`ctx.log`) is yours to keep clean.
+
 **Time limit.** A call has 30 seconds. Past that its `signal` is aborted, and the event waits until the call settles:
 it is not tried again while it may still be running. If it then resolves, the event is done; if it rejects, that was a
 failed attempt. If the process dies, the event is delivered again once the stream's lease runs out (2 minutes). The

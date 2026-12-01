@@ -12,7 +12,9 @@ export type FakeConsumer = {
   maxRunning: number;
   failTimes: number;
   failAggregates: Set<string>;
-  mode: "ok" | "hang" | "ignore-abort" | "throw-sync";
+  mode: "ok" | "hang" | "ignore-abort" | "throw-sync" | "reject-with";
+  /** What a "reject-with" call rejects with: any value, not only an Error. */
+  rejectWith: unknown;
   /** Calls wait for this before they do anything else. */
   gate: Promise<void> | null;
   /** Settles an "ignore-abort" call: resolve or reject. */
@@ -21,13 +23,14 @@ export type FakeConsumer = {
 };
 
 export function fakeConsumer(name: string, types: string[]): FakeConsumer {
-  const f: FakeConsumer = { name, calls: [], running: 0, maxRunning: 0, failTimes: 0, failAggregates: new Set(), mode: "ok", gate: null, settle: null, unregister: () => {} };
+  const f: FakeConsumer = { name, calls: [], running: 0, maxRunning: 0, failTimes: 0, failAggregates: new Set(), mode: "ok", rejectWith: undefined, gate: null, settle: null, unregister: () => {} };
   f.unregister = registerEventConsumer({
     name,
     types,
     handle: (event, ctx) => {
       f.calls.push({ event, ctx });
       if (f.mode === "throw-sync") throw new Error("thrown before a promise");
+      if (f.mode === "reject-with") return Promise.reject(f.rejectWith);
       return (async () => {
         f.running++;
         f.maxRunning = Math.max(f.maxRunning, f.running);
