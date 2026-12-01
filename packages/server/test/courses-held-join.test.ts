@@ -76,7 +76,7 @@ beforeAll(async () => {
   await must("PATCH", `/v1/channel-links/${w.ids.posLink}`, t, { menu_id: ids.menu });
   await must("POST", "/v1/channel-links", t, { id: ids.qrLink, channel: "scan_to_order", outlet_id: w.m.outletId, brand_id: w.m.brandId, menu_id: ids.menu, hold_orders: true });
   await must("POST", "/v1/areas", t, { id: ids.area, outlet_id: w.m.outletId, name: "Main" });
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 24; i++) {
     const id = randomUUID();
     tables.push(id);
     await must("POST", "/v1/tables", t, { id, outlet_id: w.m.outletId, area_id: ids.area, name: String(i + 1) });
@@ -124,6 +124,16 @@ describe("lines.add into a held course", () => {
     const { res, ids: [soup2, steak2] } = await add(o.id, [{ product_id: ids.soup }, { product_id: ids.steak, hold: false }]);
     expect(statusOf(res.data, soup2!)).toBe("pending");
     expect(statusOf(res.data, steak2!)).toBe("pending");
+  });
+
+  it("in one request, a line joins a course held by an earlier line of the same request", async () => {
+    const id = await openDineIn();
+    const { res, ids: [held, joined, soup] } = await add(id, [{ product_id: ids.steak, hold: true }, { product_id: ids.steak }, { product_id: ids.soup }]);
+    expect([statusOf(res.data, held!), statusOf(res.data, joined!), statusOf(res.data, soup!)]).toEqual(["held", "held", "pending"]);
+    expect(courseCounts(res.data, 2)).toEqual({ pending: 0, held: 2, sent: 0, ready: 0 });
+    // In request order: a line before the held one is not held by it.
+    const second = await add(id, [{ product_id: ids.cake }, { product_id: ids.cake, hold: true }]);
+    expect(second.ids.map((l) => statusOf(second.res.data, l))).toEqual(["pending", "held"]);
   });
 
   it("a line with no course stays pending", async () => {
