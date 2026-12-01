@@ -6,6 +6,7 @@ import type { OrderSnapshot, SnapshotLine } from "../api/types";
 import { updateLine } from "../api/register";
 import { useApi } from "../hooks/useApi";
 import { useVoidReasons } from "../hooks/queries";
+import { SENT_LINE } from "../lib/courses";
 import type { useOrderActions } from "../hooks/useOrderActions";
 import { ModifierPicker, selectionFromLine, toModifiers, unmetRequirement, type Selection } from "./ModifierPicker";
 import { usePos } from "./PosContext";
@@ -19,8 +20,16 @@ export type LineSheetProps = {
   actions: ReturnType<typeof useOrderActions>;
 };
 
-/** An option as the sheet compares and prices it: which one, and how many of it ("2× Ondeh ondeh" is not "1×"). */
-const choiceKey = (m: { product_id: string; quantity?: number }) => `${m.product_id}×${m.quantity ?? 1}`;
+/**
+ * A line's choices as the sheet compares and prices them: each option of each group and how many of it ("2× Ondeh
+ * ondeh" is not "1×"), in no order. A saved line's choices may come in another order than the picker's (a guest's line,
+ * an older one: the picker puts required groups first); they are still the same choices.
+ */
+const choiceSet = (ms: readonly { group_id: string; product_id: string; quantity?: number }[]) =>
+  ms
+    .map((m) => `${m.group_id}:${m.product_id}×${m.quantity ?? 1}`)
+    .sort()
+    .join("|");
 
 /**
  * The line sheet: quantity, quick notes, seat, hold, and Remove
@@ -33,6 +42,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
   const [noteParts, setNoteParts] = useState<NoteParts>(NO_NOTE);
   const notes = joinNote(noteParts) ?? "";
   const [seat, setSeat] = useState<number | null>(null);
+  const [course, setCourse] = useState<number | null>(null);
   const [selection, setSelection] = useState<Selection>({});
   const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,10 +58,15 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
   const unsent = line ? line.status !== "fired" : false;
   const product = line ? menu?.products[line.product_id] : undefined;
   const editsModifiers = Boolean(unsent && menu && product && product.modifier_groups.length > 0);
-  const chosen = editsModifiers && menu && product ? toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: m.quantity })) : null;
+  // Changed only when the picker's choices differ from the saved ones, counted as selected: an untouched line is the same
+  // line even if the menu's limits were lowered since, so its counts are never clamped by being sent again unchanged.
+  const savedChoices = line && editsModifiers ? choiceSet(line.modifiers) : null;
+  const modifiersChanged = Boolean(editsModifiers && menu && product && savedChoices !== choiceSet(toModifiers(menu, product, selection, { clamp: false })));
+  // What a save sends for the choices: only a change, and then as the picker takes them.
+  const chosen = modifiersChanged && menu && product ? toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: m.quantity })) : null;
   // The line and the order's version are in the key: a figure for another line, or for the order before it changed, never shows.
-  const savedKey = line ? priceKey(line.id, order.version, line.quantity, editsModifiers ? line.modifiers.map(choiceKey) : null) : "";
-  const currentKey = priceKey(lineId ?? "", order.version, quantity, chosen ? chosen.map(choiceKey) : null);
+  const savedKey = line ? priceKey(line.id, order.version, line.quantity, savedChoices) : "";
+  const currentKey = priceKey(lineId ?? "", order.version, quantity, chosen ? choiceSet(chosen) : savedChoices);
   const chosenJson = chosen ? JSON.stringify(chosen) : null;
   const unmetNow = editsModifiers && menu && product ? unmetRequirement(menu, product, selection) : null;
   useEffect(() => {
@@ -83,6 +98,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
     setQuantity(line.quantity);
     setNoteParts(splitNote(line.notes));
     setSeat(line.seat_no);
+    setCourse(line.course_no ?? null);
     setSelection(selectionFromLine(line));
     setRemoving(false);
   }, [line]);
@@ -96,7 +112,12 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
 
   // The saved note as these parts would write it: an old "No ice, Less sugar" opened and not touched is not a change.
   const unchangedNote = joinNote(splitNote(line.notes));
-  const changed = quantity !== line.quantity || (notes.trim() || null) !== unchangedNote || seat !== line.seat_no || (canEditModifiers && JSON.stringify(toModifiers(menu, product, selection).map(choiceKey)) !== JSON.stringify(line.modifiers.map(choiceKey)));
+  // Courses on and a dine-in order: an unsent line can move to another course; a sent one shows its course.
+  const courses = order.order_type === "dine_in" && line.course_no !== undefined ? (menu?.courses ?? []) : [];
+  const courseChanged = courses.length > 0 && !sent && course !== (line.course_no ?? null);
+  // The options on screen, each at its own count, sent only when they changed: "2× Ondeh ondeh" stays 2.
+  const modifiers = canEditModifiers ? chosen : null;
+  const changed = quantity !== line.quantity || (notes.trim() || null) !== unchangedNote || seat !== line.seat_no || courseChanged || modifiersChanged;
 
   const save = async () => {
     setBusy(true);
@@ -104,8 +125,14 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
     if (quantity !== line.quantity) patch.quantity = quantity;
     if ((notes.trim() || null) !== unchangedNote) patch.notes = notes.trim() || null;
     if (seat !== line.seat_no) patch.seat_no = seat;
-    if (canEditModifiers) patch.modifiers = toModifiers(menu, product, selection).map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: m.quantity }));
-    const snap = await actions.patchLine(line.id, patch);
+    if (courseChanged) patch.course_no = course;
+    // A course move alone sends only the course and leaves an Undo that names it; its revert puts the line back in its
+    // course. With other changes in the same save (a choice's count among them) there is none, as for any other edit
+    // here: an Undo must undo what it says and nothing more.
+    const onlyCourse = courseChanged && patch.quantity === undefined && patch.notes === undefined && patch.seat_no === undefined && !modifiersChanged;
+    if (modifiers && !onlyCourse) patch.modifiers = modifiers;
+    const undo = onlyCourse ? `Moved ${line.name} to ${course == null ? "no course" : (courses.find((c) => c.course_no === course)?.name ?? "no course")}` : undefined;
+    const snap = await actions.patchLine(line.id, patch, undo);
     setBusy(false);
     if (snap) onClose();
   };
@@ -186,7 +213,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
             <h3 className="text-[16px] font-medium text-ink">Quantity</h3>
             <QuantityStepper value={quantity} onChange={setQuantity} min={1} max={sent ? line.quantity : 999} />
           </section>
-          {sent ? <p className="text-body text-ink-2">A sent line cannot be changed. Lower the quantity to void part of it.</p> : null}
+          {sent ? <p className="text-body text-ink-2">{SENT_LINE}</p> : null}
           {currentKey === savedKey ? (
             <LineTotal line={line} taxMode={order.totals.tax_mode} />
           ) : !sent && priced?.key === currentKey ? (
@@ -214,6 +241,23 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
                   + Seat
                 </Button>
               </div>
+            </section>
+          ) : null}
+          {courses.length && !sent ? (
+            <section>
+              <h3 className="mb-2 text-[16px] font-medium text-ink">Course</h3>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Course">
+                {[null, ...courses.map((c) => c.course_no)].map((n) => (
+                  <Button key={n ?? "none"} size="lg" variant={n === course ? "primary" : "quiet"} aria-pressed={n === course} onPress={() => setCourse(n)} className={"max-w-full min-w-14" + (n === course ? "" : " " + GREY_PILL)}>
+                    <span className="truncate">{n == null ? "No course" : courses.find((c) => c.course_no === n)!.name}</span>
+                  </Button>
+                ))}
+              </div>
+            </section>
+          ) : courses.length ? (
+            <section className="flex items-center justify-between gap-4">
+              <h3 className="text-[16px] font-medium text-ink">Course</h3>
+              <span className="min-w-0 truncate text-body text-ink-2">{courses.find((c) => c.course_no === line.course_no)?.name ?? "No course"}</span>
             </section>
           ) : null}
           {canEditModifiers ? (
@@ -273,6 +317,6 @@ function LineTotal({ line, taxMode }: { line: SnapshotLine; taxMode: string }) {
 }
 
 /** What a dry run priced: the quantity and, where the options can change, the options chosen. */
-function priceKey(lineId: string, version: number, quantity: number, choices: string[] | null): string {
+function priceKey(lineId: string, version: number, quantity: number, choices: string | null): string {
   return JSON.stringify([lineId, version, quantity, choices]);
 }

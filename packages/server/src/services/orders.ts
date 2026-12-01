@@ -1,11 +1,13 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { MAX_AMOUNT, price, PricingContextSchema, sumCents, sumTaxBreakdowns, type Adjustment, type ManualApplication, type OrderType, type PricedLine, type PricingContext, type PricingLineInput, type PricingResult, type PricingRule, type TaxBreakdown, type TaxRate, ORDER_NUMBER_PREFIX, type ChannelType } from "@sail/shared";
+import { MAX_AMOUNT, price, PricingContextSchema, sumCents, sumTaxBreakdowns, type Adjustment, type ManualApplication, type OrderType, type PricedLine, type PricingContext, type PricingLineInput, type PricingResult, type PricingRule, type TaxBreakdown, type TaxRate, ORDER_NUMBER_PREFIX, type ChannelType, type OrderCoursesFields } from "@sail/shared";
 import { assertNotSettled, db, maybeTx, tx } from "../db/client.js";
-import { checkAllocations, checks, customerGroupMembers, guestRounds, orderAdjustmentLines, orderAdjustments, orderLines, orderManualApplications, orders, tables } from "../db/schema/index.js";
+import { checkAllocations, checks, customerGroupMembers, kitchenTicketLines, kitchenTickets, orderAdjustmentLines, orderAdjustments, orderLines, orderManualApplications, orders, tables } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { activeRules } from "./pricing-rules.js";
 import { orderTaxRates, usedTaxClasses } from "./tax.js";
+import { courseNamesFor, orderCourses, presentedCourseNo, type SnapshotCourse } from "./courses.js";
+import { OPEN_STATUSES, waitingLineIds } from "./open-orders.js";
 
 /**
  * Order services: the register's own view of an order. Every mutation ends
@@ -45,6 +47,8 @@ export type OrderSnapshot = {
   pricing_status: "live" | "frozen";
   totals: { tax_mode: string; tax_rounding: string; subtotal: number; discount_total: number; fee_total: number; tax_total: number; taxes: TaxBreakdown[]; total: number };
   lines: SnapshotLine[];
+  /** Present only while the merchant has course names; empty on an order that is not dine-in. See `OrderCourse` in @sail/shared. */
+  courses?: SnapshotCourse[];
   adjustments: SnapshotAdjustment[];
   /** Who applied and who approved, by name (the adjustments carry their ids). */
   manual_applications: { id: string; rule_key: string; entered_value: number | null; line_ids: string[] | null; applied_by: string | null; approved_by: string | null; reason: string | null }[];
@@ -55,6 +59,8 @@ export type OrderSnapshot = {
   refunded_total: number;
   balance: number;
 };
+/** The snapshot carries the course fields the shared contract names (a compile-time check, nothing at run time). */
+export const snapshotCourses = (s: OrderSnapshot): OrderCoursesFields => s;
 export type SnapshotLine = {
   id: string;
   product_id: string;
@@ -69,6 +75,8 @@ export type SnapshotLine = {
   modifiers: { modifier_id: string; product_id: string; name: string; quantity: number; price: number; group_id: string }[];
   notes: string | null;
   seat_no: number | null;
+  /** Present only while the merchant has course names. Null = no course, and also on an order that is not dine-in or for a number beyond the list. */
+  course_no?: number | null;
   source: string;
   round_id: string | null;
   status: string;
@@ -107,7 +115,8 @@ export type SnapshotAdjustment = {
   lines: { line_id: string; amount: number; tax_amount: number }[];
 };
 
-export const OPEN_STATUSES = ["open", "fired", "ready", "out_for_delivery"] as const;
+// The open statuses and the waiting-round read live in a module of their own, so courses.ts needs no import of this one.
+export { OPEN_STATUSES, waitingLineIds };
 
 export async function nextOrderNo(outletId: string, merchantId: string, channel: ChannelType): Promise<string> {
   const [row] = await tx()<{ n: number }[]>`
@@ -169,18 +178,17 @@ export async function lockedLineIds(orderId: string): Promise<Set<string>> {
   return new Set(rows.map((r) => r.id));
 }
 
+
 /**
- * Lines of a guest's QR round that staff have not accepted yet. They are not part of the order: not priced into its
- * total, on no bill, not payable, and never on a receipt or invoice. Accepting the round prices them; rejecting it
- * voids them.
+ * Refuse a staff operation that names a line of a guest's QR round still waiting for staff (`waitingLineIds`): the line
+ * is not part of the order until the round is accepted, so it cannot be sent, changed, removed, discounted or put on a
+ * bill. Accepting or rejecting the round is the way. A merchant with no QR rounds never meets this.
  */
-export async function waitingLineIds(orderId: string): Promise<Set<string>> {
-  const rows = await db()
-    .select({ id: orderLines.id })
-    .from(orderLines)
-    .innerJoin(guestRounds, eq(guestRounds.id, orderLines.roundId))
-    .where(and(eq(orderLines.orderId, orderId), eq(guestRounds.status, "pending"), sql`${orderLines.status} <> 'voided'`));
-  return new Set(rows.map((r) => r.id));
+export async function assertNotWaiting(orderId: string, lineIds: readonly string[], remedy = "Accept or reject the QR order first."): Promise<void> {
+  if (lineIds.length === 0) return;
+  const waiting = await waitingLineIds(orderId);
+  if (!lineIds.some((id) => waiting.has(id))) return;
+  throw new AppError("state_conflict", "This item is in a QR order waiting for acceptance", { remedy, details: { allowed_transitions: ["rounds.accept", "rounds.reject"], waiting_round: true } });
 }
 
 /** The one field of a stored rule snapshot the merge needs: rules evaluate in priority order. */
@@ -433,13 +441,24 @@ export function registerRepriceHook(fn: (orderId: string, result: PricingResult)
 
 export async function loadSnapshot(orderId: string): Promise<OrderSnapshot> {
   const o = await getOrderRow(orderId);
-  const [lines, adjs, adjLines, apps, extra] = await Promise.all([
+  const [lines, adjs, adjLines, apps, extra, courseNames] = await Promise.all([
     db().select().from(orderLines).where(eq(orderLines.orderId, orderId)).orderBy(asc(orderLines.sort), asc(orderLines.createdAt)),
     db().select().from(orderAdjustments).where(eq(orderAdjustments.orderId, orderId)).orderBy(asc(orderAdjustments.sort)),
     db().select({ adjustmentId: orderAdjustmentLines.adjustmentId, orderLineId: orderAdjustmentLines.orderLineId, amount: orderAdjustmentLines.amount, taxAmount: orderAdjustmentLines.taxAmount }).from(orderAdjustmentLines).innerJoin(orderAdjustments, eq(orderAdjustments.id, orderAdjustmentLines.adjustmentId)).where(eq(orderAdjustments.orderId, orderId)),
     db().select().from(orderManualApplications).where(and(eq(orderManualApplications.orderId, orderId), isNull(orderManualApplications.removedAt))),
     snapshotExtras(o),
+    courseNamesFor(o.merchantId),
   ]);
+  // Courses off: no course field at all, so the snapshot reads exactly as it did before courses existed.
+  const coursesOn = courseNames.length > 0;
+  // Courses show on dine-in orders only, and only numbers still in the list (see `OrderCourse` in @sail/shared).
+  const courseLines = coursesOn && o.orderType === "dine_in" && lines.some((l) => l.courseNo != null && l.status !== "voided");
+  const [courseTickets, waiting] = courseLines
+    ? await Promise.all([
+        lines.some((l) => l.courseNo != null && l.status === "fired") ? db().select({ orderLineId: kitchenTicketLines.orderLineId, bumpedAt: kitchenTickets.bumpedAt, status: kitchenTickets.status }).from(kitchenTicketLines).innerJoin(kitchenTickets, eq(kitchenTickets.id, kitchenTicketLines.ticketId)).where(eq(kitchenTickets.orderId, orderId)) : Promise.resolve([]),
+        lines.some((l) => l.courseNo != null && l.roundId != null && l.status !== "voided") ? waitingLineIds(orderId) : Promise.resolve(new Set<string>()),
+      ])
+    : [[], new Set<string>()];
   return {
     id: o.id,
     order_no: o.orderNo,
@@ -483,6 +502,7 @@ export async function loadSnapshot(orderId: string): Promise<OrderSnapshot> {
       modifiers: l.modifiers,
       notes: l.notes,
       seat_no: l.seatNo,
+      ...(coursesOn && { course_no: presentedCourseNo(l.courseNo, courseNames, o.orderType) }),
       source: l.source,
       round_id: l.roundId,
       status: l.status,
@@ -499,6 +519,7 @@ export async function loadSnapshot(orderId: string): Promise<OrderSnapshot> {
       added_by: l.addedByName,
       created_at: l.createdAt.toISOString(),
     })),
+    ...(coursesOn && { courses: orderCourses(lines, courseNames, courseTickets, { orderType: o.orderType, waiting }) }),
     adjustments: adjs.map((a) => ({
       id: a.id,
       rule_key: a.ruleKey,

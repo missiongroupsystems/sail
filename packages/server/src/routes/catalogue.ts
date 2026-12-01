@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { AmountSchema, ORDER_TYPES, OrderTypeSchema, registerOperations, type OperationSpec } from "@sail/shared";
+import { AmountSchema, CourseNoSchema, ORDER_TYPES, OrderTypeSchema, registerOperations, type OperationSpec } from "@sail/shared";
 import { db, tx } from "../db/client.js";
 import { availabilityRules, menuItems, menuSections, menus, modifierGroups, modifierOptions, productModifierGroups, productPrices, products, reportCategories, stockStatus } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -12,6 +12,7 @@ import { recordAudit } from "../lib/audit.js";
 import { compact, defineCrud } from "../lib/crud.js";
 import { outletVisible } from "../auth/principal.js";
 import { compileMenu } from "../services/menu.js";
+import { assertDefaultCourse, courseNamesFor } from "../services/courses.js";
 import { businessToday } from "../services/business-day.js";
 import { nextCutoff } from "../lib/time.js";
 
@@ -26,8 +27,8 @@ const ops = (specs: Record<string, Partial<OperationSpec> & { op: string; summar
 ops({
   "products.list": { op: "products.list", summary: "Search products", description: "Products and components of the merchant, searchable by name, SKU or tag; paginated. Use menu.get for what a station or guest may order.", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "products.get": { op: "products.get", summary: "Get a product", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
-  "products.create": { op: "products.create", summary: "Create a product", emits: ["product.created"] },
-  "products.update": { op: "products.update", summary: "Update a product", description: "Changes a product, its prices per order type, tags, tax class, deposit flag or attached modifier groups; archive by setting archived.", emits: ["product.updated"] },
+  "products.create": { op: "products.create", summary: "Create a product", description: "Creates a product. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["product.created"] },
+  "products.update": { op: "products.update", summary: "Update a product", description: "Changes a product, its prices per order type, tags, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["product.updated"] },
   "products.bulk_price": { op: "products.bulk_price", summary: "Bulk price edit", description: "Sets base prices for many products at once. Prices are integers in the currency's minor units.", emits: ["product.updated"] },
   "modifier_groups.list": { op: "modifier_groups.list", summary: "List modifier groups", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "modifier_groups.get": { op: "modifier_groups.get", summary: "Get a modifier group with its options", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
@@ -35,8 +36,8 @@ ops({
   "modifier_groups.update": { op: "modifier_groups.update", summary: "Update a modifier group and replace its options", emits: ["modifier_group.updated"] },
   "menus.list": { op: "menus.list", summary: "List menus", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "menus.get": { op: "menus.get", summary: "Get a menu with sections and items", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
-  "menus.create": { op: "menus.create", summary: "Create a menu", emits: ["menu.created"] },
-  "menus.update": { op: "menus.update", summary: "Update a menu", description: "Renames or archives a menu, and replaces its sections and item placements when `sections` is given (drag-and-drop ordering saves through this).", emits: ["menu.updated"] },
+  "menus.create": { op: "menus.create", summary: "Create a menu", description: "Creates a menu with its sections and item placements. A section's `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["menu.created"] },
+  "menus.update": { op: "menus.update", summary: "Update a menu", description: "Renames or archives a menu, and replaces its sections and item placements when `sections` is given (drag-and-drop ordering saves through this). A section's `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["menu.updated"] },
   "menu.get": { op: "menu.get", summary: "Compiled menu for a channel link", description: "Everything a station or guest needs to order from one channel link: sections, products with resolved prices and modifier groups, availability and sold-out status. Cache it by `version`. Never computes order totals.", tier: "T0", minRole: null, principals: ["staff", "station", "guest", "agent"], mcp: { expose: true, toolsets: ["pos.read", "guest"] } },
   "stock.mark_sold_out": { op: "stock.mark_sold_out", summary: "Mark a product sold out at an outlet", description: "Today, until a date, or indefinitely. Enforced by lines.add and rounds.submit. An agent may mark at most 20 an hour.", tier: "T1", agentPerHour: 20, minRole: "cashier", principals: ["staff", "agent"], emits: ["stock.sold_out"], mcp: { expose: true, toolsets: ["kitchen"] } },
   "stock.restore": { op: "stock.restore", summary: "Restore a sold-out product", tier: "T1", minRole: "cashier", principals: ["staff", "agent"], emits: ["stock.restored"], mcp: { expose: true, toolsets: ["kitchen"] } },
@@ -68,6 +69,8 @@ export const ProductSchema = z.object({
   tax_class_id: z.string().nullable(),
   open_price: z.boolean(),
   modifier_group_ids: z.array(z.string()),
+  /** The course a new line of this product takes when none is chosen; null = its menu section's. Used only while the merchant has course names. */
+  default_course_no: z.number().int().nullable(),
   legacy_id: z.string().nullable(),
   archived: z.boolean(),
   updated_at: z.string(),
@@ -88,6 +91,7 @@ const ProductCreate = z.object({
   tax_class_id: z.uuid().nullable().optional(),
   open_price: z.boolean().optional(),
   modifier_group_ids: z.array(z.uuid()).optional(),
+  default_course_no: CourseNoSchema.nullable().optional(),
   legacy_id: z.string().nullable().optional(),
 });
 const ProductPatch = ProductCreate.omit({ id: true }).partial().extend({ archived: z.boolean().optional() });
@@ -98,8 +102,8 @@ const GroupSchema = z.object({ id: z.string(), name: z.string(), min_select: z.n
 const GroupCreate = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1), min_select: z.number().int().min(0).max(100).optional(), max_select: z.number().int().min(1).max(100).nullable().optional(), max_per_modifier: z.number().int().min(1).max(99).optional(), options: z.array(OptionInput).optional(), legacy_id: z.string().nullable().optional() });
 const GroupPatch = GroupCreate.omit({ id: true }).partial().extend({ archived: z.boolean().optional() });
 
-const SectionSchema = z.object({ id: z.string(), name: z.string(), parent_id: z.string().nullable(), sort: z.number().int(), legacy_id: z.string().nullable(), items: z.array(z.object({ product_id: z.string(), sort: z.number().int() })) });
-const SectionInput = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1), parent_id: z.uuid().nullable().optional(), sort: z.number().int().min(0).max(1_000_000).optional(), legacy_id: z.string().nullable().optional(), items: z.array(z.object({ product_id: z.uuid(), sort: z.number().int().min(0).max(1_000_000).optional() })).optional() });
+const SectionSchema = z.object({ id: z.string(), name: z.string(), parent_id: z.string().nullable(), sort: z.number().int(), default_course_no: z.number().int().nullable(), legacy_id: z.string().nullable(), items: z.array(z.object({ product_id: z.string(), sort: z.number().int() })) });
+const SectionInput = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1), parent_id: z.uuid().nullable().optional(), sort: z.number().int().min(0).max(1_000_000).optional(), default_course_no: CourseNoSchema.nullable().optional().describe("Left out on a section that exists keeps its course; null clears it."), legacy_id: z.string().nullable().optional(), items: z.array(z.object({ product_id: z.uuid(), sort: z.number().int().min(0).max(1_000_000).optional() })).optional() });
 const MenuSchema = z.object({ id: z.string(), brand_id: z.string(), name: z.string(), legacy_id: z.string().nullable(), archived: z.boolean(), sections: z.array(SectionSchema) });
 const MenuCreate = z.object({ id: z.uuid().optional(), brand_id: z.uuid(), name: z.string().trim().min(1), legacy_id: z.string().nullable().optional(), sections: z.array(SectionInput).optional() });
 const MenuPatch = z.object({ name: z.string().trim().min(1).optional(), archived: z.boolean().optional(), sections: z.array(SectionInput).optional() });
@@ -132,6 +136,7 @@ const toProduct = (p: typeof products.$inferSelect, prices: (typeof productPrice
   tax_class_id: p.taxClassId,
   open_price: p.openPrice,
   modifier_group_ids: groups.filter((g) => g.productId === p.id).sort((a, b) => a.sort - b.sort).map((g) => g.groupId),
+  default_course_no: p.defaultCourseNo,
   legacy_id: p.legacyId,
   archived: p.archivedAt != null,
   updated_at: p.updatedAt.toISOString(),
@@ -181,13 +186,15 @@ async function loadMenu(row: typeof menus.$inferSelect) {
     name: row.name,
     legacy_id: row.legacyId,
     archived: row.archivedAt != null,
-    sections: sections.map((s) => ({ id: s.id, name: s.name, parent_id: s.parentId, sort: s.sort, legacy_id: s.legacyId, items: items.filter((i) => i.sectionId === s.id).map((i) => ({ product_id: i.productId, sort: i.sort })) })),
+    sections: sections.map((s) => ({ id: s.id, name: s.name, parent_id: s.parentId, sort: s.sort, default_course_no: s.defaultCourseNo, legacy_id: s.legacyId, items: items.filter((i) => i.sectionId === s.id).map((i) => ({ product_id: i.productId, sort: i.sort })) })),
   };
 }
 
 /** Replace a menu's sections and item placements. Section IDs that are reused keep their identity. */
 export async function writeMenuSections(merchantId: string, menuId: string, sections: z.infer<typeof SectionInput>[]) {
-  const existing = new Set((await db().select({ id: menuSections.id }).from(menuSections).where(eq(menuSections.menuId, menuId))).map((e) => e.id));
+  const stored = new Map((await db().select({ id: menuSections.id, defaultCourseNo: menuSections.defaultCourseNo }).from(menuSections).where(eq(menuSections.menuId, menuId))).map((e) => [e.id, e.defaultCourseNo]));
+  const existing = new Set(stored.keys());
+  await assertDefaultCourses(merchantId, sections.map((s) => [s.default_course_no, s.id ? stored.get(s.id) : undefined]), "sections.default_course_no");
   const keep = new Set(sections.map((s) => s.id).filter((x): x is string => !!x));
   const drop = [...existing].filter((id) => !keep.has(id));
   if (drop.length) await db().delete(menuSections).where(inArray(menuSections.id, drop));
@@ -196,15 +203,29 @@ export async function writeMenuSections(merchantId: string, menuId: string, sect
     const s = sections[i]!;
     const values = { parentId: s.parent_id ?? null, name: s.name, sort: s.sort ?? i, legacyId: s.legacy_id ?? null };
     // Only this menu's own sections are updated in place; any other id is a new section, and one taken anywhere is a conflict.
+    // A saved section keeps its default course unless the request names one (null clears it): a reorder that does not know
+    // about courses never wipes them.
     const [row] = s.id && existing.has(s.id)
-      ? await db().update(menuSections).set(values).where(eq(menuSections.id, s.id)).returning({ id: menuSections.id })
-      : await db().insert(menuSections).values({ id: s.id, merchantId, menuId, ...values }).returning({ id: menuSections.id });
+      ? await db().update(menuSections).set({ ...values, ...(s.default_course_no !== undefined && { defaultCourseNo: s.default_course_no }) }).where(eq(menuSections.id, s.id)).returning({ id: menuSections.id })
+      : await db().insert(menuSections).values({ id: s.id, merchantId, menuId, ...values, defaultCourseNo: s.default_course_no ?? null }).returning({ id: menuSections.id });
     idByIndex.push(row!.id);
   }
   await db().delete(menuItems).where(eq(menuItems.menuId, menuId));
   const itemValues = sections.flatMap((s, i) => (s.items ?? []).map((it, j) => ({ merchantId, menuId, sectionId: idByIndex[i]!, productId: it.product_id, sort: it.sort ?? j })));
   if (itemValues.length) await db().insert(menuItems).values(itemValues).onConflictDoNothing();
   await db().update(menus).set({ updatedAt: new Date() }).where(eq(menus.id, menuId));
+}
+
+/**
+ * A default course must be one of the merchant's courses when it is set or changed: refused while courses are off or
+ * beyond the list. Each value comes with the one stored (if any): sent back unchanged it saves, so a form that echoes
+ * what a read showed works after the list is shortened or courses are turned off (see `assertDefaultCourse`).
+ */
+async function assertDefaultCourses(merchantId: string, values: [next: number | null | undefined, stored: number | null | undefined][], field: string) {
+  const changed = values.filter(([next, stored]) => next != null && next !== stored);
+  if (!changed.length) return;
+  const names = await courseNamesFor(merchantId);
+  for (const [next, stored] of changed) assertDefaultCourse(next, stored, names, field);
 }
 
 /* ---- Routes -------------------------------------------------------------- */
@@ -283,9 +304,10 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
     const p = c.get("principal");
     const b = c.req.valid("json");
     if (b.tax_class_id) await assertTaxClass(p.merchantId, b.tax_class_id, "tax_class_id");
+    await assertDefaultCourses(p.merchantId, [[b.default_course_no, undefined]], "default_course_no");
     const [row] = await db()
       .insert(products)
-      .values({ id: b.id, merchantId: p.merchantId, brandId: b.brand_id ?? null, kind: b.kind ?? "product", name: b.name, kitchenName: b.kitchen_name ?? null, sku: b.sku ?? null, description: b.description ?? null, price: b.price, categoryId: b.category_id ?? null, tags: b.tags ?? [], hasDeposit: b.has_deposit ?? false, taxClassId: b.tax_class_id ?? null, openPrice: b.open_price ?? false, legacyId: b.legacy_id ?? null })
+      .values({ id: b.id, merchantId: p.merchantId, brandId: b.brand_id ?? null, kind: b.kind ?? "product", name: b.name, kitchenName: b.kitchen_name ?? null, defaultCourseNo: b.default_course_no ?? null, sku: b.sku ?? null, description: b.description ?? null, price: b.price, categoryId: b.category_id ?? null, tags: b.tags ?? [], hasDeposit: b.has_deposit ?? false, taxClassId: b.tax_class_id ?? null, openPrice: b.open_price ?? false, legacyId: b.legacy_id ?? null })
       .returning();
     await writePricesAndGroups(p.merchantId, row!.id, b.prices_by_order_type, b.modifier_group_ids);
     const data = (await loadProducts([row!]))[0]!;
@@ -304,7 +326,11 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
       const [cur] = await db().select({ taxClassId: products.taxClassId }).from(products).where(and(eq(products.id, id), eq(products.merchantId, p.merchantId))).limit(1);
       if (cur?.taxClassId) await assertTaxClass(p.merchantId, cur.taxClassId, "tax_class_id");
     }
-    const set = compact({ brandId: b.brand_id, kind: b.kind, name: b.name, kitchenName: b.kitchen_name, sku: b.sku, description: b.description, price: b.price, categoryId: b.category_id, tags: b.tags, hasDeposit: b.has_deposit, taxClassId: b.tax_class_id, openPrice: b.open_price, legacyId: b.legacy_id, archivedAt: b.archived === undefined ? undefined : b.archived ? new Date() : null });
+    if (b.default_course_no != null) {
+      const [cur] = await db().select({ defaultCourseNo: products.defaultCourseNo }).from(products).where(and(eq(products.id, id), eq(products.merchantId, p.merchantId))).limit(1);
+      await assertDefaultCourses(p.merchantId, [[b.default_course_no, cur?.defaultCourseNo]], "default_course_no");
+    }
+    const set = compact({ brandId: b.brand_id, kind: b.kind, name: b.name, kitchenName: b.kitchen_name, defaultCourseNo: b.default_course_no, sku: b.sku, description: b.description, price: b.price, categoryId: b.category_id, tags: b.tags, hasDeposit: b.has_deposit, taxClassId: b.tax_class_id, openPrice: b.open_price, legacyId: b.legacy_id, archivedAt: b.archived === undefined ? undefined : b.archived ? new Date() : null });
     const [row] = await db()
       .update(products)
       .set({ ...set, updatedAt: new Date() })

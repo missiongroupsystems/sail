@@ -18,6 +18,8 @@ import { statusIcon, statusTone, whoFor } from "./OrdersView";
 import { RefundSheet, refundableChecks } from "./RefundSheet";
 import { useFreshErrors } from "@/lib/fresh-errors";
 import { auditActionLabel, eventLabel } from "@/lib/format";
+import { lineCourseName } from "@/components/backoffice/courses";
+import { useCourseNames } from "@/components/backoffice/use-course-names";
 
 const REFUND_KIND_LABEL: Record<string, string> = { full: "Whole bill", lines: "Some items", amount: "An amount" };
 
@@ -88,6 +90,8 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
   });
 
   const o = order.data;
+  // Names a voided line's course; read only for an order that carries courses.
+  const courseNames = useCourseNames(o?.courses !== undefined);
   // A reprice is the register's bookkeeping between the events a person did; it is left out of the list.
   const shownEvents = useMemo(() => events.data?.filter((e) => e.type !== "order.repriced"), [events.data]);
   const lines = useMemo(() => (o?.lines ?? []).slice().sort((a, b) => (a.seat_no ?? 0) - (b.seat_no ?? 0) || a.sort - b.sort), [o]);
@@ -373,13 +377,16 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
             {lines.length ? (
               <Group>
                 <ul className="flex flex-col divide-y divide-rule-subtle">
-                  {lines.map((l) => (
+                  {lines.map((l) => {
+                    const course = o ? lineCourseName(o, l, courseNames) : null;
+                    return (
                     <li key={l.id} className={`flex flex-col gap-0.5 px-4 py-3 ${l.status === "voided" ? "text-ink-2 line-through" : ""}`}>
                       <div className="flex items-baseline gap-3">
                         <span className="w-8 shrink-0 tabular text-ink-2">{l.quantity}×</span>
                         <span className="min-w-0 flex-1 text-[14.5px] text-ink">
                           {l.name}
                           {l.seat_no ? <span className="ml-2 text-caption text-ink-2 no-underline">Seat {l.seat_no}</span> : null}
+                          {course ? <span className="ml-2 text-caption text-ink-2 no-underline">{course}</span> : null}
                           {/* Sent is the usual state of a line here: the pill is for one not sent, held or voided. */}
                           {l.status === "fired" ? null : (
                             <Badge className="ml-2" tone={l.status === "voided" ? "alert" : l.status === "held" ? "bill" : "neutral"}>
@@ -402,7 +409,8 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
                         </p>
                       ) : null}
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               </Group>
             ) : null}

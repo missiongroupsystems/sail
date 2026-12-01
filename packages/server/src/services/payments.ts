@@ -4,11 +4,12 @@ import { db, tx } from "../db/client.js";
 import { businessDayCloses, checks, merchantSettings, orderLines, orders, paymentIntents, payments, refunds, shifts, tenderTypes } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import type { Principal } from "../auth/principal.js";
-import { orderClosed, repriceOrder, waitingLineIds } from "./orders.js";
+import { orderClosed, paidTotal, repriceOrder, waitingLineIds } from "./orders.js";
 import { activeRules } from "./pricing-rules.js";
 import { dropEmptyBills, syncAllocations } from "./checks.js";
 import { assertBusinessDayOpen, currentBusinessDate } from "./business-day.js";
 import { cancelInvoicesOfReversedBills } from "./documents.js";
+import { readyIfKitchenDone } from "./kitchen.js";
 
 /**
  * Payments: several tenders per check, part payments until the
@@ -209,6 +210,28 @@ export async function maybeComplete(orderId: string, now = new Date()): Promise<
   await db().update(orders).set({ status: "completed", completedAt: now, updatedAt: now }).where(eq(orders.id, orderId));
   await orderClosed(orderId);
   return true;
+}
+
+/**
+ * An order paid before its last item went completes once nothing is left to send: when that item is sent
+ * (`orders.fire`), or when the last unsent line is taken away (`lines.void` before sending, `rounds.reject`), by the
+ * same rule as a payment (`maybeComplete`). Pickup and delivery keep their own steps (ready, collected or out for
+ * delivery), so only dine-in and takeaway complete here.
+ */
+export async function completeIfPaid(order: { id: string; orderType: string }, now = new Date()): Promise<boolean> {
+  return (order.orderType === "dine_in" || order.orderType === "takeaway") && (await paidTotal(order.id)) > 0 && (await maybeComplete(order.id, now));
+}
+
+/**
+ * After a write that took away an unsent line: an order that waited only for its unsent lines is settled by the rules
+ * that settle it otherwise. Paid in full, it completes as sending its last item would complete it (`completeIfPaid`);
+ * else, its kitchen done, it turns ready as the last bump would have made it (`readyIfKitchenDone`). Both do nothing
+ * while an unsent line is left. Under the order lock, before the events.
+ */
+export async function settleWithNothingUnsent(o: { id: string; orderType: string }, now: Date): Promise<"completed" | "ready" | null> {
+  if (await completeIfPaid(o, now)) return "completed";
+  if (await readyIfKitchenDone(o.id, now)) return "ready";
+  return null;
 }
 
 /**

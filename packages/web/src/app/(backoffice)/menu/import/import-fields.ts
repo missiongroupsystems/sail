@@ -5,7 +5,7 @@ import type { ImportEntity } from "@/lib/api/types";
  * job translates the legacy export's columns to these names, so the importer
  * needs no code change when the real exports arrive.
  */
-export type ImportField = { name: string; required?: boolean; hint?: string };
+export type ImportField = { name: string; required?: boolean; hint?: string; /** Offered only while the merchant has course names. */ courses?: boolean };
 
 export const ENTITY_ORDER: ImportEntity[] = ["brands", "outlets", "categories", "products", "modifier_groups", "modifier_options", "menus", "menu_sections", "menu_items", "areas", "tables", "tender_types", "void_reasons", "staff", "customers", "layouts"];
 
@@ -49,6 +49,7 @@ export const FIELDS: Record<ImportEntity, ImportField[]> = {
     { name: "has_deposit", hint: "1/true/yes" },
     { name: "open_price", hint: "1/true/yes" },
     { name: "kitchen_name" },
+    { name: "course", hint: "Course name or number", courses: true },
     { name: "archived", hint: "1/true/yes" },
     { name: "price_dine_in" },
     { name: "price_takeaway" },
@@ -91,7 +92,22 @@ export const FIELDS: Record<ImportEntity, ImportField[]> = {
   ],
 };
 
+/** An entity's fields for this merchant: the course field only while it has course names. */
+export function fieldsFor(entity: ImportEntity, hasCourses: boolean): ImportField[] {
+  return hasCourses ? FIELDS[entity] : FIELDS[entity].filter((f) => !f.courses);
+}
+
 /** Guess an entity from a file name: "products.csv", "menu-items-export.csv". */
+/**
+ * A file's mapping once the merchant's course names are known: the course fields, not offered before, auto-mapped where
+ * still unmapped. Every other field is left as it is, so a mapping the merchant changed stays. Unchanged, it is the same
+ * object.
+ */
+export function mapCourseColumns(entity: ImportEntity, headers: string[], columns: Record<string, string>): Record<string, string> {
+  const found = autoMap(FIELDS[entity].filter((f) => f.courses && !columns[f.name]), headers);
+  return Object.keys(found).length ? { ...columns, ...found } : columns;
+}
+
 export function guessEntity(fileName: string): ImportEntity | null {
   const base = fileName.toLowerCase().replace(/\.csv$/, "").replace(/[-\s]/g, "_");
   for (const e of ENTITY_ORDER) if (base.includes(e)) return e;

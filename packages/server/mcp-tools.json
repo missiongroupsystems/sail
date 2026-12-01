@@ -36,7 +36,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Apply a manual pricing rule\n\nApplies a manual discount or waiver (for example staff meal, % off item, service-charge waiver) with its entered value and lines. The rule's own minimum role, override and reason settings apply. Automatic rules never need applying.\n\nRisk tier T2. Needs role server or above. Emits adjustment.applied, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Apply a manual pricing rule\n\nApplies a manual discount or waiver (for example staff meal, % off item, service-charge waiver) with its entered value and lines. The rule's own minimum role, override and reason settings apply. Automatic rules never need applying. `line_ids` naming an item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`).\n\nRisk tier T2. Needs role server or above. Emits adjustment.applied, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -981,7 +981,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Move or share items between bills\n\nPut each listed item wholly on one bill, or share it equally between the listed bills (a bottle three ways). A paid bill's allocations are locked.\n\nRisk tier T1. Needs role server or above. Emits checks.allocated.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Move or share items between bills\n\nPut each listed item wholly on one bill, or share it equally between the listed bills (a bottle three ways). A paid bill's allocations are locked. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.\n\nRisk tier T1. Needs role server or above. Emits checks.allocated.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1490,6 +1490,182 @@
       }
     },
     {
+      "name": "courses_hold",
+      "op": "courses.hold",
+      "method": "POST",
+      "path": "/v1/orders/{id}/courses/{course_no}/hold",
+      "tier": "T1",
+      "min_role": "server",
+      "toolsets": [
+        "pos.order"
+      ],
+      "emits": [
+        "course.held",
+        "order.repriced"
+      ],
+      "untrusted": [
+        "added_by",
+        "cancel_reason",
+        "customer_name",
+        "customer_ref",
+        "delivery_address",
+        "delivery_notes",
+        "destination",
+        "device_label",
+        "guest_name",
+        "note",
+        "notes",
+        "opened_by",
+        "reason",
+        "reference",
+        "reject_reason",
+        "shift_name",
+        "text",
+        "variance_reason",
+        "void_reason"
+      ],
+      "description": "Hold a course\n\nHolds every pending line of one course of a dine-in order, all or none: the next plain send leaves them. A sent line is never held. Nothing to hold returns the order unchanged, with no event. A guest's QR round waiting for staff is not touched. Held lines stay on the bill and still stop the order completing. Refused (400 `validation`) while the merchant has no course names (`details.reason: \"courses_off\"`), for a number beyond its list (`no_such_course`) and on an order that is not dine-in (`not_dine_in`).\n\nRisk tier T1. Needs role server or above. Emits course.held, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "course_no": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "expected_version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "dry_run": {
+                "type": "boolean"
+              },
+              "override_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "Required on every mutation: generate one per planned step and reuse it on retry, so a repeated call never double-applies."
+          },
+          "rationale": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Why you are doing this, shown to staff if the operation becomes a proposal. Plain text."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Validate and price without committing; returns what WOULD happen (events have seq -1)."
+          }
+        },
+        "required": [
+          "id",
+          "course_no",
+          "body",
+          "idempotency_key"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "courses_release",
+      "op": "courses.release",
+      "method": "POST",
+      "path": "/v1/orders/{id}/courses/{course_no}/release",
+      "tier": "T1",
+      "min_role": "server",
+      "toolsets": [
+        "pos.order"
+      ],
+      "emits": [
+        "course.released",
+        "order.repriced"
+      ],
+      "untrusted": [
+        "added_by",
+        "cancel_reason",
+        "customer_name",
+        "customer_ref",
+        "delivery_address",
+        "delivery_notes",
+        "destination",
+        "device_label",
+        "guest_name",
+        "note",
+        "notes",
+        "opened_by",
+        "reason",
+        "reference",
+        "reject_reason",
+        "shift_name",
+        "text",
+        "variance_reason",
+        "void_reason"
+      ],
+      "description": "Release a held course\n\nPuts every held line of one course of a dine-in order back to pending, all or none, without sending them (orders.fire with course_no sends a held course). Nothing held returns the order unchanged, with no event. A guest's QR round waiting for staff is not touched. Refused as courses.hold is, with the same `details.reason` (`courses_off`, `no_such_course` or `not_dine_in`).\n\nRisk tier T1. Needs role server or above. Emits course.released, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "course_no": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "expected_version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "dry_run": {
+                "type": "boolean"
+              },
+              "override_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "Required on every mutation: generate one per planned step and reuse it on retry, so a repeated call never double-applies."
+          },
+          "rationale": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Why you are doing this, shown to staff if the operation becomes a proposal. Plain text."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Validate and price without committing; returns what WOULD happen (events have seq -1)."
+          }
+        },
+        "required": [
+          "id",
+          "course_no",
+          "body",
+          "idempotency_key"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "customer_groups_get",
       "op": "customer_groups.get",
       "method": "GET",
@@ -1973,7 +2149,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Kitchen display tickets of an outlet\n\nTickets still on the kitchen display (not bumped), oldest fire first, with their lines (voided quantities struck), order, table and the `changed` flag, plus the most recently bumped ticket for Recall. With `order_id`, every ticket of that order in any state (the POS shows a line as ready once its tickets are bumped). A display station sees only its assigned destinations. Tickets left from an earlier business day (the order finished or its day closed) are not on the board; `earlier` counts them, and `earlier=true` lists them instead. `done=true` lists today's bumped tickets instead, the latest first, so any of them can be recalled. Never changes anything.\n\nRisk tier T0.",
+      "description": "Kitchen display tickets of an outlet\n\nTickets still on the kitchen display (not bumped), oldest fire first, with their lines (voided quantities struck), order, table and the `changed` flag, plus the most recently bumped ticket for Recall. With `order_id`, every ticket of that order in any state (the POS shows a line as ready once its tickets are bumped). A display station sees only its assigned destinations. Tickets left from an earlier business day (the order finished or its day closed) are not on the board; `earlier` counts them, and `earlier=true` lists them instead. `done=true` lists today's bumped tickets instead, the latest first, so any of them can be recalled. While the merchant has course names (dine-in only), each line has the course it was sent with (`course_no`, and `course_name` as it was then) and each ticket has `held_courses`: the order's courses still held, counting only held items that would route to that ticket's destination (a guest's round still waiting for staff is not held). `held_courses` is read live, not kept on the ticket, so it changes without any `kitchen_ticket.*` event: when a line is added, held, released, sent, voided or moved to another course, a course is held or released, a guest's round is accepted, the order changes type, or the course names change. A display that shows it refetches on these events of the orders on its board: `course.held` and `course.released`, `order.fired` and `order.type_changed`, `line.*` and `round.*`; and on `menu.updated` (the course names). The shape is `HeldCourse` in `@sail/shared`: its `quantity` counts items, where an order's course `counts` count lines. Every ticket of one order at one destination carries the same `held_courses`, so a display shows it once per order per destination: on the open ticket with the highest round, never on a done or recalled ticket. With no course names these fields are absent. Never changes anything.\n\nRisk tier T0.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2147,7 +2323,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Add lines to an order\n\nAll-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). Returns the re-priced snapshot.\n\nRisk tier T1. Needs role server or above. Emits line.added, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Add lines to an order\n\nAll-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). A dine-in line takes a course: the one given, else the product's default course, else its menu section's, else none. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A line whose course already has a held unsent line (a guest's QR round waiting for staff aside) starts held with it, unless the line says `hold`. The lines of one request are taken in order: a line held earlier in the same request counts. Returns the re-priced snapshot.\n\nRisk tier T1. Needs role server or above. Emits line.added, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2229,6 +2405,15 @@
                       ],
                       "minimum": 1,
                       "maximum": 99
+                    },
+                    "course_no": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1,
+                      "maximum": 6,
+                      "description": "Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course."
                     },
                     "hold": {
                       "type": "boolean"
@@ -2313,7 +2498,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Update an unsent line\n\nQuantity, notes, seat, hold/unhold or modifiers on a line that has not been sent to the kitchen. Caps are re-checked on a quantity increase.\n\nRisk tier T1. Needs role server or above. Emits line.updated, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Update an unsent line\n\nQuantity, notes, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen: a sent line is refused with 409 `state_conflict`, \"A sent line cannot be changed\" and `details.reason: \"line_sent\"`. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A pending line moved into a course that already has a held unsent line is held with it, unless the request says `hold`; a held line moved out keeps its status. Caps are re-checked on a quantity increase. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.\n\nRisk tier T1. Needs role server or above. Emits line.updated, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2360,6 +2545,15 @@
                 ],
                 "minimum": 1,
                 "maximum": 99
+              },
+              "course_no": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 6,
+                "description": "Left out keeps the line's course; null clears it. Not on a sent line."
               },
               "hold": {
                 "type": "boolean"
@@ -2427,7 +2621,9 @@
       "emits": [
         "line.voided",
         "order.repriced",
-        "print_job.created"
+        "print_job.created",
+        "order.completed",
+        "order.status_changed"
       ],
       "untrusted": [
         "added_by",
@@ -2450,7 +2646,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Remove or void a line\n\nA reason is required. Before sending: Server+ and the daily cap is released. After sending: Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment.\n\nRisk tier T1. Needs role server or above. A reason is required. Emits line.voided, order.repriced, print_job.created.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Remove or void a line\n\nA reason is required. Before sending: Server+ and the daily cap is released. After sending: Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment. Not on an item of a guest's QR order waiting for staff (409 `state_conflict`, `details.waiting_round`): reject the QR order to remove its items, or accept it first. Removing the last unsent (pending or held) line settles an order that waited only for it: paid in full, a dine-in or takeaway order completes (`order.completed`), as sending its last item would; else, once every display ticket it sent is bumped, it turns ready (`order.status_changed`), as the last bump would.\n\nRisk tier T1. Needs role server or above. A reason is required. Emits line.voided, order.repriced, print_job.created, order.completed, order.status_changed.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3313,6 +3509,7 @@
       ],
       "emits": [
         "order.fired",
+        "course.held",
         "print_job.created",
         "order.completed"
       ],
@@ -3337,7 +3534,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Send lines to the kitchen\n\nFires the given lines (default: every pending, unheld line). Creates one print job per target printer in the same transaction. On a pay-before-firing station, blocked until the balance is 0. A dine-in or takeaway order already paid in full completes when its last item is sent, by the same rule as a payment that settles a sent order; a ready order sent another round is back to fired.\n\nRisk tier T2. Needs role server or above. Emits order.fired, print_job.created, order.completed.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Send lines to the kitchen\n\nFires the given lines (default: every pending, unheld line). Creates one print job per target printer in the same transaction. On a pay-before-firing station, blocked until the balance is 0. A dine-in or takeaway order already paid in full completes when its last item is sent, by the same rule as a payment that settles a sent order; a ready order sent another round is back to fired. By course (dine-in, while the merchant has course names; not with line_ids or include_held): `course_no` sends that course's unsent lines, pending or held, with every pending line that has no course, and is refused when the course has nothing to send (409 `state_conflict` with `details: { reason: \"nothing_to_send\", course_no }`). `hold_later` sends `course_no`, or with none the next course, the same way, and holds the pending lines of every later course, in the same transaction; pending lines of an earlier course are left as they are. The next course is the lowest course with a pending line (`nextCourseNo` in @sail/shared): a course with only held lines is never next and goes out only when it is named. With no course pending, `hold_later` sends only the pending lines with no course, so a repeat sends nothing new. A POS should always send `course_no` with `hold_later`, the course its screen shows, so the register sends that course even if another device changed the order meanwhile. Any send with nothing to send is refused with 409 `state_conflict` and `details.reason: \"nothing_to_send\"` (with `course_no`, null when none, on a send by course): the send it repeats is done, and a queue may drop it. On an order that is not dine-in, `course_no` is refused and `hold_later` does nothing. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A guest's QR round waiting for staff is never sent: `include_held` leaves its lines, and `line_ids` naming one is refused (409 `state_conflict`, `details.waiting_round`).\n\nRisk tier T2. Needs role server or above. Emits order.fired, course.held, print_job.created, order.completed.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3369,6 +3566,16 @@
               },
               "include_held": {
                 "type": "boolean"
+              },
+              "course_no": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6,
+                "description": "Dine-in only, while the merchant has course names: send this course's unsent lines, pending or held, with every pending line that has no course. Not with line_ids or include_held."
+              },
+              "hold_later": {
+                "type": "boolean",
+                "description": "Send course_no, or with none the lowest course with a pending line (a course with only held lines goes only when named), as course_no does, and hold the pending lines of every later course, in the same transaction. Does nothing on an order that is not dine-in. Not with line_ids or include_held."
               }
             }
           },
@@ -3426,7 +3633,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Get an order snapshot\n\nThe priced order: lines, adjustments, totals, checks, payments and balance. Amounts come from the register; never recompute them.\n\nRisk tier T0. Needs role server or above.",
+      "description": "Get an order snapshot\n\nThe priced order: lines, adjustments, totals, checks, payments and balance. Amounts come from the register; never recompute them. While the merchant has course names, each line has `course_no` and a dine-in order has `courses` (`OrderCourse` in @sail/shared: `state`, `fired_at`, `ready_at` and `counts`). A course's `sent` and `ready` states, its counts and `ready_at` follow the kitchen display, so they change on `kitchen_ticket.bumped`, `kitchen_ticket.recalled` and `order.kitchen_progress` without a new order version (a bump or recall changes the version only when it moves the order between fired and ready): a client that shows courses refetches the order on those events.\n\nRisk tier T0. Needs role server or above.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3979,7 +4186,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Quote an order with the full pricing trace\n\nRe-runs the pricing pipeline on the order's current lines (optionally with hypothetical extra lines) and returns totals with every step. Pure: writes nothing.\n\nRisk tier T0. Needs role server or above.",
+      "description": "Quote an order with the full pricing trace\n\nRe-runs the pricing pipeline on the order's current lines (optionally with hypothetical extra lines) and returns totals with every step. Pure: writes nothing. An extra line's `course_no` is checked as lines.add checks it (400, `details.reason` `courses_off`, `no_such_course` or `not_dine_in`) and never changes a price.\n\nRisk tier T0. Needs role server or above.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4049,6 +4256,15 @@
                       ],
                       "minimum": 1,
                       "maximum": 99
+                    },
+                    "course_no": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1,
+                      "maximum": 6,
+                      "description": "Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course."
                     },
                     "hold": {
                       "type": "boolean"
@@ -7056,7 +7272,8 @@
       "emits": [
         "round.accepted",
         "order.fired",
-        "print_job.created"
+        "print_job.created",
+        "order.repriced"
       ],
       "untrusted": [
         "added_by",
@@ -7079,7 +7296,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Accept a held QR round\n\nFires the round's lines and prints kitchen tickets.\n\nRisk tier T2. Needs role server or above. Emits round.accepted, order.fired, print_job.created.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Accept a held QR round\n\nFires the round's lines and prints kitchen tickets. With `hold_later` (dine-in, while the merchant has course names), the next course is the lowest course with a pending line or a line of the round being accepted, leaving out every course the order holds (one with a held unsent line, such as one held by staff): a held course is never the next one, even with a pending line in it, since the round's lines there stay held. The round's lines of that course and its lines with no course are sent, and only the round's own lines of later courses stay held, as the order's own held lines, in the same transaction (no `course.held`: those lines were held while the round waited and their status does not change). The order's other lines stay as they are, pending lines of an earlier course included. With or without `hold_later`, a line of the round whose course the order already holds (it has a held unsent line) stays held with that course, as a line staff add there would, and that course is never the next one. Send a later course by name afterwards with orders.fire and its `course_no`. `hold_later` is refused while the merchant has no course names (400, `details.reason: \"courses_off\"`). The body takes no course field: `course_no` (with or without `hold_later`) or any other field whose name starts with `course` is refused (400 `validation`, `details.field`), never ignored. The accepted lines are priced either way (`order.repriced`). The round reads `fired` once any of its lines is sent: a round kept wholly held stays `accepted` until a send by course sends one of its lines. On the guest's phone a round is done once none of its lines is pending or held and every line it sent is bumped, so a round whose held lines staff all removed reads done, not accepted for ever.\n\nRisk tier T2. Needs role server or above. Emits round.accepted, order.fired, print_job.created, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -7089,7 +7306,15 @@
           },
           "body": {
             "type": "object",
-            "properties": {},
+            "properties": {
+              "dry_run": {
+                "type": "boolean"
+              },
+              "hold_later": {
+                "type": "boolean",
+                "description": "Dine-in, while the merchant has course names: send the round's lines of the lowest course with a pending line (the round's own lines counting as pending; a course the order holds is never it) and its lines with no course, and keep its lines of every later course held."
+              }
+            },
             "additionalProperties": {}
           },
           "idempotency_key": {
@@ -7146,7 +7371,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "QR rounds of an outlet\n\nPending rounds waiting for acceptance, and recent decided ones.\n\nRisk tier T0. Needs role server or above.",
+      "description": "QR rounds of an outlet\n\nPending rounds waiting for acceptance, and recent decided ones. While the merchant has course names, each line has `course_no`, read as on the order (null for none, for a number beyond the list and on an order that is not dine-in), so a POS can label an accept by course.\n\nRisk tier T0. Needs role server or above.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -7185,6 +7410,7 @@
         "line.voided",
         "order.cancelled",
         "order.completed",
+        "order.status_changed",
         "stock.sold_out"
       ],
       "untrusted": [
@@ -7208,7 +7434,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Reject a held QR round\n\nRemoves the round's lines with the given reason and releases daily caps. When the round's guest opened the order and nothing else is on it (no other item, nothing sent, no payment), the order is cancelled (\"QR order rejected\") and the table freed; the guest's phone keeps its session. An order paid while the round waited completes. `sold_out_product_ids` (staff, Cashier or above) marks those of the round's products sold out for today in the same request, so a lost reply never leaves the round rejected and the item still on sale.\n\nRisk tier T2. Needs role server or above. A reason is required. Emits round.rejected, line.voided, order.cancelled, order.completed, stock.sold_out.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Reject a held QR round\n\nRemoves the round's lines with the given reason and releases daily caps. When the round's guest opened the order and nothing else is on it (no other item, nothing sent, no payment), the order is cancelled (\"QR order rejected\") and the table freed; the guest's phone keeps its session. An order paid while the round waited completes; an order whose display tickets were all bumped while the round waited turns ready (`order.status_changed`). `sold_out_product_ids` (staff, Cashier or above) marks those of the round's products sold out for today in the same request, so a lost reply never leaves the round rejected and the item still on sale.\n\nRisk tier T2. Needs role server or above. A reason is required. Emits round.rejected, line.voided, order.cancelled, order.completed, order.status_changed, stock.sold_out.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -7219,6 +7445,9 @@
           "body": {
             "type": "object",
             "properties": {
+              "dry_run": {
+                "type": "boolean"
+              },
               "reason": {
                 "type": "string",
                 "minLength": 1,

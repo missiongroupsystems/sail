@@ -11,10 +11,11 @@ import type { FloorTable, GuestRound } from "../api/types";
 import { Frame } from "../components/Frame";
 import { usePos } from "../components/PosContext";
 import { RejectRoundSheet } from "../components/ReasonSheets";
-import { useApplySnapshot, useFloor, useOpenServiceRequests, usePendingRounds } from "../hooks/queries";
+import { useApplySnapshot, useBoardTickets, useFloor, useMerchant, useOpenServiceRequests, usePendingRounds, useRegisterNow } from "../hooks/queries";
 import { useApi } from "../hooks/useApi";
 import { useNowActions } from "../hooks/useNowActions";
 import { roleAtLeast } from "../hooks/useOrderActions";
+import { lateTicketCourses, type LateTicketCourse } from "../lib/courses";
 import { useNow } from "../lib/device";
 import { countItems, formatElapsed } from "../lib/format";
 import { useNavStore } from "../state/nav";
@@ -71,6 +72,9 @@ export function FloorScreen() {
   const [areaId, setAreaId] = useState<string | null>(null);
   const area = snapshot?.areas.find((a) => a.id === areaId) ?? snapshot?.areas[0] ?? null;
   const tables = useMemo(() => (snapshot?.tables ?? []).filter((t) => t.area_id === area?.id), [snapshot, area]);
+
+  const late = useLateCourses();
+  const lateOrders = useMemo(() => new Set(late.courses.map((c) => c.order_id)), [late.courses]);
 
   const [seating, setSeating] = useState<FloorTable | null>(null);
   const [opening, setOpening] = useState(false);
@@ -173,6 +177,19 @@ export function FloorScreen() {
     if (!requests.data) {
       for (const t of snapshot.tables) if (t.requests_waiting > 0) items.push({ id: `reqs:${t.id}`, at: 0, title: `Table ${t.name} · ${t.requests_waiting} ${t.requests_waiting === 1 ? "request" : "requests"}`, detail: "Table request", actions: t.order ? [{ id: "view", label: "View", onPress: () => openOrderScreen(t.order!.id, "floor") }] : [] });
     }
+    // A course sent longer ago than the kitchen's late minutes and not ready: the table's mark says why here.
+    for (const c of late.courses) {
+      const table = snapshot.tables.find((t) => t.order?.id === c.order_id)?.name ?? c.table_name;
+      if (!table) continue;
+      const since = new Date(c.since).toISOString();
+      items.push({
+        id: `late:${c.order_id}:${c.course_no}`,
+        at: c.since + late.minutes * 60_000,
+        title: `Table ${table} · ${late.names.get(c.course_no) ?? c.course_name ?? `Course ${c.course_no}`} late`,
+        detail: `Sent ${clock(since)}`,
+        actions: [{ id: "view", label: "View", onPress: () => openOrderScreen(c.order_id, "floor") }],
+      });
+    }
     for (const o of snapshot.other_orders) {
       if (o.status === "ready") {
         items.push({
@@ -189,7 +206,7 @@ export function FloorScreen() {
     }
     return items.sort((a, b) => a.at - b.at).map(({ at: _at, ...it }) => it);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, rounds.data, requests.data, nowActions, offline, openOrderScreen]);
+  }, [snapshot, rounds.data, requests.data, late, nowActions, offline, openOrderScreen]);
 
   return (
     <Frame>
@@ -231,7 +248,7 @@ export function FloorScreen() {
               )}
             </Button>
           </div>
-          <FloorCanvas tables={tables} now={now} receivedAt={receivedAt} disabled={opening} onTable={(t) => (t.order ? openOrderScreen(t.order.id, "floor") : offline ? notify({ text: "Offline", remedy: "Seating a table needs the register. Reconnecting…", tone: "alert" }) : setSeating(t))} />
+          <FloorCanvas tables={tables} now={now} receivedAt={receivedAt} lateOrders={lateOrders} disabled={opening} onTable={(t) => (t.order ? openOrderScreen(t.order.id, "floor") : offline ? notify({ text: "Offline", remedy: "Seating a table needs the register. Reconnecting…", tone: "alert" }) : setSeating(t))} />
           <StatusLegend className="min-h-8 shrink-0" />
         </section>
         <NowRail
@@ -337,7 +354,7 @@ const MAX_CELL = 120;
  * Tables on a grid from x/y/w/h. The cell (and the gap) shrink with the width so a plan laid across the back office's
  * 24 columns fits an iPad in landscape. A plan too big for its smallest table to stay tappable scrolls, and says so.
  */
-function FloorCanvas({ tables, now, receivedAt, disabled, onTable }: { tables: FloorTable[]; now: number; receivedAt: number; disabled: boolean; onTable: (t: FloorTable) => void }) {
+function FloorCanvas({ tables, now, receivedAt, lateOrders, disabled, onTable }: { tables: FloorTable[]; now: number; receivedAt: number; lateOrders: ReadonlySet<string>; disabled: boolean; onTable: (t: FloorTable) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 800, height: 500 });
   const [overflow, setOverflow] = useState<{ x: boolean; y: boolean }>({ x: false, y: false });
@@ -391,7 +408,7 @@ function FloorCanvas({ tables, now, receivedAt, disabled, onTable }: { tables: F
                 status={t.status}
                 pax={t.order?.pax ?? null}
                 elapsed={elapsed != null ? formatElapsed(elapsed) : null}
-                needsYou={t.requests_waiting > 0 || (t.order?.pending_rounds ?? 0) > 0}
+                needsYou={t.requests_waiting > 0 || (t.order?.pending_rounds ?? 0) > 0 || (t.order != null && lateOrders.has(t.order.id))}
                 isDisabled={disabled}
                 onPress={() => onTable(t)}
                 layout={t.shape !== "round" && t.h * cellH >= 84 && t.w * cell >= 84 ? "card" : "compact"}
@@ -404,4 +421,22 @@ function FloorCanvas({ tables, now, receivedAt, disabled, onTable }: { tables: F
       </div>
     </div>
   );
+}
+
+const NO_LATE: { courses: LateTicketCourse[]; minutes: number; names: ReadonlyMap<number, string> } = { courses: [], minutes: 0, names: new Map() };
+
+/**
+ * Courses sent longer ago than the kitchen display's late minutes and still on a display, by the register's clock, read
+ * from the outlet's open tickets alone (`lateTicketCourses`): their table gets the floor's "needs you" mark and a row in
+ * Now until the course is ready. Read only while the merchant has courses. `names`: the courses' names now.
+ */
+function useLateCourses() {
+  const { station, menu } = usePos();
+  const on = (menu?.courses?.length ?? 0) > 0;
+  const board = useBoardTickets(station.outlet_id, on);
+  const lateMinutes = useMerchant().data?.settings.kitchen_late_minutes;
+  const registerNow = useRegisterNow(station.outlet_id);
+  const names = useMemo(() => new Map((menu?.courses ?? []).map((c) => [c.course_no, c.name])), [menu?.courses]);
+  const courses = useMemo(() => (on && board.data && lateMinutes != null ? lateTicketCourses(board.data, registerNow, lateMinutes) : NO_LATE.courses), [on, board.data, lateMinutes, registerNow]);
+  return useMemo(() => (courses.length ? { courses, minutes: lateMinutes ?? 0, names } : NO_LATE), [courses, lateMinutes, names]);
 }

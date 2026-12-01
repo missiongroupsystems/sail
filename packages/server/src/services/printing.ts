@@ -5,16 +5,20 @@ import { config } from "../config.js";
 import { renderTextAsImageUnifont } from "../lib/print-text.js";
 import { renderPrintJob, type KitchenTicket, type PrintJobPayload, type PrinterProfile, type OrderType } from "@sail/shared";
 import { db, isDryRun, tx, withTransaction } from "../db/client.js";
-import { brands, merchantSettings, orderLines, orders, outlets, printJobs, printers, stations, tables } from "../db/schema/index.js";
+import { brands, kitchenTicketLines, merchantSettings, orderLines, orders, outlets, printJobs, printers, stations, tables } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { appendEvent } from "../lib/events.js";
 import type { Principal } from "../auth/principal.js";
 import { businessDayInputs, printLocale } from "./business-day.js";
 import { activeDestinations, createKitchenTickets, ticketBusinessDay } from "./kitchen.js";
+import { courseContextForFire, sentCourse } from "./course-tickets.js";
+import { routeLines } from "./kitchen-routing.js";
+
+export { printerMatches, routeLines, type RouteTarget } from "./kitchen-routing.js";
 
 /**
- * Printing: routing rules, server-side rendering with the
- * shared ESC/POS templates, and the durable job queue. One job per target
+ * Printing: server-side rendering with the shared ESC/POS templates, and the
+ * durable job queue (the routing rules are in kitchen-routing.ts). One job per target
  * printer (per copy), created in the same transaction as the fire or void.
  */
 
@@ -26,41 +30,6 @@ export const LATE_JOB_SECONDS = 10;
 
 export function profileFor(p: PrinterRow): PrinterProfile {
   return { width: p.paperWidth === "58mm" ? "58mm" : "80mm", code_page_cjk: p.codePageCjk, cut: p.cut, beep: p.beep };
-}
-
-/** What routing reads from a target: a kitchen printer, or a kitchen display destination in the same shape. */
-export type RouteTarget = Pick<PrinterRow, "id" | "role" | "archivedAt" | "stationId" | "includeTags" | "excludeTags" | "orderTypes" | "sources" | "isDefaultKitchen">;
-
-/** Does a kitchen printer's routing rule match a line fired from `stationId`? */
-export function printerMatches(p: RouteTarget, line: { tags: string[]; source: string }, order: { orderType: string }, stationId: string | null): boolean {
-  if (p.role !== "kitchen" || p.archivedAt) return false;
-  if (p.stationId && p.stationId !== stationId) return false;
-  // The default kitchen printer with no include tags is a pure fallback: it takes only items no other printer matched.
-  if (p.includeTags.length === 0 && p.isDefaultKitchen) return false;
-  if (p.includeTags.length > 0 && !line.tags.some((t) => p.includeTags.includes(t))) return false;
-  if (p.excludeTags.length > 0 && line.tags.some((t) => p.excludeTags.includes(t))) return false;
-  if (p.orderTypes.length > 0 && !p.orderTypes.includes(order.orderType)) return false;
-  if (p.sources.length > 0 && !p.sources.includes(line.source)) return false;
-  return true;
-}
-
-/** Group lines by target printer following the routing rules; unmatched lines go to the default kitchen printer. */
-export function routeLines<T extends RouteTarget, L extends { id: string; tags: string[]; source: string }>(all: T[], lines: L[], order: { orderType: string }, stationId: string | null): { printer: T; lines: L[] }[] {
-  const active = all.filter((p) => !p.archivedAt);
-  const fallback = active.find((p) => p.isDefaultKitchen && p.role === "kitchen") ?? null;
-  const byPrinter = new Map<string, { printer: T; lines: L[] }>();
-  for (const line of lines) {
-    // Outlet printers match by tags; station printers additionally only for their station.
-    let targets = active.filter((p) => (p.stationId ? p.stationId === stationId : true) && printerMatches(p, line, order, stationId));
-    // A station printer that matched takes the line alongside any outlet printer that matched (bar station prints the drink at the bar too).
-    if (targets.length === 0 && fallback) targets = [fallback];
-    for (const p of targets) {
-      const slot = byPrinter.get(p.id) ?? { printer: p, lines: [] };
-      slot.lines.push(line);
-      byPrinter.set(p.id, slot);
-    }
-  }
-  return [...byPrinter.values()];
 }
 
 async function headerFor(order: typeof orders.$inferSelect, extra: { stationId: string | null; serverName: string | null; jobId: string; round?: number }) {
@@ -93,14 +62,22 @@ async function headerFor(order: typeof orders.$inferSelect, extra: { stationId: 
   };
 }
 
-function kitchenLines(lines: (typeof orderLines.$inferSelect)[], quantityOverride?: Map<string, number>): KitchenTicket["lines"] {
-  return lines.map((l) => ({
-    quantity: quantityOverride?.get(l.id) ?? l.quantity,
-    name: l.kitchenName ?? l.name,
-    modifiers: l.modifiers.map(modifierLabel),
-    notes: l.notes ?? undefined,
-    seat_no: l.seatNo ?? undefined,
-  }));
+/** A sent line's course on its ticket (see course-tickets.ts); absent for a line with no course. */
+type LineCourses = Map<string, { course_no: number; name: string }>;
+
+function kitchenLines(lines: (typeof orderLines.$inferSelect)[], quantityOverride?: Map<string, number>, courses?: LineCourses): KitchenTicket["lines"] {
+  return lines.map((l) => {
+    const course = courses?.get(l.id);
+    return {
+      quantity: quantityOverride?.get(l.id) ?? l.quantity,
+      name: l.kitchenName ?? l.name,
+      modifiers: l.modifiers.map(modifierLabel),
+      notes: l.notes ?? undefined,
+      seat_no: l.seatNo ?? undefined,
+      // Only a line with a course gets the key, so a ticket with none is the same document as before courses existed.
+      ...(course && { course }),
+    };
+  });
 }
 
 export type CreatedJob = { id: string; printer_id: string; printer_name: string; kind: string; copy_no: number; copies: number };
@@ -141,27 +118,41 @@ export async function insertJob(input: { merchantId: string; outletId: string; p
  * neither a printer nor a display.
  */
 export async function createKitchenJobs(input: { order: typeof orders.$inferSelect; lines: (typeof orderLines.$inferSelect)[]; round: number; stationId: string | null; principal: Principal; correlationId: string; operationId?: string }): Promise<{ jobs: CreatedJob[]; warnings: string[] }> {
-  // The printers, the display destinations and the business day are read together: pipelined, one round trip.
-  const [all, displays, bd, table] = await Promise.all([
+  // The printers, the display destinations, the business day and the courses (names and held lines) are read together:
+  // pipelined, one round trip.
+  const [all, displays, bd, table, courseCtx] = await Promise.all([
     db().select().from(printers).where(and(eq(printers.outletId, input.order.outletId), isNull(printers.archivedAt))),
     activeDestinations(input.order.outletId),
     ticketBusinessDay(input.order.outletId),
     input.order.tableId ? db().select({ name: tables.name }).from(tables).where(eq(tables.id, input.order.tableId)).limit(1) : Promise.resolve([]),
+    courseContextForFire(input.order.merchantId, input.order.id),
   ]);
+  // Each line's course as it is now, copied onto its display ticket and its print (dine-in and in the list only).
+  const courses: LineCourses = new Map();
+  for (const l of input.lines) {
+    const c = sentCourse(l.courseNo, courseCtx.names, input.order.orderType);
+    if (c) courses.set(l.id, c);
+  }
+  // The order's courses still held, by printer: each printer hears only of the held lines that would route to it.
+  const sending = new Set(input.lines.map((l) => l.id));
+  const held = courseCtx.held.filter((l) => !sending.has(l.id));
+  const heldBy = new Map<string, string[]>();
+  for (const r of routeLines(all, held, input.order, input.stationId)) heldBy.set(r.printer.id, [...new Set(r.lines.map((l) => l.course_no))].sort((a, b) => a - b).map((n) => courseCtx.names[n - 1]!));
   const routed = routeLines(all, input.lines, input.order, input.stationId);
   const shown = routeLines(displays, input.lines, input.order, null);
   const warnings: string[] = [];
   const routedIds = new Set([...routed, ...shown].flatMap((r) => r.lines.map((l) => l.id)));
   const unrouted = input.lines.filter((l) => !routedIds.has(l.id));
   if (unrouted.length) warnings.push(`${unrouted.length} item${unrouted.length === 1 ? "" : "s"} route to no printer and no default kitchen printer is set: ${unrouted.map((l) => l.name).join(", ")}`);
-  await createKitchenTickets({ order: input.order, tableName: table[0]?.name ?? null, routed: shown, round: input.round, principal: input.principal, correlationId: input.correlationId, operationId: input.operationId ?? "orders.fire", bd });
+  await createKitchenTickets({ order: input.order, tableName: table[0]?.name ?? null, routed: shown, round: input.round, courses, principal: input.principal, correlationId: input.correlationId, operationId: input.operationId ?? "orders.fire", bd });
   const jobs: CreatedJob[] = [];
   for (const r of routed) {
     for (let copy = 1; copy <= Math.max(1, r.printer.copies); copy++) {
       const jobId = randomUUID();
       const h = await headerFor(input.order, { stationId: input.stationId, serverName: "name" in input.principal ? input.principal.name : null, jobId, round: input.round });
       const { outlet: _o, settings: _s, ...header } = h;
-      const payload: PrintJobPayload = { template: "kitchen_ticket", data: { header, kind: "kitchen", lines: kitchenLines(r.lines), copy_no: copy, copies: r.printer.copies } };
+      const heldHere = heldBy.get(r.printer.id);
+      const payload: PrintJobPayload = { template: "kitchen_ticket", data: { header, kind: "kitchen", lines: kitchenLines(r.lines, undefined, courses), ...(heldHere?.length && { held_courses: heldHere }), copy_no: copy, copies: r.printer.copies } };
       jobs.push(await insertJob({ merchantId: input.order.merchantId, outletId: input.order.outletId, printer: r.printer, kind: "kitchen", payload, orderId: input.order.id, copyNo: copy, copies: r.printer.copies, jobId, principal: input.principal, correlationId: input.correlationId }));
     }
   }
@@ -171,7 +162,10 @@ export async function createKitchenJobs(input: { order: typeof orders.$inferSele
 /** Void ticket to every printer that received the item (looked up from its kitchen jobs). */
 export async function createVoidJobs(input: { order: typeof orders.$inferSelect; line: typeof orderLines.$inferSelect; quantity: number; principal: Principal; correlationId: string }): Promise<CreatedJob[]> {
   const previous = await db().select().from(printJobs).where(and(eq(printJobs.orderId, input.order.id), eq(printJobs.kind, "kitchen")));
-  const printerIds = new Set(previous.filter((j) => (j.document as { data?: { lines?: { name: string }[] } })?.data?.lines?.some((l) => l.name === (input.line.kitchenName ?? input.line.name))).map((j) => j.printerId));
+  const name = input.line.kitchenName ?? input.line.name;
+  const sentLines = (j: JobRow) => ((j.document as { data?: { lines?: KitchenTicket["lines"] } })?.data?.lines ?? []).filter((l) => l.name === name);
+  const printerIds = new Set(previous.filter((j) => sentLines(j).length > 0).map((j) => j.printerId));
+  const sentWith = await voidCourse(input.line, previous.flatMap(sentLines));
   if (printerIds.size === 0) {
     const all = await db().select().from(printers).where(and(eq(printers.outletId, input.order.outletId), isNull(printers.archivedAt)));
     for (const r of routeLines(all, [input.line], input.order, input.line.firedFromStationId)) printerIds.add(r.printer.id);
@@ -182,22 +176,53 @@ export async function createVoidJobs(input: { order: typeof orders.$inferSelect;
     const jobId = randomUUID();
     const h = await headerFor(input.order, { stationId: input.line.firedFromStationId, serverName: "name" in input.principal ? input.principal.name : null, jobId, round: input.line.fireRound ?? undefined });
     const { outlet: _o, settings: _s, ...header } = h;
-    const payload: PrintJobPayload = { template: "kitchen_ticket", data: { header, kind: "void", banner: "VOID", lines: kitchenLines([input.line], new Map([[input.line.id, input.quantity]])) } };
+    const payload: PrintJobPayload = { template: "kitchen_ticket", data: { header, kind: "void", banner: "VOID", lines: kitchenLines([input.line], new Map([[input.line.id, input.quantity]]), sentWith ? new Map([[input.line.id, sentWith]]) : undefined) } };
     jobs.push(await insertJob({ merchantId: input.order.merchantId, outletId: input.order.outletId, printer: p, kind: "void", payload, orderId: input.order.id, principal: input.principal, correlationId: input.correlationId }));
   }
   return jobs;
 }
 
-/** Reprint a job on the same printer (REPRINT banner). */
+/**
+ * The course a void chit shows the line under: the one it was sent with, so a rename since does not change it.
+ *
+ * First the line's own copy: its kitchen display ticket line (by order line id), with the course and name it was sent
+ * with, or none. Only when the line reached no display is a printed line of the same name used, and only one sent in
+ * this line's own course: two Soups in different courses must not lend each other a heading, and a line with no
+ * course gets none.
+ *
+ * A line sent with a course keeps that heading on its void chit even after the merchant switches courses off: the
+ * chit is a copy of the ticket the cook holds, which still shows the heading.
+ */
+async function voidCourse(line: typeof orderLines.$inferSelect, printed: KitchenTicket["lines"]): Promise<{ course_no: number; name: string } | undefined> {
+  const [copy] = await db().select({ courseNo: kitchenTicketLines.courseNo, courseName: kitchenTicketLines.courseName }).from(kitchenTicketLines).where(eq(kitchenTicketLines.orderLineId, line.id)).limit(1);
+  if (copy) return copy.courseNo != null && copy.courseName ? { course_no: copy.courseNo, name: copy.courseName } : undefined;
+  if (line.courseNo == null) return undefined;
+  return printed.find((l) => l.course?.course_no === line.courseNo)?.course;
+}
+
+/** A kitchen ticket without its "Held:" footer, for a reprint or a reroute. */
+function withoutHeld(d: KitchenTicket): KitchenTicket {
+  const { held_courses: _held, ...rest } = d;
+  return rest;
+}
+
+/**
+ * Reprint a job on the same printer (REPRINT banner). A kitchen ticket reprints as it was sent, course headings
+ * included, but without its "Held:" footer: that was true when it was sent and may not be now.
+ */
 export async function reprintJob(job: JobRow, principal: Principal, correlationId: string): Promise<CreatedJob> {
   const [printer] = await db().select().from(printers).where(eq(printers.id, job.printerId)).limit(1);
   if (!printer) throw AppError.notFound("printer", job.printerId);
   const doc = job.document as PrintJobPayload;
-  const payload: PrintJobPayload = doc.template === "kitchen_ticket" ? { template: "kitchen_ticket", data: { ...doc.data, kind: "reprint", banner: "REPRINT", header: { ...doc.data.header, printed_at: new Date().toISOString() } } } : { ...doc, data: { ...doc.data, header: { ...doc.data.header, printed_at: new Date().toISOString() } } } as PrintJobPayload;
+  const payload: PrintJobPayload = doc.template === "kitchen_ticket" ? { template: "kitchen_ticket", data: { ...withoutHeld(doc.data), kind: "reprint", banner: "REPRINT", header: { ...doc.data.header, printed_at: new Date().toISOString() } } } : { ...doc, data: { ...doc.data, header: { ...doc.data.header, printed_at: new Date().toISOString() } } } as PrintJobPayload;
   return insertJob({ merchantId: job.merchantId, outletId: job.outletId, printer, kind: "reprint", payload, orderId: job.orderId, checkId: job.checkId, refundId: job.refundId, reprintOf: job.id, requestedBy: principal.id, principal, correlationId });
 }
 
-/** Reroute unprinted jobs to a target printer (default: each job's printer's backup). */
+/**
+ * Reroute unprinted jobs to a target printer (default: each job's printer's backup). A kitchen ticket goes as it was
+ * made, course headings included, but without its "Held:" footer, as a reprint: the courses held then may have been
+ * sent since.
+ */
 export async function rerouteJobs(jobs: JobRow[], targetPrinterId: string | null, principal: Principal, correlationId: string): Promise<CreatedJob[]> {
   const out: CreatedJob[] = [];
   for (const job of jobs) {
@@ -211,7 +236,8 @@ export async function rerouteJobs(jobs: JobRow[], targetPrinterId: string | null
     if (!target) throw AppError.notFound("printer", targetId);
     if (source && target.role !== source.role) throw AppError.invariant("printer_role_mismatch", `${target.name} is a ${target.role} printer`, "Choose a printer with the same role.");
     const doc = job.document as PrintJobPayload;
-    const payload: PrintJobPayload = { ...doc, data: { ...doc.data, header: { ...doc.data.header, printed_at: new Date().toISOString() } } } as PrintJobPayload;
+    const data = doc.template === "kitchen_ticket" ? withoutHeld(doc.data) : doc.data;
+    const payload: PrintJobPayload = { ...doc, data: { ...data, header: { ...doc.data.header, printed_at: new Date().toISOString() } } } as PrintJobPayload;
     const created = await insertJob({ merchantId: job.merchantId, outletId: job.outletId, printer: target, kind: job.kind, payload, orderId: job.orderId, checkId: job.checkId, refundId: job.refundId, copyNo: job.copyNo, copies: job.copies, reroutedFrom: job.id, requestedBy: principal.id, principal, correlationId });
     await db().update(printJobs).set({ status: "rerouted", reroutedTo: created.id }).where(eq(printJobs.id, job.id));
     out.push(created);

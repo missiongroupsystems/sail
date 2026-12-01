@@ -209,13 +209,15 @@ describe("idempotency", () => {
 
 describe("event log and live updates", () => {
   it("assigns a gap-free per-outlet sequence and serves catch-up", async () => {
+    // Where the outlet's sequence stands (a merchant settings save above told each outlet): the next three follow it.
+    const base = (await call<{ latest_seq: number }>("GET", `/v1/outlets/${A.outlet2Id}/events?after=0`, { token: A.admin.token })).body.latest_seq;
     for (let i = 0; i < 3; i++) await call("POST", "/v1/stations", { token: A.admin.token, body: { outlet_id: A.outlet2Id, brand_id: A.brandId, name: `S${i}` } });
     const r = await call<{ data: { seq: number; type: string }[]; latest_seq: number; has_more: boolean }>("GET", `/v1/outlets/${A.outlet2Id}/events?after=0`, { token: A.outlet2Cashier.token });
     expect(r.status).toBe(200);
-    expect(r.body.data.map((e) => e.seq)).toEqual([1, 2, 3]);
-    expect(r.body.latest_seq).toBe(3);
-    const partial = await call<{ data: { seq: number }[] }>("GET", `/v1/outlets/${A.outlet2Id}/events?after=2`, { token: A.admin.token });
-    expect(partial.body.data.map((e) => e.seq)).toEqual([3]);
+    expect(r.body.data.map((e) => e.seq)).toEqual(Array.from({ length: base + 3 }, (_, i) => i + 1));
+    expect(r.body.latest_seq).toBe(base + 3);
+    const partial = await call<{ data: { seq: number }[] }>("GET", `/v1/outlets/${A.outlet2Id}/events?after=${base + 2}`, { token: A.admin.token });
+    expect(partial.body.data.map((e) => e.seq)).toEqual([base + 3]);
   });
 
   it("filters catch-up by one event type or several", async () => {
@@ -244,7 +246,8 @@ describe("event log and live updates", () => {
     const helloP = readSse(res.clone(), 1, 3000);
     const hello = await helloP;
     expect(hello[0]!.event).toBe("hello");
-    expect((hello[0]!.data as { seq: number }).seq).toBe(3);
+    const latest = (await call<{ latest_seq: number }>("GET", `/v1/outlets/${A.outlet2Id}/events?after=0`, { token: A.admin.token })).body.latest_seq;
+    expect((hello[0]!.data as { seq: number }).seq).toBe(latest);
 
     const res2 = await app.request(`/v1/outlets/${A.outlet2Id}/stream`, { headers: { authorization: `Bearer ${A.admin.token}` } });
     const pending = readSse(res2, 2, 5000);
@@ -252,7 +255,7 @@ describe("event log and live updates", () => {
     await call("POST", "/v1/stations", { token: A.admin.token, body: { outlet_id: A.outlet2Id, brand_id: A.brandId, name: "Streamed" } });
     const got = await pending;
     expect(got.map((e) => e.event)).toEqual(["hello", "change"]);
-    expect(got[1]!.data).toMatchObject({ seq: 4, type: "station.created" });
+    expect(got[1]!.data).toMatchObject({ seq: latest + 1, type: "station.created" });
   });
 
   it("an outlet-scoped cashier cannot open another outlet's stream", async () => {

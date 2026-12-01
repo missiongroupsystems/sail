@@ -1,8 +1,8 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
-import { AmountSchema, toE164, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
+import { AmountSchema, CourseNoSchema, MAX_COURSES, toE164, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
 import { db, markDryRun, settleInvariants, tx } from "../db/client.js";
-import { areas, channelLinks, customerGroupMembers, customers, kitchenTickets, orderLines, orderManualApplications, orders, outlets, stations, tables, voidReasons } from "../db/schema/index.js";
+import { areas, channelLinks, customerGroupMembers, customers, guestRounds, kitchenTickets, orderLines, orderManualApplications, orders, outlets, stations, tables, voidReasons } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import type { AppContext, AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutationResponse, z, untrusted } from "../lib/openapi.js";
@@ -11,12 +11,13 @@ import { recordAudit } from "../lib/audit.js";
 import { outletVisible, principalRole, type Principal } from "../auth/principal.js";
 import { compileMenu } from "../services/menu.js";
 import { buildLines, resolveModifiers, type LineInput } from "../services/lines.js";
-import { bumpVersion, getOrderRow, loadSnapshot, lockOrder, nextOrderNo, OPEN_STATUSES, openOrderForTable, orderClosed, paidTotal, pricingContextOf, pricingLineOf, repriceOrder, resolveUnitPrice, tableExists, type OrderSnapshot } from "../services/orders.js";
+import { assertCourseNo, assertCoursesOn, courseCanSend, courseNamesFor, coursePlan, heldCourseNos, presentedCourseNo, unsentCourseLines } from "../services/courses.js";
+import { assertNotWaiting, bumpVersion, getOrderRow, loadSnapshot, lockOrder, nextOrderNo, OPEN_STATUSES, openOrderForTable, orderClosed, paidTotal, pricingContextOf, pricingLineOf, repriceOrder, resolveUnitPrice, tableExists, waitingLineIds, type OrderSnapshot } from "../services/orders.js";
 import { asSystem } from "../services/guest.js";
 import { orderTaxRates, orderTaxSettings, usedTaxClasses } from "../services/tax.js";
 import { assertAdjustmentUnlocked, assertLineUnlocked } from "../services/checks.js";
 import { requireRoleOrOverride } from "../services/overrides.js";
-import { maybeComplete } from "../services/payments.js";
+import { completeIfPaid, settleWithNothingUnsent } from "../services/payments.js";
 import { adoptLegacyMobile, merchantLocale } from "./customers.js";
 import { createProposal, toProposal } from "../services/agents.js";
 import { activeRules, ruleOrLastVersion } from "../services/pricing-rules.js";
@@ -29,22 +30,24 @@ const op = (o: Partial<OperationSpec> & { op: string; summary: string; descripti
 
 registerOperations({
   "orders.open": op({ op: "orders.open", summary: "Open an order", description: "Opens an order of one type (dine-in with a table and pax; takeaway with an optional name; pickup with a customer reference and ready-by; delivery with address). Returns the priced snapshot. At most one open dine-in order per table.", emits: ["order.opened"] }),
-  "orders.get": op({ op: "orders.get", summary: "Get an order snapshot", description: "The priced order: lines, adjustments, totals, checks, payments and balance. Amounts come from the register; never recompute them.", tier: "T0", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
+  "orders.get": op({ op: "orders.get", summary: "Get an order snapshot", description: "The priced order: lines, adjustments, totals, checks, payments and balance. Amounts come from the register; never recompute them. While the merchant has course names, each line has `course_no` and a dine-in order has `courses` (`OrderCourse` in @sail/shared: `state`, `fired_at`, `ready_at` and `counts`). A course's `sent` and `ready` states, its counts and `ready_at` follow the kitchen display, so they change on `kitchen_ticket.bumped`, `kitchen_ticket.recalled` and `order.kitchen_progress` without a new order version (a bump or recall changes the version only when it moves the order between fired and ready): a client that shows courses refetches the order on those events.", tier: "T0", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
   "orders.list": op({ op: "orders.list", summary: "List orders", description: "Orders of an outlet by status, type, table, business date or search; takeaway/pickup/delivery sorted by ready-by.", tier: "T0", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "reports"] } }),
-  "orders.quote": op({ op: "orders.quote", summary: "Quote an order with the full pricing trace", description: "Re-runs the pricing pipeline on the order's current lines (optionally with hypothetical extra lines) and returns totals with every step. Pure: writes nothing.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
+  "orders.quote": op({ op: "orders.quote", summary: "Quote an order with the full pricing trace", description: "Re-runs the pricing pipeline on the order's current lines (optionally with hypothetical extra lines) and returns totals with every step. Pure: writes nothing. An extra line's `course_no` is checked as lines.add checks it (400, `details.reason` `courses_off`, `no_such_course` or `not_dine_in`) and never changes a price.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
   "orders.update_details": op({ op: "orders.update_details", summary: "Update order details", description: "Pax, customer reference, ready-by, delivery address, notes. Fields must be valid for the order type.", emits: ["order.details_updated"] }),
   "orders.change_type": op({ op: "orders.change_type", summary: "Change the order type", description: "Re-prices with the new type's prices and fees. Blocked after the first payment.", emits: ["order.type_changed", "order.repriced"] }),
   "orders.attach_customer": op({ op: "orders.attach_customer", summary: "Attach a customer", description: "Customer-group conditions re-evaluate; frozen order-level results stay frozen.", emits: ["order.customer_attached", "order.repriced"] }),
   "orders.detach_customer": op({ op: "orders.detach_customer", summary: "Detach the customer", description: "Removes the customer; group discounts re-evaluate.", emits: ["order.customer_detached", "order.repriced"] }),
   "orders.move_table": op({ op: "orders.move_table", summary: "Move an order to another table", description: "The target table must have no open order. The order's kitchen tickets show the new table.", emits: ["order.moved"] }),
-  "orders.fire": op({ op: "orders.fire", summary: "Send lines to the kitchen", description: "Fires the given lines (default: every pending, unheld line). Creates one print job per target printer in the same transaction. On a pay-before-firing station, blocked until the balance is 0. A dine-in or takeaway order already paid in full completes when its last item is sent, by the same rule as a payment that settles a sent order; a ready order sent another round is back to fired.", tier: "T2", emits: ["order.fired", "print_job.created", "order.completed"], mcp: { expose: true, toolsets: ["pos.order", "kitchen"] } }),
+  "orders.fire": op({ op: "orders.fire", summary: "Send lines to the kitchen", description: "Fires the given lines (default: every pending, unheld line). Creates one print job per target printer in the same transaction. On a pay-before-firing station, blocked until the balance is 0. A dine-in or takeaway order already paid in full completes when its last item is sent, by the same rule as a payment that settles a sent order; a ready order sent another round is back to fired. By course (dine-in, while the merchant has course names; not with line_ids or include_held): `course_no` sends that course's unsent lines, pending or held, with every pending line that has no course, and is refused when the course has nothing to send (409 `state_conflict` with `details: { reason: \"nothing_to_send\", course_no }`). `hold_later` sends `course_no`, or with none the next course, the same way, and holds the pending lines of every later course, in the same transaction; pending lines of an earlier course are left as they are. The next course is the lowest course with a pending line (`nextCourseNo` in @sail/shared): a course with only held lines is never next and goes out only when it is named. With no course pending, `hold_later` sends only the pending lines with no course, so a repeat sends nothing new. A POS should always send `course_no` with `hold_later`, the course its screen shows, so the register sends that course even if another device changed the order meanwhile. Any send with nothing to send is refused with 409 `state_conflict` and `details.reason: \"nothing_to_send\"` (with `course_no`, null when none, on a send by course): the send it repeats is done, and a queue may drop it. On an order that is not dine-in, `course_no` is refused and `hold_later` does nothing. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A guest's QR round waiting for staff is never sent: `include_held` leaves its lines, and `line_ids` naming one is refused (409 `state_conflict`, `details.waiting_round`).", tier: "T2", emits: ["order.fired", "course.held", "print_job.created", "order.completed"], mcp: { expose: true, toolsets: ["pos.order", "kitchen"] } }),
   "orders.mark_ready": op({ op: "orders.mark_ready", summary: "Mark an order ready", description: "From fired to ready (pickup and delivery lists).", emits: ["order.status_changed"], mcp: { expose: true, toolsets: ["pos.order", "kitchen"] } }),
   "orders.mark_out_for_delivery": op({ op: "orders.mark_out_for_delivery", summary: "Mark a delivery order out for delivery", description: "Delivery orders only, from ready.", emits: ["order.status_changed"] }),
   "orders.cancel": op({ op: "orders.cancel", summary: "Cancel an order", description: "Only with no payments and no fired lines (void fired lines first, which needs Manager+). Releases daily caps.", tier: "T2", reasonRequired: true, emits: ["order.cancelled"] }),
-  "lines.add": op({ op: "lines.add", summary: "Add lines to an order", description: "All-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). Returns the re-priced snapshot.", emits: ["line.added", "order.repriced"] }),
-  "lines.update": op({ op: "lines.update", summary: "Update an unsent line", description: "Quantity, notes, seat, hold/unhold or modifiers on a line that has not been sent to the kitchen. Caps are re-checked on a quantity increase.", emits: ["line.updated", "order.repriced"] }),
-  "lines.void": op({ op: "lines.void", summary: "Remove or void a line", description: "A reason is required. Before sending: Server+ and the daily cap is released. After sending: Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment.", tier: "T1", overrideAllowed: true, reasonRequired: true, emits: ["line.voided", "order.repriced", "print_job.created"] }),
-  "adjustments.apply_manual": op({ op: "adjustments.apply_manual", summary: "Apply a manual pricing rule", description: "Applies a manual discount or waiver (for example staff meal, % off item, service-charge waiver) with its entered value and lines. The rule's own minimum role, override and reason settings apply. Automatic rules never need applying.", tier: "T2", overrideAllowed: true, emits: ["adjustment.applied", "order.repriced"] }),
+  "lines.add": op({ op: "lines.add", summary: "Add lines to an order", description: "All-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). A dine-in line takes a course: the one given, else the product's default course, else its menu section's, else none. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A line whose course already has a held unsent line (a guest's QR round waiting for staff aside) starts held with it, unless the line says `hold`. The lines of one request are taken in order: a line held earlier in the same request counts. Returns the re-priced snapshot.", emits: ["line.added", "order.repriced"] }),
+  "lines.update": op({ op: "lines.update", summary: "Update an unsent line", description: "Quantity, notes, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen: a sent line is refused with 409 `state_conflict`, \"A sent line cannot be changed\" and `details.reason: \"line_sent\"`. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A pending line moved into a course that already has a held unsent line is held with it, unless the request says `hold`; a held line moved out keeps its status. Caps are re-checked on a quantity increase. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.", emits: ["line.updated", "order.repriced"] }),
+  "courses.hold": op({ op: "courses.hold", summary: "Hold a course", description: "Holds every pending line of one course of a dine-in order, all or none: the next plain send leaves them. A sent line is never held. Nothing to hold returns the order unchanged, with no event. A guest's QR round waiting for staff is not touched. Held lines stay on the bill and still stop the order completing. Refused (400 `validation`) while the merchant has no course names (`details.reason: \"courses_off\"`), for a number beyond its list (`no_such_course`) and on an order that is not dine-in (`not_dine_in`).", emits: ["course.held", "order.repriced"] }),
+  "courses.release": op({ op: "courses.release", summary: "Release a held course", description: "Puts every held line of one course of a dine-in order back to pending, all or none, without sending them (orders.fire with course_no sends a held course). Nothing held returns the order unchanged, with no event. A guest's QR round waiting for staff is not touched. Refused as courses.hold is, with the same `details.reason` (`courses_off`, `no_such_course` or `not_dine_in`).", emits: ["course.released", "order.repriced"] }),
+  "lines.void": op({ op: "lines.void", summary: "Remove or void a line", description: "A reason is required. Before sending: Server+ and the daily cap is released. After sending: Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment. Not on an item of a guest's QR order waiting for staff (409 `state_conflict`, `details.waiting_round`): reject the QR order to remove its items, or accept it first. Removing the last unsent (pending or held) line settles an order that waited only for it: paid in full, a dine-in or takeaway order completes (`order.completed`), as sending its last item would; else, once every display ticket it sent is bumped, it turns ready (`order.status_changed`), as the last bump would.", tier: "T1", overrideAllowed: true, reasonRequired: true, emits: ["line.voided", "order.repriced", "print_job.created", "order.completed", "order.status_changed"] }),
+  "adjustments.apply_manual": op({ op: "adjustments.apply_manual", summary: "Apply a manual pricing rule", description: "Applies a manual discount or waiver (for example staff meal, % off item, service-charge waiver) with its entered value and lines. The rule's own minimum role, override and reason settings apply. Automatic rules never need applying. `line_ids` naming an item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`).", tier: "T2", overrideAllowed: true, emits: ["adjustment.applied", "order.repriced"] }),
   "adjustments.remove": op({ op: "adjustments.remove", summary: "Remove a manual pricing rule from an order", description: "Blocked when the adjustment is frozen by a payment.", tier: "T2", emits: ["adjustment.removed", "order.repriced"] }),
   "floor.snapshot": op({ op: "floor.snapshot", summary: "Floor plan snapshot", description: "Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the business date new orders are dated on, and `day_closed` once the clock's business day was closed early.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
 });
@@ -76,6 +79,7 @@ const LineInputSchema = z.object({
   modifiers: z.array(z.object({ group_id: z.uuid(), product_id: z.uuid(), quantity: z.number().int().min(1).max(99).optional() })).max(40).optional(),
   notes: untrusted(z.string().max(200).nullable().optional()),
   seat_no: z.number().int().min(1).max(99).nullable().optional(),
+  course_no: CourseNoSchema.nullable().optional().describe("Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course."),
   hold: z.boolean().optional(),
   open_price: AmountSchema.nullable().optional(),
 });
@@ -146,8 +150,13 @@ async function customerFromRef(merchantId: string, ref: { name?: string; mobile?
   return cust && !cust.archivedAt ? cust.id : null;
 }
 
-async function finish(c: Ctx, p: Principal, orderId: string, pending: PendingEvent[], warnings: string[] = []): Promise<Response> {
+/**
+ * `settle` runs once the order is repriced, before its version and snapshot: a write whose effect depends on the new
+ * totals (the last unsent line removed, `settleWithNothingUnsent`). Its events follow the mutation's own.
+ */
+async function finish(c: Ctx, p: Principal, orderId: string, pending: PendingEvent[], warnings: string[] = [], settle?: () => Promise<PendingEvent[]>): Promise<Response> {
   const result = await repriceOrder(orderId);
+  if (settle) pending = [...pending, ...(await settle())];
   const version = await bumpVersion(orderId);
   const o = { ...(await loadSnapshot(orderId)), version };
   await settleInvariants();
@@ -184,7 +193,20 @@ async function todayFor(merchantId: string, outletId: string) {
   return businessDateFor(new Date(), bd.cutoff, bd.timeZone);
 }
 
+/** The events of `settleWithNothingUnsent`: `order.completed`, or `order.status_changed` from fired to ready. */
+function settledEvents(c: Ctx, p: Principal, o: typeof orders.$inferSelect, settled: "completed" | "ready" | null): PendingEvent[] {
+  if (settled === "completed") return [() => emit(c, p, o, "order.completed", { order_no: o.orderNo })];
+  if (settled === "ready") return [() => emit(c, p, o, "order.status_changed", { from: "fired", to: "ready", note: null })];
+  return [];
+}
+
 /* ---- Routes -------------------------------------------------------------- */
+
+/**
+ * `details.reason` of a send refused because there is nothing to send (by course or plain): the send it repeats is
+ * already done, so an offline queue may drop it. Other state conflicts carry no reason.
+ */
+const NOTHING_TO_SEND = "nothing_to_send";
 
 export function orderRoutes(app: OpenAPIHono<AppEnv>) {
   defineOp(app, { op: "orders.open", method: "post", path: "/v1/orders", tags: ["orders"], request: { body: jsonBody(OpenBody) }, responses: { 201: jsonResponse(OrderMutationResponse), ...errorResponses } }, async (c) => {
@@ -421,13 +443,25 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     const [maxRow] = await db().select({ max: sql<number>`coalesce(max(${orderLines.sort}), -1)` }).from(orderLines).where(eq(orderLines.orderId, id));
     const max = Number(maxRow?.max ?? -1);
     const built = await buildLines(menu, b.lines as LineInput[], { orderType: o.orderType, outletId: o.outletId, today: await todayFor(o.merchantId, o.outletId), source: "pos", addedBy: p.type === "staff" ? p.id : null, addedByName: "name" in p ? p.name : null, allowOpenPrice: true, startSort: Number(max) + 1, role: principalRole(p) });
+    // A line that joins a held course starts held with it, unless the request says otherwise (`heldCourseNos`). In request
+    // order: a course held by an earlier line of this request is held for the lines after it too.
+    const names = (menu.courses ?? []).map((x) => x.name);
+    if (o.orderType === "dine_in" && names.length) {
+      const held = heldCourseNos(await unsentCourseLines(o, names));
+      built.forEach((l, i) => {
+        const course = presentedCourseNo(l.courseNo ?? null, names, o.orderType);
+        if (course == null) return;
+        if (b.lines[i]!.hold === undefined && l.status === "pending" && held.has(course)) l.status = "held";
+        if (l.status === "held") held.add(course);
+      });
+    }
     await db().insert(orderLines).values(built.map((l) => ({ ...l, orderId: id, merchantId: o.merchantId, outletId: o.outletId })));
     if (approval) await recordAudit(p, { action: "lines.add_open_price", targetKind: "order", targetId: id, outletId: o.outletId, approver: approval, overrideId: b.override_id ?? null, details: { lines: built.filter((l) => l.openPrice != null).map((l) => ({ id: l.id, open_price: l.openPrice })) } });
-    const pending: PendingEvent[] = built.map((l) => () => emit(c, p, o, "line.added", { line_id: l.id, product_id: l.productId, name: l.name, quantity: l.quantity, seat_no: l.seatNo, held: l.status === "held", open_price: l.openPrice }, approval ? { approval: { override_id: b.override_id, approver_id: approval.id, approver_name: approval.name ?? undefined } } : {}));
+    const pending: PendingEvent[] = built.map((l) => () => emit(c, p, o, "line.added", { line_id: l.id, product_id: l.productId, name: l.name, quantity: l.quantity, seat_no: l.seatNo, ...(l.courseNo != null && { course_no: l.courseNo }), held: l.status === "held", open_price: l.openPrice }, approval ? { approval: { override_id: b.override_id, approver_id: approval.id, approver_name: approval.name ?? undefined } } : {}));
     return finish(c, p, id, pending);
   });
 
-  defineOp(app, { op: "lines.update", method: "patch", path: "/v1/orders/{id}/lines/{line_id}", tags: ["orders"], request: { params: z.object({ id: z.uuid(), line_id: z.uuid() }), body: jsonBody(Mutation.extend({ quantity: z.number().int().min(1).max(999).optional(), notes: untrusted(z.string().max(200).nullable().optional()), seat_no: z.number().int().min(1).max(99).nullable().optional(), hold: z.boolean().optional(), modifiers: z.array(z.object({ group_id: z.uuid(), product_id: z.uuid(), quantity: z.number().int().min(1).max(999).optional() })).optional() })) }, responses: { 200: jsonResponse(OrderMutationResponse), ...errorResponses } }, async (c) => {
+  defineOp(app, { op: "lines.update", method: "patch", path: "/v1/orders/{id}/lines/{line_id}", tags: ["orders"], request: { params: z.object({ id: z.uuid(), line_id: z.uuid() }), body: jsonBody(Mutation.extend({ quantity: z.number().int().min(1).max(999).optional(), notes: untrusted(z.string().max(200).nullable().optional()), seat_no: z.number().int().min(1).max(99).nullable().optional(), course_no: CourseNoSchema.nullable().optional().describe("Left out keeps the line's course; null clears it. Not on a sent line."), hold: z.boolean().optional(), modifiers: z.array(z.object({ group_id: z.uuid(), product_id: z.uuid(), quantity: z.number().int().min(1).max(999).optional() })).optional() })) }, responses: { 200: jsonResponse(OrderMutationResponse), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
     const { id, line_id } = c.req.valid("param");
     const b = c.req.valid("json");
@@ -436,7 +470,9 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     assertOpen(o);
     const [line] = await db().select().from(orderLines).where(and(eq(orderLines.id, line_id), eq(orderLines.orderId, id))).limit(1);
     if (!line) throw AppError.notFound("line", line_id);
-    if (line.status === "fired" || line.status === "voided") throw AppError.state(`A ${line.status === "fired" ? "sent" : "removed"} line cannot be changed`, line.status === "fired" ? ["lines.void (Manager approval)"] : [], line.status === "fired" ? "Void the line with manager approval and add it again." : undefined);
+    if (line.roundId) await assertNotWaiting(id, [line_id]);
+    if (line.status === "fired") throw new AppError("state_conflict", "A sent line cannot be changed", { remedy: "Void the line with manager approval and add it again.", details: { allowed_transitions: ["lines.void (Manager approval)"], reason: "line_sent" } });
+    if (line.status === "voided") throw AppError.state("A removed line cannot be changed", []);
     // Quantity and modifiers change the amount of a line; on a paid bill that is a refund, not an edit (a pay-before-sending station pays pending lines).
     if ((b.quantity != null && b.quantity !== line.quantity) || b.modifiers) await assertLineUnlocked(line_id);
     if ((b.quantity != null && b.quantity < line.quantity) || b.modifiers) assertNoFrozenShare(o, line_id);
@@ -448,6 +484,17 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
         if (!cap.ok) throw new AppError("unavailable", `${line.name}: only ${cap.remaining} more available today`, { details: { cap_remaining: cap.remaining } });
       } else await releaseDailyCap(o.outletId, line.productId, line.quantity - b.quantity, today);
     }
+    let status = b.hold === undefined ? line.status : b.hold ? "held" : "pending";
+    let joinsHeld = false;
+    if (b.course_no != null) {
+      const names = await courseNamesFor(o.merchantId);
+      assertCourseNo(b.course_no, names, "course_no", o.orderType);
+      // A pending line moved into a held course is held with it, unless the request says otherwise (`heldCourseNos`).
+      if (b.hold === undefined && line.status === "pending" && presentedCourseNo(line.courseNo, names, o.orderType) !== b.course_no) {
+        joinsHeld = heldCourseNos(await unsentCourseLines(o, names), (u) => u.line.id === line_id).has(b.course_no);
+        if (joinsHeld) status = "held";
+      }
+    }
     let modifiers = line.modifiers;
     if (b.modifiers) {
       const menu = await compileMenu(o.channelLinkId, new Date());
@@ -457,9 +504,9 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     }
     await db()
       .update(orderLines)
-      .set({ quantity: b.quantity ?? line.quantity, notes: b.notes === undefined ? line.notes : b.notes, seatNo: b.seat_no === undefined ? line.seatNo : b.seat_no, status: b.hold === undefined ? line.status : b.hold ? "held" : "pending", modifiers, updatedAt: new Date() })
+      .set({ quantity: b.quantity ?? line.quantity, notes: b.notes === undefined ? line.notes : b.notes, seatNo: b.seat_no === undefined ? line.seatNo : b.seat_no, courseNo: b.course_no === undefined ? line.courseNo : b.course_no, status, modifiers, updatedAt: new Date() })
       .where(eq(orderLines.id, line_id));
-    return finish(c, p, id, [() => emit(c, p, o, "line.updated", { line_id, ...b })]);
+    return finish(c, p, id, [() => emit(c, p, o, "line.updated", { line_id, ...b, ...(joinsHeld && { hold: true }) })]);
   });
 
   defineOp(app, { op: "lines.void", method: "post", path: "/v1/orders/{id}/lines/{line_id}/void", tags: ["orders"], request: { params: z.object({ id: z.uuid(), line_id: z.uuid() }), body: jsonBody(Mutation.extend({ quantity: z.number().int().min(1).max(999).optional(), reason_id: z.uuid().optional(), reason_text: untrusted(z.string().max(200).optional(), "void_reason") })) }, responses: { 200: jsonResponse(OrderMutationResponse), ...errorResponses } }, async (c) => {
@@ -472,6 +519,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     const [line] = await db().select().from(orderLines).where(and(eq(orderLines.id, line_id), eq(orderLines.orderId, id))).limit(1);
     if (!line) throw AppError.notFound("line", line_id);
     if (line.status === "voided") throw AppError.state("The line is already removed", []);
+    if (line.roundId) await assertNotWaiting(id, [line_id], "Reject the QR order to remove its items, or accept it first to remove one.");
     let reasonText = b.reason_text ?? null;
     if (b.reason_id) {
       const [r] = await db().select().from(voidReasons).where(eq(voidReasons.id, b.reason_id)).limit(1);
@@ -509,44 +557,98 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       for (const hook of voidHooks) await hook({ order: o, line, quantity: qty, fired, principal: p, correlationId: c.get("correlationId") });
       return null;
     });
-    return finish(c, p, id, pending);
+    // The last unsent line gone: an order that waited only for it completes (paid) or turns ready (its kitchen done),
+    // judged on the totals repriced without the line.
+    return finish(c, p, id, pending, [], fired ? undefined : async () => settledEvents(c, p, o, await settleWithNothingUnsent(o, now)));
   });
 
-  defineOp(app, { op: "orders.fire", method: "post", path: "/v1/orders/{id}/fire", tags: ["orders"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(Mutation.extend({ line_ids: z.array(z.uuid()).optional(), include_held: z.boolean().optional() })) }, responses: { 200: jsonResponse(OrderMutationResponse), ...errorResponses } }, async (c) => {
+  /**
+   * Hold or release one course: every unsent line of it that is pending (hold) or held (release) moves, in one statement
+   * under the order lock, so the course moves all at once or not at all. A sent line is never touched, nor a guest round
+   * waiting for staff. Nothing to move answers the order as it is, with no event and no new version, so a repeat is
+   * harmless.
+   */
+  const courseMove = (opId: "courses.hold" | "courses.release", verb: "hold" | "release") =>
+    defineOp(app, { op: opId, method: "post", path: `/v1/orders/{id}/courses/{course_no}/${verb}`, tags: ["orders"], request: { params: z.object({ id: z.uuid(), course_no: z.coerce.number().int().min(1).max(MAX_COURSES) }), body: jsonBody(Mutation) }, responses: { 200: jsonResponse(OrderMutationResponse), ...errorResponses } }, async (c) => {
+      const p = c.get("principal");
+      const { id, course_no } = c.req.valid("param");
+      const b = c.req.valid("json");
+      dryRunFrom(c, b);
+      const o = await lockOrder(id, b.expected_version);
+      assertOpen(o);
+      const names = await courseNamesFor(o.merchantId);
+      assertCourseNo(course_no, names, "course_no", o.orderType);
+      const [from, to] = verb === "hold" ? (["pending", "held"] as const) : (["held", "pending"] as const);
+      const moving = (await unsentCourseLines(o, names)).filter((u) => u.course === course_no && u.line.status === from).map((u) => u.line.id);
+      if (moving.length === 0) return c.json({ data: await loadSnapshot(id), events: [], warnings: [] }, 200);
+      await db()
+        .update(orderLines)
+        .set({ status: to, updatedAt: new Date() })
+        .where(and(inArray(orderLines.id, moving), eq(orderLines.status, from)));
+      return finish(c, p, id, [() => emit(c, p, o, verb === "hold" ? "course.held" : "course.released", { course_no, line_ids: moving })]);
+    });
+  courseMove("courses.hold", "hold");
+  courseMove("courses.release", "release");
+
+  defineOp(app, { op: "orders.fire", method: "post", path: "/v1/orders/{id}/fire", tags: ["orders"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(Mutation.extend({ line_ids: z.array(z.uuid()).optional(), include_held: z.boolean().optional(), course_no: CourseNoSchema.optional().describe("Dine-in only, while the merchant has course names: send this course's unsent lines, pending or held, with every pending line that has no course. Not with line_ids or include_held."), hold_later: z.boolean().optional().describe("Send course_no, or with none the lowest course with a pending line (a course with only held lines goes only when named), as course_no does, and hold the pending lines of every later course, in the same transaction. Does nothing on an order that is not dine-in. Not with line_ids or include_held.") })) }, responses: { 200: jsonResponse(OrderMutationResponse), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
     const { id } = c.req.valid("param");
     const b = c.req.valid("json");
+    const byCourse = b.course_no != null || b.hold_later === true;
+    if (byCourse && (b.line_ids || b.include_held)) throw AppError.validation("course_no and hold_later cannot be used with line_ids or include_held", { remedy: "Send by course, or send the chosen lines, in separate requests.", details: { field: b.course_no != null ? "course_no" : "hold_later" } });
     dryRunFrom(c, b);
     const o = await lockOrder(id, b.expected_version);
     assertOpen(o);
+    const names = byCourse ? await courseNamesFor(o.merchantId) : [];
+    if (b.course_no != null) assertCourseNo(b.course_no, names, "course_no", o.orderType);
+    else if (byCourse) assertCoursesOn(names, "hold_later");
     const station = (p.type === "staff" && p.stationId ? (await db().select().from(stations).where(eq(stations.id, p.stationId)).limit(1))[0] : null) ?? null;
     if (station?.payBeforeFiring) {
       const paid = await paidTotal(id);
       if (paid < o.total) throw AppError.invariant("pay_before_firing", "This station takes payment before sending to the kitchen", "Take the payment, then send.", );
     }
-    const statuses: ("pending" | "held")[] = b.line_ids || b.include_held ? ["pending", "held"] : ["pending"];
-    const conds: SQL[] = [eq(orderLines.orderId, id), inArray(orderLines.status, statuses)];
-    if (b.line_ids) conds.push(inArray(orderLines.id, b.line_ids));
-    const toFire = await db()
-      .select()
-      .from(orderLines)
-      .where(and(...conds));
-    if (toFire.length === 0) throw AppError.state("Nothing to send", ["add lines first"], "Add items, or release held items, then send.");
+    // Courses are for dine-in orders: elsewhere `hold_later` does nothing (`course_no` was refused above) and the send is the plain one.
+    const unsent = byCourse && o.orderType === "dine_in" ? await unsentCourseLines(o, names) : null;
+    const plan = unsent ? coursePlan(unsent, b.course_no ?? null, b.hold_later === true) : null;
+    if (unsent && b.course_no != null && !courseCanSend(unsent, b.course_no)) throw new AppError("state_conflict", `Nothing to send in ${names[b.course_no - 1]}`, { remedy: "That course is already sent, or has no items yet.", details: { allowed_transitions: [], reason: NOTHING_TO_SEND, course_no: b.course_no } });
+    let toFire: (typeof orderLines.$inferSelect)[];
+    if (plan) toFire = plan.fire.map((u) => u.line);
+    else {
+      const statuses: ("pending" | "held")[] = b.line_ids || b.include_held ? ["pending", "held"] : ["pending"];
+      const conds: SQL[] = [eq(orderLines.orderId, id), inArray(orderLines.status, statuses)];
+      if (b.line_ids) conds.push(inArray(orderLines.id, b.line_ids));
+      // A guest's QR round waiting for staff is stored held: naming one of its lines is refused, and include_held leaves them.
+      // Run for every merchant, guest rounds or not: one query on the order's lines (order_lines_order_idx) and the rounds' key.
+      if (b.line_ids) await assertNotWaiting(id, b.line_ids);
+      const rows = await db()
+        .select()
+        .from(orderLines)
+        .where(and(...conds));
+      const waiting = b.include_held && rows.some((l) => l.status === "held" && l.roundId) ? await waitingLineIds(id) : null;
+      toFire = waiting ? rows.filter((l) => !waiting.has(l.id)) : rows;
+    }
+    if (toFire.length === 0) throw new AppError("state_conflict", "Nothing to send", { remedy: "Add items, or release held items, then send.", details: { allowed_transitions: ["add lines first"], reason: NOTHING_TO_SEND, ...(plan && { course_no: plan.course }) } });
     const round = o.roundCount + 1;
     const now = new Date();
+    // The later courses are held in the same transaction as the send: the order never ends half held and half sent.
+    const held = plan ? [...plan.hold].map(([course_no, us]) => ({ course_no, line_ids: us.map((u) => u.line.id) })) : [];
+    if (held.length) await db().update(orderLines).set({ status: "held", updatedAt: now }).where(and(inArray(orderLines.id, held.flatMap((h) => h.line_ids)), eq(orderLines.status, "pending")));
     await db()
       .update(orderLines)
       .set({ status: "fired", firedAt: now, fireRound: round, firedBy: p.type === "staff" ? p.id : null, firedFromStationId: station?.id ?? null, updatedAt: now })
       .where(inArray(orderLines.id, toFire.map((l) => l.id)));
+    // A QR round accepted with its lines kept held (rounds.accept with hold_later) reads fired once one of them is sent.
+    const roundLines = toFire.filter((l) => l.roundId != null).map((l) => sql`${l.id}::uuid`);
+    if (roundLines.length) await db().update(guestRounds).set({ status: "fired" }).where(and(eq(guestRounds.orderId, id), eq(guestRounds.status, "accepted"), sql`${guestRounds.lineIds} && array[${sql.join(roundLines, sql`, `)}]`));
     // A new round puts a ready order back in the kitchen's hands until its tickets are bumped too.
     await db().update(orders).set({ roundCount: round, status: o.status === "open" || o.status === "ready" ? "fired" : o.status, firstFiredAt: o.firstFiredAt ?? now }).where(eq(orders.id, id));
     // Paid before sending (a takeaway paid at the counter, a pay-before-sending station): sending the last item completes it,
     // exactly as a payment that settles an order whose items are all sent does.
-    // Pickup and delivery keep their own steps (ready, collected or out for delivery), so only dine-in and takeaway complete here.
-    const completed = (o.orderType === "dine_in" || o.orderType === "takeaway") && (await paidTotal(id)) > 0 && (await maybeComplete(id, now));
+    const completed = await completeIfPaid(o, now);
     const warnings: string[] = [];
     const pending: PendingEvent[] = [
-      () => emit(c, p, o, "order.fired", { round, line_ids: toFire.map((l) => l.id), station_id: station?.id ?? null }),
+      ...held.map((h) => () => emit(c, p, o, "course.held", h)),
+      () => emit(c, p, o, "order.fired", { round, line_ids: toFire.map((l) => l.id), station_id: station?.id ?? null, ...(plan && { course_nos: [...new Set(plan.fire.flatMap((u) => (u.course == null ? [] : [u.course])))].sort((x, y) => x - y) }) }),
       ...(completed ? [() => emit(c, p, o, "order.completed", { order_no: o.orderNo })] : []),
       // Kitchen tickets are created in the same transaction as the fire; each job appends its own event.
       async () => {
@@ -621,6 +723,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     if (b.line_ids) {
       const found = await db().select({ id: orderLines.id }).from(orderLines).where(and(eq(orderLines.orderId, id), inArray(orderLines.id, b.line_ids), sql`${orderLines.status} <> 'voided'`));
       if (found.length !== b.line_ids.length) throw AppError.notFound("line on this order");
+      await assertNotWaiting(id, b.line_ids);
       // A discount aimed at an item on a paid bill cannot land: the bill is settled (without line_ids the rule simply prices the unpaid items).
       for (const lineId of b.line_ids) await assertLineUnlocked(lineId);
     }

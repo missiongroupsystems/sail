@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { expect, test as base, type Locator, type Page, type Response } from "@playwright/test";
+import { expect, test as base, type Browser, type Locator, type Page, type Response } from "@playwright/test";
 
 export const API = process.env.E2E_API_URL ?? "http://localhost:8080";
 export const WEB = process.env.E2E_WEB_URL ?? "http://localhost:3000";
@@ -96,7 +96,7 @@ export async function freeTable(areaId?: string, opts: { inArea?: boolean } = {}
 type OpenOrder = { id: string; status: string; totals: { total: number }; checks: { id: string; balance: number }[]; lines: { status: string }[] };
 
 /**
- * Leave a table free again: the guests' waiting rounds rejected, unsent lines sent, then the order paid by hand (or
+ * Leave a table free again: the guests' waiting rounds rejected, unsent lines sent (held ones too), then the order paid by hand (or
  * cancelled when there is nothing to pay), and its kitchen tickets bumped. Throws when the order is still open after.
  */
 export async function settleOrder(orderId: string, adminEmail = SG_ADMIN): Promise<void> {
@@ -107,7 +107,8 @@ export async function settleOrder(orderId: string, adminEmail = SG_ADMIN): Promi
     const rounds = await call<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${o.outlet_id}/rounds?status=pending`);
     for (const r of rounds.data.filter((x) => x.order_id === orderId)) await call("POST", `/v1/rounds/${r.id}/reject`, { reason: "Test over" });
     o = await get();
-    if (o.lines.some((l) => l.status === "pending" || l.status === "held")) await call("POST", `/v1/orders/${orderId}/fire`, {});
+    // Held lines too (a held course, a line held by hand): a plain send leaves them, and the order would stay open.
+    if (o.lines.some((l) => l.status === "pending" || l.status === "held")) await call("POST", `/v1/orders/${orderId}/fire`, { include_held: true });
     o = await get();
     if (o.totals.total === 0) await call("POST", `/v1/orders/${orderId}/cancel`, { reason: "Test over" });
     else {
@@ -345,4 +346,21 @@ export async function pairAndSignIn(page: Page, pin: string, merchant: "sg" | "e
   await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
   await keyIn(page, "PIN keys", pin);
   await expect(page.getByRole("navigation", { name: "Destinations" })).toBeVisible();
+}
+
+/** A display screen of its own, paired to the demo outlet's kitchen display station. */
+export async function pairedDisplay(browser: Browser) {
+  const { outletId } = devLocal();
+  const stations = await register<{ data: { id: string; kind: string }[] }>("GET", `/v1/outlets/${outletId}/stations`);
+  const display = stations.data.find((s) => s.kind === "display");
+  if (!display) throw new Error("The demo outlet has no kitchen display station");
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const kds = await context.newPage();
+  const { data } = await register<{ data: { code: string } }>("POST", `/v1/stations/${display.id}/pairing-code`, {});
+  await kds.goto(`${WEB}/kds`);
+  await expect(kds.getByRole("heading", { name: "Pair this screen to a station" })).toBeVisible({ timeout: 180_000 });
+  await keyIn(kds, "PIN keys", data.code);
+  await kds.getByRole("button", { name: "Pair this screen" }).click();
+  await expect(kds.getByRole("region", { name: "Tickets" })).toBeVisible();
+  return { context, kds };
 }

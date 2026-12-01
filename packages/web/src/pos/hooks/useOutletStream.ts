@@ -1,11 +1,12 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { POS_API_URL } from "../api/client";
 import { listEvents } from "../api/register";
-import type { OrderSnapshot, OutletEvent } from "../api/types";
+import type { CompiledMenu, OrderSnapshot, OutletEvent } from "../api/types";
 import { OutletStream } from "../events/stream";
+import { ticketEventReads } from "../lib/courses";
 import { useNavStore } from "../state/nav";
 import { useSessionStore } from "../state/session";
 import { useStationStore } from "../state/station";
@@ -17,6 +18,16 @@ const ORDER_TYPES = new Set(["order", "order_line"]);
 const FLOOR_KINDS = new Set(["table", "area"]);
 const MENU_KINDS = new Set(["product", "menu", "modifier_group", "stock", "availability_rule", "channel_link"]);
 const ORDER_PREFIXES = ["order.", "line.", "adjustment.", "payment.", "check.", "refund.", "invoice.", "receipt."];
+
+/** A merchant's own event on the outlet's stream: what this station reads again. */
+export function onMerchantEvent(qc: QueryClient, e: Pick<OutletEvent, "type" | "aggregate">) {
+  if (e.aggregate.kind !== "merchant") return;
+  // The course names changed (turned on, renamed or off): an order's courses and their names change with no new
+  // order version, so the orders on screen are read again.
+  if (e.type === "menu.updated") void qc.invalidateQueries({ queryKey: ["pos", "order"] });
+  // A settings save (the kitchen's late minutes, tips, cash): the settings are kept ten minutes, so they are read again.
+  if (e.type === "merchant.settings_updated") void qc.invalidateQueries({ queryKey: posKeys.merchant });
+}
 
 /**
  * The outlet event store: one SSE stream per station that patches
@@ -33,6 +44,9 @@ export function useOutletStream(outletId: string | null, enabled: boolean, stati
     if (!outletId || !enabled) return;
     const api = posApi();
     const myStation = useStationStore.getState().station?.id ?? null;
+
+    /** The merchant has courses: a menu this station read lists them. */
+    const coursesOn = () => qc.getQueriesData<CompiledMenu>({ queryKey: ["pos", "menu"] }).some(([, m]) => (m?.courses?.length ?? 0) > 0);
 
     const apply = (events: OutletEvent[]) => {
       const touchedOrders = new Map<string, OutletEvent>();
@@ -54,7 +68,9 @@ export function useOutletStream(outletId: string | null, enabled: boolean, stati
         else if (MENU_KINDS.has(kind) || e.type.startsWith("stock.") || e.type.startsWith("product.") || e.type.startsWith("menu.")) {
           menu = true;
           if (e.type.startsWith("stock.")) void qc.invalidateQueries({ queryKey: posKeys.stock(outletId) });
-        } else if (kind === "layout") layout = true;
+          onMerchantEvent(qc, e);
+        } else if (kind === "merchant") onMerchantEvent(qc, e);
+        else if (kind === "layout") layout = true;
         else if (kind === "station") void qc.invalidateQueries({ queryKey: posKeys.stations(outletId) });
         if (e.type.startsWith("round.") || e.type.startsWith("service_request.") || e.type.startsWith("guest_session.")) {
           now = true;
@@ -70,6 +86,12 @@ export function useOutletStream(outletId: string | null, enabled: boolean, stati
         if (e.type.startsWith("kitchen_ticket.")) {
           const orderId = (e.payload as { order_id?: string } | undefined)?.order_id;
           if (orderId) void qc.invalidateQueries({ queryKey: posKeys.kitchenTickets(orderId) });
+          // With courses, a bump or recall moves a course between sent and ready without a new order version: an order on
+          // screen with courses, and the floor's open tickets (its late courses), are read again (`ticketEventReads`).
+          // Without courses, and for a takeaway or an order with no course line, nothing more is read than before.
+          const reads = ticketEventReads(orderId ? qc.getQueryData<OrderSnapshot>(posKeys.order(orderId)) : undefined, coursesOn());
+          if (orderId && reads.order) void qc.invalidateQueries({ queryKey: posKeys.order(orderId) });
+          if (reads.board) void qc.invalidateQueries({ queryKey: posKeys.boardTickets(outletId) });
         }
       }
       const openId = (() => {

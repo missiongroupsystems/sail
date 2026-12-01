@@ -1,5 +1,23 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`templates (golden text at both widths) > 58mm > a 30-character course name: the heading fits the paper on one line, every word whole 1`] = `
+"  Sail Kopitiam Tanjong Pagar
+         Sail Kopitiam
+================================
+            VOID
+================================
+P-0042                   Dine-in
+Table 12, 4 pax          Round 2
+Server: Amy
+          Station: Front counter
+4 Nov 2026, 7:42 pm Job c0a5e004
+--------------------------------
+Chef's tasting selection, part
+1  Satay
+--------------------------------
+"
+`;
+
 exports[`templates (golden text at both widths) > 58mm > kitchen ticket 1`] = `
 "  Sail Kopitiam Tanjong Pagar
          Sail Kopitiam
@@ -25,6 +43,50 @@ Server: Amy
      WITH THE MAINS
 --------------------------------
           Copy 1 of 2
+"
+`;
+
+exports[`templates (golden text at both widths) > 58mm > kitchen ticket with courses: no-course lines first, then a heading per course in course order 1`] = `
+"  Sail Kopitiam Tanjong Pagar
+         Sail Kopitiam
+--------------------------------
+P-0042                   Dine-in
+Table 12, 4 pax          Round 2
+Server: Amy
+          Station: Front counter
+4 Nov 2026, 7:42 pm Job c0a5e001
+--------------------------------
+1  Prawn crackers
+-- Starters --
+2  Satay                      S1
+   + Extra sauce
+1  Popiah
+-- Mains --
+1  Beef rendang               S2
+   * MEDIUM
+--------------------------------
+          Copy 1 of 1
+"
+`;
+
+exports[`templates (golden text at both widths) > 58mm > kitchen ticket with held courses: a short footer names them 1`] = `
+"  Sail Kopitiam Tanjong Pagar
+         Sail Kopitiam
+--------------------------------
+P-0042                   Dine-in
+Table 12, 4 pax          Round 1
+Server: Amy
+          Station: Front counter
+4 Nov 2026, 7:42 pm Job c0a5e002
+--------------------------------
+1  Prawn crackers
+-- Starters --
+2  Satay                      S1
+   + Extra sauce
+--------------------------------
+Held: Mains, Desserts
+--------------------------------
+          Copy 1 of 1
 "
 `;
 
@@ -204,6 +266,41 @@ Server: Amy
 "
 `;
 
+exports[`templates (golden text at both widths) > 58mm > void ticket for a coursed line: the heading too 1`] = `
+"  Sail Kopitiam Tanjong Pagar
+         Sail Kopitiam
+================================
+            VOID
+================================
+P-0042                   Dine-in
+Table 12, 4 pax          Round 2
+Server: Amy
+          Station: Front counter
+4 Nov 2026, 7:42 pm Job c0a5e003
+--------------------------------
+-- Mains --
+1  Beef rendang               S2
+--------------------------------
+"
+`;
+
+exports[`templates (golden text at both widths) > 80mm > a 30-character course name: the heading fits the paper on one line, every word whole 1`] = `
+"          Sail Kopitiam Tanjong Pagar
+                 Sail Kopitiam
+================================================
+                    VOID
+================================================
+P-0042                                   Dine-in
+Table 12, 4 pax                          Round 2
+Server: Amy               Station: Front counter
+4 Nov 2026, 7:42 pm                 Job c0a5e004
+------------------------------------------------
+-- Chef's tasting selection, part --
+1  Satay
+------------------------------------------------
+"
+`;
+
 exports[`templates (golden text at both widths) > 80mm > kitchen ticket 1`] = `
 "          Sail Kopitiam Tanjong Pagar
                  Sail Kopitiam
@@ -225,6 +322,48 @@ Server: Amy               Station: Front counter
    * ALLERGY: PEANUTS. SERVE WITH THE MAINS
 ------------------------------------------------
                   Copy 1 of 2
+"
+`;
+
+exports[`templates (golden text at both widths) > 80mm > kitchen ticket with courses: no-course lines first, then a heading per course in course order 1`] = `
+"          Sail Kopitiam Tanjong Pagar
+                 Sail Kopitiam
+------------------------------------------------
+P-0042                                   Dine-in
+Table 12, 4 pax                          Round 2
+Server: Amy               Station: Front counter
+4 Nov 2026, 7:42 pm                 Job c0a5e001
+------------------------------------------------
+1  Prawn crackers
+-- Starters --
+2  Satay                                      S1
+   + Extra sauce
+1  Popiah
+-- Mains --
+1  Beef rendang                               S2
+   * MEDIUM
+------------------------------------------------
+                  Copy 1 of 1
+"
+`;
+
+exports[`templates (golden text at both widths) > 80mm > kitchen ticket with held courses: a short footer names them 1`] = `
+"          Sail Kopitiam Tanjong Pagar
+                 Sail Kopitiam
+------------------------------------------------
+P-0042                                   Dine-in
+Table 12, 4 pax                          Round 1
+Server: Amy               Station: Front counter
+4 Nov 2026, 7:42 pm                 Job c0a5e002
+------------------------------------------------
+1  Prawn crackers
+-- Starters --
+2  Satay                                      S1
+   + Extra sauce
+------------------------------------------------
+Held: Mains, Desserts
+------------------------------------------------
+                  Copy 1 of 1
 "
 `;
 
@@ -395,6 +534,23 @@ Server: Amy               Station: Front counter
 4 Nov 2026, 7:42 pm                 Job v01d0001
 ------------------------------------------------
 1  Kopi C kosong                              S2
+------------------------------------------------
+"
+`;
+
+exports[`templates (golden text at both widths) > 80mm > void ticket for a coursed line: the heading too 1`] = `
+"          Sail Kopitiam Tanjong Pagar
+                 Sail Kopitiam
+================================================
+                    VOID
+================================================
+P-0042                                   Dine-in
+Table 12, 4 pax                          Round 2
+Server: Amy               Station: Front counter
+4 Nov 2026, 7:42 pm                 Job c0a5e003
+------------------------------------------------
+-- Mains --
+1  Beef rendang                               S2
 ------------------------------------------------
 "
 `;

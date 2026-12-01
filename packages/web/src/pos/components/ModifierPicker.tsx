@@ -43,13 +43,14 @@ export function unmetRequirement(menu: CompiledMenu, product: CompiledProduct, s
   return null;
 }
 
-export function toModifiers(menu: CompiledMenu, product: CompiledProduct, selection: Selection): ChosenModifier[] {
+export function toModifiers(menu: CompiledMenu, product: CompiledProduct, selection: Selection, opts: { clamp?: boolean } = {}): ChosenModifier[] {
   const out: ChosenModifier[] = [];
   for (const { group } of activeGroups(menu, product, selection)) {
     for (const { id: pid, quantity } of selection[group.id] ?? []) {
       const opt = group.options.find((o) => o.product_id === pid);
       // At most the option's maximum; once in a group that takes one choice (it has no − and +), as on the guest's phone.
-      const most = group.max_select === 1 ? 1 : group.max_per_modifier;
+      // `clamp: false` keeps the counts as selected, to compare with a saved line whose limits may have changed since.
+      const most = opts.clamp === false ? Infinity : group.max_select === 1 ? 1 : group.max_per_modifier;
       if (opt) out.push({ group_id: group.id, product_id: pid, name: opt.name, price: opt.price, quantity: Math.max(1, Math.min(most, quantity)) });
     }
   }

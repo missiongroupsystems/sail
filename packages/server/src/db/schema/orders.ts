@@ -120,6 +120,8 @@ export const orderLines = pgTable(
     notes: text("notes"),
     /** Null = shared (no seat). */
     seatNo: integer("seat_no"),
+    /** Null = no course: the line goes with the next Send. Otherwise a number into the merchant's course names (1 = the first). */
+    courseNo: integer("course_no"),
     source: lineSourceEnum("source").notNull().default("pos"),
     roundId: uuid("round_id"),
     status: lineStatusEnum("status").notNull().default("pending"),

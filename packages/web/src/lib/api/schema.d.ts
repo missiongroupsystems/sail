@@ -319,7 +319,7 @@ export interface paths {
         head?: never;
         /**
          * Update merchant settings
-         * @description Changes the locale, time zone, tax mode or rounding, default tax class, cash rounding increment, cash denominations, whether tips are taken, registration labels or the business-day cutoff. Affects every outlet. Orders already priced keep their tax snapshot. The currency cannot change once set.
+         * @description Changes the locale, time zone, tax mode or rounding, default tax class, cash rounding increment, cash denominations, whether tips are taken, registration labels, the business-day cutoff or the course names. Affects every outlet. Orders already priced keep their tax snapshot. The currency cannot change once set. Course names are in serving order and a course is its position (course 1 is the first name), so a name is only a label for a position: renaming and lengthening the list are always allowed, and shortening it is refused while an open dine-in order has an unsent or held line in a course beyond the new list. New course names also send each outlet a `menu.updated`, as the compiled menu lists them. A save of any other field also sends each live outlet a `merchant.settings_updated` with `{ fields }`, the names of the fields saved (never their values), so a station reads the settings again.
          */
         patch: operations["merchants.update_settings"];
         trace?: never;
@@ -639,7 +639,7 @@ export interface paths {
         put?: never;
         /**
          * Create a product
-         * @description Create a product
+         * @description Creates a product. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).
          */
         post: operations["products.create"];
         delete?: never;
@@ -667,7 +667,7 @@ export interface paths {
         head?: never;
         /**
          * Update a product
-         * @description Changes a product, its prices per order type, tags, tax class, deposit flag or attached modifier groups; archive by setting archived.
+         * @description Changes a product, its prices per order type, tags, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).
          */
         patch: operations["products.update"];
         trace?: never;
@@ -755,7 +755,7 @@ export interface paths {
         put?: never;
         /**
          * Create a menu
-         * @description Create a menu
+         * @description Creates a menu with its sections and item placements. A section's `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).
          */
         post: operations["menus.create"];
         delete?: never;
@@ -783,7 +783,7 @@ export interface paths {
         head?: never;
         /**
          * Update a menu
-         * @description Renames or archives a menu, and replaces its sections and item placements when `sections` is given (drag-and-drop ordering saves through this).
+         * @description Renames or archives a menu, and replaces its sections and item placements when `sections` is given (drag-and-drop ordering saves through this). A section's `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).
          */
         patch: operations["menus.update"];
         trace?: never;
@@ -1741,7 +1741,7 @@ export interface paths {
         };
         /**
          * Get an order snapshot
-         * @description The priced order: lines, adjustments, totals, checks, payments and balance. Amounts come from the register; never recompute them.
+         * @description The priced order: lines, adjustments, totals, checks, payments and balance. Amounts come from the register; never recompute them. While the merchant has course names, each line has `course_no` and a dine-in order has `courses` (`OrderCourse` in @sail/shared: `state`, `fired_at`, `ready_at` and `counts`). A course's `sent` and `ready` states, its counts and `ready_at` follow the kitchen display, so they change on `kitchen_ticket.bumped`, `kitchen_ticket.recalled` and `order.kitchen_progress` without a new order version (a bump or recall changes the version only when it moves the order between fired and ready): a client that shows courses refetches the order on those events.
          */
         get: operations["orders.get"];
         put?: never;
@@ -1787,7 +1787,7 @@ export interface paths {
         put?: never;
         /**
          * Quote an order with the full pricing trace
-         * @description Re-runs the pricing pipeline on the order's current lines (optionally with hypothetical extra lines) and returns totals with every step. Pure: writes nothing.
+         * @description Re-runs the pricing pipeline on the order's current lines (optionally with hypothetical extra lines) and returns totals with every step. Pure: writes nothing. An extra line's `course_no` is checked as lines.add checks it (400, `details.reason` `courses_off`, `no_such_course` or `not_dine_in`) and never changes a price.
          */
         post: operations["orders.quote"];
         delete?: never;
@@ -1871,7 +1871,7 @@ export interface paths {
         put?: never;
         /**
          * Add lines to an order
-         * @description All-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). Returns the re-priced snapshot.
+         * @description All-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). A dine-in line takes a course: the one given, else the product's default course, else its menu section's, else none. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A line whose course already has a held unsent line (a guest's QR round waiting for staff aside) starts held with it, unless the line says `hold`. The lines of one request are taken in order: a line held earlier in the same request counts. Returns the re-priced snapshot.
          */
         post: operations["lines.add"];
         delete?: never;
@@ -1895,7 +1895,7 @@ export interface paths {
         head?: never;
         /**
          * Update an unsent line
-         * @description Quantity, notes, seat, hold/unhold or modifiers on a line that has not been sent to the kitchen. Caps are re-checked on a quantity increase.
+         * @description Quantity, notes, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen: a sent line is refused with 409 `state_conflict`, "A sent line cannot be changed" and `details.reason: "line_sent"`. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A pending line moved into a course that already has a held unsent line is held with it, unless the request says `hold`; a held line moved out keeps its status. Caps are re-checked on a quantity increase. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.
          */
         patch: operations["lines.update"];
         trace?: never;
@@ -1911,9 +1911,49 @@ export interface paths {
         put?: never;
         /**
          * Remove or void a line
-         * @description A reason is required. Before sending: Server+ and the daily cap is released. After sending: Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment.
+         * @description A reason is required. Before sending: Server+ and the daily cap is released. After sending: Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment. Not on an item of a guest's QR order waiting for staff (409 `state_conflict`, `details.waiting_round`): reject the QR order to remove its items, or accept it first. Removing the last unsent (pending or held) line settles an order that waited only for it: paid in full, a dine-in or takeaway order completes (`order.completed`), as sending its last item would; else, once every display ticket it sent is bumped, it turns ready (`order.status_changed`), as the last bump would.
          */
         post: operations["lines.void"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orders/{id}/courses/{course_no}/hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hold a course
+         * @description Holds every pending line of one course of a dine-in order, all or none: the next plain send leaves them. A sent line is never held. Nothing to hold returns the order unchanged, with no event. A guest's QR round waiting for staff is not touched. Held lines stay on the bill and still stop the order completing. Refused (400 `validation`) while the merchant has no course names (`details.reason: "courses_off"`), for a number beyond its list (`no_such_course`) and on an order that is not dine-in (`not_dine_in`).
+         */
+        post: operations["courses.hold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orders/{id}/courses/{course_no}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release a held course
+         * @description Puts every held line of one course of a dine-in order back to pending, all or none, without sending them (orders.fire with course_no sends a held course). Nothing held returns the order unchanged, with no event. A guest's QR round waiting for staff is not touched. Refused as courses.hold is, with the same `details.reason` (`courses_off`, `no_such_course` or `not_dine_in`).
+         */
+        post: operations["courses.release"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1931,7 +1971,7 @@ export interface paths {
         put?: never;
         /**
          * Send lines to the kitchen
-         * @description Fires the given lines (default: every pending, unheld line). Creates one print job per target printer in the same transaction. On a pay-before-firing station, blocked until the balance is 0. A dine-in or takeaway order already paid in full completes when its last item is sent, by the same rule as a payment that settles a sent order; a ready order sent another round is back to fired.
+         * @description Fires the given lines (default: every pending, unheld line). Creates one print job per target printer in the same transaction. On a pay-before-firing station, blocked until the balance is 0. A dine-in or takeaway order already paid in full completes when its last item is sent, by the same rule as a payment that settles a sent order; a ready order sent another round is back to fired. By course (dine-in, while the merchant has course names; not with line_ids or include_held): `course_no` sends that course's unsent lines, pending or held, with every pending line that has no course, and is refused when the course has nothing to send (409 `state_conflict` with `details: { reason: "nothing_to_send", course_no }`). `hold_later` sends `course_no`, or with none the next course, the same way, and holds the pending lines of every later course, in the same transaction; pending lines of an earlier course are left as they are. The next course is the lowest course with a pending line (`nextCourseNo` in @sail/shared): a course with only held lines is never next and goes out only when it is named. With no course pending, `hold_later` sends only the pending lines with no course, so a repeat sends nothing new. A POS should always send `course_no` with `hold_later`, the course its screen shows, so the register sends that course even if another device changed the order meanwhile. Any send with nothing to send is refused with 409 `state_conflict` and `details.reason: "nothing_to_send"` (with `course_no`, null when none, on a send by course): the send it repeats is done, and a queue may drop it. On an order that is not dine-in, `course_no` is refused and `hold_later` does nothing. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A guest's QR round waiting for staff is never sent: `include_held` leaves its lines, and `line_ids` naming one is refused (409 `state_conflict`, `details.waiting_round`).
          */
         post: operations["orders.fire"];
         delete?: never;
@@ -2011,7 +2051,7 @@ export interface paths {
         put?: never;
         /**
          * Apply a manual pricing rule
-         * @description Applies a manual discount or waiver (for example staff meal, % off item, service-charge waiver) with its entered value and lines. The rule's own minimum role, override and reason settings apply. Automatic rules never need applying.
+         * @description Applies a manual discount or waiver (for example staff meal, % off item, service-charge waiver) with its entered value and lines. The rule's own minimum role, override and reason settings apply. Automatic rules never need applying. `line_ids` naming an item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`).
          */
         post: operations["adjustments.apply_manual"];
         delete?: never;
@@ -2787,7 +2827,7 @@ export interface paths {
         put?: never;
         /**
          * Move or share items between bills
-         * @description Put each listed item wholly on one bill, or share it equally between the listed bills (a bottle three ways). A paid bill's allocations are locked.
+         * @description Put each listed item wholly on one bill, or share it equally between the listed bills (a bottle three ways). A paid bill's allocations are locked. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.
          */
         post: operations["checks.allocate"];
         delete?: never;
@@ -2987,7 +3027,7 @@ export interface paths {
         put?: never;
         /**
          * Send a round to the table's order
-         * @description Lines in the same shape as lines.add, validated against the channel menu, availability and caps. With hold orders on, the round waits for staff acceptance. With it off, it fires and prints straight away from the seating's first phone and from a phone staff have accepted a round from; another phone's round waits for staff acceptance first. Never takes payment.
+         * @description Lines in the same shape as lines.add, validated against the channel menu, availability and caps. With hold orders on, the round waits for staff acceptance. With it off, it fires and prints straight away from the seating's first phone and from a phone staff have accepted a round from; another phone's round waits for staff acceptance first. A round sent at once goes out whole, even into a course staff are holding: no staff step sees it, so none of its lines is kept back (rounds.accept keeps a line of a held course held). Never takes payment.
          */
         post: operations["rounds.submit"];
         delete?: never;
@@ -3065,7 +3105,7 @@ export interface paths {
         };
         /**
          * QR rounds of an outlet
-         * @description Pending rounds waiting for acceptance, and recent decided ones.
+         * @description Pending rounds waiting for acceptance, and recent decided ones. While the merchant has course names, each line has `course_no`, read as on the order (null for none, for a number beyond the list and on an order that is not dine-in), so a POS can label an accept by course.
          */
         get: operations["rounds.list"];
         put?: never;
@@ -3087,7 +3127,7 @@ export interface paths {
         put?: never;
         /**
          * Accept a held QR round
-         * @description Fires the round's lines and prints kitchen tickets.
+         * @description Fires the round's lines and prints kitchen tickets. With `hold_later` (dine-in, while the merchant has course names), the next course is the lowest course with a pending line or a line of the round being accepted, leaving out every course the order holds (one with a held unsent line, such as one held by staff): a held course is never the next one, even with a pending line in it, since the round's lines there stay held. The round's lines of that course and its lines with no course are sent, and only the round's own lines of later courses stay held, as the order's own held lines, in the same transaction (no `course.held`: those lines were held while the round waited and their status does not change). The order's other lines stay as they are, pending lines of an earlier course included. With or without `hold_later`, a line of the round whose course the order already holds (it has a held unsent line) stays held with that course, as a line staff add there would, and that course is never the next one. Send a later course by name afterwards with orders.fire and its `course_no`. `hold_later` is refused while the merchant has no course names (400, `details.reason: "courses_off"`). The body takes no course field: `course_no` (with or without `hold_later`) or any other field whose name starts with `course` is refused (400 `validation`, `details.field`), never ignored. The accepted lines are priced either way (`order.repriced`). The round reads `fired` once any of its lines is sent: a round kept wholly held stays `accepted` until a send by course sends one of its lines. On the guest's phone a round is done once none of its lines is pending or held and every line it sent is bumped, so a round whose held lines staff all removed reads done, not accepted for ever.
          */
         post: operations["rounds.accept"];
         delete?: never;
@@ -3107,7 +3147,7 @@ export interface paths {
         put?: never;
         /**
          * Reject a held QR round
-         * @description Removes the round's lines with the given reason and releases daily caps. When the round's guest opened the order and nothing else is on it (no other item, nothing sent, no payment), the order is cancelled ("QR order rejected") and the table freed; the guest's phone keeps its session. An order paid while the round waited completes. `sold_out_product_ids` (staff, Cashier or above) marks those of the round's products sold out for today in the same request, so a lost reply never leaves the round rejected and the item still on sale.
+         * @description Removes the round's lines with the given reason and releases daily caps. When the round's guest opened the order and nothing else is on it (no other item, nothing sent, no payment), the order is cancelled ("QR order rejected") and the table freed; the guest's phone keeps its session. An order paid while the round waited completes; an order whose display tickets were all bumped while the round waited turns ready (`order.status_changed`). `sold_out_product_ids` (staff, Cashier or above) marks those of the round's products sold out for today in the same request, so a lost reply never leaves the round rejected and the item still on sale.
          */
         post: operations["rounds.reject"];
         delete?: never;
@@ -3557,7 +3597,7 @@ export interface paths {
         };
         /**
          * Kitchen display tickets of an outlet
-         * @description Tickets still on the kitchen display (not bumped), oldest fire first, with their lines (voided quantities struck), order, table and the `changed` flag, plus the most recently bumped ticket for Recall. With `order_id`, every ticket of that order in any state (the POS shows a line as ready once its tickets are bumped). A display station sees only its assigned destinations. Tickets left from an earlier business day (the order finished or its day closed) are not on the board; `earlier` counts them, and `earlier=true` lists them instead. `done=true` lists today's bumped tickets instead, the latest first, so any of them can be recalled. Never changes anything.
+         * @description Tickets still on the kitchen display (not bumped), oldest fire first, with their lines (voided quantities struck), order, table and the `changed` flag, plus the most recently bumped ticket for Recall. With `order_id`, every ticket of that order in any state (the POS shows a line as ready once its tickets are bumped). A display station sees only its assigned destinations. Tickets left from an earlier business day (the order finished or its day closed) are not on the board; `earlier` counts them, and `earlier=true` lists them instead. `done=true` lists today's bumped tickets instead, the latest first, so any of them can be recalled. While the merchant has course names (dine-in only), each line has the course it was sent with (`course_no`, and `course_name` as it was then) and each ticket has `held_courses`: the order's courses still held, counting only held items that would route to that ticket's destination (a guest's round still waiting for staff is not held). `held_courses` is read live, not kept on the ticket, so it changes without any `kitchen_ticket.*` event: when a line is added, held, released, sent, voided or moved to another course, a course is held or released, a guest's round is accepted, the order changes type, or the course names change. A display that shows it refetches on these events of the orders on its board: `course.held` and `course.released`, `order.fired` and `order.type_changed`, `line.*` and `round.*`; and on `menu.updated` (the course names). The shape is `HeldCourse` in `@sail/shared`: its `quantity` counts items, where an order's course `counts` count lines. Every ticket of one order at one destination carries the same `held_courses`, so a display shows it once per order per destination: on the open ticket with the highest round, never on a done or recalled ticket. With no course names these fields are absent. Never changes anything.
          */
         get: operations["kitchen_tickets.list"];
         put?: never;
@@ -5722,6 +5762,7 @@ export interface operations {
                                 busy_mode_threshold: number;
                                 kitchen_warn_minutes: number;
                                 kitchen_late_minutes: number;
+                                course_names: string[];
                             };
                         };
                     };
@@ -5861,6 +5902,7 @@ export interface operations {
                     busy_mode_threshold?: number;
                     kitchen_warn_minutes?: number;
                     kitchen_late_minutes?: number;
+                    course_names?: string[];
                     name?: string;
                 };
             };
@@ -5897,6 +5939,7 @@ export interface operations {
                                 busy_mode_threshold: number;
                                 kitchen_warn_minutes: number;
                                 kitchen_late_minutes: number;
+                                course_names: string[];
                             };
                         };
                         events: {
@@ -8991,6 +9034,7 @@ export interface operations {
                             tax_class_id: string | null;
                             open_price: boolean;
                             modifier_group_ids: string[];
+                            default_course_no: number | null;
                             legacy_id: string | null;
                             archived: boolean;
                             updated_at: string;
@@ -9140,6 +9184,7 @@ export interface operations {
                     tax_class_id?: string | null;
                     open_price?: boolean;
                     modifier_group_ids?: string[];
+                    default_course_no?: number | null;
                     legacy_id?: string | null;
                 };
             };
@@ -9174,6 +9219,7 @@ export interface operations {
                             tax_class_id: string | null;
                             open_price: boolean;
                             modifier_group_ids: string[];
+                            default_course_no: number | null;
                             legacy_id: string | null;
                             archived: boolean;
                             updated_at: string;
@@ -9333,6 +9379,7 @@ export interface operations {
                             tax_class_id: string | null;
                             open_price: boolean;
                             modifier_group_ids: string[];
+                            default_course_no: number | null;
                             legacy_id: string | null;
                             archived: boolean;
                             updated_at: string;
@@ -9480,6 +9527,7 @@ export interface operations {
                     tax_class_id?: string | null;
                     open_price?: boolean;
                     modifier_group_ids?: string[];
+                    default_course_no?: number | null;
                     legacy_id?: string | null;
                     archived?: boolean;
                 };
@@ -9515,6 +9563,7 @@ export interface operations {
                             tax_class_id: string | null;
                             open_price: boolean;
                             modifier_group_ids: string[];
+                            default_course_no: number | null;
                             legacy_id: string | null;
                             archived: boolean;
                             updated_at: string;
@@ -10567,6 +10616,8 @@ export interface operations {
                         /** Format: uuid */
                         parent_id?: string | null;
                         sort?: number;
+                        /** @description Left out on a section that exists keeps its course; null clears it. */
+                        default_course_no?: number | null;
                         legacy_id?: string | null;
                         items?: {
                             /** Format: uuid */
@@ -10596,6 +10647,7 @@ export interface operations {
                                 name: string;
                                 parent_id: string | null;
                                 sort: number;
+                                default_course_no: number | null;
                                 legacy_id: string | null;
                                 items: {
                                     product_id: string;
@@ -10747,6 +10799,7 @@ export interface operations {
                                 name: string;
                                 parent_id: string | null;
                                 sort: number;
+                                default_course_no: number | null;
                                 legacy_id: string | null;
                                 items: {
                                     product_id: string;
@@ -10883,6 +10936,8 @@ export interface operations {
                         /** Format: uuid */
                         parent_id?: string | null;
                         sort?: number;
+                        /** @description Left out on a section that exists keeps its course; null clears it. */
+                        default_course_no?: number | null;
                         legacy_id?: string | null;
                         items?: {
                             /** Format: uuid */
@@ -10912,6 +10967,7 @@ export interface operations {
                                 name: string;
                                 parent_id: string | null;
                                 sort: number;
+                                default_course_no: number | null;
                                 legacy_id: string | null;
                                 items: {
                                     product_id: string;
@@ -21462,6 +21518,8 @@ export interface operations {
                         }[];
                         notes?: string | null;
                         seat_no?: number | null;
+                        /** @description Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course. */
+                        course_no?: number | null;
                         hold?: boolean;
                         open_price?: number | null;
                     }[];
@@ -22223,6 +22281,8 @@ export interface operations {
                         }[];
                         notes?: string | null;
                         seat_no?: number | null;
+                        /** @description Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course. */
+                        course_no?: number | null;
                         hold?: boolean;
                         open_price?: number | null;
                     }[];
@@ -22376,6 +22436,8 @@ export interface operations {
                     quantity?: number;
                     notes?: string | null;
                     seat_no?: number | null;
+                    /** @description Left out keeps the line's course; null clears it. Not on a sent line. */
+                    course_no?: number | null;
                     hold?: boolean;
                     modifiers?: {
                         /** Format: uuid */
@@ -22664,6 +22726,300 @@ export interface operations {
             };
         };
     };
+    "courses.hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                course_no: number;
+            };
+            cookie?: never;
+        };
+        /** @description Request body */
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_version?: number;
+                    dry_run?: boolean;
+                    /** Format: uuid */
+                    override_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            [key: string]: unknown;
+                        };
+                        events: {
+                            id: string;
+                            seq: number;
+                            type: string;
+                            occurredAt: string;
+                            businessDate: string;
+                        }[];
+                        warnings: string[];
+                    };
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Conflict (state, version or idempotency) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Invariant violation or unavailable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "courses.release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                course_no: number;
+            };
+            cookie?: never;
+        };
+        /** @description Request body */
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_version?: number;
+                    dry_run?: boolean;
+                    /** Format: uuid */
+                    override_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            [key: string]: unknown;
+                        };
+                        events: {
+                            id: string;
+                            seq: number;
+                            type: string;
+                            occurredAt: string;
+                            businessDate: string;
+                        }[];
+                        warnings: string[];
+                    };
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Conflict (state, version or idempotency) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Invariant violation or unavailable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+        };
+    };
     "orders.fire": {
         parameters: {
             query?: never;
@@ -22683,6 +23039,10 @@ export interface operations {
                     override_id?: string;
                     line_ids?: string[];
                     include_held?: boolean;
+                    /** @description Dine-in only, while the merchant has course names: send this course's unsent lines, pending or held, with every pending line that has no course. Not with line_ids or include_held. */
+                    course_no?: number;
+                    /** @description Send course_no, or with none the lowest course with a pending line (a course with only held lines goes only when named), as course_no does, and hold the pending lines of every later course, in the same transaction. Does nothing on an order that is not dine-in. Not with line_ids or include_held. */
+                    hold_later?: boolean;
                 };
             };
         };
@@ -31628,6 +31988,10 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    dry_run?: boolean;
+                    /** @description Dine-in, while the merchant has course names: send the round's lines of the lowest course with a pending line (the round's own lines counting as pending; a course the order holds is never it) and its lines with no course, and keep its lines of every later course held. */
+                    hold_later?: boolean;
+                } & {
                     [key: string]: unknown;
                 };
             };
@@ -31771,6 +32135,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    dry_run?: boolean;
                     reason: string;
                     /** @description Products in this round to mark sold out for today with the reject (Cashier or above) */
                     sold_out_product_ids?: string[];
@@ -35375,7 +35740,14 @@ export interface operations {
                                 modifiers: string[];
                                 notes: string | null;
                                 seat_no: number | null;
+                                course_no?: number | null;
+                                course_name?: string | null;
                                 source: string;
+                            }[];
+                            held_courses?: {
+                                course_no: number;
+                                name: string;
+                                quantity: number;
                             }[];
                         }[];
                         next_cursor: string | null;
@@ -35411,7 +35783,14 @@ export interface operations {
                                 modifiers: string[];
                                 notes: string | null;
                                 seat_no: number | null;
+                                course_no?: number | null;
+                                course_name?: string | null;
                                 source: string;
+                            }[];
+                            held_courses?: {
+                                course_no: number;
+                                name: string;
+                                quantity: number;
                             }[];
                         } | null;
                         earlier: number;
@@ -35711,7 +36090,14 @@ export interface operations {
                                 modifiers: string[];
                                 notes: string | null;
                                 seat_no: number | null;
+                                course_no?: number | null;
+                                course_name?: string | null;
                                 source: string;
+                            }[];
+                            held_courses?: {
+                                course_no: number;
+                                name: string;
+                                quantity: number;
                             }[];
                         };
                         events: {
@@ -35886,7 +36272,14 @@ export interface operations {
                                 modifiers: string[];
                                 notes: string | null;
                                 seat_no: number | null;
+                                course_no?: number | null;
+                                course_name?: string | null;
                                 source: string;
+                            }[];
+                            held_courses?: {
+                                course_no: number;
+                                name: string;
+                                quantity: number;
                             }[];
                         };
                         events: {
@@ -36061,7 +36454,14 @@ export interface operations {
                                 modifiers: string[];
                                 notes: string | null;
                                 seat_no: number | null;
+                                course_no?: number | null;
+                                course_name?: string | null;
                                 source: string;
+                            }[];
+                            held_courses?: {
+                                course_no: number;
+                                name: string;
+                                quantity: number;
                             }[];
                         };
                         events: {

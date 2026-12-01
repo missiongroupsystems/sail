@@ -1,0 +1,50 @@
+[
+  {
+    "id": "<id:1>",
+    "outlet_id": "<id:2>",
+    "destination_id": "<id:3>",
+    "destination_name": "Hot line",
+    "order_id": "<id:4>",
+    "order_no": "P-0001",
+    "order_type": "dine_in",
+    "table_name": "12",
+    "customer_name": null,
+    "ready_by": null,
+    "pax": 2,
+    "round_no": 1,
+    "server_name": "Sam Server",
+    "status": "new",
+    "changed": false,
+    "fired_at": "<time>",
+    "started_at": null,
+    "bumped_at": null,
+    "recalled_at": null,
+    "cancelled_at": null,
+    "lines": [
+      {
+        "id": "<id:5>",
+        "order_line_id": "<id:6>",
+        "product_id": "<id:7>",
+        "name": "Laksa",
+        "quantity": 2,
+        "voided_quantity": 0,
+        "modifiers": [],
+        "notes": "No chilli",
+        "seat_no": 1,
+        "source": "pos"
+      },
+      {
+        "id": "<id:8>",
+        "order_line_id": "<id:9>",
+        "product_id": "<id:10>",
+        "name": "Kopi",
+        "quantity": 1,
+        "voided_quantity": 0,
+        "modifiers": [],
+        "notes": null,
+        "seat_no": null,
+        "source": "pos"
+      }
+    ]
+  }
+]

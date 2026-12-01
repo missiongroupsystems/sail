@@ -18,6 +18,10 @@ export const LINE_STATUSES = ["pending", "held", "fired", "voided"] as const;
 export type LineStatus = (typeof LINE_STATUSES)[number];
 export const LineStatusSchema = z.enum(LINE_STATUSES);
 
+/** A merchant names at most this many courses. A course number is 1 to MAX_COURSES (the database checks it too). */
+export const MAX_COURSES = 6;
+export const CourseNoSchema = z.number().int().min(1).max(MAX_COURSES);
+
 export const LINE_SOURCES = ["pos", "guest"] as const;
 export type LineSource = (typeof LINE_SOURCES)[number];
 export const LineSourceSchema = z.enum(LINE_SOURCES);

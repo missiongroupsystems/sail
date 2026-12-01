@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lineStatusLabel, lineStatusTone, roundStage } from "./status";
+import { lineStatusLabel, lineStatusTone, roundStage, shownStatus } from "./status";
 
 describe("roundStage", () => {
   it("keeps round 2 Preparing while the order is ready from round 1's bump (final2 C-1)", () => {
@@ -29,5 +29,42 @@ describe("line status", () => {
     expect(lineStatusLabel({ status: "fired", kitchen_done: true }, order)).toBe("Done");
     expect(lineStatusTone({ status: "fired", kitchen_done: true }, order)).toBe("paid");
     expect(lineStatusLabel({ status: "fired" }, { status: "completed" })).toBe("Done");
+  });
+});
+
+describe("a held line", () => {
+  const rounds = [
+    { id: "waiting", status: "pending" as const },
+    { id: "taken", status: "fired" as const },
+    { id: "kept", status: "accepted" as const },
+  ];
+  const label = (round_id: string | null) => lineStatusLabel({ status: shownStatus({ status: "held", round_id }, rounds) }, { status: "fired" });
+
+  it("waits for staff only while its round does", () => {
+    expect(shownStatus({ status: "held", round_id: "waiting" }, rounds)).toBe("held");
+    expect(label("waiting")).toBe("Waiting for staff");
+  });
+
+  it("reads as accepted and not yet sent once staff took its round and kept it for a later course", () => {
+    expect(shownStatus({ status: "held", round_id: "taken" }, rounds)).toBe("pending");
+    expect(label("taken")).toBe("Accepted");
+    expect(label("kept")).toBe("Accepted");
+    expect(lineStatusTone({ status: shownStatus({ status: "held", round_id: "taken" }, rounds) }, { status: "fired" })).toBe("seated");
+  });
+
+  it("held by staff, in no guest round, is accepted too", () => {
+    expect(label(null)).toBe("Accepted");
+  });
+
+  it("leaves every other status as the register gives it", () => {
+    for (const status of ["pending", "fired", "voided"] as const) expect(shownStatus({ status, round_id: "waiting" }, rounds)).toBe(status);
+  });
+});
+
+describe("a round accepted with a later course held", () => {
+  it("is not Done while the register says something of it is still to send", () => {
+    // The register's kitchen_done stays false while a line of the round is held; the phone follows it.
+    expect(roundStage({ status: "fired", kitchen_done: false }, { status: "ready" })).toBe("preparing");
+    expect(roundStage({ status: "accepted", kitchen_done: false }, { status: "open" })).toBe("accepted");
   });
 });

@@ -1,11 +1,12 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { localParts, type ChannelType, type OrderType } from "@sail/shared";
+import { localParts, type ChannelType, type MenuCoursesFields, type OrderType } from "@sail/shared";
 import { db } from "../db/client.js";
-import { availabilityRules, brands, channelLinks, menuItems, menuSections, menus, modifierGroups, modifierOptions, outlets, productModifierGroups, productPrices, products, reportCategories, stockStatus } from "../db/schema/index.js";
+import { availabilityRules, brands, channelLinks, menuItems, menuSections, menus, merchantSettings, modifierGroups, modifierOptions, outlets, productModifierGroups, productPrices, products, reportCategories, stockStatus } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { businessDateFor } from "../lib/time.js";
 import { businessDayInputs } from "./business-day.js";
 import { defaultTaxClassId } from "./tax.js";
+import { coursesOf, displayOrder, menuDefaultCourse, type Course } from "./courses.js";
 
 /**
  * The compiled menu for one channel link (`menu.get`): sections,
@@ -20,9 +21,14 @@ export type CompiledMenu = {
   menu: { id: string; name: string; sections: { id: string; name: string; parent_id: string | null; sort: number; available_now: boolean; items: { product_id: string; sort: number }[] }[] };
   products: Record<string, CompiledProduct>;
   modifier_groups: Record<string, CompiledGroup>;
+  /** The merchant's courses in serving order. Absent while courses are off. */
+  courses?: Course[];
   compiled_at: string;
   version: string;
 };
+/** The compiled menu carries the course fields the shared contract names (a compile-time check, nothing at run time). */
+export const menuCourses = (m: CompiledMenu): MenuCoursesFields => m;
+
 export type CompiledProduct = {
   id: string;
   name: string;
@@ -44,6 +50,8 @@ export type CompiledProduct = {
   sold_out: boolean;
   sold_out_until: string | null;
   cap_remaining: number | null;
+  /** The course a new line takes when none is chosen (the product's, else its section's). Absent while courses are off. */
+  default_course_no?: number | null;
 };
 export type CompiledGroup = { id: string; name: string; min_select: number; max_select: number | null; max_per_modifier: number; options: { product_id: string; name: string; price: number; child_group_id: string | null; is_default: boolean; sort: number }[] };
 
@@ -52,7 +60,7 @@ export async function compileMenu(channelLinkId: string, at: Date): Promise<Comp
   if (!link) throw AppError.notFound("channel link", channelLinkId);
   // Reads that depend only on the link are issued together (pipelined on the transaction's connection); the
   // compiled menu is loaded on every lines.add and rounds.submit, so its round trips are on the hot path.
-  const [[brand], [outlet], [menu], sections, items, cats, rules, bd, defaultTaxClass] = await Promise.all([
+  const [[brand], [outlet], [menu], sections, items, cats, rules, bd, defaultTaxClass, [courseSettings]] = await Promise.all([
     db().select().from(brands).where(eq(brands.id, link.brandId)).limit(1),
     db().select().from(outlets).where(eq(outlets.id, link.outletId)).limit(1),
     db().select().from(menus).where(eq(menus.id, link.menuId)).limit(1),
@@ -62,6 +70,7 @@ export async function compileMenu(channelLinkId: string, at: Date): Promise<Comp
     db().select().from(availabilityRules).where(eq(availabilityRules.merchantId, link.merchantId)),
     businessDayInputs(link.merchantId, link.outletId),
     defaultTaxClassId(link.merchantId),
+    db().select({ names: merchantSettings.courseNames, updatedAt: merchantSettings.updatedAt }).from(merchantSettings).where(eq(merchantSettings.merchantId, link.merchantId)).limit(1),
   ]);
   if (!brand || !outlet || !menu) throw AppError.notFound("menu for channel link", channelLinkId);
 
@@ -115,6 +124,13 @@ export async function compileMenu(channelLinkId: string, at: Date): Promise<Comp
     return { ok: false, reason: timed ? "Not available at this time" : "Not available at this outlet or channel" };
   };
   const today = businessDateFor(at, bd.cutoff, bd.timeZone);
+  // Courses on: each product's default course, from the sections that hold it in the order the menu displays them
+  // (a parent, then its sub-sections, then the next top-level section). Off: nothing is added.
+  const courseNames = courseSettings?.names ?? [];
+  const sectionById = new Map(sections.map((s) => [s.id, s]));
+  const sectionOrder = new Map(courseNames.length ? displayOrder(sections).map((s, i) => [s.id, i]) : []);
+  const sectionsOf = new Map<string, string[]>();
+  if (courseNames.length) for (const i of [...items].sort((a, b) => sectionOrder.get(a.sectionId)! - sectionOrder.get(b.sectionId)!)) sectionsOf.set(i.productId, [...(sectionsOf.get(i.productId) ?? []), i.sectionId]);
 
   const compiledProducts: Record<string, CompiledProduct> = {};
   for (const p of allProducts) {
@@ -143,6 +159,7 @@ export async function compileMenu(channelLinkId: string, at: Date): Promise<Comp
       sold_out: soldOut || capRemaining === 0,
       sold_out_until: st?.soldOutUntil ? (st.soldOutUntil.getTime() > 4e12 ? "indefinite" : st.soldOutUntil.toISOString()) : null,
       cap_remaining: capRemaining,
+      ...(courseNames.length > 0 && { default_course_no: menuDefaultCourse(p.defaultCourseNo, sectionsOf.get(p.id) ?? [], sectionById, courseNames) }),
     };
   }
   const compiledGroups: Record<string, CompiledGroup> = {};
@@ -161,7 +178,7 @@ export async function compileMenu(channelLinkId: string, at: Date): Promise<Comp
         }),
     };
   }
-  const versionSource = [menu.updatedAt.toISOString(), ...allProducts.map((p) => p.updatedAt.toISOString()), ...stock.map((s) => s.updatedAt.toISOString())].sort().at(-1) ?? at.toISOString();
+  const versionSource = [menu.updatedAt.toISOString(), ...allProducts.map((p) => p.updatedAt.toISOString()), ...stock.map((s) => s.updatedAt.toISOString()), ...(courseNames.length > 0 && courseSettings ? [courseSettings.updatedAt.toISOString()] : [])].sort().at(-1) ?? at.toISOString();
   return {
     channel_link: { id: link.id, channel: link.channel, outlet_id: link.outletId, brand_id: link.brandId, menu_id: link.menuId, hold_orders: link.holdOrders, open_on_first_scan: link.openOnFirstScan, service_requests: link.serviceRequests },
     brand: { id: brand.id, name: brand.name, accent_color: brand.accentColor, display_font: brand.displayFont, logo_url: brand.logoUrl },
@@ -173,6 +190,7 @@ export async function compileMenu(channelLinkId: string, at: Date): Promise<Comp
     },
     products: compiledProducts,
     modifier_groups: compiledGroups,
+    ...(courseNames.length > 0 && { courses: coursesOf(courseNames) }),
     compiled_at: at.toISOString(),
     version: versionSource,
   };

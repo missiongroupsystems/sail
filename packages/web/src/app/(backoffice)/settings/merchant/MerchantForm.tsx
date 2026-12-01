@@ -5,10 +5,12 @@ import { Button, InlineError, TagsField, useLocale, type LocaleFormat, FieldsLoc
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { SheetSection } from "@/components/office/parts";
+import { CourseList } from "@/components/backoffice/CourseList";
+import { courseNamesError, courseNamesPatch, courseRefusal } from "@/components/backoffice/courses";
 import { RhfSelect, RhfSwitch, RhfTextField } from "@/components/forms/fields";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
@@ -33,7 +35,8 @@ function isLocale(tag: string): boolean {
   }
 }
 
-const Schema = z.object({
+/** The form's rules. `merchantLocale` is the stored locale: course names are told apart in it, as the importer does. */
+const schemaFor = (merchantLocale: () => string) => z.object({
   name: z.string().trim().min(1, "Enter the merchant's name"),
   tax_mode: z.enum(["inclusive", "exclusive"]),
   tax_rounding: z.enum(["per_line", "per_rate"]),
@@ -47,8 +50,12 @@ const Schema = z.object({
   business_registration_label: z.string().trim().min(1, "Enter a label"),
   tax_registration_label: z.string().trim().min(1, "Enter a label"),
   receipt_footer: z.string(),
+  course_names: z.array(z.string()).superRefine((names, ctx) => {
+    const message = courseNamesError(names, merchantLocale());
+    if (message) ctx.addIssue({ code: "custom", message });
+  }),
 });
-type Values = z.infer<typeof Schema>;
+type Values = z.infer<ReturnType<typeof schemaFor>>;
 
 function toValues(m: Merchant, moneyText: LocaleFormat["moneyText"]): Values {
   return {
@@ -64,10 +71,12 @@ function toValues(m: Merchant, moneyText: LocaleFormat["moneyText"]): Values {
     business_registration_label: m.settings.business_registration_label,
     tax_registration_label: m.settings.tax_registration_label,
     receipt_footer: m.settings.receipt_footer ?? "",
+    // Absent (an older register) is courses off.
+    course_names: m.settings.course_names ?? [],
   };
 }
 
-function toPatch(v: Values, varianceThreshold: number): MerchantSettingsPatch {
+function toPatch(v: Values, varianceThreshold: number, storedCourses: string[]): MerchantSettingsPatch {
   return {
     name: v.name.trim(),
     tax_mode: v.tax_mode,
@@ -81,6 +90,7 @@ function toPatch(v: Values, varianceThreshold: number): MerchantSettingsPatch {
     business_registration_label: v.business_registration_label.trim(),
     tax_registration_label: v.tax_registration_label.trim(),
     receipt_footer: v.receipt_footer.trim() || null,
+    ...courseNamesPatch(storedCourses, v.course_names),
   };
 }
 
@@ -92,18 +102,23 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
   // The settings are an Admin's: a role below reads them, with Save off and the reason (R new 1).
   const mayEdit = useCan("merchants.update_settings");
   const merchant = useQuery({ queryKey: keys.merchant, queryFn: () => req(api.GET("/v1/merchant")).then((r) => r.data), initialData: initialMerchant });
-  const form = useForm<Values>({ resolver: zodResolver(Schema), defaultValues: toValues(merchant.data, moneyText) });
+  const storedLocale = useRef(merchant.data.settings.locale);
+  storedLocale.current = merchant.data.settings.locale;
+  const schema = useMemo(() => schemaFor(() => storedLocale.current), []);
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: toValues(merchant.data, moneyText) });
   const reset = form.reset;
   useEffect(() => reset(toValues(merchant.data, moneyText)), [merchant.data, moneyText, reset]);
 
-  const save = useMutation<Merchant, ApiError, { values: Values; varianceThreshold: number }>({
-    mutationFn: async ({ values, varianceThreshold }) => (await req(api.PATCH("/v1/merchant/settings", { body: toPatch(values, varianceThreshold) }))).data,
+  const save = useMutation<Merchant, ApiError, { body: MerchantSettingsPatch }>({
+    mutationFn: async ({ body }) => (await req(api.PATCH("/v1/merchant/settings", { body }))).data,
     onSuccess: async (data) => {
       qc.setQueryData(keys.merchant, data);
       setSavedAt(new Date());
       router.refresh();
     },
   });
+  // A refusal of the course list (a course still on unsent lines, say) is said beside the list, not at the foot.
+  const courseError = courseRefusal(save.error, save.variables?.body.course_names !== undefined);
 
   return (
     <FieldsLocked locked={!mayEdit.ok}>
@@ -115,7 +130,7 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
           form.setError("cash_variance_threshold", { message: "Enter an amount, like " + moneyText(500) });
           return;
         }
-        save.mutate({ values: v, varianceThreshold });
+        save.mutate({ body: toPatch(v, varianceThreshold, merchant.data.settings.course_names ?? []) });
       })}
       className="flex max-w-[640px] flex-col gap-10"
     >
@@ -204,6 +219,26 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
         />
       </SheetSection>
 
+      <SheetSection flat title="Courses">
+        <Controller
+          control={form.control}
+          name="course_names"
+          render={({ field, fieldState }) => (
+            <CourseList
+              names={field.value}
+              onChange={(names) => {
+                field.onChange(names);
+                // The refusal was about the list as it was sent: once the list changes it no longer applies.
+                if (courseError) save.reset();
+              }}
+              disabled={!mayEdit.ok}
+              invalid={fieldState.error?.message}
+              error={courseError}
+            />
+          )}
+        />
+      </SheetSection>
+
       {/* One line for the pair of labels, rather than the same sentence under each. */}
       <SheetSection title="Receipts" hint="The labels print before each outlet's registration numbers.">
         <div className="grid gap-4 sm:grid-cols-2">
@@ -213,7 +248,7 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
         <RhfTextField control={form.control} name="receipt_footer" label="Receipt footer" multiline rows={3} />
       </SheetSection>
 
-      <InlineError error={save.error} />
+      <InlineError error={courseError ? null : save.error} />
 
       <div className="flex flex-wrap items-center gap-4 border-t border-rule-subtle pt-6">
         <Button variant="primary" type="submit" isPending={save.isPending} isDisabled={!mayEdit.ok || (!form.formState.isDirty && !save.isError)}>
