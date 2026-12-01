@@ -33,9 +33,16 @@ jobs:
         env:
           E2E_SERVERS: production
           POS_REGISTER_SHOTS: ${{ runner.temp }}/shots
+      - name: Before shots (soft checks)
+        if: always()
+        run: pnpm --filter @sail/e2e exec playwright test tests/pos-register.spec.ts --trace off -g "^(?!.*(T7 B1|T6 3b))" || true
+        env:
+          E2E_SERVERS: production
+          POS_REGISTER_SOFT: "1"
+          POS_REGISTER_SHOTS: ${{ runner.temp }}/before
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: before-shots
-          path: ${{ runner.temp }}/shots
+          path: ${{ runner.temp }}/before
           if-no-files-found: warn
