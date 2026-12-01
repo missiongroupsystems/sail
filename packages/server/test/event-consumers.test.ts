@@ -525,7 +525,7 @@ describe("leases", () => {
     expect((await cursor(f.name, A.outletId))!.last_seq).toBe(ev.seq);
   });
 
-  it("when renewing the lease fails, the call is aborted and this process records nothing for it; the event is delivered again", async () => {
+  it("one failed renewal followed by a good one keeps the claim: the call goes on and its outcome is recorded", async () => {
     setConsumerLimitsForTests({ leaseMs: 60_000, renewMs: 50 });
     const f = consumer(["order.fired"]);
     await enable(A, f.name);
@@ -536,19 +536,48 @@ describe("leases", () => {
     await one.tick();
     await until("the call", () => f.calls.length === 1);
     const leased = (await cursor(f.name, A.outletId))!;
+    let failed = 0;
     consumerTestHooks.renew = async () => {
-      throw new Error("connection reset");
+      if (failed++ === 0) throw new Error("connection reset");
     };
-    await until("the abort", () => f.calls[0]!.ctx.signal.aborted);
-    expect(String((f.calls[0]!.ctx.signal.reason as Error).message)).toMatch(/lease/);
-    consumerTestHooks.renew = undefined;
-    // The call then succeeds, but this process no longer counts on its claim: nothing is written for it.
+    // A renewal after the failed one goes through: the lease is held again, further out.
+    await until("a renewal after the failure", async () => failed > 1 && (await cursor(f.name, A.outletId))!.leased_until!.getTime() > leased.leased_until!.getTime());
+    expect(f.calls[0]!.ctx.signal.aborted).toBe(false);
     f.gate = null;
     held.open();
     await one.drain();
+    expect((await cursor(f.name, A.outletId))!).toMatchObject({ last_seq: ev.seq, lease_token: null, attempts: 0 });
+    expect(f.calls).toHaveLength(1);
+  });
+
+  it("when renewing keeps failing until the lease runs out, the call is aborted then, not before, and this process records nothing for it; the event is delivered again", async () => {
+    setConsumerLimitsForTests({ leaseMs: 1_000, renewMs: 50 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    const ev = await append(A, A.outletId, "order.fired");
+    const held = gate();
+    f.gate = held.promise;
+    consumerTestHooks.renew = async () => {
+      throw new Error("connection reset");
+    };
+    const one = runner([f.name]);
+    const claimedBy = performance.now();
+    await one.tick();
+    await until("the call", () => f.calls.length === 1);
+    const leased = (await cursor(f.name, A.outletId))!;
+    await until("the abort", () => f.calls[0]!.ctx.signal.aborted);
+    // Not at the first failed renewal (after 50 ms), but once the lease has run out.
+    expect(performance.now() - claimedBy).toBeGreaterThanOrEqual(1_000);
+    expect(String((f.calls[0]!.ctx.signal.reason as Error).message)).toMatch(/lease/);
+    consumerTestHooks.renew = undefined;
+    // The call then succeeds, but this process no longer counts on its claim: nothing is written for it. (The process
+    // stops claiming first, so that it does not itself take the event again once the call settles.)
+    await one.stop({ timeoutMs: 10 });
+    f.gate = null;
+    held.open();
+    await until("the call to settle", () => f.running === 0);
     expect((await cursor(f.name, A.outletId))!).toEqual(leased);
-    // Once the lease runs out, the event is delivered again.
-    await leaseRunsOut(f.name);
+    // The lease has run out in the database too, and the event is delivered again.
     await drainOnce([f.name]);
     expect(f.calls.map((c) => [c.event.seq, c.event.attempt])).toEqual([
       [ev.seq, 1],

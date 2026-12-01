@@ -72,6 +72,8 @@ type Claim = {
   expect: number;
   row: EventRow;
   attempt: number;
+  /** When (performance.now()) the transaction that took the lease started: the lease runs out no sooner than leaseMs later. */
+  leaseFrom: number;
 };
 
 const eventColumns = (t: TransactionSql) =>
@@ -151,6 +153,7 @@ async function claimStream(names: string[], failures: Map<string, number>): Prom
 }
 
 async function claimStreamOnce(names: string[], pick: (cursorId: string) => void): Promise<Claim | "moved" | "parked" | null> {
+  const leaseFrom = performance.now();
   return withDeliveryTransaction(async (t) => {
     // 1. A stream with work and its high-water mark, in one statement: the committed counter, so every event up to it
     // is committed and visible to the next statement.
@@ -211,12 +214,13 @@ async function claimStreamOnce(names: string[], pick: (cursorId: string) => void
     const token = randomUUID();
     await t`update event_consumer_cursors set last_seq = ${row.seq - 1}, attempts = ${attempt}, lease_token = ${token},
       leased_until = now() + make_interval(secs => ${leaseFor()}), last_error = ${same ? t`last_error` : null}, updated_at = now() where id = ${c.id}`;
-    return { kind: "stream", consumer, leaseId: c.id, token, expect: row.seq - 1, row, attempt };
+    return { kind: "stream", consumer, leaseId: c.id, token, expect: row.seq - 1, row, attempt, leaseFrom };
   });
 }
 
 /** Claims the first parked event of an aggregate a person asked to replay. */
 async function claimReplay(names: string[]): Promise<Claim | null> {
+  const leaseFrom = performance.now();
   return withDeliveryTransaction(async (t) => {
     const [p] = await t<{ id: string; consumer: string; event_id: string; attempts: number }[]>`
       select p.id::text, p.consumer, p.event_id, p.attempts from event_consumer_parked p
@@ -235,7 +239,7 @@ async function claimReplay(names: string[]): Promise<Claim | null> {
     if (!row) throw new Error(`parked event ${p.event_id} is not in the event log`);
     const token = randomUUID();
     await t`update event_consumer_parked set attempts = attempts + 1, lease_token = ${token}, leased_until = now() + make_interval(secs => ${leaseFor()}) where id = ${p.id}`;
-    return { kind: "replay", consumer, leaseId: p.id, token, expect: -1, row, attempt: p.attempts + 1 };
+    return { kind: "replay", consumer, leaseId: p.id, token, expect: -1, row, attempt: p.attempts + 1, leaseFrom };
   });
 }
 
@@ -270,11 +274,16 @@ async function finish(cl: Claim, out: Outcome): Promise<boolean> {
   });
 }
 
+/**
+ * Renews a lease that is still this call's and has not run out by the database's clock. False when it is another's, or
+ * has run out (another process may have taken it since, or may at any moment).
+ */
 async function renew(cl: Claim): Promise<boolean> {
   await consumerTestHooks.renew?.();
   return withDeliveryTransaction(async (t) => {
     const until = t`now() + make_interval(secs => ${leaseFor()})`;
-    const r = cl.kind === "stream" ? await t`update event_consumer_cursors set leased_until = ${until} where id = ${cl.leaseId} and lease_token = ${cl.token}` : await t`update event_consumer_parked set leased_until = ${until} where id = ${cl.leaseId} and lease_token = ${cl.token}`;
+    const held = t`id = ${cl.leaseId} and lease_token = ${cl.token} and leased_until > now()`;
+    const r = cl.kind === "stream" ? await t`update event_consumer_cursors set leased_until = ${until} where ${held}` : await t`update event_consumer_parked set leased_until = ${until} where ${held}`;
     return r.count === 1;
   });
 }
@@ -315,24 +324,47 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
 
   const deliver = async (cl: Claim, release: () => void, state: CallState) => {
     const log = logger.child({ consumer: cl.consumer.name, merchant_id: cl.row.merchantId, outlet_id: cl.row.outletId, seq: cl.row.seq, attempt: cl.attempt, replay: cl.kind === "replay" });
-    // A lease this process cannot renew may run out while the call runs, and another process may then deliver this
-    // event and the next ones. So a failed renewal counts as losing the claim: the call is aborted, renewal stops, and
-    // nothing more is written for it, whatever it returns.
+    // The lease is renewed every renewMs while the call runs. A renewal that fails (the database cannot be reached, say)
+    // is tried again at the next one: the lease still holds until it runs out. The claim is lost, the call aborted and
+    // nothing more written for it, whatever it returns, only when the lease is no longer this call's: a renewal finds
+    // it another's or run out by the database's clock, or no renewal has gone through by when it runs out. That moment
+    // is counted from when the last good renewal (or the claim) was sent, so it comes no later than the database's.
+    let expiresAt = cl.leaseFrom + limits.leaseMs;
+    let renewing = false;
+    let expiry: NodeJS.Timeout | undefined;
+    const watchExpiry = () => {
+      clearTimeout(expiry);
+      expiry = setTimeout(() => lose("it ran out while it could not be renewed"), Math.max(0, expiresAt - performance.now()));
+    };
     const lose = (why: string, err?: unknown) => {
       if (state.lost || state.settled) return;
       state.lost = true;
-      clearInterval(renewal);
+      stopRenewing();
       log.warn({ err }, `event consumer's claim lost (${why}): the call is aborted and its outcome will not be recorded; the event is delivered again once the lease runs out`);
       if (!state.abort.signal.aborted) state.abort.abort(new Error(`the stream's lease was lost (${why})`));
     };
     const renewal = setInterval(() => {
+      if (renewing) return;
+      renewing = true;
+      const sentAt = performance.now();
       renew(cl)
         .then((held) => {
-          if (!held) lose("another process holds the lease now");
+          if (!held) return lose("another process holds the lease now, or it ran out");
+          if (state.lost || state.settled) return;
+          expiresAt = sentAt + limits.leaseMs;
+          watchExpiry();
         })
-        .catch((err: unknown) => lose("renewing the lease failed", err));
+        .catch((err: unknown) => {
+          if (!state.lost && !state.settled) log.warn({ err, lease_left_ms: Math.round(expiresAt - performance.now()) }, "renewing an event consumer's lease failed; it is tried again until the lease runs out");
+        })
+        .finally(() => (renewing = false));
     }, limits.renewMs);
-    state.stopRenewing = () => clearInterval(renewal);
+    const stopRenewing = () => {
+      clearInterval(renewal);
+      clearTimeout(expiry);
+    };
+    watchExpiry();
+    state.stopRenewing = stopRenewing;
     const limit = setTimeout(() => {
       // Its outcome is unknown: the lease is kept, and the event waits, until the call settles or the process ends.
       state.timedOut = true;
@@ -359,7 +391,7 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
     } finally {
       state.settled = true;
       clearTimeout(limit);
-      clearInterval(renewal);
+      stopRenewing();
     }
     if (state.lost) {
       counts.lost++;

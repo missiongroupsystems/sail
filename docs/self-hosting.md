@@ -31,7 +31,10 @@ there is no health URL to check. Two signals say it is alive:
 
 A handler call that never settles (it ignores its abort signal) holds its stream: after 30 s its signal is aborted and
 the stream's last error in the list says it "passed its time limit and has not settled", but the event is not tried
-again while the call may still be running, so that stream waits until the process is restarted. Other streams go on.
+again while the process keeps its lease (it renews it while the call runs, and a renewal that fails is tried again
+until the lease runs out), so that stream waits until the process is restarted. Other streams go on. If the lease is
+lost all the same (the database unreachable for its whole 2 minutes), the call is aborted and the event can be
+delivered again while it still runs: handlers are idempotent by event id ([extensions](extensions.md#event-consumers)).
 
 On SIGTERM it starts no new call, waits up to 8 s for the running ones, then takes up to 5 s to close its database
 connections: up to 13 s in all. With `docker stop`'s default 10 s grace period a slow stop is ended by SIGKILL, which is

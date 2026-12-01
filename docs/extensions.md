@@ -244,9 +244,14 @@ It takes time linear in those 4,000 characters. Your own log (`ctx.log`) is your
 
 **Time limit.** A call has 30 seconds. Past that its `signal` is aborted, and the event waits until the call settles:
 it is not tried again while it may still be running. If it then resolves, the event is done; if it rejects, that was a
-failed attempt. If the process dies, the event is delivered again once the stream's lease runs out (2 minutes). If the
-process cannot renew the lease while a call runs (the database is unreachable, say), it aborts the call's `signal` and
-records nothing for it, whatever it returns: once the lease runs out, the event is delivered again. A stream whose
+failed attempt. If the process dies, the event is delivered again once the stream's lease runs out (2 minutes). The
+process renews the lease every 20 seconds while a call runs; a renewal that fails (the database is unreachable for a
+moment, say) is tried again at the next one, and the claim holds while the lease does. Only when the lease is no longer
+the call's (a renewal finds it run out by the database's clock or taken by another process, or none has gone through
+by the time it runs out) does the process abort the call's `signal` and record nothing for it, whatever it returns;
+the event is then delivered again. **Handlers must be idempotent by `event.id`:** after a real loss of the lease (the
+database unreachable for the whole 2 minutes, say) a slow call that ignores its `signal` can still be running while
+another process delivers the same event. A stream whose
 next event cannot be claimed (a statement timeout, say) waits a little and shows the error in the list, while other
 streams go on. The limits are fixed, not settings.
 
