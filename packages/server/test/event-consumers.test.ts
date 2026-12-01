@@ -7,7 +7,7 @@ import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
 import { appendEvent } from "../src/lib/events.js";
-import { consumerErrorText, consumerTestHooks, createConsumerRunner, replayLockKey, runConsumers, setConsumerLimitsForTests } from "../src/consumers/delivery.js";
+import { adminLockKey, consumerErrorText, consumerTestHooks, createConsumerRunner, replayLockKey, runConsumers, setConsumerLimitsForTests } from "../src/consumers/delivery.js";
 import { eventConsumers, registerEventConsumer } from "../src/consumers/registry.js";
 import { logger } from "../src/logger.js";
 import * as pub from "../src/public.js";
@@ -141,7 +141,7 @@ describe("with no consumer registered", () => {
     expect(process.listenerCount("unhandledRejection")).toBe(listeners);
     await append(A, A.outletId, "order.fired");
     // Delivery's own connections (application_name sail-consumers) were never opened.
-    expect(await db.sql`select 1 from pg_stat_activity where application_name = 'sail-consumers'`).toHaveLength(0);
+    expect(await db.sql`select 1 from pg_stat_activity where datname = current_database() and application_name = 'sail-consumers'`).toHaveLength(0);
     await stop();
     const rows = await db.sql`select 1 from event_consumer_merchants union all select 1 from event_consumer_cursors union all select 1 from event_consumer_parked`;
     expect(rows).toHaveLength(0);
@@ -156,7 +156,7 @@ describe("with no consumer registered", () => {
     const stop = await runConsumers();
     // Something must keep the process running, or it ends at once and a restart-always policy starts it again and again.
     expect(timers()).toBe(before + 1);
-    expect(await db.sql`select 1 from pg_stat_activity where application_name = 'sail-consumers'`).toHaveLength(0);
+    expect(await db.sql`select 1 from pg_stat_activity where datname = current_database() and application_name = 'sail-consumers'`).toHaveLength(0);
     await stop();
     expect(timers()).toBe(before);
   });
@@ -840,7 +840,7 @@ describe("failures", () => {
       if (seq !== x3.seq) return;
       replay = call<{ data: { replaying: number } }>("POST", `/v1/event-consumers/${f.name}/replay`, { token: A.admin.token, body: { reason: "Ledger back", aggregate: { kind: "order", id: X } } }).finally(() => (answered = true));
       // Either the request finishes now, or it waits for this claim's lock on the aggregate.
-      await until("the replay request to finish or wait", async () => answered || (await db.sql`select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.locktype = 'advisory' and not l.granted and a.application_name <> 'sail-consumers'`).length > 0);
+      await until("the replay request to finish or wait", async () => answered || (await db.sql`select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and l.locktype = 'advisory' and not l.granted and a.application_name <> 'sail-consumers'`).length > 0);
     };
     await drainOnce([f.name]);
     const r = await replay!;
@@ -864,7 +864,7 @@ describe("failures", () => {
     f.failAggregates.clear();
     const x3 = await append(A, A.outletId, "order.fired", X);
     const waiting = async (app: "consumers" | "other") =>
-      (await db.sql`select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.locktype = 'advisory' and not l.granted and (a.application_name = 'sail-consumers') = ${app === "consumers"}`).length;
+      (await db.sql`select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and l.locktype = 'advisory' and not l.granted and (a.application_name = 'sail-consumers') = ${app === "consumers"}`).length;
     // This session holds the consumer's replay lock for the merchant, so the request takes it first and the claim after.
     let replay!: Promise<{ status: number; body: { data: { replaying: number } } }>;
     let drained!: Promise<void>;
@@ -897,7 +897,7 @@ describe("failures", () => {
       replay = call<{ data: { replaying: number } }>("POST", `/v1/event-consumers/${f.name}/replay`, { token: A.admin.token, body: { reason: "Outage over" } });
       let pid = 0;
       await until("the request to wait for the held row", async () => {
-        const [a] = await db.sql<{ pid: number }[]>`select pid from pg_stat_activity where wait_event_type = 'Lock' and query ilike '%set replay_requested_at = now()%'`;
+        const [a] = await db.sql<{ pid: number }[]>`select pid from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ilike '%set replay_requested_at = now()%'`;
         pid = a?.pid ?? 0;
         return pid > 0;
       });
@@ -947,7 +947,7 @@ describe("disabling while an event is being parked", () => {
       if (s !== seq || disabled) return;
       let answered = false;
       disabled = call("POST", `/v1/event-consumers/${name}/disable`, { token: A.admin.token, body: { reason: "Switching systems" } }).finally(() => (answered = true));
-      await until("the disable request to wait", async () => answered || (await db.sql`select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.application_name <> 'sail-consumers'`).length > 0);
+      await until("the disable request to wait", async () => answered || (await db.sql`select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and not l.granted and a.application_name <> 'sail-consumers'`).length > 0);
     };
     return () => disabled;
   }
@@ -989,6 +989,53 @@ describe("disabling while an event is being parked", () => {
     f.failTimes = 1;
     await deliverAndDisable(f.name, disableWhenParking(f.name, ev.seq));
     expect(f.calls).toHaveLength(1);
+  });
+});
+
+describe("an Admin's pause, resume or disable under way", () => {
+  it("is never waited for by a claim or a finish: the consumer is passed over at that merchant, its outcome waits, other merchants go on, and delivery goes on once the request ends", async () => {
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    await enable(B, f.name);
+    await drainOnce([f.name]); // finds every stream
+    const first = await append(A, A.outletId, "order.fired");
+    const held = gate();
+    f.gate = held.promise;
+    const run = runner([f.name]);
+    await run.tick();
+    await until("the first call", () => f.calls.length === 1);
+    /** Delivery connections waiting for a lock, in this database. */
+    const deliveryWaits = async () => (await db.sql`select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and a.application_name = 'sail-consumers' and not l.granted`).length;
+    let waits = 0;
+    let second: { id: string; seq: number } | null = null;
+    await db.sql.begin(async (t) => {
+      // An Admin request part-way through, locked as pause, resume and disable lock: the Admin lock, then the enable row.
+      await t`select pg_advisory_xact_lock(hashtextextended(${adminLockKey(f.name, A.merchantId)}, 0))`;
+      await t`select 1 from event_consumer_merchants where consumer = ${f.name} and merchant_id = ${A.merchantId} for update`;
+      second = await append(A, A.outlet2Id, "order.fired");
+      const other = await append(B, B.outletId, "order.fired");
+      // The first call settles now: its outcome waits for the request, without waiting on a lock.
+      f.gate = null;
+      held.open();
+      await until("the other merchant's event", async () => {
+        await run.tick();
+        waits += await deliveryWaits();
+        return f.calls.some((c) => c.event.id === other.id);
+      });
+      for (let i = 0; i < 20; i++) {
+        await run.tick();
+        waits += await deliveryWaits();
+      }
+      expect(f.calls.map((c) => c.event.id)).not.toContain(second.id);
+      expect((await cursor(f.name, A.outletId))!).toMatchObject({ last_seq: first.seq - 1, attempts: 1 });
+    });
+    expect(waits).toBe(0);
+    // The request has ended: the first outcome is recorded, and the merchant's next event is delivered.
+    await until("the merchant's events", async () => {
+      await run.tick();
+      return f.calls.some((c) => c.event.id === second!.id) && (await cursor(f.name, A.outletId))!.last_seq === first.seq && (await cursor(f.name, A.outlet2Id))!.last_seq === second!.seq;
+    });
+    expect((await cursor(f.name, A.outletId))!).toMatchObject({ lease_token: null, last_error: null });
   });
 });
 
@@ -1322,7 +1369,7 @@ describe("the consumers role", () => {
       const ev = await append(A, A.outletId, "order.fired");
       await until("delivery", () => f.calls.some((c) => c.event.id === ev.id));
       // Its own connections, which the role with nothing registered never opens.
-      expect((await db.sql`select 1 from pg_stat_activity where application_name = 'sail-consumers'`).length).toBeGreaterThan(0);
+      expect((await db.sql`select 1 from pg_stat_activity where datname = current_database() and application_name = 'sail-consumers'`).length).toBeGreaterThan(0);
     } finally {
       await stop();
     }

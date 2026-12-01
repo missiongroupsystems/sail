@@ -7,7 +7,7 @@ import { defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutatio
 import { appendEvent } from "../lib/events.js";
 import { recordAudit } from "../lib/audit.js";
 import { brandScopeFor, outletScopeFor, type Principal } from "../auth/principal.js";
-import { replayLockKey } from "../consumers/delivery.js";
+import { adminLockKey, replayLockKey } from "../consumers/delivery.js";
 import { eventConsumer, eventConsumers } from "../consumers/registry.js";
 
 /**
@@ -56,10 +56,14 @@ type EnabledRow = { consumer: string; enabled_at: Date | string; paused: boolean
 /**
  * The enable row, locked: FOR UPDATE to change or delete it (pause, resume, disable), KEY SHARE to keep it while the
  * request changes the consumer's other rows (replay). Taken first, as delivery takes it (lock order:
- * `consumers/delivery.ts`, `claimStreamOnce`), so a request and delivery never deadlock.
+ * `consumers/delivery.ts`, `claimStreamOnce`), so a request and delivery never deadlock. FOR UPDATE comes after the
+ * consumer's Admin lock at the merchant, taken exclusively: delivery only tries that lock and backs off while an Admin
+ * request wants it, so this waits only for the delivery transactions already under way, and the new KEY SHARE lockers
+ * of a busy consumer cannot keep it waiting until the lock timeout (or past it, one short wait after another).
  */
 async function enabledRow(merchantId: string, name: string, lock: "update" | "key share"): Promise<EnabledRow | null> {
   const sql = tx();
+  if (lock === "update") await sql`select pg_advisory_xact_lock(hashtextextended(${adminLockKey(name, merchantId)}, 0))`;
   const [r] =
     lock === "update"
       ? await sql<EnabledRow[]>`select consumer, enabled_at, paused from event_consumer_merchants where consumer = ${name} and merchant_id = ${merchantId} for update`

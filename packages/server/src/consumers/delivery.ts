@@ -39,6 +39,11 @@ export const CONSUMER_LIMITS = Object.freeze({
   stopWaitMs: 8_000,
   /** How often a process says it is alive: `last_tick_at` on each enabled consumer, and a log line with counts. */
   heartbeatMs: 60_000,
+  /**
+   * While an Admin pause, resume or disable of the consumer at the merchant waits or runs (`tryAdminLock`), a call's
+   * outcome waits this long before it is recorded again; the stream's lease still holds.
+   */
+  adminWaitMs: 50,
 });
 type Limits = { -readonly [K in keyof typeof CONSUMER_LIMITS]: number };
 let limits: Limits = { ...CONSUMER_LIMITS };
@@ -86,6 +91,25 @@ export { consumerErrorText };
 
 /** The key of a consumer's replay lock at one merchant (`lockReplays`, and the replay operation). */
 export const replayLockKey = (consumer: string, merchantId: string) => `event-consumer-replay:${consumer}:${merchantId}`;
+/** The key of a consumer's Admin lock at one merchant (`tryAdminLock`, and pause, resume and disable). */
+export const adminLockKey = (consumer: string, merchantId: string) => `event-consumer-admin:${consumer}:${merchantId}`;
+/** A (consumer, merchant) pair, as the pump's lists of pairs to pass over hold it. */
+const pairKey = (consumer: string, merchantId: string) => `${consumer} ${merchantId}`;
+
+/**
+ * The Admin lock (lock order: `claimStreamOnce`). Pause, resume and disable take it exclusively, waiting, before they
+ * lock the enable row FOR UPDATE; delivery only tries it in shared mode, never waits for it, and backs off when it
+ * cannot have it. A try fails while an Admin request holds it or waits for it, so delivery never queues ahead of an
+ * Admin request: once one asks, it waits only for the delivery transactions already holding it, which are short, and
+ * new KEY SHARE lockers of the enable row cannot keep its FOR UPDATE waiting (they no longer come).
+ */
+async function tryAdminLock(t: TransactionSql, consumer: string, merchantId: string): Promise<boolean> {
+  const [r] = await t<{ ok: boolean }[]>`select pg_try_advisory_xact_lock_shared(hashtextextended(${adminLockKey(consumer, merchantId)}, 0)) as ok`;
+  return !!r?.ok;
+}
+/** A claim that passed over a (consumer, merchant) pair this time: its locks are held elsewhere. */
+type Busy = { busy: string; admin: boolean };
+const isBusy = (x: unknown): x is Busy => typeof x === "object" && x !== null && "busy" in x;
 
 /**
  * One advisory lock per (consumer, merchant), held until commit. Parking an event (which reads the aggregate's parked
@@ -113,13 +137,19 @@ async function park(t: TransactionSql, consumer: string, row: EventRow, p: { beh
 }
 
 /**
- * Cursors for streams that appeared after the consumer was enabled (enabling wrote the others): they start at 0. The
- * enable rows are taken first, and one another session holds (pause, resume, disable) is skipped until the next tick,
- * so this never waits for an Admin request (lock order: `claimStreamOnce`).
+ * Cursors for streams that appeared after the consumer was enabled (enabling wrote the others): they start at 0. Only
+ * the enable rows that lack a cursor are locked (KEY SHARE, so that every tick does not lock every enable row and hold
+ * up a pause), and one another session holds (pause, resume, disable) is skipped until the next tick, so this never
+ * waits for an Admin request (lock order: `claimStreamOnce`).
  */
 async function discoverStreams(names: string[]) {
   await withDeliveryTransaction(
-    (t) => t`with e as (select consumer, merchant_id from event_consumer_merchants where consumer = any(${names}::text[]) for key share skip locked)
+    (t) => t`with e as (select consumer, merchant_id from event_consumer_merchants em where consumer = any(${names}::text[])
+        and (exists (select 1 from outlet_sequences s where s.merchant_id = em.merchant_id
+              and not exists (select 1 from event_consumer_cursors c where c.consumer = em.consumer and c.merchant_id = em.merchant_id and c.outlet_id = s.outlet_id))
+          or exists (select 1 from merchant_sequences s where s.merchant_id = em.merchant_id
+              and not exists (select 1 from event_consumer_cursors c where c.consumer = em.consumer and c.merchant_id = em.merchant_id and c.outlet_id is null)))
+        for key share skip locked)
       insert into event_consumer_cursors (consumer, merchant_id, outlet_id, last_seq)
       select e.consumer, s.merchant_id, s.outlet_id, 0 from e join outlet_sequences s on s.merchant_id = e.merchant_id
       where not exists (select 1 from event_consumer_cursors c where c.consumer = e.consumer and c.merchant_id = e.merchant_id and c.outlet_id = s.outlet_id)
@@ -131,26 +161,35 @@ async function discoverStreams(names: string[]) {
 }
 
 /**
- * Claims the next event of one stream that has work. "moved" when the cursor moved without a handler call (only types
- * the consumer did not ask for, or an event parked behind its aggregate) or the claim failed and its stream was put
- * back; "parked" when its event was parked out of attempts; null when no stream has work.
+ * Claims the next event of one stream that has work, passing over the (consumer, merchant) pairs in `skip`. "moved"
+ * when the cursor moved without a handler call (only types the consumer did not ask for, or an event parked behind its
+ * aggregate) or the claim failed and its stream was put back; "parked" when its event was parked out of attempts; busy
+ * when its pair's Admin lock or enable row is held elsewhere (the pump passes over that pair for the rest of its pass);
+ * null when no stream has work.
  *
  * Lock order, the same in every transaction that delivers, parks, replays or disables, so none can deadlock another:
- * the enable row (KEY SHARE; disable takes it FOR UPDATE, pause and resume too), then cursor rows, then the replay
- * lock (`lockReplays`), then parked rows. A claim takes its cursor row and the enable row's KEY SHARE in one statement,
- * skipping either when another session holds it, so it never waits there; inserting a parked row then needs no further
- * lock on the enable row (its foreign key check takes the KEY SHARE the claim already holds). Disable, which locks the
- * enable row and then deletes cursors and parked rows by the cascade, waits for a delivery transaction to end, or
- * finds the enable row gone once it has, and never holds what a delivery transaction waits for.
+ * A -> E -> C -> R -> P. A is the Admin lock (`tryAdminLock`): pause, resume and disable take it exclusively and wait;
+ * delivery only tries it, shared, and never waits. E is the enable row: delivery takes it KEY SHARE, only while it
+ * holds A; pause, resume and disable take it FOR UPDATE, only while they hold A. C is cursor rows, R the replay lock
+ * (`lockReplays`), P parked rows. A claim takes its cursor row first, skipping one another session holds, then tries A
+ * and E, skipping both: it waits for none of the three, so taking C before them cannot deadlock. Inserting a parked row
+ * then needs no further lock on the enable row (its foreign key check takes the KEY SHARE the claim already holds).
+ *
+ * So no claim or finish waits for anything an Admin pause, resume or disable holds (while delivery holds A in shared
+ * mode no Admin request can hold A, E FOR UPDATE, or the cursor and parked rows its cascade deletes), and an Admin
+ * request waits only for the delivery transactions that held A when it asked, never for new ones: the KEY SHARE
+ * lockers of a busy enable row (claims and finishes, one after another, while parking keeps the replay lock busy)
+ * could otherwise keep its FOR UPDATE waiting without end. Disable, which then deletes cursors and parked rows by the
+ * cascade, never holds what a delivery transaction waits for.
  *
  * A claim that fails (a statement timeout, say) changes nothing in its transaction, so the same stream, waiting longest,
  * would be picked first again on every tick and hold up every other. So its stream waits before it is tried again
  * (2, 4, 8 s and on, at most 60 s, counted in `failures`), with the error as its last error.
  */
-async function claimStream(names: string[], failures: Map<string, number>): Promise<Claim | "moved" | "parked" | null> {
+async function claimStream(names: string[], skip: Set<string>, failures: Map<string, number>): Promise<Claim | Busy | "moved" | "parked" | null> {
   let picked: string | null = null;
   try {
-    const claim = await claimStreamOnce(names, (id) => (picked = id));
+    const claim = await claimStreamOnce(names, skip, (id) => (picked = id));
     if (picked) failures.delete(picked);
     return claim;
   } catch (err) {
@@ -169,7 +208,7 @@ async function claimStream(names: string[], failures: Map<string, number>): Prom
   }
 }
 
-async function claimStreamOnce(names: string[], pick: (cursorId: string) => void): Promise<Claim | "moved" | "parked" | null> {
+async function claimStreamOnce(names: string[], skip: Set<string>, pick: (cursorId: string) => void): Promise<Claim | Busy | "moved" | "parked" | null> {
   const leaseFrom = performance.now();
   return withDeliveryTransaction(async (t) => {
     // 1. A stream with work and its high-water mark, in one statement: the committed counter, so every event up to it
@@ -182,11 +221,17 @@ async function claimStreamOnce(names: string[], pick: (cursorId: string) => void
       left join merchant_sequences ms on c.outlet_id is null and ms.merchant_id = c.merchant_id
       where c.consumer = any(${names}::text[]) and c.next_attempt_at <= now() and (c.leased_until is null or c.leased_until < now())
         and coalesce(os.next_seq, ms.next_seq) - 1 > c.last_seq
+        and not (c.consumer || ' ' || c.merchant_id::text = any(${[...skip]}::text[]))
       order by c.next_attempt_at
       limit 1
-      for update of c skip locked for key share of e skip locked`;
+      for update of c skip locked`;
     if (!c) return null;
     pick(c.id);
+    // The Admin lock, then the enable row, neither waited for (lock order above). Paused meanwhile: passed over too.
+    const busy = { busy: pairKey(c.consumer, c.merchant_id), admin: true };
+    if (!(await tryAdminLock(t, c.consumer, c.merchant_id))) return busy;
+    const [e] = await t`select 1 from event_consumer_merchants where consumer = ${c.consumer} and merchant_id = ${c.merchant_id} and not paused for key share skip locked`;
+    if (!e) return busy;
     const consumer = eventConsumer(c.consumer);
     if (!consumer) throw new Error(`event consumer ${c.consumer} is not registered in this process`);
     await consumerTestHooks.betweenReads?.({ outlet_id: c.outlet_id, last_seq: Number(c.last_seq) });
@@ -247,8 +292,10 @@ const REPLAY_NEVER_REPORTED =
   "replay stopped: its attempt never reported an outcome (the process ended or stopped during the call, or the outcome could not be recorded). A replay is one attempt, so the handler was not called again; replay it again to retry";
 
 /**
- * Claims the first parked event of an aggregate a person asked to replay. "moved" when it stopped a replay instead of
- * claiming it; null when there is none to claim now.
+ * Claims the first parked event of an aggregate a person asked to replay, passing over the (consumer, merchant) pairs
+ * in `skip`. "moved" when it stopped a replay instead of claiming it; busy when an Admin request holds or wants the
+ * pair's Admin lock (the pump then passes over that pair for the rest of its pass); null when there is none to claim
+ * now.
  *
  * A replay is one attempt. A parked event still holding a lease token, past its lease, was claimed by an earlier
  * replay attempt that never reported an outcome: the handler ended its process, the process died or stopped during the
@@ -256,10 +303,10 @@ const REPLAY_NEVER_REPORTED =
  * as the event's error, without calling the handler again, so an event that kills the process cannot do it again and
  * again (and take every other stream's calls down with it).
  *
- * Lock order as in `claimStreamOnce`: the enable row's KEY SHARE, the replay lock, then the parked row. None of them is
- * waited for: if another session holds one, this returns null and the pump goes on to streams.
+ * Lock order as in `claimStreamOnce`: the Admin lock (tried, shared), the enable row's KEY SHARE, the replay lock, then
+ * the parked row. None of them is waited for: if another session holds one, this is busy (the Admin lock) or null.
  */
-async function claimReplay(names: string[], pick: (p: ReplayRow) => void = () => {}): Promise<Claim | "moved" | null> {
+async function claimReplay(names: string[], skip: Set<string>, pick: (p: ReplayRow) => void = () => {}): Promise<Claim | Busy | "moved" | null> {
   const leaseFrom = performance.now();
   return withDeliveryTransaction(async (t) => {
     const [c] = await t<ReplayRow[]>`
@@ -269,10 +316,12 @@ async function claimReplay(names: string[], pick: (p: ReplayRow) => void = () =>
         and (p.leased_until is null or p.leased_until < now())
         and p.id = (select min(q.id) from event_consumer_parked q where q.consumer = p.consumer and q.merchant_id = p.merchant_id
           and q.aggregate_kind = p.aggregate_kind and q.aggregate_id = p.aggregate_id and q.replayed_at is null)
+        and not (p.consumer || ' ' || p.merchant_id::text = any(${[...skip]}::text[]))
       order by p.id
       limit 1`;
     if (!c) return null;
     pick(c);
+    if (!(await tryAdminLock(t, c.consumer, c.merchant_id))) return { busy: pairKey(c.consumer, c.merchant_id), admin: true };
     const [e] = await t`select 1 from event_consumer_merchants where consumer = ${c.consumer} and merchant_id = ${c.merchant_id} and not paused for key share skip locked`;
     if (!e) return null;
     const [l] = await t<{ ok: boolean }[]>`select pg_try_advisory_xact_lock(hashtextextended(${replayLockKey(c.consumer, c.merchant_id)}, 0)) as ok`;
@@ -305,11 +354,11 @@ async function claimReplay(names: string[], pick: (p: ReplayRow) => void = () =>
  * event's error, replays are not tried again in this pump (it goes on to streams), and after `maxAttempts` failures in
  * this process the replay is stopped, with the error, until a person replays it again. "failed": no replay this pump.
  */
-async function claimReplayOrRecord(names: string[], failures: Map<string, number>): Promise<Claim | "moved" | "failed" | null> {
+async function claimReplayOrRecord(names: string[], skip: Set<string>, failures: Map<string, number>): Promise<Claim | Busy | "moved" | "failed" | null> {
   let picked: ReplayRow | null = null;
   try {
-    const claim = await claimReplay(names, (p) => (picked = p));
-    if (picked && claim) failures.delete((picked as ReplayRow).id);
+    const claim = await claimReplay(names, skip, (p) => (picked = p));
+    if (picked && claim && !isBusy(claim)) failures.delete((picked as ReplayRow).id);
     return claim;
   } catch (err) {
     const p = picked as ReplayRow | null;
@@ -320,7 +369,9 @@ async function claimReplayOrRecord(names: string[], failures: Map<string, number
     const text = consumerErrorText(err);
     try {
       await withDeliveryTransaction(async (t) => {
-        // Lock order as in claimReplay; waiting is safe here, as nothing else is held.
+        // Lock order as in claimReplay; waiting is safe here, as nothing else is held, but an Admin request is not
+        // waited for: the failure is then recorded at the next one.
+        if (!(await tryAdminLock(t, p.consumer, p.merchant_id))) return;
         await t`select 1 from event_consumer_merchants where consumer = ${p.consumer} and merchant_id = ${p.merchant_id} for key share`;
         await lockReplays(t, p.consumer, p.merchant_id);
         const [open] = await t`select 1 from event_consumer_parked where id = ${p.id} and replayed_at is null and replay_requested_at is not null and (leased_until is null or leased_until < now()) for update`;
@@ -340,11 +391,14 @@ type Outcome = { ok: true } | { ok: false; error: string };
 
 /**
  * Records the outcome with an update fenced by the lease. False when the lease was no longer this call's, or the
- * consumer was disabled meanwhile. The enable row's KEY SHARE comes first (lock order: `claimStreamOnce`).
+ * consumer was disabled meanwhile; "busy", having changed nothing, while an Admin pause, resume or disable of the
+ * consumer at the merchant waits or runs. The Admin lock (tried, shared) and the enable row's KEY SHARE come first
+ * (lock order: `claimStreamOnce`).
  */
-async function finish(cl: Claim, out: Outcome): Promise<boolean> {
+async function finish(cl: Claim, out: Outcome): Promise<boolean | "busy"> {
   return withDeliveryTransaction(async (t) => {
     const { row } = cl;
+    if (!(await tryAdminLock(t, cl.consumer.name, row.merchantId))) return "busy";
     const [enabled] = await t`select 1 from event_consumer_merchants where consumer = ${cl.consumer.name} and merchant_id = ${row.merchantId} for key share`;
     if (!enabled) return false;
     if (cl.kind === "replay") {
@@ -513,7 +567,16 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
     }
     if (stopped && !out.ok && state.abort.signal.aborted) return; // stopped under it: the lease runs out and it is delivered again
     try {
-      const recorded = await finish(cl, out);
+      let recorded = await finish(cl, out);
+      // An Admin pause, resume or disable is under way: it takes a few statements, and the lease holds meanwhile.
+      while (recorded === "busy") {
+        if (performance.now() + limits.adminWaitMs >= expiresAt) {
+          log.warn("event consumer's outcome could not be recorded before its lease ran out, while an Admin request held the consumer; the event is delivered again");
+          return;
+        }
+        await new Promise((ok) => setTimeout(ok, limits.adminWaitMs));
+        recorded = await finish(cl, out);
+      }
       if (!recorded) log.warn("event consumer's lease was no longer held; its outcome was not recorded");
       else if (out.ok) counts.delivered++;
       else if (cl.kind === "stream" && cl.attempt >= limits.maxAttempts) counts.parked++;
@@ -526,10 +589,24 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
   const pump = async (): Promise<number> => {
     let claimed = 0;
     let replays = true;
+    // (consumer, merchant) pairs passed over for the rest of this pass: an Admin request holds or wants their Admin
+    // lock, so the next candidate, of another merchant say, goes instead.
+    const skipReplays = new Set<string>();
+    const skipStreams = new Set<string>();
     while (!stopped && active < limits.inFlight) {
-      const replay = replays ? await claimReplayOrRecord(names, replayFailures) : null;
+      const replay = replays ? await claimReplayOrRecord(names, skipReplays, replayFailures) : null;
       if (replay === "failed") replays = false;
-      const cl = (replay !== "failed" ? replay : null) ?? (await claimStream(names, claimFailures));
+      if (isBusy(replay)) {
+        skipReplays.add(replay.busy);
+        if (replay.admin) skipStreams.add(replay.busy);
+        continue;
+      }
+      const cl = (replay !== "failed" ? replay : null) ?? (await claimStream(names, skipStreams, claimFailures));
+      if (isBusy(cl)) {
+        skipStreams.add(cl.busy);
+        skipReplays.add(cl.busy);
+        continue;
+      }
       if (!cl) break;
       claimed++;
       if (cl === "parked") counts.parked++;

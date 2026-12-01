@@ -278,7 +278,12 @@ operation brings them back; enabling it again starts after the latest event. Its
 `event_consumer.disabled` event record how many streams were behind, by how many events in all, and how many parked
 events were dropped. Every operation but `list` needs an Admin who works with every outlet and brand (409 otherwise);
 for an Admin limited to some outlets, `list` shows only their streams and parked events and says so
-(`other_outlets_hidden`). The API reads which consumers exist from its own modules, so load the same modules in every
+(`other_outlets_hidden`). **An Admin's pause, resume or disable wins over delivery:** it first takes the consumer's
+Admin lock at the merchant, which delivery only tries and never waits for; while a request wants it or holds it,
+delivery passes over that consumer at that merchant (other merchants go on) and a call's outcome waits a moment to be
+recorded. So the request completes promptly even while every stream is failing and parking, and delivery carries on
+once it is done. Every transaction takes its locks in one order (the Admin lock, the enable row, stream places, the
+replay lock, parked events), so a request and delivery never deadlock. The API reads which consumers exist from its own modules, so load the same modules in every
 role.
 
 **Where it runs.** In the `consumers` role, from the same image, and nowhere else: `node dist/index.js
