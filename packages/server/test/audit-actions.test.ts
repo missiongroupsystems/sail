@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 /**
  * Every action the register writes to the audit log is one of the shared AUDIT_ACTIONS, the list the back office's
  * Action filter offers. recordAudit's type holds that for calls through it; this also reads the writes that go to the
- * table directly (sign-in, pairing, bootstrap, operator reset), whose action is a plain string or sits inside SQL.
+ * table directly (sign-in, pairing, bootstrap, operator reset): the column type covers the inserts, not the raw SQL.
  */
 const SRC = join(import.meta.dirname, "..", "src");
 
