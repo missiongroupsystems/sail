@@ -3,7 +3,7 @@ import type { TransactionSql } from "postgres";
 import { withDeliveryTransaction } from "../db/client.js";
 import type { events } from "../db/schema/index.js";
 import { logger } from "../logger.js";
-import { consumerErrorText } from "./error-text.js";
+import { consumerErrorText, ERROR_TEXT_MAX } from "./error-text.js";
 import { toConsumerEvent } from "./event.js";
 import { eventConsumer, eventConsumers, type RegisteredConsumer } from "./registry.js";
 
@@ -32,6 +32,8 @@ export const CONSUMER_LIMITS = Object.freeze({
   /** Handler calls running at once in one process (a call past its time limit no longer counts). */
   inFlight: 4,
   pollMs: 1_000,
+  /** A claim crosses at most this many events the consumer did not ask for; the next claim carries on from there. */
+  scanStep: 10_000,
   /** How long a stop waits for calls already running, inside `docker stop`'s 10 s grace (as the worker's). */
   stopWaitMs: 8_000,
 });
@@ -44,7 +46,7 @@ export function setConsumerLimitsForTests(over: Partial<Limits> | null) {
  * For tests. `betweenReads` runs between reading a stream's high-water mark and reading its events (the lost-event
  * case); `renew` runs before a lease is renewed (a throw stands for a failed renewal).
  */
-export const consumerTestHooks: { betweenReads?: () => Promise<void>; renew?: () => Promise<void> } = {};
+export const consumerTestHooks: { betweenReads?: (cursor: { outlet_id: string | null; last_seq: number }) => Promise<void>; renew?: () => Promise<void> } = {};
 
 export function consumerBackoffMs(attempt: number): number {
   return Math.min(limits.backoffBaseMs * 2 ** (attempt - 1), limits.backoffMaxMs);
@@ -105,9 +107,36 @@ async function discoverStreams(names: string[]) {
 
 /**
  * Claims the next event of one stream that has work. "moved" when the cursor moved without a handler call (only types
- * the consumer did not ask for, or an event parked behind its aggregate), null when no stream has work.
+ * the consumer did not ask for, or an event parked behind its aggregate) or the claim failed and its stream was put
+ * back; null when no stream has work.
+ *
+ * A claim that fails (a statement timeout, say) changes nothing in its transaction, so the same stream, waiting longest,
+ * would be picked first again on every tick and hold up every other. So its stream waits before it is tried again
+ * (2, 4, 8 s and on, at most 60 s, counted in `failures`), with the error as its last error.
  */
-async function claimStream(names: string[]): Promise<Claim | "moved" | null> {
+async function claimStream(names: string[], failures: Map<string, number>): Promise<Claim | "moved" | null> {
+  let picked: string | null = null;
+  try {
+    const claim = await claimStreamOnce(names, (id) => (picked = id));
+    if (picked) failures.delete(picked);
+    return claim;
+  } catch (err) {
+    if (!picked) throw err;
+    const id: string = picked;
+    const n = (failures.get(id) ?? 0) + 1;
+    failures.set(id, n);
+    const wait = consumerBackoffMs(n);
+    const error = `claiming the next event failed: ${consumerErrorText(err)}`.slice(0, ERROR_TEXT_MAX);
+    logger.warn({ err, cursor_id: id, retry_in_ms: wait }, "claiming an event consumer's next event failed; its stream waits and the others go on");
+    await withDeliveryTransaction(
+      (t) => t`update event_consumer_cursors set next_attempt_at = now() + make_interval(secs => ${wait / 1000}), last_error = ${error}, updated_at = now()
+        where id = ${id} and (leased_until is null or leased_until < now())`,
+    );
+    return "moved";
+  }
+}
+
+async function claimStreamOnce(names: string[], pick: (cursorId: string) => void): Promise<Claim | "moved" | null> {
   return withDeliveryTransaction(async (t) => {
     // 1. A stream with work and its high-water mark, in one statement: the committed counter, so every event up to it
     // is committed and visible to the next statement.
@@ -123,18 +152,21 @@ async function claimStream(names: string[]): Promise<Claim | "moved" | null> {
       limit 1
       for update of c skip locked`;
     if (!c) return null;
+    pick(c.id);
     const consumer = eventConsumer(c.consumer);
     if (!consumer) throw new Error(`event consumer ${c.consumer} is not registered in this process`);
-    await consumerTestHooks.betweenReads?.();
+    await consumerTestHooks.betweenReads?.({ outlet_id: c.outlet_id, last_seq: Number(c.last_seq) });
     // 2. Its first event of a wanted type up to that mark, never past it: under READ COMMITTED this statement sees
     // later commits too, and an event committed after step 1 is past the mark, so it waits for the next claim instead
-    // of being skipped when the cursor moves to the mark.
+    // of being skipped when the cursor moves to the mark. At most `scanStep` events at a time, so one claim never
+    // reads a long backlog of events the consumer does not want (after a long pause, say): the next claim goes on.
+    const upto = Math.min(Number(c.high), Number(c.last_seq) + limits.scanStep);
     const stream = c.outlet_id ? t`outlet_id = ${c.outlet_id}` : t`merchant_id = ${c.merchant_id} and outlet_id is null`;
     const [row] = await t<EventRow[]>`select ${eventColumns(t)} from events
-      where ${stream} and seq > ${c.last_seq} and seq <= ${c.high} and type = any(${consumer.storedTypes}::text[])
+      where ${stream} and seq > ${c.last_seq} and seq <= ${upto} and type = any(${consumer.storedTypes}::text[])
       order by seq limit 1`;
     if (!row) {
-      await t`update event_consumer_cursors set last_seq = ${c.high}, attempts = 0, last_error = null, next_attempt_at = now(), updated_at = now() where id = ${c.id}`;
+      await t`update event_consumer_cursors set last_seq = ${upto}, attempts = 0, last_error = null, next_attempt_at = now(), updated_at = now() where id = ${c.id}`;
       return "moved";
     }
     // 3. An earlier event of its aggregate is parked: park this one behind it, without calling the handler.
@@ -251,6 +283,7 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
   let stopped = false;
   let active = 0;
   let pumping: Promise<number> | null = null;
+  const claimFailures = new Map<string, number>();
   type CallState = { timedOut: boolean; lost: boolean; settled: boolean; abort: AbortController; stopRenewing: () => void };
   const calls = new Map<Promise<void>, CallState>();
 
@@ -317,7 +350,7 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
   const pump = async (): Promise<number> => {
     let claimed = 0;
     while (!stopped && active < limits.inFlight) {
-      const cl = (await claimReplay(names)) ?? (await claimStream(names));
+      const cl = (await claimReplay(names)) ?? (await claimStream(names, claimFailures));
       if (!cl) break;
       claimed++;
       if (cl === "moved") continue;

@@ -223,6 +223,47 @@ describe("order and completeness", () => {
     expect((await cursor(f.name, A.outletId))!.last_seq).toBe(late!.seq);
   });
 
+  it("a stream whose claim keeps failing is put back and recorded, so other streams still run", async () => {
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    const stuck = await append(A, A.outletId, "order.fired");
+    const other = await append(A, A.outlet2Id, "order.fired");
+    // The stuck stream is the one waiting longest, so it is picked first on every tick.
+    await db.sql`update event_consumer_cursors set next_attempt_at = now() - interval '1 hour' where consumer = ${f.name} and outlet_id = ${A.outletId}`;
+    consumerTestHooks.betweenReads = async (c) => {
+      if (c.outlet_id === A.outletId) throw new Error("canceling statement due to statement timeout");
+    };
+    await drainOnce([f.name]);
+    expect(f.calls.map((c) => c.event.id)).toEqual([other.id]);
+    const [c] = await db.sql<{ last_seq: number; last_error: string | null; wait: number }[]>`select last_seq, last_error, extract(epoch from next_attempt_at - now())::float as wait from event_consumer_cursors where consumer = ${f.name} and outlet_id = ${A.outletId}`;
+    expect(c!.last_seq).toBe(stuck.seq - 1);
+    expect(c!.last_error).toMatch(/claiming.*statement timeout/);
+    expect(c!.wait).toBeGreaterThan(1);
+    // Once it can be claimed again, it is delivered.
+    consumerTestHooks.betweenReads = undefined;
+    await backoffPasses(f.name);
+    await drainOnce([f.name]);
+    expect(f.calls.map((c) => c.event.id)).toEqual([other.id, stuck.id]);
+    expect((await cursor(f.name, A.outletId))!.last_error).toBeNull();
+  });
+
+  it("crosses a long run of events it does not want in bounded steps, one claim per step", async () => {
+    setConsumerLimitsForTests({ scanStep: 3 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    const start = (await cursor(f.name, A.outletId))!.last_seq;
+    for (let i = 0; i < 7; i++) await append(A, A.outletId, "order.cancelled");
+    const fired = await append(A, A.outletId, "order.fired");
+    const seen: number[] = [];
+    consumerTestHooks.betweenReads = async (c) => {
+      if (c.outlet_id === A.outletId) seen.push(Number(c.last_seq));
+    };
+    await drainOnce([f.name]);
+    expect(seen).toEqual([start, start + 3, start + 6]);
+    expect(seqs(f)).toEqual([fired.seq]);
+    expect((await cursor(f.name, A.outletId))!.last_seq).toBe(fired.seq);
+  });
+
   it("only moves the cursor over types the consumer did not ask for", async () => {
     const f = consumer(["order.fired"]);
     await enable(A, f.name);
