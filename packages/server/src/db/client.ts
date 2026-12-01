@@ -71,6 +71,10 @@ export function sessionConnection(): Sql {
 }
 
 export async function closePool() {
+  if (delivery) {
+    await delivery.end({ timeout: 5 });
+    delivery = null;
+  }
   if (control) {
     await control.end({ timeout: 5 });
     control = null;
@@ -109,6 +113,22 @@ export async function withTransaction<T>(fn: (ctx: RequestTx) => Promise<T>, pri
  */
 export async function withOwnTransaction<T>(fn: (sql: TransactionSql) => Promise<T>): Promise<T> {
   return pool6543().begin(async (t) => {
+    await boundWaits(t);
+    return fn(t);
+  }) as Promise<T>;
+}
+
+/**
+ * How many connections event-consumer delivery holds for its own work (claims, lease renewals, cursor moves): a pool of
+ * its own, so handlers that fill the request pool cannot hold back a lease renewal, and delivery cannot fill that pool.
+ */
+export const DELIVERY_CONNECTIONS = 2;
+let delivery: Sql | null = null;
+
+/** A short transaction on delivery's own connections, as the connection owner, with the usual bounded waits. */
+export async function withDeliveryTransaction<T>(fn: (sql: TransactionSql) => Promise<T>): Promise<T> {
+  if (!delivery) delivery = postgres(config().DATABASE_URL, { max: DELIVERY_CONNECTIONS, connection: { application_name: "sail-consumers" }, prepare: false, idle_timeout: 30, connect_timeout: 10, onnotice: () => {}, types: PG_TYPES });
+  return delivery.begin(async (t) => {
     await boundWaits(t);
     return fn(t);
   }) as Promise<T>;

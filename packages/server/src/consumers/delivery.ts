@@ -1,0 +1,371 @@
+import { randomUUID } from "node:crypto";
+import type { TransactionSql } from "postgres";
+import { withDeliveryTransaction } from "../db/client.js";
+import type { events } from "../db/schema/index.js";
+import { logger } from "../logger.js";
+import { toConsumerEvent } from "./event.js";
+import { eventConsumer, eventConsumers, type RegisteredConsumer } from "./registry.js";
+
+/**
+ * Delivery of events to consumers, in the `consumers` process role (docs/extensions.md, "Event consumers").
+ *
+ * A stream is one outlet's events, or one merchant's merchant-level events. Each (consumer, stream) has a cursor: the
+ * last seq done. A seq is assigned under the stream's counter row lock, held until commit, so a stream has no gaps
+ * and seq n+1 is never visible before n: the committed counter is the stream's high-water mark, and everything up to it
+ * is committed. Delivery takes one event at a time per stream, under a lease with a random token, and calls the handler
+ * with no lock or transaction held. Only an update naming both the seq it expects and its own token moves the cursor,
+ * so a second process, or a late call from this one, can never move it twice or backwards.
+ */
+
+/** Fixed limits (not settings). Tests shorten them with `setConsumerLimitsForTests`. */
+export const CONSUMER_LIMITS = Object.freeze({
+  /** A handler call past this is aborted (its signal), and is not retried while it has not settled. */
+  handlerMs: 30_000,
+  /** A lease is renewed while its call has not settled; if the process dies, it runs out and the event is delivered again. */
+  leaseMs: 120_000,
+  renewMs: 20_000,
+  /** Failed attempts before an event is parked, and the waits between them: 2, 4, 8, 16 s (at most 60 s). */
+  maxAttempts: 5,
+  backoffBaseMs: 2_000,
+  backoffMaxMs: 60_000,
+  /** Handler calls running at once in one process (a call past its time limit no longer counts). */
+  inFlight: 4,
+  pollMs: 1_000,
+  /** How long a stop waits for calls already running, inside `docker stop`'s 10 s grace (as the worker's). */
+  stopWaitMs: 8_000,
+});
+type Limits = { -readonly [K in keyof typeof CONSUMER_LIMITS]: number };
+let limits: Limits = { ...CONSUMER_LIMITS };
+export function setConsumerLimitsForTests(over: Partial<Limits> | null) {
+  limits = { ...CONSUMER_LIMITS, ...over };
+}
+/** For tests: runs between reading a stream's high-water mark and reading its events (the lost-event case). */
+export const consumerTestHooks: { betweenReads?: () => Promise<void> } = {};
+
+export function consumerBackoffMs(attempt: number): number {
+  return Math.min(limits.backoffBaseMs * 2 ** (attempt - 1), limits.backoffMaxMs);
+}
+
+type EventRow = typeof events.$inferSelect;
+type CursorRow = { id: string; consumer: string; merchant_id: string; outlet_id: string | null; last_seq: number; attempts: number; high: number };
+type Claim = {
+  kind: "stream" | "replay";
+  consumer: RegisteredConsumer;
+  /** The cursor (stream) or the parked row (replay) whose lease this is. */
+  leaseId: string;
+  token: string;
+  /** Stream: the cursor's last_seq while leased; the cursor moves only from this value. */
+  expect: number;
+  row: EventRow;
+  attempt: number;
+};
+
+const eventColumns = (t: TransactionSql) =>
+  t`id, merchant_id as "merchantId", outlet_id as "outletId", seq, business_date::text as "businessDate", occurred_at as "occurredAt", type,
+    aggregate_kind as "aggregateKind", aggregate_id as "aggregateId", aggregate_version as "aggregateVersion", operation_id as "operationId",
+    idempotency_key as "idempotencyKey", actor, approval, reason, causation_id as "causationId", correlation_id as "correlationId", payload`;
+
+const leaseFor = () => limits.leaseMs / 1000;
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 2000) || "failed";
+
+/** Serialises parking and replay for one aggregate of one consumer, so neither misses a row the other just wrote. */
+async function lockAggregate(t: TransactionSql, consumer: string, merchantId: string, kind: string, id: string) {
+  await t`select pg_advisory_xact_lock(hashtextextended(${`event-consumer:${consumer}:${merchantId}:${kind}:${id}`}, 0))`;
+}
+
+/** The aggregate's first parked event not yet replayed, if any, and whether a replay of the aggregate is under way. */
+async function parkedHead(t: TransactionSql, consumer: string, row: EventRow): Promise<{ id: string; requested: Date | null } | null> {
+  const [h] = await t<{ id: string | null; requested: Date | null }[]>`select min(id)::text as id, max(replay_requested_at) as requested from event_consumer_parked
+    where consumer = ${consumer} and merchant_id = ${row.merchantId} and aggregate_kind = ${row.aggregateKind} and aggregate_id = ${row.aggregateId} and replayed_at is null`;
+  return h?.id ? { id: h.id, requested: h.requested } : null;
+}
+
+async function park(t: TransactionSql, consumer: string, row: EventRow, p: { behind: { id: string; requested: Date | null } | null; attempts: number; error: string }) {
+  await t`insert into event_consumer_parked (consumer, merchant_id, outlet_id, seq, event_id, event_type, aggregate_kind, aggregate_id, behind_id, attempts, error, replay_requested_at)
+    values (${consumer}, ${row.merchantId}, ${row.outletId}, ${row.seq}, ${row.id}, ${row.type}, ${row.aggregateKind}, ${row.aggregateId}, ${p.behind?.id ?? null}, ${p.attempts}, ${p.error}, ${p.behind?.requested ?? null})
+    on conflict (consumer, event_id) do nothing`;
+}
+
+/** Cursors for streams that appeared after the consumer was enabled (enabling wrote the others): they start at 0. */
+async function discoverStreams(names: string[]) {
+  await withDeliveryTransaction(
+    (t) => t`insert into event_consumer_cursors (consumer, merchant_id, outlet_id, last_seq)
+      select e.consumer, s.merchant_id, s.outlet_id, 0 from event_consumer_merchants e join outlet_sequences s on s.merchant_id = e.merchant_id
+      where e.consumer = any(${names}::text[]) and not exists (select 1 from event_consumer_cursors c where c.consumer = e.consumer and c.merchant_id = e.merchant_id and c.outlet_id = s.outlet_id)
+      union all
+      select e.consumer, s.merchant_id, null, 0 from event_consumer_merchants e join merchant_sequences s on s.merchant_id = e.merchant_id
+      where e.consumer = any(${names}::text[]) and not exists (select 1 from event_consumer_cursors c where c.consumer = e.consumer and c.merchant_id = e.merchant_id and c.outlet_id is null)
+      on conflict do nothing`,
+  );
+}
+
+/**
+ * Claims the next event of one stream that has work. "moved" when the cursor moved without a handler call (only types
+ * the consumer did not ask for, or an event parked behind its aggregate), null when no stream has work.
+ */
+async function claimStream(names: string[]): Promise<Claim | "moved" | null> {
+  return withDeliveryTransaction(async (t) => {
+    // 1. A stream with work and its high-water mark, in one statement: the committed counter, so every event up to it
+    // is committed and visible to the next statement.
+    const [c] = await t<CursorRow[]>`
+      select c.id, c.consumer, c.merchant_id, c.outlet_id, c.last_seq, c.attempts, coalesce(os.next_seq, ms.next_seq) - 1 as high
+      from event_consumer_cursors c
+      join event_consumer_merchants e on e.consumer = c.consumer and e.merchant_id = c.merchant_id and not e.paused
+      left join outlet_sequences os on c.outlet_id is not null and os.outlet_id = c.outlet_id
+      left join merchant_sequences ms on c.outlet_id is null and ms.merchant_id = c.merchant_id
+      where c.consumer = any(${names}::text[]) and c.next_attempt_at <= now() and (c.leased_until is null or c.leased_until < now())
+        and coalesce(os.next_seq, ms.next_seq) - 1 > c.last_seq
+      order by c.next_attempt_at
+      limit 1
+      for update of c skip locked`;
+    if (!c) return null;
+    const consumer = eventConsumer(c.consumer);
+    if (!consumer) throw new Error(`event consumer ${c.consumer} is not registered in this process`);
+    await consumerTestHooks.betweenReads?.();
+    // 2. Its first event of a wanted type up to that mark, never past it: under READ COMMITTED this statement sees
+    // later commits too, and an event committed after step 1 is past the mark, so it waits for the next claim instead
+    // of being skipped when the cursor moves to the mark.
+    const stream = c.outlet_id ? t`outlet_id = ${c.outlet_id}` : t`merchant_id = ${c.merchant_id} and outlet_id is null`;
+    const [row] = await t<EventRow[]>`select ${eventColumns(t)} from events
+      where ${stream} and seq > ${c.last_seq} and seq <= ${c.high} and type = any(${consumer.storedTypes}::text[])
+      order by seq limit 1`;
+    if (!row) {
+      await t`update event_consumer_cursors set last_seq = ${c.high}, attempts = 0, last_error = null, next_attempt_at = now(), updated_at = now() where id = ${c.id}`;
+      return "moved";
+    }
+    // 3. An earlier event of its aggregate is parked: park this one behind it, without calling the handler.
+    let head = await parkedHead(t, consumer.name, row);
+    if (head) {
+      await lockAggregate(t, consumer.name, row.merchantId, row.aggregateKind, row.aggregateId);
+      head = await parkedHead(t, consumer.name, row);
+    }
+    if (head) {
+      await park(t, consumer.name, row, { behind: head, attempts: 0, error: `parked behind parked event ${head.id} of the same ${row.aggregateKind}` });
+      await t`update event_consumer_cursors set last_seq = ${row.seq}, attempts = 0, last_error = null, next_attempt_at = now(), updated_at = now() where id = ${c.id}`;
+      return "moved";
+    }
+    // 4. Lease it. Attempts count the event after last_seq, so a skip to a new event starts again at 1.
+    const same = Number(c.last_seq) === row.seq - 1;
+    const attempt = (same ? c.attempts : 0) + 1;
+    const token = randomUUID();
+    await t`update event_consumer_cursors set last_seq = ${row.seq - 1}, attempts = ${attempt}, lease_token = ${token},
+      leased_until = now() + make_interval(secs => ${leaseFor()}), last_error = ${same ? t`last_error` : null}, updated_at = now() where id = ${c.id}`;
+    return { kind: "stream", consumer, leaseId: c.id, token, expect: row.seq - 1, row, attempt };
+  });
+}
+
+/** Claims the first parked event of an aggregate a person asked to replay. */
+async function claimReplay(names: string[]): Promise<Claim | null> {
+  return withDeliveryTransaction(async (t) => {
+    const [p] = await t<{ id: string; consumer: string; event_id: string; attempts: number }[]>`
+      select p.id::text, p.consumer, p.event_id, p.attempts from event_consumer_parked p
+      join event_consumer_merchants e on e.consumer = p.consumer and e.merchant_id = p.merchant_id and not e.paused
+      where p.consumer = any(${names}::text[]) and p.replayed_at is null and p.replay_requested_at is not null
+        and (p.leased_until is null or p.leased_until < now())
+        and p.id = (select min(q.id) from event_consumer_parked q where q.consumer = p.consumer and q.merchant_id = p.merchant_id
+          and q.aggregate_kind = p.aggregate_kind and q.aggregate_id = p.aggregate_id and q.replayed_at is null)
+      order by p.id
+      limit 1
+      for update of p skip locked`;
+    if (!p) return null;
+    const consumer = eventConsumer(p.consumer);
+    if (!consumer) throw new Error(`event consumer ${p.consumer} is not registered in this process`);
+    const [row] = await t<EventRow[]>`select ${eventColumns(t)} from events where id = ${p.event_id}`;
+    if (!row) throw new Error(`parked event ${p.event_id} is not in the event log`);
+    const token = randomUUID();
+    await t`update event_consumer_parked set attempts = attempts + 1, lease_token = ${token}, leased_until = now() + make_interval(secs => ${leaseFor()}) where id = ${p.id}`;
+    return { kind: "replay", consumer, leaseId: p.id, token, expect: -1, row, attempt: p.attempts + 1 };
+  });
+}
+
+type Outcome = { ok: true } | { ok: false; error: string };
+
+/** Records the outcome with an update fenced by the lease. False when the lease was no longer this call's. */
+async function finish(cl: Claim, out: Outcome): Promise<boolean> {
+  return withDeliveryTransaction(async (t) => {
+    const { row } = cl;
+    if (cl.kind === "replay") {
+      await lockAggregate(t, cl.consumer.name, row.merchantId, row.aggregateKind, row.aggregateId);
+      if (out.ok) return (await t`update event_consumer_parked set replayed_at = now(), lease_token = null, leased_until = null where id = ${cl.leaseId} and lease_token = ${cl.token} and replayed_at is null`).count === 1;
+      // A replay stops at the first failure; the aggregate stays parked until a person replays it again.
+      const r = await t`update event_consumer_parked set error = ${out.error}, lease_token = null, leased_until = null where id = ${cl.leaseId} and lease_token = ${cl.token} and replayed_at is null`;
+      if (r.count !== 1) return false;
+      await t`update event_consumer_parked set replay_requested_at = null where consumer = ${cl.consumer.name} and merchant_id = ${row.merchantId}
+        and aggregate_kind = ${row.aggregateKind} and aggregate_id = ${row.aggregateId} and replayed_at is null`;
+      return true;
+    }
+    const fence = t`id = ${cl.leaseId} and last_seq = ${cl.expect} and lease_token = ${cl.token}`;
+    if (out.ok) return (await t`update event_consumer_cursors set last_seq = ${row.seq}, attempts = 0, last_error = null, lease_token = null, leased_until = null, next_attempt_at = now(), updated_at = now() where ${fence}`).count === 1;
+    if (cl.attempt < limits.maxAttempts) {
+      return (await t`update event_consumer_cursors set lease_token = null, leased_until = null, last_error = ${out.error},
+        next_attempt_at = now() + make_interval(secs => ${consumerBackoffMs(cl.attempt) / 1000}), updated_at = now() where ${fence}`).count === 1;
+    }
+    // Out of attempts: park it and move on. Later events of its aggregate are parked behind it.
+    const r = await t`update event_consumer_cursors set last_seq = ${row.seq}, attempts = 0, last_error = ${out.error}, lease_token = null, leased_until = null, next_attempt_at = now(), updated_at = now() where ${fence}`;
+    if (r.count !== 1) return false;
+    await lockAggregate(t, cl.consumer.name, row.merchantId, row.aggregateKind, row.aggregateId);
+    await park(t, cl.consumer.name, row, { behind: await parkedHead(t, cl.consumer.name, row), attempts: cl.attempt, error: out.error });
+    return true;
+  });
+}
+
+async function renew(cl: Claim): Promise<boolean> {
+  return withDeliveryTransaction(async (t) => {
+    const until = t`now() + make_interval(secs => ${leaseFor()})`;
+    const r = cl.kind === "stream" ? await t`update event_consumer_cursors set leased_until = ${until} where id = ${cl.leaseId} and lease_token = ${cl.token}` : await t`update event_consumer_parked set leased_until = ${until} where id = ${cl.leaseId} and lease_token = ${cl.token}`;
+    return r.count === 1;
+  });
+}
+
+async function noteTimeout(cl: Claim) {
+  const note = `passed its time limit of ${limits.handlerMs / 1000} s and has not settled; it is not retried until it does`;
+  await withDeliveryTransaction((t) => (cl.kind === "stream" ? t`update event_consumer_cursors set last_error = ${note}, updated_at = now() where id = ${cl.leaseId} and lease_token = ${cl.token}` : t`update event_consumer_parked set error = ${note} where id = ${cl.leaseId} and lease_token = ${cl.token}`));
+}
+
+export type ConsumerRunner = {
+  /** Finds new streams and starts as many calls as `inFlight` allows. Resolves with how many claims it made. */
+  tick: () => Promise<number>;
+  /** For tests: ticks until nothing is left to claim and every call (but those past their time limit) has settled. */
+  drain: () => Promise<void>;
+  /** Stops claiming, waits for running calls up to `timeoutMs`, then aborts them and stops renewing their leases. */
+  stop: (opts?: { timeoutMs?: number }) => Promise<void>;
+};
+
+/** One delivery loop. A process runs one; tests run two to stand for two processes. */
+export function createConsumerRunner(names: string[] = eventConsumers().map((c) => c.name)): ConsumerRunner {
+  let stopped = false;
+  let active = 0;
+  let pumping: Promise<number> | null = null;
+  const calls = new Map<Promise<void>, { timedOut: boolean; abort: AbortController; stopRenewing: () => void }>();
+
+  const deliver = async (cl: Claim, release: () => void, state: { timedOut: boolean; abort: AbortController; stopRenewing: () => void }) => {
+    const log = logger.child({ consumer: cl.consumer.name, merchant_id: cl.row.merchantId, outlet_id: cl.row.outletId, seq: cl.row.seq, attempt: cl.attempt, replay: cl.kind === "replay" });
+    const renewal = setInterval(() => {
+      renew(cl)
+        .then((held) => {
+          if (!held && !state.abort.signal.aborted) state.abort.abort(new Error("the stream's lease was lost"));
+        })
+        .catch((err: unknown) => log.warn({ err }, "renewing an event consumer's lease failed"));
+    }, limits.renewMs);
+    state.stopRenewing = () => clearInterval(renewal);
+    const limit = setTimeout(() => {
+      // Its outcome is unknown: the lease is kept, and the event waits, until the call settles or the process ends.
+      state.timedOut = true;
+      state.abort.abort(new Error(`time limit of ${limits.handlerMs} ms passed`));
+      log.warn({ limit_ms: limits.handlerMs }, "event consumer passed its time limit; waiting for it to settle");
+      release();
+      noteTimeout(cl).catch((err: unknown) => log.warn({ err }, "recording an event consumer's time limit failed"));
+    }, limits.handlerMs);
+    let out: Outcome;
+    try {
+      const event = toConsumerEvent(cl.row, cl.attempt);
+      // Through a promise, so a handler that throws before it returns one fails this attempt like a rejection.
+      await Promise.resolve().then(() => cl.consumer.handle(event, { merchantId: cl.row.merchantId, signal: state.abort.signal, log }));
+      out = { ok: true };
+    } catch (e) {
+      out = { ok: false, error: errorText(e) };
+      log.warn({ err: e }, "event consumer failed");
+    } finally {
+      clearTimeout(limit);
+      clearInterval(renewal);
+    }
+    if (stopped && !out.ok && state.abort.signal.aborted) return; // stopped under it: the lease runs out and it is delivered again
+    try {
+      if (!(await finish(cl, out))) log.warn("event consumer's lease was no longer held; its outcome was not recorded");
+    } catch (err) {
+      log.error({ err }, "recording an event consumer's outcome failed; the lease runs out and the event is delivered again");
+    }
+  };
+
+  const pump = async (): Promise<number> => {
+    let claimed = 0;
+    while (!stopped && active < limits.inFlight) {
+      const cl = (await claimReplay(names)) ?? (await claimStream(names));
+      if (!cl) break;
+      claimed++;
+      if (cl === "moved") continue;
+      active++;
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        active--;
+        if (!stopped) void tick();
+      };
+      const state = { timedOut: false, abort: new AbortController(), stopRenewing: () => {} };
+      const p: Promise<void> = deliver(cl, release, state).finally(() => {
+        release();
+        calls.delete(p);
+      });
+      calls.set(p, state);
+    }
+    return claimed;
+  };
+
+  const tick = (): Promise<number> => {
+    if (stopped) return Promise.resolve(0);
+    if (pumping) return pumping;
+    pumping = (async () => {
+      try {
+        await discoverStreams(names);
+        return await pump();
+      } catch (err) {
+        logger.error({ err }, "event consumer delivery failed");
+        return 0;
+      } finally {
+        pumping = null;
+      }
+    })();
+    return pumping;
+  };
+
+  return {
+    tick,
+    drain: async () => {
+      for (;;) {
+        const claimed = await tick();
+        const waiting = [...calls].filter(([, s]) => !s.timedOut).map(([p]) => p);
+        if (!claimed && !waiting.length) return;
+        await Promise.all(waiting);
+      }
+    },
+    stop: async ({ timeoutMs = limits.stopWaitMs } = {}) => {
+      stopped = true;
+      await pumping;
+      let bound: NodeJS.Timeout | undefined;
+      const waiting = [...calls].filter(([, s]) => !s.timedOut).map(([p]) => p);
+      const gaveUp = await Promise.race([Promise.all(waiting).then(() => false), new Promise<boolean>((ok) => (bound = setTimeout(() => ok(true), timeoutMs)))]);
+      clearTimeout(bound);
+      // Calls still running are told to stop, and their leases are left to run out: their events are delivered again.
+      for (const s of calls.values()) {
+        s.stopRenewing();
+        s.abort.abort(new Error("the consumers role is stopping"));
+      }
+      if (gaveUp || calls.size) logger.warn({ running: calls.size, timeoutMs }, "event consumers stopped with calls still running; their events will be delivered again");
+    },
+  };
+}
+
+/**
+ * The `consumers` role. With no consumer registered it does nothing at all: no timer, no query. Otherwise it delivers
+ * until stopped, and a promise rejection a handler leaves unhandled is logged instead of ending the process (a
+ * rejection the handler returns, or a throw, fails that attempt: retried, then parked).
+ */
+export async function runConsumers(): Promise<(opts?: { timeoutMs?: number }) => Promise<void>> {
+  const names = eventConsumers().map((c) => c.name);
+  if (!names.length) {
+    logger.info("no event consumers are registered; the consumers role has nothing to do");
+    return async () => {};
+  }
+  const onRejection = (reason: unknown) => logger.error({ err: reason }, "an event consumer left a promise rejection unhandled; the process carries on");
+  process.on("unhandledRejection", onRejection);
+  const runner = createConsumerRunner(names);
+  void runner.tick();
+  const timer = setInterval(() => void runner.tick(), limits.pollMs);
+  logger.info({ consumers: names }, "event consumers started");
+  return async (opts) => {
+    clearInterval(timer);
+    await runner.stop(opts);
+    process.off("unhandledRejection", onRejection);
+  };
+}
