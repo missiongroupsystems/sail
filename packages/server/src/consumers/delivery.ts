@@ -148,6 +148,16 @@ async function claimStream(names: string[]): Promise<Claim | "moved" | null> {
     // 4. Lease it. Attempts count the event after last_seq, so a skip to a new event starts again at 1.
     const same = Number(c.last_seq) === row.seq - 1;
     const attempt = (same ? c.attempts : 0) + 1;
+    // Past the last attempt here means the earlier ones never reported an outcome: the handler ended its process, never
+    // returned, or its outcome could not be recorded. Park it without calling the handler, so it cannot take the
+    // process (and every other stream) down again.
+    if (attempt > limits.maxAttempts) {
+      const error = `parked after ${c.attempts} attempts that never reported an outcome (the process ended or stopped during the call, or the outcome could not be recorded)`;
+      await lockAggregate(t, consumer.name, row.merchantId, row.aggregateKind, row.aggregateId);
+      await park(t, consumer.name, row, { behind: await parkedHead(t, consumer.name, row), attempts: c.attempts, error });
+      await t`update event_consumer_cursors set last_seq = ${row.seq}, attempts = 0, last_error = ${error}, lease_token = null, leased_until = null, next_attempt_at = now(), updated_at = now() where id = ${c.id}`;
+      return "moved";
+    }
     const token = randomUUID();
     await t`update event_consumer_cursors set last_seq = ${row.seq - 1}, attempts = ${attempt}, lease_token = ${token},
       leased_until = now() + make_interval(secs => ${leaseFor()}), last_error = ${same ? t`last_error` : null}, updated_at = now() where id = ${c.id}`;

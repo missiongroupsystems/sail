@@ -213,6 +213,8 @@ for reading the merchant's records (an order as the register sees it), which a l
 outlet's events, or the merchant's merchant-level events (`outlet_id: null`). Events of types the consumer did not
 name only move its place on. One event of a stream is in a handler at a time. A handler that throws or rejects is
 tried again after 2, 4, 8 and 16 seconds; after the fifth failure the event is **parked** and the stream moves on.
+An attempt that never reports an outcome (the handler ended its process, or the process died during the call) counts
+too: after five, the event is parked without calling the handler again.
 Every later event of the same aggregate (one order, say) is then parked behind it without calling the handler, so an
 order's events never arrive out of order, while other orders keep flowing. A replay delivers an aggregate's parked
 events again in order; when all succeed, that aggregate flows again, and at the first failure the replay stops.

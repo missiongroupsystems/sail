@@ -41,6 +41,18 @@ async function drainOnce(names: string[]) {
   await r.stop();
 }
 const BD = { cutoff: "04:00", timeZone: "Asia/Singapore" };
+/** The consumers role in a process of its own (`fixtures/event-consumers/child.ts`), with its output collected. */
+function spawnChild(env: Record<string, string> = {}) {
+  const child = spawn(process.execPath, ["--import", "tsx", join(import.meta.dirname, "fixtures/event-consumers/child.ts")], {
+    cwd: join(import.meta.dirname, ".."),
+    env: { PATH: process.env.PATH, NODE_ENV: "test", LOG_LEVEL: "warn", SAIL_ROLE: "consumers", DATABASE_URL: db.url, ...TEST_SECRETS, ...env },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const c = { process: child, out: "", err: "", exited: new Promise<{ code: number | null; signal: string | null }>((ok) => child.once("exit", (code, signal) => ok({ code, signal }))) };
+  child.stdout.on("data", (d) => (c.out += String(d)));
+  child.stderr.on("data", (d) => (c.err += String(d)));
+  return c;
+}
 
 beforeAll(async () => {
   db = await freshDb({ DB_POOL_MAX: "12", TX_MAX: "8", QUEUE_MAX: "40" });
@@ -281,21 +293,13 @@ describe("leases", () => {
     fakes.push(g);
     await enable(A, "ext.fake");
     const ev = await append(A, A.outletId, "order.fired");
-    const child = spawn(process.execPath, ["--import", "tsx", join(import.meta.dirname, "fixtures/event-consumers/child.ts")], {
-      cwd: join(import.meta.dirname, ".."),
-      env: { PATH: process.env.PATH, NODE_ENV: "test", LOG_LEVEL: "warn", SAIL_ROLE: "consumers", DATABASE_URL: db.url, ...TEST_SECRETS },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let out = "";
-    let err = "";
-    child.stdout.on("data", (d) => (out += String(d)));
-    child.stderr.on("data", (d) => (err += String(d)));
+    const child = spawnChild();
     try {
-      await until(`the child to handle the event (${err})`, () => out.includes(`HANDLING ${ev.id} 1`), 30_000);
+      await until(`the child to handle the event (${child.err})`, () => child.out.includes(`HANDLING ${ev.id} 1`), 30_000);
     } finally {
-      child.kill("SIGKILL");
+      child.process.kill("SIGKILL");
     }
-    await new Promise((ok) => child.once("exit", ok));
+    await child.exited;
     const held = (await cursor("ext.fake", A.outletId))!;
     expect(held.lease_token).not.toBeNull();
     expect(held.last_seq).toBe(ev.seq - 1);
@@ -306,6 +310,31 @@ describe("leases", () => {
     await drainOnce(["ext.fake"]);
     expect(g.calls.map((c) => [c.event.id, c.event.attempt])).toEqual([[ev.id, 2]]);
     expect((await cursor("ext.fake", A.outletId))!.last_seq).toBe(ev.seq);
+  });
+
+  it("parks an event whose attempts never report an outcome (the handler ends its process), without calling the handler again; the stream moves on", async () => {
+    setConsumerLimitsForTests({ maxAttempts: 2 });
+    const g = fakeConsumer("ext.fake", ["order.fired"]);
+    fakes.push(g);
+    await enable(A, "ext.fake");
+    const poison = await append(A, A.outletId, "order.fired");
+    const next = await append(A, A.outletId, "order.fired");
+    // Two processes in turn take the event and die inside the handler: no outcome is ever recorded.
+    for (const attempt of [1, 2]) {
+      const child = spawnChild({ FAKE_CONSUMER_MODE: "exit" });
+      const exit = await child.exited;
+      expect(child.out, child.err).toContain(`HANDLING ${poison.id} ${attempt}`);
+      expect(exit.code).toBe(3);
+      expect((await cursor("ext.fake", A.outletId))!).toMatchObject({ last_seq: poison.seq - 1, attempts: attempt });
+      await leaseRunsOut("ext.fake");
+    }
+    // The next claim would be a third attempt, past the maximum: the event is parked without a call, and the stream moves on.
+    await drainOnce(["ext.fake"]);
+    expect(g.calls.map((c) => c.event.id)).toEqual([next.id]);
+    const [p] = await db.sql<{ seq: number; attempts: number; error: string; behind_id: string | null }[]>`select seq, attempts, error, behind_id from event_consumer_parked where consumer = 'ext.fake'`;
+    expect(p).toMatchObject({ seq: poison.seq, attempts: 2, behind_id: null });
+    expect(p!.error).toMatch(/never reported an outcome/);
+    expect((await cursor("ext.fake", A.outletId))!).toMatchObject({ last_seq: next.seq, attempts: 0, lease_token: null });
   });
 
   it("two delivery processes on one stream never deliver it concurrently and deliver each event once", async () => {
