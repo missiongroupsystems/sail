@@ -70,6 +70,7 @@ afterEach(async () => {
   fakes.splice(0).forEach((f) => f.unregister());
   consumerTestHooks.betweenReads = undefined;
   consumerTestHooks.renew = undefined;
+  consumerTestHooks.beforeParkBehind = undefined;
   setConsumerLimitsForTests(null);
   await db.sql`delete from event_consumer_merchants`;
 });
@@ -595,6 +596,36 @@ describe("failures", () => {
     await drainOnce([f.name]);
     expect(f.calls.at(-1)!.event.seq).toBe(x4.seq);
     expect(await db.sql`select 1 from event_consumer_parked where consumer = ${f.name} and seq = ${x4.seq}`).toHaveLength(0);
+  });
+
+  it("a replay asked for while an event is being parked behind the aggregate replays that event too", async () => {
+    setConsumerLimitsForTests({ maxAttempts: 1, backoffBaseMs: 0 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    const X = randomUUID();
+    f.failAggregates.add(X);
+    const x1 = await append(A, A.outletId, "order.fired", X);
+    await drainOnce([f.name]); // parked
+    const x2 = await append(A, A.outletId, "order.fired", X);
+    await drainOnce([f.name]); // parked behind x1
+    f.failAggregates.clear();
+    const x3 = await append(A, A.outletId, "order.fired", X);
+    // The claim parking x3 has read that no replay is asked for; before it commits, an Admin asks for one.
+    let replay: Promise<{ status: number; body: { data: { replaying: number } } }> | null = null;
+    let answered = false;
+    consumerTestHooks.beforeParkBehind = async (seq) => {
+      if (seq !== x3.seq) return;
+      replay = call<{ data: { replaying: number } }>("POST", `/v1/event-consumers/${f.name}/replay`, { token: A.admin.token, body: { reason: "Ledger back", aggregate: { kind: "order", id: X } } }).finally(() => (answered = true));
+      // Either the request finishes now, or it waits for this claim's lock on the aggregate.
+      await until("the replay request to finish or wait", async () => answered || (await db.sql`select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.locktype = 'advisory' and not l.granted and a.application_name <> 'sail-consumers'`).length > 0);
+    };
+    await drainOnce([f.name]);
+    const r = await replay!;
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    await drainOnce([f.name]);
+    expect(f.calls.filter((c) => c.event.attempt > 1 || c.event.seq !== x1.seq).map((c) => c.event.seq)).toEqual([x1.seq, x2.seq, x3.seq]);
+    expect(await db.sql`select 1 from event_consumer_parked where consumer = ${f.name} and replayed_at is null`).toHaveLength(0);
+    expect(r.body.data.replaying).toBe(3);
   });
 
   it("an event of the aggregate that arrives while its replay runs is delivered in turn, after the replayed ones", async () => {

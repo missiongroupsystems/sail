@@ -46,7 +46,12 @@ export function setConsumerLimitsForTests(over: Partial<Limits> | null) {
  * For tests. `betweenReads` runs between reading a stream's high-water mark and reading its events (the lost-event
  * case); `renew` runs before a lease is renewed (a throw stands for a failed renewal).
  */
-export const consumerTestHooks: { betweenReads?: (cursor: { outlet_id: string | null; last_seq: number }) => Promise<void>; renew?: () => Promise<void> } = {};
+export const consumerTestHooks: {
+  betweenReads?: (cursor: { outlet_id: string | null; last_seq: number }) => Promise<void>;
+  renew?: () => Promise<void>;
+  /** Runs when a claim has read, under the aggregate's lock, the parked event it will park this one behind. */
+  beforeParkBehind?: (seq: number) => Promise<void>;
+} = {};
 
 export function consumerBackoffMs(attempt: number): number {
   return Math.min(limits.backoffBaseMs * 2 ** (attempt - 1), limits.backoffMaxMs);
@@ -74,9 +79,15 @@ const eventColumns = (t: TransactionSql) =>
 const leaseFor = () => limits.leaseMs / 1000;
 export { consumerErrorText };
 
-/** Serialises parking and replay for one aggregate of one consumer, so neither misses a row the other just wrote. */
+/** The key of an aggregate's lock for one consumer (`lockAggregate`, and the replay operation). */
+export const aggregateLockKey = (consumer: string, merchantId: string, kind: string, id: string) => `event-consumer:${consumer}:${merchantId}:${kind}:${id}`;
+
+/**
+ * Serialises parking, replay and a replay request for one aggregate of one consumer, so none misses a row another
+ * just wrote. A delivery transaction takes at most one of these locks.
+ */
 async function lockAggregate(t: TransactionSql, consumer: string, merchantId: string, kind: string, id: string) {
-  await t`select pg_advisory_xact_lock(hashtextextended(${`event-consumer:${consumer}:${merchantId}:${kind}:${id}`}, 0))`;
+  await t`select pg_advisory_xact_lock(hashtextextended(${aggregateLockKey(consumer, merchantId, kind, id)}, 0))`;
 }
 
 /** The aggregate's first parked event not yet replayed, if any, and whether a replay of the aggregate is under way. */
@@ -176,6 +187,7 @@ async function claimStreamOnce(names: string[], pick: (cursorId: string) => void
       head = await parkedHead(t, consumer.name, row);
     }
     if (head) {
+      await consumerTestHooks.beforeParkBehind?.(row.seq);
       await park(t, consumer.name, row, { behind: head, attempts: 0, error: `parked behind parked event ${head.id} of the same ${row.aggregateKind}` });
       await t`update event_consumer_cursors set last_seq = ${row.seq}, attempts = 0, last_error = null, next_attempt_at = now(), updated_at = now() where id = ${c.id}`;
       return "moved";
