@@ -1,0 +1,288 @@
+import type { Page } from "@playwright/test";
+import { devLocal, expect, freeTable, GUEST, register, settleOrder, shot, test } from "./fixtures";
+
+/**
+ * The guest app as a guest holds it: a phone at 390 × 844 in WebKit and one at 412 × 915 in Chromium
+ * (user test T10). Our table after staff void an accepted round's only item, the section chips, the search field's
+ * clear button, the item sheet's button on one line, the plain menu-error heading, the reason Send waits after a
+ * send, and the inline notices for a refused request, a sold-out line and an unmet choice.
+ */
+test.use({
+  viewport: async ({ browserName }, use) => use(browserName === "webkit" ? { width: 390, height: 844 } : { width: 412, height: 915 }),
+  hasTouch: true,
+});
+
+const shots = (name: string) => test.info().outputPath(`${name}-${test.info().project.name}.png`);
+
+/** A table with an order open and its QR code: the phone can order at once. */
+async function seatedTable(): Promise<{ token: string; orderId: string }> {
+  const { outletId, brandId } = devLocal();
+  const table = await freeTable();
+  const orderId = crypto.randomUUID();
+  await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 1, outlet_id: outletId, brand_id: brandId });
+  const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
+  return { token: qr.data.url.split("/t/")[1]!, orderId };
+}
+
+/** A free table's QR code, nobody seated: the menu can be read, not ordered from. */
+async function freeTableToken(): Promise<string> {
+  const table = await freeTable();
+  const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
+  return qr.data.url.split("/t/")[1]!;
+}
+
+async function sendKopi(page: Page, items = 1) {
+  await page.getByRole("button", { name: /^Kopi,/ }).click({ timeout: 120_000 });
+  await page.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+  await page.getByRole("button", { name: new RegExp(`^View your order, ${items} item`) }).click();
+  await page.getByRole("button", { name: /^Send/ }).first().click();
+}
+
+/** Wait until the window stops scrolling (a smooth scroll runs for a few hundred milliseconds). */
+async function scrollSettled(page: Page) {
+  let last = -1;
+  await expect
+    .poll(async () => {
+      const y = await page.evaluate(() => window.scrollY);
+      const still = y === last;
+      last = y;
+      return still;
+    }, { intervals: [250] })
+    .toBe(true);
+}
+
+test("B1: Our table keeps a round whose only item staff removed after accepting it, as the status screen does", async ({ page }) => {
+  const { outletId } = devLocal();
+  const { token, orderId } = await seatedTable();
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await sendKopi(page);
+    await expect(page.getByRole("heading", { name: "Order sent" })).toBeVisible();
+    const rounds = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${outletId}/rounds?status=pending`);
+    for (const r of rounds.data.filter((x) => x.order_id === orderId)) await register("POST", `/v1/rounds/${r.id}/accept`, {});
+    const order = await register<{ data: { lines: { id: string; status: string }[] } }>("GET", `/v1/orders/${orderId}`);
+    for (const l of order.data.lines.filter((x) => x.status !== "voided")) await register("POST", `/v1/orders/${orderId}/lines/${l.id}/void`, { reason_text: "Out of stock" });
+    const latest = page.getByRole("region", { name: "Latest order" });
+    await expect(latest.getByText("Staff removed this item.")).toBeVisible({ timeout: 30_000 });
+
+    await page.getByRole("button", { name: /^See the whole table/ }).click();
+    const round = page.getByRole("region", { name: /^Order sent / });
+    await expect(round).toHaveCount(1);
+    await expect(round.getByText("Your order")).toBeVisible();
+    await expect(round.getByText("Removed", { exact: true })).toBeVisible();
+    await expect(round.getByText("Staff removed this item.")).toBeVisible();
+    await expect(page.getByText("Nothing has been ordered at this table yet.")).toHaveCount(0);
+    await shot(page, shots("our-table-removed"));
+  } finally {
+    await settleOrder(orderId);
+  }
+});
+
+test("B1 look: a round staff turned down says so once on Our table, without calling its items Removed", async ({ page }) => {
+  const { outletId } = devLocal();
+  const { token, orderId } = await seatedTable();
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await sendKopi(page);
+    await expect(page.getByRole("heading", { name: "Order sent" })).toBeVisible();
+    const rounds = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${outletId}/rounds?status=pending`);
+    for (const r of rounds.data.filter((x) => x.order_id === orderId)) await register("POST", `/v1/rounds/${r.id}/reject`, { reason: "Kitchen closing" });
+    await expect(page.getByRole("heading", { name: "Order not accepted" })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: /^See the whole table/ }).click();
+    const round = page.getByRole("region", { name: /^Order sent / });
+    await expect(round.getByText("Not accepted", { exact: true })).toBeVisible();
+    await expect(round.getByText("Kitchen closing")).toBeVisible();
+    await expect(round.getByText(/^Not accepted:/)).toHaveCount(0);
+    await expect(round.getByText("Removed", { exact: true })).toHaveCount(0);
+    await shot(page, shots("our-table-rejected"));
+  } finally {
+    await settleOrder(orderId);
+  }
+});
+
+test("B2: a later section chip scrolls the menu to its section and stays selected", async ({ page }) => {
+  await page.goto(`${GUEST}/t/${await freeTableToken()}`);
+  const chips = page.getByRole("navigation", { name: "Menu sections" });
+  await expect(chips.getByRole("button", { name: "Noodles" })).toHaveAttribute("aria-current", "location", { timeout: 120_000 });
+  await chips.getByRole("button", { name: "Sides" }).click();
+  await scrollSettled(page);
+  await page.waitForTimeout(300);
+  await scrollSettled(page);
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect(chips.getByRole("button", { name: "Sides" })).toHaveAttribute("aria-current", "location");
+  // The section's heading sits just under the sticky bar, not behind it.
+  const bar = await chips.evaluate((n) => n.parentElement!.getBoundingClientRect().bottom);
+  const heading = await page.getByRole("heading", { name: "Sides", level: 2 }).boundingBox();
+  expect(heading!.y).toBeGreaterThanOrEqual(bar - 1);
+  expect(heading!.y).toBeLessThan(bar + 60);
+  // The chip row shows the selected chip whole.
+  const row = await chips.boundingBox();
+  const chip = await chips.getByRole("button", { name: "Sides" }).boundingBox();
+  expect(chip!.x).toBeGreaterThanOrEqual(row!.x - 1);
+  expect(chip!.x + chip!.width).toBeLessThanOrEqual(row!.x + row!.width + 1);
+  await shot(page, shots("menu-section"));
+  // And back to the first.
+  await chips.getByRole("button", { name: "Noodles" }).click();
+  await scrollSettled(page);
+  await expect(chips.getByRole("button", { name: "Noodles" })).toHaveAttribute("aria-current", "location");
+});
+
+test("B3: the search field has a clear button that empties it and keeps the field open", async ({ page }) => {
+  await page.goto(`${GUEST}/t/${await freeTableToken()}`);
+  await page.getByRole("button", { name: "Search the menu" }).click({ timeout: 120_000 });
+  const field = page.getByRole("searchbox", { name: "Search the menu" });
+  await field.fill("kopi");
+  await expect(page.getByRole("region", { name: "Search results" })).toBeVisible();
+  const clear = page.getByRole("button", { name: "Clear search" });
+  await expect(clear).toBeVisible();
+  const box = await clear.boundingBox();
+  expect(box!.width).toBeGreaterThanOrEqual(44);
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  await shot(page, shots("search-clear"));
+  await clear.click();
+  await expect(field).toHaveValue("");
+  await expect(field).toBeFocused();
+  await expect(clear).toBeHidden();
+});
+
+/** The item sheet's main button: its label on one line, nothing cut. */
+async function buttonOnOneLine(page: Page, name: RegExp) {
+  const sheet = page.getByRole("dialog");
+  const button = sheet.getByRole("button", { name });
+  await expect(button).toBeVisible();
+  const fit = await button.evaluate((b) => {
+    const lineHeight = parseFloat(getComputedStyle(b).lineHeight) || parseFloat(getComputedStyle(b).fontSize) * 1.25;
+    const parts = Array.from(b.querySelectorAll<HTMLElement>("span")).filter((s) => s.children.length === 0);
+    return {
+      fontSize: parseFloat(getComputedStyle(b).fontSize),
+      // One line: the label's text is no taller than one line.
+      lines: Math.max(...parts.map((s) => s.getBoundingClientRect().height)) / lineHeight,
+      rows: new Set(parts.map((s) => Math.round(s.getBoundingClientRect().top))).size,
+      cut: parts.some((s) => s.scrollWidth > s.clientWidth + 1),
+      text: b.textContent,
+    };
+  });
+  expect(fit.fontSize, fit.text ?? "").toBeGreaterThanOrEqual(15);
+  expect(fit.rows, `${fit.text} is on more than one row`).toBe(1);
+  expect(fit.lines, `${fit.text} wraps`).toBeLessThan(1.5);
+  expect(fit.cut, `${fit.text} is cut`).toBe(false);
+}
+
+test("B4: at 390 wide the item sheet's button fits one line, an unmet choice and Add to order with its price", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // A required choice with no default and a long name, as a real menu has ("Choose 1: Choice of protein…" was cut).
+  await page.route("**/v1/channel-links/*/menu", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    for (const g of Object.values(body.data.modifier_groups) as { name: string; min_select: number; options: { is_default: boolean }[] }[]) {
+      if (g.min_select > 0) {
+        g.name = "Choice of protein for the broth";
+        for (const o of g.options) o.is_default = false;
+      }
+    }
+    await route.fulfill({ response: res, json: body });
+  });
+  const { token, orderId } = await seatedTable();
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await page.getByRole("button", { name: /^Laksa,/ }).click({ timeout: 120_000 });
+    await buttonOnOneLine(page, /^Choose 1/);
+    await shot(page, shots("item-unmet"));
+    await page.getByRole("dialog").getByText("Chicken", { exact: true }).click();
+    // The register's price for the line is on the button.
+    await expect(page.getByRole("dialog").getByRole("button", { name: /^Add to order · / })).toBeVisible();
+    await buttonOnOneLine(page, /^Add to order · /);
+    await shot(page, shots("item-add-price"));
+    await page.getByRole("dialog").getByRole("button", { name: "Increase quantity" }).click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: /^Add 2 to order · / })).toBeVisible();
+    await buttonOnOneLine(page, /^Add 2 to order · /);
+  } finally {
+    await settleOrder(orderId);
+  }
+});
+
+test("menu error: a plain heading, with the register's words under it", async ({ page, watch }) => {
+  watch.allow({ status: 503, url: /\/menu$/, why: "the menu read is answered 503 on purpose" });
+  await page.route("**/v1/channel-links/*/menu", (route) => route.fulfill({ status: 503, json: { code: "internal", message: "The register replied with status 503", remedy: "Try again in a moment." } }));
+  await page.goto(`${GUEST}/t/${await freeTableToken()}`);
+  await expect(page.getByRole("heading", { level: 1, name: "The menu didn't load." })).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByText(/The register replied with status 503\. Try again in a moment\./)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await shot(page, shots("menu-error"));
+});
+
+test("a second round within the phone's ten seconds: Send waits and says for how long", async ({ page, watch }) => {
+  watch.allow({ status: 429, url: /\/v1\/guest\/rounds$/, why: "the second round inside the phone's ten seconds is refused" });
+  const { token, orderId } = await seatedTable();
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await sendKopi(page);
+    await expect(page.getByRole("heading", { name: "Order sent" })).toBeVisible();
+    await page.getByRole("button", { name: "Order more" }).click();
+    await sendKopi(page);
+    const why = page.getByRole("status").filter({ hasText: /^You can send again in \d+ seconds?\.$/ });
+    await expect(why).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Send/ })).toBeDisabled();
+    await shot(page, shots("review-rate-limited"));
+  } finally {
+    await settleOrder(orderId);
+  }
+});
+
+test("a refused staff request and a sold-out line show in the inline notice, not as bare red text", async ({ page, watch }) => {
+  watch.allow({ status: 503, url: /\/v1\/guest\/requests$/, why: "the staff request is answered 503 on purpose" });
+  const { token, orderId } = await seatedTable();
+  const products = await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?limit=50");
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await page.getByRole("button", { name: /^Kopi,/ }).click({ timeout: 120_000 });
+    await page.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+
+    await page.route("**/v1/guest/requests", (route) => route.fulfill({ status: 503, json: { code: "internal", message: "The register replied with status 503", remedy: "Try again in a moment." } }));
+    await page.getByRole("button", { name: "Call staff" }).click();
+    const sheet = page.getByRole("dialog", { name: "Call staff" });
+    await sheet.getByRole("button", { name: "Ask for the bill" }).click();
+    const refused = sheet.getByRole("alert").filter({ hasText: "The register replied with status 503" });
+    await expect(refused).toBeVisible();
+    expect(await refused.evaluate((n) => getComputedStyle(n).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+    await shot(page, shots("call-staff-error"));
+    await page.keyboard.press("Escape");
+
+    const kopi = products.data.find((p) => p.name === "Kopi")!;
+    await page.route("**/v1/channel-links/*/menu", async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.data.products[kopi.id].sold_out = true;
+      await route.fulfill({ response: res, json: body });
+    });
+    await page.goto(`${GUEST}/t/${token}`);
+    await page.getByRole("button", { name: /^View your order, 1 item/ }).click({ timeout: 60_000 });
+    const gone = page.getByRole("alert").filter({ hasText: "Sold out." });
+    await expect(gone).toContainText("Remove it to send the rest.");
+    expect(await gone.evaluate((n) => getComputedStyle(n).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+    await shot(page, shots("review-sold-out"));
+  } finally {
+    await settleOrder(orderId);
+  }
+});
+
+test("an unmet choice the guest pressed Add on keeps its rule on a tint", async ({ page }) => {
+  await page.route("**/v1/channel-links/*/menu", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    for (const g of Object.values(body.data.modifier_groups) as { min_select: number; options: { is_default: boolean }[] }[]) if (g.min_select > 0) for (const o of g.options) o.is_default = false;
+    await route.fulfill({ response: res, json: body });
+  });
+  const { token, orderId } = await seatedTable();
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await page.getByRole("button", { name: /^Laksa,/ }).click({ timeout: 120_000 });
+    await page.getByRole("dialog").getByRole("button", { name: /^Choose 1/ }).click();
+    const rule = page.getByRole("dialog").getByRole("alert");
+    await expect(rule).toBeVisible();
+    expect(await rule.evaluate((n) => getComputedStyle(n).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+    await shot(page, shots("item-unmet-pressed"));
+  } finally {
+    await settleOrder(orderId);
+  }
+});
