@@ -205,60 +205,63 @@ rest.
 `payload`), plus `merchant_id` and `attempt` (1 the first time). Personal data is removed first: from payloads the
 keys `customer_ref` (a customer's name and mobile), `customer_name`, `guest_name`, `delivery_address`, `email`,
 `phone`, `mobile` and `approver_name`; from `staff.created` and `staff.updated` the person's `name` and `initials`;
-from `actor` the staff member's `name` (their id and role stay); from `approval` the approver's name. This is a list of
-keys, not a reading of the text. **Not removed:** free text people type, passed as typed: an order's `notes` and
+from `actor` the staff member's `name` (their id and role stay); from `approval` the approver's name. This is a list
+of keys, not a reading of the text. **Not removed:** free text people type, passed as typed: an order's `notes` and
 `delivery_notes`, a line's notes, and the `reason.text` of a void, refund, reopen or other staff action. A cashier can
-type a name, a phone number or an address into any of them, so treat free text as personal data (and as untrusted). The context is `{ merchantId, signal, log }`; `records` is reserved
-for reading the merchant's records (an order as the register sees it), which a later release adds.
+type a name, a phone number or an address into any of them, so treat free text as personal data (and as untrusted).
+The context is `{ merchantId, signal, log }`; `records` is reserved for reading the merchant's records (an order as
+the register sees it), which a later release adds.
 
 **Delivery.** At least once, in `seq` order within a stream, and streams independent of each other. A stream is one
 outlet's events, or the merchant's merchant-level events (`outlet_id: null`). Events of types the consumer did not
 name only move its place on. One event of a stream is in a handler at a time. A handler that throws or rejects is
-tried again after 2, 4, 8 and 16 seconds; after the fifth failure the event is **parked** and the stream moves on.
-An attempt that never reports an outcome (the handler ended its process, or the process died during the call) counts
-too: after five, the event is parked without calling the handler again.
-Every later event of the same aggregate (one order, say) is then parked behind it without calling the handler, so an
-order's events never arrive out of order, while other orders keep flowing. A replay delivers an aggregate's parked
-events again in order; when all succeed, that aggregate flows again, and at the first failure the replay stops.
+tried again after 2, 4, 8 and 16 seconds; after the fifth failure the event is **parked** and the stream moves on. An
+attempt that never reports an outcome (the handler ended its process, or the process died during the call) counts too:
+after five, the event is parked without calling the handler again. Every later event of the same aggregate (one order,
+say) is then parked behind it without calling the handler, so an order's events never arrive out of order, while other
+orders keep flowing. A replay delivers an aggregate's parked events again in order; when all succeed, that aggregate
+flows again, and at the first failure the replay stops.
 
-**Error text.** The message of what a handler throws is stored as the stream's last error and the parked event's error,
-and `event_consumers.list` shows it to every Admin of the merchant. Throw errors that carry no secret and no personal
-data: not a URL with a key in it, not a response body, not a customer's name. As a safety net only, Sail keeps the first
-300 characters and hides what looks like a credential (query-string values of keys named like key, token, secret,
-password, signature or authorization; `Bearer` and `Basic` credentials; a user and password in a URL), e-mail
-addresses and runs of 7 or more digits. Your own log (`ctx.log`) is yours to keep clean.
+**Error text.** The message of what a handler throws is stored as the stream's last error and the parked event's
+error, and `event_consumers.list` shows it to every Admin of the merchant. Throw errors that carry no secret and no
+personal data: not a URL with a key in it, not a response body, not a customer's name. As a safety net only, Sail
+keeps the first 300 characters and hides what looks like a credential (query-string values of keys named like key,
+token, secret, password, signature or authorization; `Bearer` and `Basic` credentials; a user and password in a URL),
+e-mail addresses and runs of 7 or more digits. Your own log (`ctx.log`) is yours to keep clean.
 
 **Time limit.** A call has 30 seconds. Past that its `signal` is aborted, and the event waits until the call settles:
 it is not tried again while it may still be running. If it then resolves, the event is done; if it rejects, that was a
-failed attempt. If the process dies, the event is delivered again once the stream's lease runs out (2 minutes). The
-limits are fixed, not settings.
+failed attempt. If the process dies, the event is delivered again once the stream's lease runs out (2 minutes). If the
+process cannot renew the lease while a call runs (the database is unreachable, say), it aborts the call's `signal` and
+records nothing for it, whatever it returns: once the lease runs out, the event is delivered again. A stream whose
+next event cannot be claimed (a statement timeout, say) waits a little and shows the error in the list, while other
+streams go on. The limits are fixed, not settings.
 
 **Turning it on.** A consumer receives nothing until a merchant's Admin enables it (`event_consumers.enable`). Then
 each stream that already has events starts after the latest one, and a stream that starts later (a new outlet) from
 its first event. An event committing at that very moment is delivered or not, but never lost after it nor delivered
-twice. The other operations (Admin only, staff only, not on MCP): `event_consumers.list` (per stream: the last seq done,
-how many events behind, the last error and how many are parked; and the parked events by aggregate),
-`event_consumers.pause` and `resume` (no handler is called; each stream keeps its place),
-`event_consumers.replay` (a reason is required; it is audited and writes an `event_consumer.replay_requested` event)
-and `event_consumers.disable` (a reason is required). **Disabling loses the backlog:** it deletes the consumer's place
-in every stream and its parked events for the merchant, so the events it had not delivered yet and the parked ones are
-never delivered, and no operation brings them back; enabling it again starts after the latest event. Its audit row and
+twice. The other operations (Admin only, staff only, not on MCP): `event_consumers.list` (per stream: the last seq
+done, how many events behind, the last error and how many are parked; and the parked events by aggregate),
+`event_consumers.pause` and `resume` (no handler is called; each stream keeps its place), `event_consumers.replay` (a
+reason is required; it is audited and writes an `event_consumer.replay_requested` event) and `event_consumers.disable`
+(a reason is required). **Disabling loses the backlog:** it deletes the consumer's place in every stream and its
+parked events for the merchant, so the events it had not delivered yet and the parked ones are never delivered, and no
+operation brings them back; enabling it again starts after the latest event. Its audit row and
 `event_consumer.disabled` event record how many streams were behind, by how many events in all, and how many parked
 events were dropped. Every operation but `list` needs an Admin who works with every outlet and brand (409 otherwise);
 for an Admin limited to some outlets, `list` shows only their streams and parked events and says so
-(`other_outlets_hidden`). The API reads which
-consumers exist from its own modules, so load the same modules in every role.
+(`other_outlets_hidden`). The API reads which consumers exist from its own modules, so load the same modules in every
+role.
 
-**Where it runs.** In the `consumers` role, from the same image, and nowhere else:
-`node dist/index.js --role=consumers` (or `startServer` with `SAIL_ROLE=consumers`). The worker, which polls card
-terminals and drains the payment outbox, never runs a consumer. Run one or more `consumers` instances; streams are
-leased, so two never deliver one stream at once. `dev:local` runs consumers in its one process. With no consumer
-registered the role starts, says so in its log, and stays up idle until it is stopped: no query, no polling, and no row
-is ever written.
-A rejection a handler leaves unhandled (a promise it did not return) is logged instead of ending the process. The
-role's own bookkeeping uses two database connections of its own; at most four calls run at once in one process. It
-listens on no port: it logs `event consumers alive` with counts about once a minute, and `event_consumers.list` gives
-each consumer's `last_tick_at` ([self-hosting](self-hosting.md#the-consumers-role) has how to check it and how long it
+**Where it runs.** In the `consumers` role, from the same image, and nowhere else: `node dist/index.js
+--role=consumers` (or `startServer` with `SAIL_ROLE=consumers`). The worker, which polls card terminals and drains the
+payment outbox, never runs a consumer. Run one or more `consumers` instances; streams are leased, so two never deliver
+one stream at once. `dev:local` runs consumers in its one process. With no consumer registered the role starts, says
+so in its log, and stays up idle until it is stopped: no query, no polling, and no row is ever written. A rejection a
+handler leaves unhandled (a promise it did not return) is logged instead of ending the process. The role's own
+bookkeeping uses two database connections of its own; at most four calls run at once in one process. It listens on no
+port: it logs `event consumers alive` with counts about once a minute, and `event_consumers.list` gives each
+consumer's `last_tick_at` ([self-hosting](self-hosting.md#the-consumers-role) has how to check it and how long it
 takes to stop).
 
 
