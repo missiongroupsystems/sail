@@ -12,6 +12,8 @@ export type { AppContext, AppEnv } from "./lib/context.js";
 export { AppError, isAppError } from "./lib/errors.js";
 export { appendEvent, type AppendEventInput } from "./lib/events.js";
 export { registerWorkerTask, type WorkerTask } from "./worker/index.js";
+export { registerEventConsumer, type ConsumerContext, type ConsumerEvent, type EventConsumer } from "./consumers/registry.js";
+export { EVENT_TYPES, EVENT_TYPE_ALIASES, type EventType } from "@sail/shared";
 export { registerPaymentProvider } from "./payments/provider.js";
 export { onCancel, onFire, onVoid } from "./routes/orders.js";
 export { registerOrderClosedHook, registerRepriceHook } from "./services/orders.js";

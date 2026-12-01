@@ -40,7 +40,7 @@ describe("migration 0062", () => {
   it("is the only courses migration: 0063 is folded into it", () => {
     const journal = JSON.parse(readFileSync(join(import.meta.dirname, "..", "drizzle", "meta", "_journal.json"), "utf8")) as { entries: { tag: string }[] };
     expect(journal.entries.filter((e) => e.tag.includes("course")).map((e) => e.tag)).toEqual(["0062_courses"]);
-    expect(journal.entries.at(-1)!.tag).toBe("0062_courses");
+    expect(journal.entries.findIndex((e) => e.tag === "0062_courses")).toBe(62);
   });
 
   it("sets a 2 second lock timeout first, then alters the tables busiest first and merchant_settings last", () => {

@@ -18,7 +18,7 @@ import { startServer } from "@sail/server";
 await startServer({ modules: [() => import("./notes.js")] });
 ```
 
-`startServer` starts the role named by `--role=app|worker|mcp` (or `SAIL_ROLE`) and returns `{ port, stop }`.
+`startServer` starts the role named by `--role=app|worker|consumers|mcp` (or `SAIL_ROLE`) and returns `{ port, stop }`.
 SIGTERM and SIGINT stop it; `stop()` removes those handlers again.
 
 Import everything from `@sail/server` (`packages/server/src/public.ts`), never a Sail file by path:
@@ -30,6 +30,7 @@ Import everything from `@sail/server` (`packages/server/src/public.ts`), never a
 | `db`, `tx`, `schema` | In a route handler: the caller's request transaction, under row-level security |
 | `AppError`, `appendEvent`, `outletVisible`, `principalCanSeeOutlet`, `principalRole` | Errors, events and the caller's scope in a handler |
 | `registerWorkerTask`, `registerPaymentProvider`, `registerOrderClosedHook`, `registerRepriceHook`, `onCancel`, `onFire`, `onVoid` | Worker tasks, a payment provider and order hooks |
+| `registerEventConsumer`, `EVENT_TYPES`, `EVENT_TYPE_ALIASES` | Event consumers (see Event consumers) |
 | `runMigrations`, `migrationSetsFromEnv` | A migrate file (see Migrations) |
 | `bootstrapMerchant`, `createMerchant`, `runImportJob`, `importInto`, `closePool` | A set-up script: a merchant with its first brand, outlet, station and Admin, and the CSV importer. `await closePool()` closes Sail's database connections so a script exits without `process.exit`: call it only at the end of a script, never inside a running server |
 
@@ -169,6 +170,136 @@ CREATE TRIGGER notes_outlet_brand BEFORE INSERT OR UPDATE OF brand_id, outlet_id
   caller at another brand's outlet, an agent's columns, another merchant's outlet, and nothing without a merchant.
   Sail's RLS replay test checks `public` only.
 
+## Event consumers
+
+An event consumer is handed the register's events, in order, from a process of its own: for a stock system, an
+accounting system or anything else that follows what happens on the till. It needs no change to Sail and adds nothing
+to a sale, a payment or a day close: they never wait for it or fail because of it.
+
+```ts
+import { registerEventConsumer } from "@sail/server";
+
+registerEventConsumer({
+  name: "ext.stock",                                   // unique, prefixed like your operation keys
+  types: ["order.fired", "line.voided", "order.cancelled"],
+  handle: async (event, { merchantId, signal, log }) => {
+    // Idempotent: the same event can come again. event.id is a natural key.
+    await stockSystem.apply(event.id, event.payload, { signal });
+  },
+});
+```
+
+Register it in a module, as you register a route or a worker task. Start-up fails if the name is not prefixed or is
+taken, or if a type is not one of Sail's.
+
+**Event types.** `EVENT_TYPES` (from `@sail/server` or `@sail/shared`) lists every type the register writes, the
+worker's `payment_intent.*` included. It is part of this contract: a test in Sail reads every place an event is
+written and fails when a type is missing or no longer written. A type that is renamed keeps its old name in
+`EVENT_TYPE_ALIASES` for one release: a consumer that names the old one still starts (with a warning in the log), and
+receives events stored under either name with the new name in `event.type`. After that release the old name is refused
+at start-up. Payloads are the register's own and can gain fields in any release; read what you need and ignore the
+rest.
+
+**What a handler gets.** The event as `events.list` returns it (`id`, `seq`, `outlet_id`, `business_date`,
+`occurred_at`, `type`, `aggregate`, `operation_id`, `actor`, `approval`, `reason`, `causation_id`, `correlation_id`,
+`payload`), plus `merchant_id` and `attempt` (1 the first time). Personal data is removed first: from payloads the
+keys `customer_ref` (a customer's name and mobile), `customer_name`, `guest_name`, `delivery_address`, `email`,
+`phone`, `mobile` and `approver_name`; from `staff.created` and `staff.updated` the person's `name` and `initials`;
+from `actor` the staff member's `name` (their id and role stay); from `approval` the approver's name. This is a list
+of keys, not a reading of the text. **Not removed:** free text people type, passed as typed: an order's `notes` and
+`delivery_notes`, a line's notes, and the `reason.text` of a void, refund, reopen or other staff action. A cashier can
+type a name, a phone number or an address into any of them, so treat free text as personal data (and as untrusted).
+The context is `{ merchantId, signal, log }`; `records` is reserved for reading the merchant's records (an order as
+the register sees it), which a later release adds.
+
+**Delivery.** At least once, in `seq` order within a stream, and streams independent of each other. A stream is one
+outlet's events, or the merchant's merchant-level events (`outlet_id: null`). Events of types the consumer did not
+name only move its place on. One event of a stream is in a handler at a time. A handler that throws or rejects is
+tried again after 2, 4, 8 and 16 seconds; after the fifth failure the event is **parked** and the stream moves on. An
+attempt that never reports an outcome (the handler ended its process, or the process died during the call) counts too:
+after five, the event is parked without calling the handler again. Every later event of the same aggregate (one order,
+say) is then parked behind it without calling the handler, so an order's events never arrive out of order, while other
+orders keep flowing. A replay delivers an aggregate's parked events again in order; when all succeed, that aggregate
+flows again, and at the first failure the replay stops. **A replay is one attempt** per parked event: one replay attempt
+that never reports an outcome is allowed, and no second. If the handler ends its process, or the process dies or is
+stopped during the call (a deploy, say), the next claim of that event finds the attempt unreported, stops the replay
+without calling the handler again, and records why as the event's error ("replay stopped: its attempt never reported
+an outcome"); the events stay parked until an Admin replays them again. So an event that kills the process cannot do
+it again on every restart. Pressing Replay while that replay is still under way does not start another attempt.
+Parking and replaying share one lock per consumer and merchant, so for one consumer at one merchant they happen one at
+a time: a very large replay request briefly delays parking for that merchant only, never for another.
+
+**Error text.** The message of what a handler throws is stored as the stream's last error and the parked event's
+error, and `event_consumers.list` shows it to every Admin of the merchant. Throw errors that carry no secret and no
+personal data: not a URL with a key in it, not a response body, not a customer's name. As a safety net only, Sail
+reads the first 4,000 characters, hides what looks like a credential or personal data there, and keeps the first 300:
+
+- the value of a name/value pair whose name is a credential's, after `=` or `:` (with up to 64 spaces or line breaks
+  around it), quoted or not (query strings, form bodies, JSON, headers), however long the value is. Safety comes
+  first: a name is a credential's when, in lower case and with its letters run together, it ends in key, token,
+  secret, password, passwd, pwd, signature or credential(s), or has secret, password or token anywhere in it, or when
+  one of its parts (split at `_`, `-`, `.` and a change to upper case) is sig, auth, authorization, session, cookie,
+  jwt or another such word. So `api_key`, `apiKey`, `x-api-key`, `appkey`, `apitoken`, `dbpassword`, `webhooksecret`
+  and `tokens_used` are hidden, and **every name ending in `key` is hidden**, `monkey` included; `design`, `author`,
+  `assignee`, `keyboard` and `keys` are not;
+- `Bearer` and `Basic` credentials, a user and password in a URL (however long), a JSON web token (three base64url
+  parts joined by points, starting `eyJ`), and a long opaque token: 32 or more letters, digits, `+`, `_`, `=` or `-` in
+  a row with at least one letter and one digit, not counting the UUIDs in it;
+- e-mail addresses (the whole local part, however long), and a run of 7 or more digits, optionally after `+` and with
+  single spaces, points or hyphens between them (a phone or card number). Digits in a UUID, an ISO date or date and
+  time (`2026-12-01T09:54:09Z`) and a decimal amount (`1234567.89`: digits, a point and 1 to 3 digits) stay, and so do
+  shorter runs (an order number, a seq, an HTTP status).
+
+It takes time linear in those 4,000 characters. Your own log (`ctx.log`) is yours to keep clean.
+
+**Time limit.** A call has 30 seconds. Past that its `signal` is aborted, and the event waits until the call settles:
+it is not tried again while it may still be running. If it then resolves, the event is done; if it rejects, that was a
+failed attempt. If the process dies, the event is delivered again once the stream's lease runs out (2 minutes). The
+process renews the lease every 20 seconds while a call runs; a renewal that fails (the database is unreachable for a
+moment, say) is tried again at the next one, and the claim holds while the lease does. Only when the lease is no longer
+the call's (a renewal finds it run out by the database's clock or taken by another process, or none has gone through
+by the time it runs out) does the process abort the call's `signal` and record nothing for it, whatever it returns;
+the event is then delivered again. **Handlers must be idempotent by `event.id`:** after a real loss of the lease (the
+database unreachable for the whole 2 minutes, say) a slow call that ignores its `signal` can still be running while
+another process delivers the same event. A stream whose
+next event cannot be claimed (a statement timeout, say) waits a little and shows the error in the list, while other
+streams go on. A replay whose event cannot be claimed (its event cannot be read, say) shows the error as the parked
+event's, is tried again on the next ticks while the streams go on, and after 5 failures the replay is stopped with
+that error (failures more than 15 minutes apart, or with a claim that went through between them, do not add up). The limits are fixed, not settings.
+
+**Turning it on.** A consumer receives nothing until a merchant's Admin enables it (`event_consumers.enable`). Then
+each stream that already has events starts after the latest one, and a stream that starts later (a new outlet) from
+its first event. An event committing at that very moment is delivered or not, but never lost after it nor delivered
+twice. The other operations (Admin only, staff only, not on MCP): `event_consumers.list` (per stream: the last seq
+done, how many events behind, the last error and how many are parked; and the parked events by aggregate),
+`event_consumers.pause` and `resume` (no handler is called; each stream keeps its place), `event_consumers.replay` (a
+reason is required; it is audited and writes an `event_consumer.replay_requested` event) and `event_consumers.disable`
+(a reason is required). **Disabling loses the backlog:** it deletes the consumer's place in every stream and its
+parked events for the merchant, so the events it had not delivered yet and the parked ones are never delivered, and no
+operation brings them back; enabling it again starts after the latest event. Its audit row and
+`event_consumer.disabled` event record how many streams were behind, by how many events in all, and how many parked
+events were dropped. Every operation but `list` needs an Admin who works with every outlet and brand (409 otherwise);
+for an Admin limited to some outlets, `list` shows only their streams and parked events and says so
+(`other_outlets_hidden`). **An Admin's pause, resume or disable wins over delivery:** it first takes the consumer's
+Admin lock at the merchant, which delivery only tries and never waits for; while a request wants it or holds it,
+delivery passes over that consumer at that merchant (other merchants go on) and a call's outcome waits a moment to be
+recorded. So the request completes promptly even while every stream is failing and parking, and delivery carries on
+once it is done. Every transaction takes its locks in one order (the Admin lock, the enable row, stream places, the
+replay lock, parked events), so a request and delivery never deadlock. The API reads which consumers exist from its own modules, so load the same modules in every
+role.
+
+**Where it runs.** In the `consumers` role, from the same image, and nowhere else: `node dist/index.js
+--role=consumers` (or `startServer` with `SAIL_ROLE=consumers`). The worker, which polls card terminals and drains the
+payment outbox, never runs a consumer. Run one or more `consumers` instances; streams are leased, so two never deliver
+one stream at once. `dev:local` runs consumers in its one process. With no consumer registered the role starts, says
+so in its log, and stays up idle until it is stopped: no query, no polling, and no row is ever written. A rejection a
+handler leaves unhandled (a promise it did not return) is logged instead of ending the process. The role's own
+bookkeeping uses two database connections of its own; at most four calls run at once in one process. It listens on no
+port: it logs `event consumers alive` with counts about once a minute, and `event_consumers.list` gives each
+consumer's `last_tick_at` ([self-hosting](self-hosting.md#the-consumers-role) has how to check it and how long it
+takes to stop).
+
+
 ## A production image
 
 `@sail/server` exports TypeScript source, so a production server bundles the start file with Sail inlined:
@@ -211,3 +342,5 @@ built with `SAIL_EXTENSIONS` set (webpack) and served with `next start`.
 - New principal types or roles: an extension works with Sail's five roles and its staff, station, guest, relay and
   agent principals.
 - Changing Sail's own screens, operations or tables.
+- Moving an event consumer back to an earlier seq (only parked events can be replayed), or events of an extension's own
+  types reaching a consumer: consumers take Sail's types only.

@@ -98,9 +98,10 @@ describe("a database at the last migration before the bigint change migrates for
       await migrate(drizzle(t), { migrationsFolder: before });
       // The data is made by today's code, which reads the columns later migrations add: they are added for the seed and
       // dropped again before migrating, so the database migrated is the old schema with its rows.
-      for (const c of later) await t.unsafe(`alter table "${c.table}" add column "${c.column}" ${c.def}`);
-      // Without RLS or policies yet: the agent (whose grants are per table) reads it as today's code does.
+      // Without RLS or policies yet: the agent (whose grants are per table) reads it as today's code does. The tables
+      // first, since a later migration can add a column to a table another later one created (0064 on 0063's).
       for (const c of laterTables) await t.unsafe(`${c.create}; grant select, insert on "${c.table}" to app_agent`);
+      for (const c of later) await t.unsafe(`alter table "${c.table}" add column "${c.column}" ${c.def}`);
       await t.end({ timeout: 2 });
     } finally {
       rmSync(before, { recursive: true, force: true });

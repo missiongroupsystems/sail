@@ -98,6 +98,10 @@ async function idsOfA(): Promise<Record<string, string>> {
   out.job_id = out["print-jobs"]!;
   // A course is a position in the merchant's list, not a row: the order's id decides tenancy.
   out.course_no = "1";
+  // An event consumer is named in code, not a row; A's enable row is what B must not reach. Not registered here, so
+  // B can neither enable it (unknown) nor change it (B never enabled it).
+  await db.sql`insert into event_consumer_merchants (consumer, merchant_id) values ('ext.cross_tenant', ${m})`;
+  out.name = "ext.cross_tenant";
   return out;
 }
 

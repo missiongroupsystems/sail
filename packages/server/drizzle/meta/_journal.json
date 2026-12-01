@@ -442,6 +442,20 @@
       "when": 1796021213023,
       "tag": "0062_courses",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796106035261,
+      "tag": "0063_event_consumers",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796113952950,
+      "tag": "0064_event_consumers_last_tick",
+      "breakpoints": true
     }
   ]
 }

@@ -8,6 +8,7 @@ Sail is beta software and has not run in production anywhere yet. Read the READM
 |-|-|-|-|
 | API | `server` | `node dist/index.js --role=app` | Stateless; run two or more behind HTTPS. Holds one `LISTEN` connection per process for SSE. |
 | Worker | `server` | `node dist/index.js --role=worker` | One instance. Scheduled rules, imports, print-claim re-queue, relay alerts, guest and proposal expiry, and the payment-provider outbox, polling and expiry. On SIGTERM it starts no new task and waits up to 8 s for the running ones before it closes the database pool, inside `docker stop`'s default 10 s grace period; give a platform with a shorter grace period at least that. |
+| Event consumers | `server` | `node dist/index.js --role=consumers` | Only for an extension that registers event consumers ([extensions.md](extensions.md#event-consumers)); with none it starts, logs that it has nothing to do, and stays up idle (no query, no polling) until it is stopped. One or more instances: streams are leased, so two never deliver the same stream at once. It runs no worker task, and the worker runs no consumer, so an extension's handler never slows card payments. It has no port: see [the consumers role](#the-consumers-role) for how to tell it is alive and how long it takes to stop. |
 | MCP adapter | `server` | `PORT=8090 node dist/index.js --role=mcp` | Optional; only if you connect agents ([mcp.md](mcp.md)). Serves `/mcp`; give it its own `PORT`, since the default is 8080 like the API. |
 | Back office and POS | `web` | `pnpm --filter @sail/web build`, then `pnpm --filter @sail/web start` | Next.js on port 3000. The POS is `/pos`. |
 | Guest app | `guest` | `pnpm --filter @sail/guest build`, then `pnpm --filter @sail/guest start` | Next.js on port 3001. Give it its own host name; it is what table QR codes open. |
@@ -15,6 +16,33 @@ Sail is beta software and has not run in production anywhere yet. Read the READM
 | PostgreSQL | | | Tests, CI and `dev:local` use 17.6. Older versions are untested. |
 
 The API, worker and MCP adapter are one build: `pnpm --filter @sail/server build` writes `packages/server/dist`. `packages/server/Dockerfile` and `packages/relay/Dockerfile` build images (run `docker build -f packages/server/Dockerfile .` from the repository root). `examples/fly/fly.toml` is one example of a deployment (Fly.io), with the commands to use it in its comments, and [`examples/preview`](../examples/preview/README.md) is a one-machine demo on Fly.io, Supabase and Vercel with seeded demo merchants; nothing in the code depends on a provider, and the project's CI deploys nothing. With `NODE_ENV=production` the API refuses to start if a token secret still has a placeholder value from the repository (`change-me-...` or the `local-...` values `dev:local` uses) or is shorter than 32 characters.
+
+### The consumers role
+
+The `consumers` role (only with an extension that registers event consumers) listens on no port, like the worker, so
+there is no health URL to check. Two signals say it is alive:
+
+- **Its log.** About once a minute it writes `event consumers alive` with the consumers it runs and counts since the
+  last line: `running` (calls in progress), `past_time_limit`, `delivered`, `failed`, `parked` and `lost` (calls whose
+  lease this process could not keep). Alert when the line stops.
+- **`event_consumers.list`.** Each consumer has `last_tick_at`, when a consumers process last looked for its work at
+  that merchant (about once a minute, paused or not). Older than a few minutes while the consumer is enabled: no
+  consumers process is running it. Writing it never holds up delivery: it runs beside it, and a merchant whose row an
+  Admin's pause, resume or disable holds at that moment is skipped until the next minute.
+
+A handler call that never settles (it ignores its abort signal) holds its stream: after 30 s its signal is aborted and
+the stream's last error in the list says it "passed its time limit and has not settled", but the event is not tried
+again while the process keeps its lease (it renews it while the call runs, and a renewal that fails is tried again
+until the lease runs out), so that stream waits until the process is restarted. Other streams go on. If the lease is
+lost all the same (the database unreachable for its whole 2 minutes), the call is aborted and the event can be
+delivered again while it still runs: handlers are idempotent by event id ([extensions](extensions.md#event-consumers)).
+
+On SIGTERM it starts no new call, waits up to 8 s for the running ones, then takes up to 5 s to close its database
+connections: up to 13 s in all. With `docker stop`'s default 10 s grace period a slow stop is ended by SIGKILL, which is
+safe (an event whose call did not finish is delivered again once its lease runs out, 2 minutes later) but delays those
+events; give the role a stop grace period of 15 s (`docker stop --time 15`, Compose `stop_grace_period: 15s`,
+Kubernetes `terminationGracePeriodSeconds: 15`, Fly.io `kill_timeout = 15`). With no consumer registered it stops at
+once.
 
 ## Environment variables
 
@@ -94,6 +122,12 @@ The migration runner applies each set in one transaction, where `CREATE INDEX CO
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "print_jobs_queued_created_idx" ON "print_jobs" USING btree ("created_at") WHERE status = 'queued';
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "print_jobs_reprint_of_idx" ON "print_jobs" USING btree ("reprint_of") WHERE reprint_of is not null;
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "kitchen_tickets_outlet_bumped_idx" ON "kitchen_tickets" USING btree ("outlet_id","bumped_at") WHERE bumped_at is not null;
+```
+
+If `events` is large (millions of rows), build migration `0063_event_consumers.sql`'s index the same way before you deploy the release that has it. A plain build holds back every event append (every sale, payment and day close writes one) until the migrations commit, and the runner applies all pending migrations in one transaction, so the hold lasts for the build and for every other pending migration; the migration also gives up if it waits more than 2 seconds for the table, and then nothing is applied. Build it on a direct connection, not through a transaction pooler (a concurrent build cannot run inside a transaction):
+
+```sql
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "events_merchant_level_seq_uq" ON "events" USING btree ("merchant_id","seq") WHERE outlet_id is null;
 ```
 
 The migration then finds them and skips them. A concurrent build that fails leaves an invalid index of that name, which the migration would also skip: drop it (`DROP INDEX CONCURRENTLY ...`) and build it again.
