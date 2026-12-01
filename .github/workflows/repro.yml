@@ -1,0 +1,34 @@
+name: Repro (throwaway)
+
+on:
+  push:
+    branches: ["repro/**"]
+
+jobs:
+  repro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.17.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Server tests (new file)
+        run: pnpm --filter @sail/server exec vitest run test/pos-register.test.ts
+        continue-on-error: true
+      - name: UI unit tests (new file)
+        run: pnpm --filter @sail/ui exec vitest run src/lib/from-price.test.ts
+        continue-on-error: true
+      - name: Install Chromium and WebKit
+        run: pnpm --filter @sail/e2e exec playwright install --with-deps chromium webkit
+      - name: Build the apps
+        run: pnpm --filter @sail/e2e build:apps
+      - name: Spec in Chromium and WebKit
+        run: pnpm --filter @sail/e2e exec playwright test tests/zz-probe.spec.ts tests/pos-register.spec.ts --trace off
+        env:
+          E2E_SERVERS: production
