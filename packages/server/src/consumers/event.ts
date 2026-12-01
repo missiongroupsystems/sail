@@ -7,8 +7,9 @@ import type { ConsumerEvent } from "./registry.js";
  * Personal data never reaches a consumer. Removed wherever they appear in a payload: a customer's reference (name and
  * mobile, `order.opened`, `order.details_updated`), name, email, phone, mobile and delivery address, a guest's name
  * (`round.submitted`) and an approver's name. From the staff events (`staff.created`, `staff.updated`) the person's
- * name and initials. From the actor and the approval, the staff member's name (their id and role stay). Free text that
- * people type for the register's own use (notes, reasons) is passed as typed: treat it as untrusted text.
+ * name and initials. From the actor and the approval, the staff member's name (their id and role stay). A deny-list by
+ * key: free text that people type for the register's own use (`notes`, `delivery_notes`, `reason.text`) is passed as
+ * typed, and extension authors are told to treat it as personal data (docs/extensions.md).
  */
 export const PERSONAL_KEYS: ReadonlySet<string> = new Set(["customer_ref", "customer_name", "guest_name", "delivery_address", "email", "phone", "mobile", "approver_name"]);
 export const PERSONAL_KEYS_BY_TYPE: Readonly<Record<string, readonly string[]>> = { "staff.created": ["name", "initials"], "staff.updated": ["name", "initials"] };

@@ -9,7 +9,6 @@ import { withTransaction } from "../src/db/client.js";
 import { appendEvent } from "../src/lib/events.js";
 import { consumerErrorText, consumerTestHooks, createConsumerRunner, runConsumers, setConsumerLimitsForTests } from "../src/consumers/delivery.js";
 import { eventConsumers, registerEventConsumer } from "../src/consumers/registry.js";
-import { PERSONAL_KEYS } from "../src/consumers/event.js";
 import { logger } from "../src/logger.js";
 import * as pub from "../src/public.js";
 import { runAllTasksOnce, workerTasks } from "../src/worker/index.js";
@@ -755,38 +754,60 @@ describe("who gets what", () => {
     expect(seqs(f)).toEqual([e1.seq, e2.seq]);
   });
 
-  it("removes personal data: a customer's name and mobile, an address, and staff names", async () => {
-    const f = consumer(["order.opened", "order.details_updated", "staff.created"]);
+  it("removes personal data from the events the routes write, and passes free text as typed", async () => {
+    const f = consumer(["order.opened", "order.details_updated", "line.added", "line.voided", "staff.created"]);
     await enable(A, f.name);
-    const must = async (path: string, body: unknown) => {
-      const r = await call("POST", path, { token: A.admin.token, body });
+    const must = async <T>(method: string, path: string, body: unknown, token = A.admin.token) => {
+      const r = await call<T>(method, path, { token, body });
       expect(r.status, `${path} ${JSON.stringify(r.body)}`).toBeLessThan(300);
+      return r.body;
     };
     const product = randomUUID();
     const menu = randomUUID();
-    await must("/v1/products", { id: product, name: "Set lunch", price: 1200 });
-    await must("/v1/menus", { id: menu, brand_id: A.brandId, name: "M", sections: [{ name: "All", items: [{ product_id: product }] }] });
-    await must("/v1/channel-links", { id: randomUUID(), channel: "pos", outlet_id: A.outletId, brand_id: A.brandId, menu_id: menu });
+    await must("POST", "/v1/products", { id: product, name: "Set lunch", price: 1200 });
+    await must("POST", "/v1/menus", { id: menu, brand_id: A.brandId, name: "M", sections: [{ name: "All", items: [{ product_id: product }] }] });
+    await must("POST", "/v1/channel-links", { id: randomUUID(), channel: "pos", outlet_id: A.outletId, brand_id: A.brandId, menu_id: menu });
+    // An order with a customer, an address and delivery notes; then its details changed.
     const orderId = randomUUID();
-    const opened = await call<{ data: { id: string; version: number } }>("POST", "/v1/orders", { token: A.cashier.token, body: { order_id: orderId, order_type: "delivery", outlet_id: A.outletId, brand_id: A.brandId, customer_ref: { name: "Grace Hopper", mobile: "+6591234567" }, delivery_address: "1 Harbour Road" } });
-    expect(opened.status, JSON.stringify(opened.body)).toBe(201);
-    const upd = await call("PATCH", `/v1/orders/${orderId}`, { token: A.cashier.token, body: { customer_ref: { name: "Grace B. Hopper", mobile: "+6598765432" }, delivery_address: "2 Harbour Road", notes: "Ring twice" } });
-    expect(upd.status, JSON.stringify(upd.body)).toBe(200);
-    const staff = await call("POST", "/v1/staff", { token: A.admin.token, body: { id: randomUUID(), name: "Katherine Johnson", role: "server", email: "kj@alpha.test" } });
-    expect(staff.status, JSON.stringify(staff.body)).toBe(201);
+    await must("POST", "/v1/orders", { order_id: orderId, order_type: "delivery", outlet_id: A.outletId, brand_id: A.brandId, customer_ref: { name: "Grace Hopper", mobile: "+6591234567" }, delivery_address: "1 Harbour Road" }, A.cashier.token);
+    await must("PATCH", `/v1/orders/${orderId}`, { customer_ref: { name: "Grace B. Hopper", mobile: "+6598765432" }, delivery_address: "2 Harbour Road", delivery_notes: "Gate code 4321", notes: "Ring twice" }, A.cashier.token);
+    // A staff action with an approver: a sent line voided by the cashier, with a Manager's PIN and a typed reason.
+    const lineId = randomUUID();
+    await must("POST", `/v1/orders/${orderId}/lines`, { lines: [{ line_id: lineId, product_id: product, quantity: 1 }] }, A.cashier.token);
+    await must("POST", `/v1/orders/${orderId}/fire`, {}, A.cashier.token);
+    const grant = await must<{ data: { override_id: string } }>("POST", "/v1/overrides", { action: "lines.void_fired", target_kind: "order_line", target_id: lineId, approver_pin: "222222", outlet_id: A.outletId, args: { quantity: 1 } }, A.cashier.token);
+    await must("POST", `/v1/orders/${orderId}/lines/${lineId}/void`, { override_id: grant.data.override_id, quantity: 1, reason_text: "Guest changed mind" }, A.cashier.token);
+    await must("POST", "/v1/staff", { id: randomUUID(), name: "Katherine Johnson", role: "server", email: "kj@alpha.test" });
     await drainOnce([f.name]);
-    // The order's two events are in one stream (the outlet's), the staff event in the merchant's: order holds within each.
-    expect(f.calls.filter((c) => c.event.outlet_id === A.outletId).map((c) => c.event.type)).toEqual(["order.opened", "order.details_updated"]);
-    expect(f.calls.filter((c) => c.event.outlet_id === null).map((c) => c.event.type)).toEqual(["staff.created"]);
+
+    // What the register stored, read from its own log: the personal data is there, as staff see it.
+    const stored = await db.sql<{ id: string; type: string; payload: Record<string, unknown>; actor: Record<string, unknown>; approval: Record<string, unknown> | null; reason: { text?: string } | null }[]>`
+      select id, type, payload, actor, approval, reason from events where id = any(${f.calls.map((c) => c.event.id)}::uuid[]) order by seq`;
+    const byType = (t: string) => stored.filter((e) => e.type === t);
+    expect(byType("order.opened")[0]!.payload).toMatchObject({ customer_ref: { name: "Grace Hopper", mobile: "+6591234567" } });
+    expect(byType("order.details_updated")[0]!.payload).toMatchObject({ customer_ref: { name: "Grace B. Hopper" }, delivery_address: "2 Harbour Road", delivery_notes: "Gate code 4321", notes: "Ring twice" });
+    const voidStored = byType("line.voided")[0]!;
+    expect(voidStored.approval).toMatchObject({ approver_id: A.manager.id, approver_name: "Mia Manager" });
+    expect(voidStored.actor).toMatchObject({ name: "Cal Cashier" });
+    expect(byType("staff.created")[0]!.payload).toMatchObject({ name: "Katherine Johnson" });
+
+    // What the consumer got: the same events, with every one of those removed, and nothing else changed.
+    expect(f.calls.map((c) => c.event.id).sort()).toEqual(stored.map((e) => e.id).sort());
+    expect(stored.map((e) => e.type).sort()).toEqual(["line.added", "line.voided", "order.details_updated", "order.opened", "staff.created"]);
+    const got = (t: string) => f.calls.find((c) => c.event.type === t)!.event;
     const seen = JSON.stringify(f.calls.map((c) => c.event));
-    for (const s of ["Grace", "Hopper", "91234567", "98765432", "Harbour", "Katherine", "kj@alpha", "Cal Cashier", "Ada Admin"]) expect(seen).not.toContain(s);
-    for (const k of PERSONAL_KEYS) expect(seen).not.toContain(`"${k}"`);
-    const openedEvent = f.calls.find((c) => c.event.type === "order.opened")!.event;
-    expect(openedEvent.actor).toMatchObject({ principal_type: "staff", principal_id: A.cashier.id, role: "cashier" });
-    expect(openedEvent.payload).toMatchObject({ order_type: "delivery" });
-    // The register's own log still has them, for staff.
-    const log = await call<{ data: { type: string; payload: { customer_ref?: { name: string } } }[] }>("GET", `/v1/outlets/${A.outletId}/events?types=order.opened`, { token: A.admin.token });
-    expect(log.body.data.at(-1)!.payload.customer_ref?.name).toBe("Grace Hopper");
+    for (const s of ["Grace", "Hopper", "91234567", "98765432", "Harbour", "Katherine", "kj@alpha", "Cal Cashier", "Mia Manager"]) expect(seen).not.toContain(s);
+    expect(got("order.opened").payload).not.toHaveProperty("customer_ref");
+    expect(got("order.details_updated").payload).not.toHaveProperty("customer_ref");
+    expect(got("order.details_updated").payload).not.toHaveProperty("delivery_address");
+    expect(got("order.opened").payload).toMatchObject({ order_type: "delivery" });
+    expect(got("order.opened").actor).toEqual({ principal_type: "staff", principal_id: A.cashier.id, role: "cashier" });
+    expect(got("line.voided").approval).toMatchObject({ approver_id: A.manager.id });
+    expect(got("line.voided").approval).not.toHaveProperty("approver_name");
+    expect(got("staff.created").payload).not.toHaveProperty("name");
+    // Free text people typed passes as typed (docs/extensions.md says to treat it as personal data).
+    expect(got("order.details_updated").payload).toMatchObject({ delivery_notes: "Gate code 4321", notes: "Ring twice" });
+    expect(got("line.voided").reason).toEqual({ text: "Guest changed mind" });
   });
 });
 

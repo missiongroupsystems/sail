@@ -205,8 +205,10 @@ rest.
 `payload`), plus `merchant_id` and `attempt` (1 the first time). Personal data is removed first: from payloads the
 keys `customer_ref` (a customer's name and mobile), `customer_name`, `guest_name`, `delivery_address`, `email`,
 `phone`, `mobile` and `approver_name`; from `staff.created` and `staff.updated` the person's `name` and `initials`;
-from `actor` the staff member's `name` (their id and role stay). Free text people type for the register (notes, void
-reasons) is passed as typed: treat it as untrusted. The context is `{ merchantId, signal, log }`; `records` is reserved
+from `actor` the staff member's `name` (their id and role stay); from `approval` the approver's name. This is a list of
+keys, not a reading of the text. **Not removed:** free text people type, passed as typed: an order's `notes` and
+`delivery_notes`, a line's notes, and the `reason.text` of a void, refund, reopen or other staff action. A cashier can
+type a name, a phone number or an address into any of them, so treat free text as personal data (and as untrusted). The context is `{ merchantId, signal, log }`; `records` is reserved
 for reading the merchant's records (an order as the register sees it), which a later release adds.
 
 **Delivery.** At least once, in `seq` order within a stream, and streams independent of each other. A stream is one
