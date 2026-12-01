@@ -84,21 +84,26 @@ test.describe("printing, reports and changes", () => {
   test("Changes: Clear filters and Any leave the address, so a reload shows every entry", async ({ page }) => {
     await signInAdmin(page, "/audit?action=business_days.close&target=printer");
     await expect(page.getByText("No entries match")).toBeVisible();
-    await page.getByRole("button", { name: "Clear filters" }).click();
-    await expect(page).toHaveURL(`${WEB}/audit`);
-    // The rail prefetches every section; WebKit reports a reload that cuts one short as a console error.
-    await page.waitForLoadState("networkidle").catch(() => undefined);
-    await page.reload();
-    await expect(page.getByText("No entries match")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
-    await settledShot(page, "audit-cleared-reload");
-
-    // One filter set back to Any leaves the address too.
-    await page.waitForLoadState("networkidle").catch(() => undefined);
-    await page.goto(`${WEB}/audit?target=printer`);
+    // One filter set back to Any leaves the address.
     await page.getByRole("button", { name: /Target/ }).click();
     await page.getByRole("option", { name: "Any target" }).click();
+    await expect(page).toHaveURL(`${WEB}/audit?action=business_days.close`);
+    // Clear filters leaves it bare.
+    await page.getByRole("button", { name: "Clear filters" }).click();
     await expect(page).toHaveURL(`${WEB}/audit`);
+
+    // The address opened again, as a reload or a shared link does, shows every entry. It opens in a second tab: the
+    // rail prefetches every section, and WebKit reports a reload that cuts one short as a console error.
+    const again = await page.context().newPage();
+    try {
+      await again.goto(page.url());
+      await expect(again.getByRole("grid", { name: "Audit log" })).toBeVisible();
+      await expect(again.getByText("No entries match")).toHaveCount(0);
+      await expect(again.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
+      await settledShot(again, "audit-cleared-reload");
+    } finally {
+      await again.close();
+    }
   });
 
   test("Changes: a printer save names what changed in the sheet's words, and a save with no change adds nothing", async ({ page }) => {
