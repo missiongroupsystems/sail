@@ -14,8 +14,11 @@ import { hashSecret, pinLookup } from "../auth/tokens.js";
 import { PIN_TAKEN_LIMITS, pinScope, returnPinAttempt, takePinAttempt } from "../services/pin-attempts.js";
 import { endBackofficeAccess } from "../services/staff-access.js";
 
-/** An audit page cursor: microseconds since the epoch, an underscore, the entry id. */
-const AUDIT_CURSOR = /^\d{1,19}_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+/**
+ * An audit page cursor: microseconds since the epoch, an underscore, the entry id. Sixteen digits reach the year 2286,
+ * past any entry the register writes, and stay inside bigint and the timestamp range, so a longer number is a 400.
+ */
+const AUDIT_CURSOR = /^\d{1,16}_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 export const StaffSchema = z.object({
   id: z.string(),

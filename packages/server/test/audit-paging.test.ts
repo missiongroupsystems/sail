@@ -47,4 +47,19 @@ describe("audit paging", () => {
     const res = await call("GET", "/v1/audit?cursor=not-a-cursor", { token: A.admin.token });
     expect(res.status).toBe(400);
   });
+
+  it("refuses a cursor past any real timestamp with a 400: no bigint overflow or 'timestamp out of range'", async () => {
+    const id = randomUUID();
+    const hostile = [
+      `9999999999999999999_${id}`, // beyond bigint
+      `9223372036854775807_${id}`, // bigint's largest: out of the timestamp range
+      `999999999999999999_${id}`, // 18 digits: about the year 31,700
+      `99999999999999999_${id}`, // 17 digits: about the year 5100
+      `${"0".repeat(40)}1_${id}`, // padded
+    ];
+    for (const cursor of hostile) {
+      const res = await call("GET", `/v1/audit?cursor=${encodeURIComponent(cursor)}`, { token: A.admin.token });
+      expect(res.status, `${cursor}: ${JSON.stringify(res.body)}`).toBe(400);
+    }
+  });
 });
