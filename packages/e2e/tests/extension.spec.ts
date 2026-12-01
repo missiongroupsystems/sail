@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, expect, register, signInToken, test, WEB } from "./fixtures";
+import { API, expect, register, signInBackOffice, test, WEB } from "./fixtures";
 
 /**
  * The /x/ gate in a back office built with the test extension (extension.config.ts; packages/web/test/extension):
@@ -15,19 +15,8 @@ async function signInAs(page: Page, role: "cashier" | "manager" | "admin") {
   const link = await register<{ data: { url: string | null } }>("POST", `/v1/staff/${created.data.id}/invite`, {});
   const token = new URL(link.data.url!).hash.replace(/^#token=/, "");
   await fetch(`${API}/v1/auth/links/accept`, { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ token, password }) });
-  const session = await signInToken(API, email, password);
-  // A production build (next start) sets the session cookie Secure, and WebKit drops a Secure cookie on plain-http
-  // localhost; Chromium keeps it. So WebKit gets the same token the form would have set, without Secure.
-  if (page.context().browser()?.browserType().name() === "webkit") {
-    await page.context().addCookies([{ name: "sail_session", value: session, url: WEB, httpOnly: true, sameSite: "Lax" }]);
-    await page.goto(`${WEB}/today`);
-    return;
-  }
-  await page.goto(`${WEB}/login`);
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL(`${WEB}/today`);
+  // Through the form, or in WebKit by cookie: this config serves a production build (signInBackOffice).
+  await signInBackOffice(page, email, password);
 }
 
 const rail = (page: Page, name: string) => page.getByRole("link", { name, exact: true });

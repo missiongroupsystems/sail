@@ -1,4 +1,4 @@
-// Runs a dev server for the end-to-end suite and keeps its output: stdout and stderr go to
+// Runs a server for the end-to-end suite and keeps its output: stdout and stderr go to
 // test-results/servers/<name>.log (CI uploads test-results when a run fails), and stderr also to this process's stderr,
 // which Playwright shows. Usage: node scripts/with-log.mjs <name> <command...>
 import { spawn } from "node:child_process";

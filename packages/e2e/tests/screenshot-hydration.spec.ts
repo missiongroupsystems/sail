@@ -4,6 +4,8 @@ import { devLocal, expect, SG_ADMIN, shot, test, WEB } from "./fixtures";
  * The specs' screenshots must not change the page they record. A shot taken while the development server is still
  * loading the page's scripts used to write the caret style into every input before React hydrated it, and React then
  * reported a hydration mismatch (live-round5 M6 on /settings/merchant, `style="caret-color:transparent"`).
+ * That is an attribute difference, which only the development servers report (watch.spec.ts): on the production builds
+ * CI runs, this passes either way, so run it on the development servers after a change to shot().
  */
 test("a screenshot taken before the page hydrates leaves the server's HTML as it was", async ({ page }) => {
   test.setTimeout(300_000);

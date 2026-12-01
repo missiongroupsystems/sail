@@ -116,9 +116,11 @@ describe("print jobs that were never printed in time", () => {
     await age(jobId, 3);
     expect(await withTransaction(() => expireOldJobs({ hours: 12 }))).toEqual([]);
     expect((await withTransaction(() => expireOldJobs({ hours: 2 }))).map((r) => r.id)).toEqual([jobId]);
-    const today = new Date().toISOString().slice(0, 10);
-    const yesterday = new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10);
-    const health = await call<{ data: { printer_id: string; failed: number; expired: number; late: number }[] }>("GET", `/v1/reports/print-health?outlet_id=${A.outletId}&from=${yesterday}&to=${today}`, { token: A.admin.token });
+    // The report bounds jobs by the outlet's business days (Singapore, cutoff 04:00), not by UTC dates: from 20:00 UTC
+    // a job made now is already on tomorrow's business day there. So the range runs from two days back to tomorrow.
+    const day = (offset: number) => new Date(Date.now() + offset * 86400_000).toISOString().slice(0, 10);
+    const [from, to] = [day(-2), day(1)];
+    const health = await call<{ data: { printer_id: string; failed: number; expired: number; late: number }[] }>("GET", `/v1/reports/print-health?outlet_id=${A.outletId}&from=${from}&to=${to}`, { token: A.admin.token });
     expect(health.status).toBe(200);
     // Rows are by printer and relay: add up each printer's.
     const sum = (printer: string, key: "failed" | "expired") => health.body.data.filter((r) => r.printer_id === printer).reduce((n, r) => n + r[key], 0);
@@ -127,7 +129,7 @@ describe("print jobs that were never printed in time", () => {
     expect(sum(ids.receipt, "expired")).toBe(1);
     expect(sum(ids.receipt, "failed")).toBe(0);
     // The CSV keeps the columns it had before expiry existed, in their places; the new one comes last (S6).
-    const csv = await call<string>("GET", `/v1/reports/print-health?outlet_id=${A.outletId}&from=${yesterday}&to=${today}&format=csv`, { token: A.admin.token });
+    const csv = await call<string>("GET", `/v1/reports/print-health?outlet_id=${A.outletId}&from=${from}&to=${to}&format=csv`, { token: A.admin.token });
     expect(csv.body.split(/\r?\n/)[0]).toBe("printer_id,printer_name,relay_id,jobs,printed,failed,rerouted,reprints,late,p50_seconds,p95_seconds,expired");
   });
 });

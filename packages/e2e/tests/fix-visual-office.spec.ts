@@ -214,12 +214,35 @@ test.describe("two-brand back office", () => {
       const brand = sheet.getByRole("button", { name: /Brand/ });
       await brand.click();
       await page.getByRole("option", { name: "Quay Coffee" }).click();
+      // The sheet scrolled down, as it sometimes is when Save is pressed (CI): the refusal then scrolls it back.
+      await brand.evaluate((button) => {
+        const body = Array.from(button.closest('[role="dialog"]')!.querySelectorAll<HTMLElement>("*")).find((el) => el.scrollHeight > el.clientHeight + 2 && getComputedStyle(el).overflowY !== "visible")!;
+        body.scrollTop = body.scrollHeight;
+      });
       await sheet.getByRole("button", { name: "Save changes" }).click();
-      // Under the select itself (the foot of the form repeats it), after the field's description.
-      const message = sheet.getByText("This outlet has orders, so its brand cannot change").first();
-      await expect(message).toBeVisible();
-      const [select, said] = [await brand.boundingBox(), await message.boundingBox()];
-      expect(said!.y - (select!.y + select!.height), "the message sits right under the Brand select").toBeLessThan(48);
+      // Under the select itself (the foot of the form repeats it), after the field's description: the select's own
+      // error, which the select names as describing it, inside the field's box.
+      const said = "This outlet has orders, so its brand cannot change";
+      await expect(sheet.getByText(said).first()).toBeVisible();
+      // The refusal brings the message into view with a smooth scroll of the sheet, which moves both boxes while they
+      // are read (72 px apart in CI, 29 at rest), so they are read once the sheet has stopped, in one frame.
+      const still = () =>
+        brand.evaluate(async (button) => {
+          const scrolled = () => Array.from(button.closest('[role="dialog"]')!.querySelectorAll("*"), (el) => el.scrollTop).join(",");
+          const before = scrolled();
+          await new Promise((frames) => requestAnimationFrame(() => requestAnimationFrame(frames)));
+          return scrolled() === before;
+        });
+      await expect.poll(still, { message: "the sheet stops scrolling" }).toBe(true);
+      const field = await brand.evaluate((button, text) => {
+        const message = (button.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)).find((el) => el?.textContent === text);
+        const [b, m] = [button.getBoundingClientRect(), message?.getBoundingClientRect()];
+        return { own: Boolean(message), inField: Boolean(message && button.parentElement!.contains(message)), below: m ? m.top - b.bottom : null };
+      }, said);
+      expect(field.own, "the select names the message as its own error (aria-describedby)").toBe(true);
+      expect(field.inField, "the message is inside the Brand field").toBe(true);
+      expect(field.below, "the message sits right under the Brand select, after its description").toBeGreaterThan(0);
+      expect(field.below!, "the message sits right under the Brand select, after its description").toBeLessThan(48);
       await page.screenshot({ path: "test-results/outlet-brand-refused.png" });
     } finally {
       await twin("PATCH", `/v1/outlets/${spare}`, { archived: true });
