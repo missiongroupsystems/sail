@@ -29,7 +29,7 @@ jobs:
       - name: Build the apps
         run: pnpm --filter @sail/e2e build:apps
       - name: Spec in Chromium and WebKit
-        run: mkdir -p "$POS_REGISTER_SHOTS" && pnpm --filter @sail/e2e exec playwright test tests/zz-probe.spec.ts tests/pos-register.spec.ts --trace off
+        run: mkdir -p "$POS_REGISTER_SHOTS" && pnpm --filter @sail/e2e exec playwright test tests/pos-register.spec.ts --trace off; pnpm --filter @sail/e2e exec playwright test tests/pos-register.spec.ts --trace off -g "T7 B1|T6 3b" --repeat-each 4; pnpm --filter @sail/e2e exec playwright test tests/zz-probe.spec.ts --trace off
         env:
           E2E_SERVERS: production
           POS_REGISTER_SHOTS: ${{ runner.temp }}/shots

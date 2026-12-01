@@ -42,33 +42,39 @@ async function callStaff(guest: string, type: string) {
   expect(r.status, await r.clone().text()).toBe(201);
 }
 
-test("T7 B1: a table request's Done takes its card off the Now rail at once, also after the POS was offline and back", async ({ page }) => {
-  test.setTimeout(240_000);
-  const { table, orderId, guest } = await guestAtTable();
-  try {
-    await pairAndSignIn(page, SERVER_PIN);
-    await destinations(page).getByRole("button", { name: "Floor", exact: true }).click();
-    const now = page.getByRole("complementary", { name: "Now" });
-    await expect(now).toBeVisible();
-
-    // The network drops and comes back, as on the tester's run.
-    await page.context().setOffline(true);
-    await expect(page.getByText(/^Connection lost/)).toBeVisible({ timeout: 30_000 });
-    await page.context().setOffline(false);
-    await expect(page.getByText("Connected · caught up with the register")).toBeVisible({ timeout: 45_000 });
-
-    await callStaff(guest, "Water");
-    const card = now.getByRole("listitem").filter({ hasText: `Table ${table.name} · Water` });
-    await expect(card.first()).toBeVisible({ timeout: 20_000 });
-    await bothThemes(page, "B1-now-request");
-    await card.first().getByRole("button", { name: "Done" }).click();
-    // Well inside the rail's 60 s poll: the card goes because Done refreshed the list.
-    await expect(card).toHaveCount(0, { timeout: 8_000 });
-    await bothThemes(page, "B1-now-request-done");
-  } finally {
-    await settleOrder(orderId).catch(() => undefined);
-  }
-});
+for (const when of ["before", "after"] as const) {
+  test(`T7 B1: a table request's Done takes its card off the Now rail at once, the request made ${when} the POS was offline and back`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const { table, orderId, guest } = await guestAtTable();
+    try {
+      await pairAndSignIn(page, SERVER_PIN);
+      await destinations(page).getByRole("button", { name: "Floor", exact: true }).click();
+      const now = page.getByRole("complementary", { name: "Now" });
+      await expect(now).toBeVisible();
+      const card = now.getByRole("listitem").filter({ hasText: `Table ${table.name} · Water` });
+      if (when === "before") {
+        await callStaff(guest, "Water");
+        await expect(card.first()).toBeVisible({ timeout: 20_000 });
+      }
+      // The network drops and comes back, as on the tester's run.
+      await page.context().setOffline(true);
+      await expect(page.getByText(/^Connection lost/)).toBeVisible({ timeout: 30_000 });
+      await page.context().setOffline(false);
+      await expect(page.getByText("Connected · caught up with the register")).toBeVisible({ timeout: 45_000 });
+      if (when === "after") {
+        await callStaff(guest, "Water");
+        await expect(card.first()).toBeVisible({ timeout: 20_000 });
+      }
+      if (when === "before") await bothThemes(page, "B1-now-request");
+      await card.first().getByRole("button", { name: "Done" }).click();
+      // Well inside the rail's 60 s poll: the card goes because Done refreshed the list.
+      await expect(card).toHaveCount(0, { timeout: 8_000 });
+      if (when === "before") await bothThemes(page, "B1-now-request-done");
+    } finally {
+      await settleOrder(orderId).catch(() => undefined);
+    }
+  });
+}
 
 type Product = { id: string; name: string };
 async function productIds(): Promise<Record<string, string>> {
@@ -342,4 +348,21 @@ test("look: More than 8 guests labels its stepper and goes back to 1–8", async
   await sheet.getByRole("button", { name: "Back to 1–8" }).click();
   await expect(sheet.getByRole("button", { name: "4 guests" })).toBeVisible();
   await sheet.getByRole("button", { name: "Close" }).click();
+});
+
+test("T6 3b: an iPad whose station was paired on another iPad goes to the pairing screen, not the lock screen", async ({ page, browser, watch }) => {
+  test.setTimeout(240_000);
+  watch.allow({ status: 401, url: /\/v1\//, why: "the station was paired on another iPad, on purpose" });
+  const stationId = await ownStation("Register pair");
+  await pairAndSignIn(page, MANAGER_PIN, "sg", stationId);
+  const other = await browser.newPage({ viewport: { width: 1180, height: 820 } });
+  try {
+    await pairOnly(other, stationId);
+  } finally {
+    await other.close();
+  }
+  // The iPad may have gone to pairing already, on its own next read; otherwise a tap on Orders makes one.
+  await destinations(page).getByRole("button", { name: "Orders", exact: true }).click({ timeout: 2_000 }).catch(() => undefined);
+  await expect(page.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("This iPad is no longer paired to its station. Enter a new code from the back office.")).toBeVisible();
 });
