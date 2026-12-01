@@ -130,6 +130,12 @@ If `events` is large (millions of rows), build migration `0063_event_consumers.s
 CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "events_merchant_level_seq_uq" ON "events" USING btree ("merchant_id","seq") WHERE outlet_id is null;
 ```
 
+If `refunds` is large, build migration `0065_refunds_order_index.sql`'s index the same way first:
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "refunds_order_idx" ON "refunds" USING btree ("order_id");
+```
+
 The migration then finds them and skips them. A concurrent build that fails leaves an invalid index of that name, which the migration would also skip: drop it (`DROP INDEX CONCURRENTLY ...`) and build it again.
 
 ## Sign-in

@@ -1,6 +1,7 @@
 import { currencyExponent, EVENT_TYPE_ALIASES, type ChannelType, type OrderType, type TaxAmount, type TaxBreakdown } from "@sail/shared";
+import { randomUUID } from "node:crypto";
 import { asc, eq, inArray } from "drizzle-orm";
-import { db, tx, withTransaction } from "../db/client.js";
+import { cancelTransaction, db, tx, withTransaction, type RequestTx } from "../db/client.js";
 import { events, merchantSettings, orders, refundLines, refunds, refundTenders, tables } from "../db/schema/index.js";
 import { loadSnapshot } from "../services/orders.js";
 
@@ -173,25 +174,40 @@ export type ConsumerRecords = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REOPENED = ["order.reopened", ...Object.entries(EVENT_TYPE_ALIASES).filter(([, now]) => now === "order.reopened").map(([old]) => old)];
 
-/** A short read-only transaction as the register at one merchant, every outlet and brand, under row-level security. */
-async function asMerchant<T>(merchantId: string, signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
-  signal.throwIfAborted();
-  return withTransaction(async (t) => {
+/**
+ * A short read-only transaction as the register at one merchant, every outlet and brand, under row-level security.
+ * It rejects with the signal's reason as soon as the signal is aborted, and the read stops then too: the statement it
+ * is running is cancelled and it runs no other (`cancelTransaction`), so it rolls back and its connection goes back to
+ * the pool at once rather than when the read would have finished.
+ */
+function asMerchant<T>(merchantId: string, signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason as Error);
+  // The transaction's own application_name, so an abort cancels this read's statement and nobody else's.
+  const marker = `sail-read-${randomUUID()}`;
+  let ctx: RequestTx | null = null;
+  let cancelled = false;
+  const onAbort = () => {
+    if (!ctx || cancelled) return;
+    cancelled = true;
+    void cancelTransaction(ctx, marker, signal.reason as Error);
+  };
+  const read = withTransaction(async (t) => {
+    ctx = t;
+    if (signal.aborted) throw signal.reason as Error;
     await t.sql`set transaction read only`;
-    await t.sql`select set_config('app.current_merchant', ${merchantId}, true), set_config('app.current_outlets', '*', true), set_config('app.current_brands', '*', true),
+    await t.sql`select set_config('application_name', ${marker}, true), set_config('app.current_merchant', ${merchantId}, true), set_config('app.current_outlets', '*', true), set_config('app.current_brands', '*', true),
       set_config('app.current_principal', '', true), set_config('app.current_principal_type', 'consumer', true), set_config('app.current_role', '', true), set_config('app.current_order', '', true)`;
     await t.sql.unsafe("set local role app_authenticated");
     signal.throwIfAborted();
     return fn();
   });
-}
-
-/** Settles with `p`, or rejects with the signal's reason as soon as it is aborted (the read then ends on its own). */
-function abortable<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((ok, no) => {
-    const onAbort = () => no(signal.reason as Error);
-    signal.addEventListener("abort", onAbort, { once: true });
-    p.then(ok, no).finally(() => signal.removeEventListener("abort", onAbort));
+    const abort = () => {
+      onAbort();
+      no(signal.reason as Error);
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    read.then(ok, no).finally(() => signal.removeEventListener("abort", abort));
   });
 }
 
@@ -203,13 +219,27 @@ async function readOrder(orderId: string, signal: AbortSignal): Promise<OrderRec
   signal.throwIfAborted();
   const [table, refundRows, settings, reopens] = await Promise.all([
     row.tableId ? db().select({ id: tables.id, name: tables.name }).from(tables).where(eq(tables.id, row.tableId)).limit(1) : Promise.resolve([]),
-    db().select().from(refunds).where(eq(refunds.orderId, orderId)).orderBy(asc(refunds.createdAt), asc(refunds.id)),
+    // Only what the record holds: not the receipt and credit-note documents, the reason or the staff names.
+    db()
+      .select({ id: refunds.id, checkId: refunds.checkId, kind: refunds.kind, businessDate: refunds.businessDate, createdAt: refunds.createdAt, base: refunds.base, discount: refunds.discount, fee: refunds.fee, tax: refunds.tax, taxes: refunds.taxes, total: refunds.total, tip: refunds.tip })
+      .from(refunds)
+      .where(eq(refunds.orderId, orderId))
+      .orderBy(asc(refunds.createdAt), asc(refunds.id)),
     db().select({ currency: merchantSettings.currency }).from(merchantSettings).limit(1),
     tx()<{ n: number }[]>`select count(*)::int as n from events where aggregate_kind = 'order' and aggregate_id = ${orderId} and type = any(${REOPENED}::text[])`,
   ]);
   const refundIds = refundRows.map((r) => r.id);
   const [rLines, rTenders] = refundIds.length
-    ? await Promise.all([db().select().from(refundLines).where(inArray(refundLines.refundId, refundIds)), db().select().from(refundTenders).where(inArray(refundTenders.refundId, refundIds))])
+    ? await Promise.all([
+        db()
+          .select({ refundId: refundLines.refundId, orderLineId: refundLines.orderLineId, quantity: refundLines.quantity, base: refundLines.base, discount: refundLines.discount, fee: refundLines.fee, tax: refundLines.tax, total: refundLines.total })
+          .from(refundLines)
+          .where(inArray(refundLines.refundId, refundIds)),
+        db()
+          .select({ refundId: refundTenders.refundId, paymentId: refundTenders.paymentId, tenderName: refundTenders.tenderName, isCash: refundTenders.isCash, amount: refundTenders.amount, roundingCents: refundTenders.roundingCents, tipCents: refundTenders.tipCents })
+          .from(refundTenders)
+          .where(inArray(refundTenders.refundId, refundIds)),
+      ])
     : [[], []];
   const lineOrder = new Map(s.lines.map((l, i) => [l.id, i]));
   const currency = settings[0]?.currency ?? "";
@@ -276,9 +306,12 @@ async function readOrder(orderId: string, signal: AbortSignal): Promise<OrderRec
       notes: l.notes,
     })),
     adjustments: s.adjustments.map((a) => ({ id: a.id, rule_key: a.rule_key, name: a.name, kind: a.kind, level: a.level, report_class: a.report_class, total: a.total, tax_total: a.tax_total, lines: a.lines })),
-    payments: s.checks.flatMap((c) =>
-      c.payments.map((p) => ({ id: p.id, check_id: c.id, tender_type_id: p.tender_type_id, tender: p.tender, is_cash: p.is_cash, amount: p.amount, rounding: p.rounding_cents, tip: p.tip_cents, status: p.status as OrderRecordPayment["status"], reversal: p.reversal, reference: p.reference, created_at: p.created_at, reversed_at: p.reversed_at })),
-    ),
+    // Oldest first across the bills (they are listed bill by bill): by created_at, then id. ISO strings in UTC sort as times.
+    payments: s.checks
+      .flatMap((c) =>
+        c.payments.map((p) => ({ id: p.id, check_id: c.id, tender_type_id: p.tender_type_id, tender: p.tender, is_cash: p.is_cash, amount: p.amount, rounding: p.rounding_cents, tip: p.tip_cents, status: p.status as OrderRecordPayment["status"], reversal: p.reversal, reference: p.reference, created_at: p.created_at, reversed_at: p.reversed_at })),
+      )
+      .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     refunds: refundRows.map((r) => ({
       id: r.id,
       check_id: r.checkId,
@@ -303,7 +336,7 @@ export function consumerRecords(merchantId: string, signal: AbortSignal): Consum
     order: (orderId) => {
       if (signal.aborted) return Promise.reject(signal.reason as Error);
       if (typeof orderId !== "string" || !UUID.test(orderId)) return Promise.resolve(null);
-      return abortable(asMerchant(merchantId, signal, () => readOrder(orderId, signal)), signal);
+      return asMerchant(merchantId, signal, () => readOrder(orderId, signal));
     },
   };
 }

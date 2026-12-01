@@ -76,7 +76,8 @@
       "number"
     ],
     "customer_id": [
-      "null"
+      "null",
+      "string"
     ],
     "first_fired_at": [
       "null",
@@ -157,10 +158,12 @@
       "string"
     ],
     "lines[].notes": [
-      "null"
+      "null",
+      "string"
     ],
     "lines[].open_price": [
-      "null"
+      "null",
+      "number"
     ],
     "lines[].product_id": [
       "string"
@@ -216,7 +219,8 @@
       "string"
     ],
     "notes": [
-      "null"
+      "null",
+      "string"
     ],
     "opened_at": [
       "string"
@@ -237,7 +241,8 @@
       "string"
     ],
     "pax": [
-      "null"
+      "null",
+      "number"
     ],
     "payments": [
       "array"
@@ -261,7 +266,8 @@
       "boolean"
     ],
     "payments[].reference": [
-      "null"
+      "null",
+      "string"
     ],
     "payments[].reversal": [
       "null",
@@ -401,13 +407,21 @@
       "boolean"
     ],
     "station_id": [
-      "null"
+      "null",
+      "string"
     ],
     "status": [
       "string"
     ],
     "table": [
-      "null"
+      "null",
+      "object"
+    ],
+    "table.id": [
+      "string"
+    ],
+    "table.name": [
+      "string"
     ],
     "totals": [
       "object"

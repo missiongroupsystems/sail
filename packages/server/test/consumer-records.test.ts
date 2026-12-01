@@ -19,7 +19,9 @@ let db: TestDb;
 let call: ReturnType<typeof api>["call"];
 let A: SeededMerchant;
 let B: SeededMerchant;
-const ids = { burger: randomUUID(), soda: randomUUID(), fries: randomUUID(), cheese: randomUUID(), plain: randomUUID(), group: randomUUID(), menu: randomUUID(), link: randomUUID(), cash: randomUUID(), card: randomUUID() };
+const ids = { burger: randomUUID(), soda: randomUUID(), fries: randomUUID(), cheese: randomUUID(), plain: randomUUID(), group: randomUUID(), menu: randomUUID(), link: randomUUID(), cash: randomUUID(), card: randomUUID(), fish: randomUUID(), area: randomUUID(), table: randomUUID(), station: randomUUID(), customer: randomUUID() };
+/** A cashier signed in on a paired till, so the orders it opens carry a station. */
+let tillCashier: string;
 const FIXTURE = join(import.meta.dirname, "fixtures/order-record/shape.json");
 
 type Snap = { id: string; status: string; totals: Record<string, unknown>; paid_total: number; refunded_total: number; balance: number; lines: { id: string; product_id: string }[]; checks: { id: string; balance: number }[] };
@@ -44,12 +46,20 @@ beforeAll(async () => {
   await must(t, "POST", "/v1/products", { id: ids.burger, name: "Burger", price: 1650, sku: "100001", modifier_group_ids: [ids.group] });
   await must(t, "POST", "/v1/products", { id: ids.soda, name: "Soda", price: 350, sku: "100002" });
   await must(t, "POST", "/v1/products", { id: ids.fries, name: "Fries", price: 500 });
-  await must(t, "POST", "/v1/menus", { id: ids.menu, brand_id: A.brandId, name: "M", sections: [{ name: "All", items: [{ product_id: ids.burger }, { product_id: ids.soda }, { product_id: ids.fries }] }] });
+  await must(t, "POST", "/v1/products", { id: ids.fish, name: "Market fish", price: 0, open_price: true });
+  await must(t, "POST", "/v1/menus", { id: ids.menu, brand_id: A.brandId, name: "M", sections: [{ name: "All", items: [{ product_id: ids.burger }, { product_id: ids.soda }, { product_id: ids.fries }, { product_id: ids.fish }] }] });
   await must(t, "POST", "/v1/channel-links", { id: ids.link, channel: "pos", outlet_id: A.outletId, brand_id: A.brandId, menu_id: ids.menu });
   await must(t, "POST", "/v1/tender-types", { id: ids.cash, name: "Cash", is_cash: true });
   await must(t, "POST", "/v1/tender-types", { id: ids.card, name: "Card" });
   await must(t, "POST", "/v1/pricing-rules", { rule_key: "promo:ten", body: { kind: "discount", name: "Ten off", calc: "percent", value: { type: "fixed", amount: 1000 }, scope: { type: "all" }, priority: 30, application: "auto", report_class: "promo" }, effective_from: "2020-01-01T00:00:00Z" });
   await must(t, "POST", "/v1/shifts", { outlet_id: A.outletId, station_id: null, float_cents: 10_000 });
+  await must(t, "POST", "/v1/areas", { id: ids.area, outlet_id: A.outletId, name: "Main" });
+  await must(t, "POST", "/v1/tables", { id: ids.table, outlet_id: A.outletId, area_id: ids.area, name: "T7" });
+  await must(A.manager.token, "PUT", "/v1/customers", { id: ids.customer, name: "Lim", mobile: "+6500004567" });
+  await must(t, "POST", "/v1/stations", { id: ids.station, outlet_id: A.outletId, brand_id: A.brandId, name: "Till" });
+  const code = await must<{ data: { code: string } }>(t, "POST", `/v1/stations/${ids.station}/pairing-code`, {});
+  const till = (await call<{ data: { station_token: string } }>("POST", "/v1/stations/pair", { body: { code: code.data.code, device_label: "iPad" }, idempotencyKey: null })).body.data.station_token;
+  tillCashier = (await call<{ data: { session_token: string } }>("POST", "/v1/stations/sessions", { token: till, body: { pin: "333333" } })).body.data.session_token;
 });
 afterAll(async () => {
   await db.drop();
@@ -83,11 +93,11 @@ async function openOrder(token = A.cashier.token) {
   return (await must<{ data: Snap }>(token, "POST", "/v1/orders", { order_id: randomUUID(), order_type: "takeaway", takeaway_ref: "T", outlet_id: A.outletId, brand_id: A.brandId })).data;
 }
 /** Pays the order's one bill in two tenders: some cash, the rest by card with a tip. */
-async function payInTwo(orderId: string, tip: number) {
+async function payInTwo(orderId: string, tip: number, reference: string | null = null) {
   const snap = (await must<{ data: Snap }>(A.cashier.token, "GET", `/v1/orders/${orderId}`)).data;
   const check = snap.checks[0]!;
   await must(A.manager.token, "POST", `/v1/checks/${check.id}/payments`, { payment_id: randomUUID(), tender_type_id: ids.cash, amount: 1000 });
-  return (await must<{ data: Snap }>(A.manager.token, "POST", `/v1/checks/${check.id}/payments`, { payment_id: randomUUID(), tender_type_id: ids.card, amount: check.balance - 1000, tip_cents: tip })).data;
+  return (await must<{ data: Snap }>(A.manager.token, "POST", `/v1/checks/${check.id}/payments`, { payment_id: randomUUID(), tender_type_id: ids.card, amount: check.balance - 1000, tip_cents: tip, ...(reference ? { reference } : {}) })).data;
 }
 const apiOrder = async (id: string) => (await must<{ data: Snap }>(A.manager.token, "GET", `/v1/orders/${id}`)).data;
 async function receipt(checkId: string) {
@@ -125,15 +135,17 @@ describe("a handler reads an order", () => {
       return o.id;
     })();
     const c = await reader(["order.completed"], other);
-    const o = await openOrder();
-    const [burger, soda, fries] = [randomUUID(), randomUUID(), randomUUID()];
+    // A dine-in order on a table, opened on the till for a customer, with a note, a line note and an open-price line.
+    const o = (await must<{ data: Snap }>(tillCashier, "POST", "/v1/orders", { order_id: randomUUID(), order_type: "dine_in", table_id: ids.table, pax: 2, customer_id: ids.customer, notes: "Window seat", brand_id: A.brandId })).data;
+    const [burger, soda, fries, fish] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     await must(A.cashier.token, "POST", `/v1/orders/${o.id}/lines`, {
       lines: [
-        { line_id: burger, product_id: ids.burger, quantity: 2, modifiers: [{ group_id: ids.group, product_id: ids.cheese }, { group_id: ids.group, product_id: ids.plain }] },
+        { line_id: burger, product_id: ids.burger, quantity: 2, modifiers: [{ group_id: ids.group, product_id: ids.cheese }, { group_id: ids.group, product_id: ids.plain }], notes: "Well done" },
         { line_id: soda, product_id: ids.soda, quantity: 1 },
         { line_id: fries, product_id: ids.fries, quantity: 1 },
       ],
     });
+    await must(A.manager.token, "POST", `/v1/orders/${o.id}/lines`, { lines: [{ line_id: fish, product_id: ids.fish, quantity: 1, open_price: 2400 }] });
     await must(A.cashier.token, "POST", `/v1/orders/${o.id}/fire`, {});
     await must(A.manager.token, "POST", `/v1/orders/${o.id}/lines/${fries}/void`, { reason_text: "Not wanted" });
     expect((await payInTwo(o.id, 300)).status).toBe("completed");
@@ -144,7 +156,7 @@ describe("a handler reads an order", () => {
     expect(c.reads[0]!.other).toBeNull(); // another merchant's order, by its id: nothing
 
     await must(A.manager.token, "POST", `/v1/orders/${o.id}/reopen`, { reason: "Wrong tender" });
-    expect((await payInTwo(o.id, 250)).status).toBe("completed");
+    expect((await payInTwo(o.id, 250, "AUTH 123456")).status).toBe("completed");
     const checkId = (await apiOrder(o.id)).checks[0]!.id;
     await must(A.manager.token, "POST", `/v1/checks/${checkId}/refunds`, { refund_id: randomUUID(), request: { kind: "lines", lines: [{ line_id: soda, quantity: 1 }] }, reason: "Flat", print: false });
     await c.drain();
@@ -153,13 +165,14 @@ describe("a handler reads an order", () => {
     full = r;
     const snap = await apiOrder(o.id);
 
-    expect(r).toMatchObject({ version: "1.0", id: o.id, merchant_id: A.merchantId, outlet_id: A.outletId, brand_id: A.brandId, status: "completed", channel: "pos", order_type: "takeaway", table: null, reopened: true, reopen_count: 1, currency: "SGD", currency_exponent: 2, cancelled_at: null });
+    expect(r).toMatchObject({ version: "1.0", id: o.id, merchant_id: A.merchantId, outlet_id: A.outletId, brand_id: A.brandId, status: "completed", channel: "pos", order_type: "dine_in", table: { id: ids.table, name: "T7" }, pax: 2, customer_id: ids.customer, station_id: ids.station, notes: "Window seat", reopened: true, reopen_count: 1, currency: "SGD", currency_exponent: 2, cancelled_at: null });
     expect(r.business_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(r.completed_at).toBe(new Date(r.completed_at!).toISOString());
     expect(r.opened_at).toBe(new Date(r.opened_at).toISOString());
     // Lines: the modifier with its group and SKU as sold, the voided line flagged with no money.
-    const [b, s, f] = r.lines;
-    expect(b).toMatchObject({ id: burger, product_id: ids.burger, sku: "100001", name: "Burger", quantity: 2, unit_price: 1650, unit_amount: 1800, voided: false, status: "fired" });
+    const [b, s, f, fishLine] = r.lines;
+    expect(b).toMatchObject({ id: burger, product_id: ids.burger, sku: "100001", name: "Burger", quantity: 2, unit_price: 1650, unit_amount: 1800, open_price: null, voided: false, status: "fired", notes: "Well done" });
+    expect(fishLine).toMatchObject({ id: fish, product_id: ids.fish, open_price: 2400, unit_price: 2400, notes: null });
     expect(b!.modifiers).toEqual([
       { modifier_id: `${ids.group}:${ids.cheese}`, group_id: ids.group, group_name: "Extras", product_id: ids.cheese, name: "Extra cheese", sku: "MOD-CHEESE", quantity: 1, price: 150 },
       { modifier_id: `${ids.group}:${ids.plain}`, group_id: ids.group, group_name: "Extras", product_id: ids.plain, name: "No onion", sku: null, quantity: 1, price: 0 },
@@ -176,11 +189,11 @@ describe("a handler reads an order", () => {
     const { tax_rounding: _rounding, ...apiTotals } = snap.totals;
     expect(r.totals).toEqual({ ...apiTotals, paid_total: snap.paid_total, rounding_total: 0, tip_total: 250, refunded_total: snap.refunded_total, balance: snap.balance });
     // Payments: the reopen's two reversed, then the two recorded, split with a tip.
-    expect(r.payments.map((p) => [p.tender, p.status, p.reversal, p.tip])).toEqual([
-      ["Cash", "reversed", "reopen", 0],
-      ["Card", "reversed", "reopen", 300],
-      ["Cash", "recorded", null, 0],
-      ["Card", "recorded", null, 250],
+    expect(r.payments.map((p) => [p.tender, p.status, p.reversal, p.tip, p.reference])).toEqual([
+      ["Cash", "reversed", "reopen", 0, null],
+      ["Card", "reversed", "reopen", 300, null],
+      ["Cash", "recorded", null, 0, null],
+      ["Card", "recorded", null, 250, "AUTH 123456"],
     ]);
     const recorded = r.payments.filter((p) => p.status === "recorded");
     expect(recorded.reduce((n, p) => n + p.amount, 0)).toBe(r.totals.total);
@@ -198,7 +211,7 @@ describe("a handler reads an order", () => {
     expect(r.totals.refunded_total).toBe(r.refunds[0]!.totals.total);
     // No names of staff or customers anywhere in it.
     const text = JSON.stringify(r);
-    for (const name of ["Cal Cashier", "Mia Manager", "Ada Admin", "opened_by\"", "customer_ref", "added_by", "recorded_by", "applied_by"]) expect(text).not.toContain(name);
+    for (const name of ["Cal Cashier", "Mia Manager", "Ada Admin", "\"Lim\"", "+6500004567", "opened_by\"", "customer_ref", "added_by", "recorded_by", "applied_by"]) expect(text).not.toContain(name);
   });
 
   it("a cancelled order", async () => {
@@ -236,6 +249,112 @@ describe("a handler reads an order", () => {
   });
 });
 
+/** An order of two lines, fired and paid in two (cash, then card with no tip): completed. */
+async function completedOrder() {
+  const o = await openOrder();
+  await must(A.cashier.token, "POST", `/v1/orders/${o.id}/lines`, { lines: [{ line_id: randomUUID(), product_id: ids.burger, quantity: 1 }, { line_id: randomUUID(), product_id: ids.soda, quantity: 1 }] });
+  await must(A.cashier.token, "POST", `/v1/orders/${o.id}/fire`, {});
+  expect((await payInTwo(o.id, 0)).status).toBe("completed");
+  return o.id;
+}
+/** Voids the order's recorded card payment, then pays what it owes again by card: completed again. */
+async function voidCardAndRepay(orderId: string) {
+  const card = (await must<{ data: { checks: { id: string; payments: { id: string; tender: string; status: string }[] }[] } }>(A.manager.token, "GET", `/v1/orders/${orderId}`)).data.checks[0]!.payments.find((p) => p.tender === "Card" && p.status === "recorded")!;
+  const voided = await must<{ data: Snap; events: { type: string }[] }>(A.manager.token, "POST", `/v1/payments/${card.id}/void`, { reason: "Wrong card" });
+  expect(voided.data.status).not.toBe("completed");
+  const check = (await apiOrder(orderId)).checks[0]!;
+  expect((await must<{ data: Snap }>(A.manager.token, "POST", `/v1/checks/${check.id}/payments`, { payment_id: randomUUID(), tender_type_id: ids.card, amount: check.balance })).data.status).toBe("completed");
+  return voided.events.map((e) => e.type);
+}
+const reopenedEvents = async (orderId: string) => db.sql<{ operation_id: string }[]>`select operation_id from events where aggregate_id = ${orderId} and type = 'order.reopened' order by seq`;
+
+describe("reopened: by the reopen route or by a void that takes a completed order back to open", () => {
+  it("a completed order whose card payment is voided, paid again and completed again reads reopened on both order.completed events", async () => {
+    const c = await reader(["order.completed"]);
+    const id = await completedOrder();
+    expect(await voidCardAndRepay(id)).toEqual(["payment.voided", "order.reopened"]);
+    await c.drain();
+    expect(c.reads.map((x) => [x.event.type, x.record?.reopened, x.record?.reopen_count])).toEqual([
+      ["order.completed", true, 1],
+      ["order.completed", true, 1],
+    ]);
+    // The event log says so for every reader, not only this record.
+    expect((await reopenedEvents(id)).map((e) => e.operation_id)).toEqual(["payments.void"]);
+  });
+
+  it("the reopen route, and then a void after it: counted once each", async () => {
+    const c = await reader(["order.completed"]);
+    const id = await completedOrder();
+    await must(A.manager.token, "POST", `/v1/orders/${id}/reopen`, { reason: "Wrong tender" });
+    expect((await payInTwo(id, 0)).status).toBe("completed");
+    await voidCardAndRepay(id);
+    await c.drain();
+    expect(c.reads.map((x) => [x.record?.reopened, x.record?.reopen_count])).toEqual([
+      [true, 2],
+      [true, 2],
+      [true, 2],
+    ]);
+    expect((await reopenedEvents(id)).map((e) => e.operation_id)).toEqual(["orders.reopen", "payments.void"]);
+  });
+
+  it("a void on an order that is not completed does not reopen it, and an order never reopened reads false", async () => {
+    const o = await openOrder();
+    await must(A.cashier.token, "POST", `/v1/orders/${o.id}/lines`, { lines: [{ line_id: randomUUID(), product_id: ids.burger, quantity: 1 }] });
+    const check = (await apiOrder(o.id)).checks[0]!;
+    const part = randomUUID();
+    await must(A.manager.token, "POST", `/v1/checks/${check.id}/payments`, { payment_id: part, tender_type_id: ids.card, amount: 500 });
+    const voided = await must<{ events: { type: string }[] }>(A.manager.token, "POST", `/v1/payments/${part}/void`, { reason: "Wrong card" });
+    expect(voided.events.map((e) => e.type)).toEqual(["payment.voided"]);
+    expect(await reopenedEvents(o.id)).toHaveLength(0);
+    expect(await consumerRecords(A.merchantId, new AbortController().signal).order(o.id)).toMatchObject({ reopened: false, reopen_count: 0 });
+    const never = await completedOrder();
+    expect(await consumerRecords(A.merchantId, new AbortController().signal).order(never)).toMatchObject({ status: "completed", reopened: false, reopen_count: 0 });
+  });
+});
+
+describe("payments and refunds, oldest first", () => {
+  it("a split order whose second bill is paid first lists that bill's payment first", async () => {
+    const o = await openOrder();
+    await must(A.cashier.token, "POST", `/v1/orders/${o.id}/lines`, { lines: [{ line_id: randomUUID(), product_id: ids.burger, quantity: 1 }, { line_id: randomUUID(), product_id: ids.soda, quantity: 1 }] });
+    await must(A.cashier.token, "POST", `/v1/orders/${o.id}/checks/split-even`, { n: 2 });
+    const [one, two] = (await apiOrder(o.id)).checks;
+    const second = randomUUID();
+    const first = randomUUID();
+    await must(A.manager.token, "POST", `/v1/checks/${two!.id}/payments`, { payment_id: second, tender_type_id: ids.card, amount: two!.balance });
+    await must(A.manager.token, "POST", `/v1/checks/${one!.id}/payments`, { payment_id: first, tender_type_id: ids.cash, amount: one!.balance });
+    const r = (await consumerRecords(A.merchantId, new AbortController().signal).order(o.id))!;
+    expect(r.payments.map((p) => [p.id, p.check_id])).toEqual([
+      [second, two!.id],
+      [first, one!.id],
+    ]);
+    const sorted = [...r.payments].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+    expect(r.payments).toEqual(sorted);
+  });
+});
+
+describe("an aborted read", () => {
+  it("cancels its running statement and frees its connection", async () => {
+    const o = await openOrder();
+    await db.sql.begin(async (t) => {
+      // Holds the orders table, so the read waits on its first statement (for DB_LOCK_TIMEOUT_MS, 5 s, if nothing ends it).
+      await t`lock table orders in access exclusive mode`;
+      const ac = new AbortController();
+      const read = consumerRecords(A.merchantId, ac.signal).order(o.id);
+      read.catch(() => {});
+      const waiting = async () => (await db.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where datname = current_database() and state = 'active' and wait_event_type = 'Lock' and pid <> pg_backend_pid()`)[0]!.n;
+      for (let i = 0; i < 100 && (await waiting()) === 0; i++) await new Promise((r) => setTimeout(r, 20));
+      expect(await waiting()).toBe(1);
+      ac.abort(new Error("lease lost"));
+      await expect(read).rejects.toThrow("lease lost");
+      const started = Date.now();
+      while ((await waiting()) > 0 && Date.now() - started < 1_000) await new Promise((r) => setTimeout(r, 20));
+      expect(await waiting(), "the aborted read's statement is still running").toBe(0);
+    });
+    // The pool still reads: the connection went back clean.
+    expect(await consumerRecords(A.merchantId, new AbortController().signal).order(o.id)).toMatchObject({ id: o.id });
+  });
+});
+
 describe("the record's shape", () => {
   it("is the one recorded for its version: a change to the shape needs a new version (and a new fixture)", () => {
     expect(full && cancelled, "the tests above ran").toBeTruthy();
@@ -244,6 +363,15 @@ describe("the record's shape", () => {
     const shape = shapeOf([full, cancelled]);
     expect(fixture.version, `ORDER_RECORD_VERSION is ${ORDER_RECORD_VERSION}: write ${FIXTURE} for it`).toBe(ORDER_RECORD_VERSION);
     expect(shape, `the record's shape changed: bump ORDER_RECORD_VERSION (a minor for an added field, a major for a change or removal) and rewrite ${FIXTURE}`).toEqual(fixture.shape);
+  });
+
+  it("pins every field, those null in most orders as well: renaming or retyping one fails it", () => {
+    const fixture = JSON.parse(readFileSync(FIXTURE, "utf8")) as { shape: Record<string, string[]> };
+    for (const path of ["table", "table.id", "table.name", "customer_id", "station_id", "notes", "lines[].notes", "lines[].open_price", "payments[].reference"]) expect(fixture.shape[path], path).toContain(path === "table" ? "object" : path.endsWith("open_price") ? "number" : "string");
+    const retyped = { ...full, table: { ...full.table!, name: 7 } };
+    const renamed = { ...full, table: { id: full.table!.id, label: full.table!.name } };
+    expect(shapeOf([retyped, cancelled])).not.toEqual(fixture.shape);
+    expect(shapeOf([renamed, cancelled])).not.toEqual(fixture.shape);
   });
 });
 

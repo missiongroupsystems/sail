@@ -231,14 +231,17 @@ registerEventConsumer({
 ```
 
 - **What it reads.** The order as `orders.get` returns it (its lines, adjustments, totals, bills and payments, from the
-  same service), its refunds as stored, and whether it was reopened (from its `order.reopened` events). Nothing is
+  same service), its refunds as stored, and whether it was reopened (from its `order.reopened` events: a completed
+  order goes back to open by `orders.reopen`, or by voiding one of its payments, and both append it). Nothing is
   priced again: the money is the register's own and agrees to the cent with `orders.get` and the receipt. It is the
   order as it is when the handler reads it, which can be later than the event (an order completed, reopened and
   completed again reads the same on both `order.completed` events); `order_version` tells two states apart.
 - **How.** Each call is a short read-only transaction of its own on the API's connections, as the register at the
   event's merchant (every outlet and brand), under row-level security. It is never inside delivery's transactions and
   takes none of delivery's locks. It honours the handler's `signal`: once the signal is aborted the call rejects with
-  its reason.
+  its reason, and the read stops too: the statement it is running is cancelled and it runs no other, so its connection
+  goes back to the pool at once. Like every transaction of the API it is bounded by `DB_LOCK_TIMEOUT_MS` and
+  `DB_STATEMENT_TIMEOUT_MS`.
 - **Personal data** as in events: no customer or staff names and no contact details (`customer_id`, `opened_by_id`
   and `station_id` are ids). **Free text is passed as typed:** the order's and each line's `notes` and a payment's
   `reference`. Treat them as personal data, and as untrusted.
@@ -280,11 +283,14 @@ The fields, all in `OrderRecord` (exported from `@sail/server` with the types of
 - `lines[]`: every line, voided ones too (`voided: true`, amounts 0). `quantity` is the line's; a modifier's
   `quantity` is per item and its `price` per one of them. A modifier's `group_name` and `sku` are kept from when the
   line was sold; on lines sold before Sail kept them they are `null`.
-- `payments[]`: every payment on the order's bills, oldest first. One reversed by a void or a reopen stays, with
+- `payments[]`: every payment on the order's bills, oldest first across the bills (by `created_at`, then `id`), so on a
+  split order a later bill paid first comes first; `check_id` says which bill. One reversed by a void or a reopen stays, with
   `status: "reversed"` and its `reversal`; only `recorded` ones count. `amount` is what it put on the bill; `rounding`
   and `tip` are on top of it.
-- `refunds[]`: each refund with its lines (`quantity` 0 on a refund by amount), the payments it went back to, and the
+- `refunds[]`: oldest first (by `created_at`, then `id`), each refund with its lines (`quantity` 0 on a refund by amount), the payments it went back to, and the
   tips given back (`tip`, on top of `totals.total`).
+- `reopened` and `reopen_count`: how many times the completed order went back to open, by `orders.reopen` or by a
+  payment void (each appends `order.reopened`; the void's has `operation_id` `payments.void`).
 - `totals`: as `orders.get`, plus `paid_total`, `rounding_total`, `tip_total`, `refunded_total` and `balance`.
 
 **Versioning.** `version` is `major.minor`. A minor version only adds fields; read what you need and ignore the rest.
