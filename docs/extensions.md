@@ -226,6 +226,8 @@ stopped during the call (a deploy, say), the next claim of that event finds the 
 without calling the handler again, and records why as the event's error ("replay stopped: its attempt never reported
 an outcome"); the events stay parked until an Admin replays them again. So an event that kills the process cannot do
 it again on every restart. Pressing Replay while that replay is still under way does not start another attempt.
+Parking and replaying share one lock per consumer and merchant, so for one consumer at one merchant they happen one at
+a time: a very large replay request briefly delays parking for that merchant only, never for another.
 
 **Error text.** The message of what a handler throws is stored as the stream's last error and the parked event's
 error, and `event_consumers.list` shows it to every Admin of the merchant. Throw errors that carry no secret and no
