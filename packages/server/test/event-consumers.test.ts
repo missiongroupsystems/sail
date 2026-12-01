@@ -151,14 +151,37 @@ describe("with no consumer registered", () => {
   });
 
   it("the role stays up and idle, holding one timer and nothing else, until it is stopped", async () => {
-    const timers = () => process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
-    const before = timers();
-    const stop = await runConsumers();
-    // Something must keep the process running, or it ends at once and a restart-always policy starts it again and again.
-    expect(timers()).toBe(before + 1);
-    expect(await db.sql`select 1 from pg_stat_activity where datname = current_database() and application_name = 'sail-consumers'`).toHaveLength(0);
-    await stop();
-    expect(timers()).toBe(before);
+    // The timers the role itself makes, told apart by where they are made: counting every timer in the process would
+    // also count (or miss) the test run's own, which come and go meanwhile.
+    const made: { kind: string; handle: unknown }[] = [];
+    const fromRole = () => /consumers[\\/]delivery\.ts/.test(new Error().stack ?? "");
+    const realInterval = globalThis.setInterval;
+    const realTimeout = globalThis.setTimeout;
+    const interval = vi.spyOn(globalThis, "setInterval").mockImplementation(((...a: Parameters<typeof setInterval>) => {
+      const handle = realInterval(...a);
+      if (fromRole()) made.push({ kind: "interval", handle });
+      return handle;
+    }) as typeof setInterval);
+    const timeout = vi.spyOn(globalThis, "setTimeout").mockImplementation(((...a: Parameters<typeof setTimeout>) => {
+      const handle = realTimeout(...a);
+      if (fromRole()) made.push({ kind: "timeout", handle });
+      return handle;
+    }) as typeof setTimeout);
+    const cleared = vi.spyOn(globalThis, "clearInterval");
+    try {
+      const stop = await runConsumers();
+      // Something must keep the process running, or it ends at once and a restart-always policy starts it again and again.
+      expect(made.map((m) => m.kind)).toEqual(["interval"]);
+      expect((made[0]!.handle as NodeJS.Timeout).hasRef()).toBe(true);
+      expect(await db.sql`select 1 from pg_stat_activity where datname = current_database() and application_name = 'sail-consumers'`).toHaveLength(0);
+      await stop();
+      expect(cleared).toHaveBeenCalledWith(made[0]!.handle);
+      expect(made).toHaveLength(1);
+    } finally {
+      interval.mockRestore();
+      timeout.mockRestore();
+      cleared.mockRestore();
+    }
   });
 
   it("as a process of its own, stays up until SIGTERM, then stops cleanly", async () => {
