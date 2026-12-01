@@ -186,7 +186,7 @@ Set `SUPABASE_URL` or `SUPABASE_JWT_SECRET` on the API, and `NEXT_PUBLIC_SUPABAS
 2. Generate each token secret separately (for example `openssl rand -base64 48`) and keep them out of the repository. Rotating a secret signs out every device of that kind. Rotating `STATION_TOKEN_SECRET` also breaks every stored PIN lookup, so every staff PIN has to be set again. Rotating `GUEST_TOKEN_SECRET` leaves the printed table QR codes working, but their sheet cannot be downloaded again until you rotate the codes (Floor & QR) and print new cards.
 3. Set `CORS_ORIGIN` to your web and guest app origins; the default allows any origin.
 4. Decide on back-office sign-in ([Sign-in](#sign-in)). With the built-in one, set `SESSION_TOKEN_SECRET` and put a proxy that overwrites `X-Forwarded-For` in front of the web app before you set `TRUST_PROXY=1`. The built-in sign-in has no multi-factor step, so if staff with the Admin or Finance role need one, use an external identity provider and turn it on there.
-5. Terminate TLS in front of the API, web and guest apps.
+5. Terminate TLS in front of the API, web and guest apps. The back office must be served over HTTPS: with `NODE_ENV=production` its sign-in and preference cookies are `Secure`, and browsers drop them on plain http (an outlet's LAN address, say), so nobody can sign in; Safari, and so every iPad, drops them even on `http://localhost`.
 6. Rotate the table QR tokens (Floor & QR, or `tables.rotate_qr_token`) when you print the sheets you will use.
 7. Rate-limit the public endpoints (pairing, guest and agent session start, receipts) at your proxy. The API limits back-office sign-in, guest sessions, rounds and table requests itself, but not the rest.
 8. Turn on backups and point-in-time recovery for the database.

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 /**
@@ -14,6 +16,15 @@ import { defineConfig, devices } from "@playwright/test";
  * clock on the server fails hydration here rather than on a till in another country. CI runs a second pairing.
  * Each server's output is kept in test-results/servers/<name>.log, and the APIs log any request still unanswered after
  * 5 s with the admission gate's counters and the database's sessions and waiting locks (SLOW_REQUEST_LOG_MS).
+ *
+ * The apps run on development servers by default. E2E_SERVERS=production (CI) serves production builds with
+ * `next start` instead: build them first with `pnpm --filter @sail/e2e build:apps` and the same E2E_* settings
+ * (scripts/build-apps.mjs; the API's address is part of each build). A development server compiles each page on its
+ * first visit and keeps it, and with three of them the whole suite grew past a hosted runner's 16 GB, which then lost
+ * contact mid-run. A production build reports a hydration text difference as "Minified React error #418" but does not
+ * compare attributes; watch.spec.ts checks both.
+ * The API runs from source on `dev:local` in both modes: it is not a development server (no watch, nothing compiled on
+ * demand), and it is the one that starts the embedded database with the demo seed.
  */
 const reuse = Boolean(process.env.E2E_REUSE_SERVERS);
 const api = process.env.E2E_API_URL ?? "http://localhost:8080";
@@ -24,6 +35,24 @@ const setupWeb = process.env.E2E_SETUP_WEB_URL ?? "http://localhost:3002";
 const TZ = process.env.E2E_SERVER_TZ ?? "UTC";
 const timezoneId = process.env.E2E_BROWSER_TZ ?? "America/New_York";
 const locale = process.env.E2E_BROWSER_LOCALE ?? "de-DE";
+const servers = process.env.E2E_SERVERS ?? "dev";
+if (servers !== "dev" && servers !== "production") throw new Error(`E2E_SERVERS is "${servers}": use dev (the default) or production`);
+const production = servers === "production";
+/** A Next app on its port: its development server, or the production build scripts/build-apps.mjs made. */
+const next = (app: string, port: string) => `pnpm --filter @sail/${app} exec next ${production ? "start" : "dev"} -p ${port}`;
+if (production && !reuse) {
+  const builds = [{ app: "web", distDir: ".next", builtFor: api }, { app: "guest", distDir: ".next", builtFor: api }, { app: "web", distDir: ".next-setup", builtFor: setupApi }];
+  for (const { app, distDir, builtFor } of builds) {
+    const where = resolve(import.meta.dirname, "..", app, distDir, "e2e-build.json");
+    let made: { api: string; tz: string };
+    try {
+      made = JSON.parse(readFileSync(where, "utf8"));
+    } catch {
+      throw new Error(`E2E_SERVERS=production needs the apps built first: no ${where}. Run pnpm --filter @sail/e2e build:apps`);
+    }
+    if (made.api !== builtFor || made.tz !== TZ) throw new Error(`${where} was built for API ${made.api} and TZ ${made.tz}, this run uses ${builtFor} and ${TZ}: run pnpm --filter @sail/e2e build:apps again with the same E2E_* settings`);
+  }
+}
 
 export default defineConfig({
   testDir: "./tests",
@@ -39,7 +68,7 @@ export default defineConfig({
   use: {
     // The dev servers compile a route on its first visit, so navigation gets longer than a click.
     actionTimeout: 20_000,
-    navigationTimeout: 300_000,
+    navigationTimeout: production ? 60_000 : 300_000,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
@@ -50,9 +79,9 @@ export default defineConfig({
   ],
   webServer: [
     { command: `node scripts/with-log.mjs api pnpm --filter @sail/server dev:local`, env: { TZ, LOG_LEVEL: "debug", SLOW_REQUEST_LOG_MS: "5000", PORT: new URL(api).port, GUEST_APP_URL: guest, WEB_APP_URL: web }, url: `${api}/health`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
-    { command: `node scripts/with-log.mjs web pnpm --filter @sail/web exec next dev -p ${new URL(web).port}`, env: { TZ, NEXT_PUBLIC_API_URL: api }, url: `${web}/login`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
-    { command: `node scripts/with-log.mjs guest pnpm --filter @sail/guest exec next dev -p ${new URL(guest).port}`, env: { TZ, NEXT_PUBLIC_API_URL: api }, url: guest, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
+    { command: `node scripts/with-log.mjs web ${next("web", new URL(web).port)}`, env: { TZ, NEXT_PUBLIC_API_URL: api }, url: `${web}/login`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
+    { command: `node scripts/with-log.mjs guest ${next("guest", new URL(guest).port)}`, env: { TZ, NEXT_PUBLIC_API_URL: api }, url: guest, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
     { command: `node scripts/with-log.mjs setup-api pnpm --filter @sail/server dev:local`, env: { TZ, LOG_LEVEL: "debug", SLOW_REQUEST_LOG_MS: "5000", PORT: new URL(setupApi).port, SAIL_DEV_EMPTY: "1", WEB_APP_URL: setupWeb }, url: `${setupApi}/health`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
-    { command: `node scripts/with-log.mjs setup-web pnpm --filter @sail/web exec next dev -p ${new URL(setupWeb).port}`, env: { TZ, NEXT_PUBLIC_API_URL: setupApi, SAIL_WEB_DIST_DIR: ".next-setup" }, url: `${setupWeb}/login`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
+    { command: `node scripts/with-log.mjs setup-web ${next("web", new URL(setupWeb).port)}`, env: { TZ, NEXT_PUBLIC_API_URL: setupApi, SAIL_WEB_DIST_DIR: ".next-setup" }, url: `${setupWeb}/login`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
   ],
 });

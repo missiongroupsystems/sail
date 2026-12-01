@@ -27,9 +27,26 @@ Run these before you open a pull request. CI (`.github/workflows/ci.yml`) runs t
 | OpenAPI spec is up to date | `pnpm openapi:check` |
 | MCP tool list is up to date | `pnpm --filter @sail/server manifest:check` |
 | Schema changes have a migration | `pnpm db:generate` (must say "No schema changes" unless you meant to add one) |
-| End-to-end, in a browser | `pnpm test:e2e` (starts the API, web and guest apps itself, plus a second API and back office on an empty database for first-run setup; needs ports 8080, 3000, 3001, 8091 and 3002 free, or `E2E_API_URL`, `E2E_WEB_URL`, `E2E_GUEST_URL`, `E2E_SETUP_API_URL` and `E2E_SETUP_WEB_URL` to move them; run `pnpm --filter @sail/e2e exec playwright install chromium webkit` once). The browser runs in another time zone and language from the servers (New York and German against UTC by default; `E2E_BROWSER_TZ`, `E2E_BROWSER_LOCALE` and `E2E_SERVER_TZ` change them, and CI runs a second pairing), so a page that renders the device's zone, language or clock on the server fails hydration |
+| End-to-end, in a browser | `pnpm test:e2e` (starts the API, web and guest apps itself, plus a second API and back office on an empty database for first-run setup; needs ports 8080, 3000, 3001, 8091 and 3002 free, or `E2E_API_URL`, `E2E_WEB_URL`, `E2E_GUEST_URL`, `E2E_SETUP_API_URL` and `E2E_SETUP_WEB_URL` to move them; run `pnpm --filter @sail/e2e exec playwright install chromium webkit` once). The browser runs in another time zone and language from the servers (New York and German against UTC by default; `E2E_BROWSER_TZ`, `E2E_BROWSER_LOCALE` and `E2E_SERVER_TZ` change them, and CI runs a second pairing), so a page that renders the device's zone, language or clock on the server fails hydration. The apps run on development servers by default; CI runs them as production builds (next start), as below |
 
 With `dev:local` running, `pnpm --filter @sail/guest smoke` and then `pnpm --filter @sail/web pos:smoke` drive the guest and POS flows through the API. Run them in that order on a fresh `dev:local`: the POS smoke uses up a guest rate limit the guest smoke needs.
+
+### End-to-end on production builds
+
+CI runs the suite against production builds of the apps, because three development servers compiling every page the suite visits use more memory than a hosted runner has. To run it the same way:
+
+```bash
+pnpm --filter @sail/e2e build:apps          # the back office, the guest app and the first-run back office, one after another
+E2E_SERVERS=production pnpm test:e2e        # serves those builds with next start
+```
+
+The API's address and the server's zone go into each build, so build with the same `E2E_API_URL`, `E2E_SETUP_API_URL` and `E2E_SERVER_TZ` as the run; the run refuses a build made with others. Build again after a change to the apps: the run does not check that the build is up to date. A production build reports a hydration text difference ("Minified React error #418") but not an attribute difference, which only the development servers report (`tests/watch.spec.ts`). Without `E2E_SERVERS` the suite starts development servers, as before.
+
+What else a production run changes, and what to know when a test fails on one:
+
+- **WebKit signs in by cookie.** `next start` sets the web app's cookies (session, scope, theme) `Secure`, and WebKit drops a `Secure` cookie on `http://localhost`; Chromium keeps it. So in WebKit on production builds a sign-in through the form, or a preference posted to `/api/prefs`, leaves no cookie, and the page goes back to `/login`. Sign in to the back office with `signInBackOffice` in `tests/fixtures.ts`: it uses the form in Chromium always and in WebKit on development servers, and in WebKit on production builds it sets the register's session token as a cookie. A WebKit test must not depend on another cookie the app sets (`keepsAppCookies` says when it would be dropped). The extension specs (`extension.config.ts`) always run on a production build and sign in the same way.
+- **A hydration error is a bug, not noise.** `patches/next@15.5.29.patch` patches the React that Next bundles twice (`patches/README.md`); without the second change a back-office page failed hydration whenever its error page's chunk arrived while React was hydrating `<main>` ("Minified React error #418" with `HTML` on a build, "Hydration failed" naming `<main>` and `<header>` on a development server). `tests/hydration-replay.spec.ts` makes that happen on every load, and `tests/react-patch.spec.ts` checks the patch is installed. After a change to a patch, run `pnpm install` and build the apps again. A development server names the elements that differ, so run a hydration failure there to read it.
+- **Read positions once the page holds still.** A refused field takes the focus and its message is brought into view with a smooth scroll, so boxes read one after another while it runs disagree (`fix-visual-office.spec.ts`). Wait until the page stops moving, read the boxes in one `evaluate`, and check what must hold (the field's own message, inside the field) rather than a distance alone.
 
 ## Conventions
 

@@ -14,7 +14,7 @@ index f8e585c491caac87501f66a307c0fac21e239c08..ff7d109c72a72cee8a15ffceb98f00b8
              const selfHostedFileUrl = emitFontFile(fontFileBuffer, ext, preloadFontFile, !!adjustFontFallbackMetrics);
              return {
 diff --git a/dist/compiled/react-dom/cjs/react-dom-client.development.js b/dist/compiled/react-dom/cjs/react-dom-client.development.js
-index 4376913076151ad78dcc4059ad4152fad25478da..ed698be50d6894af8f063cbe4cda5275ae27c7dc 100644
+index 4376913076151ad78dcc4059ad4152fad25478da..160b0b9e1675326096958cebc2b98c84fe999887 100644
 --- a/dist/compiled/react-dom/cjs/react-dom-client.development.js
 +++ b/dist/compiled/react-dom/cjs/react-dom-client.development.js
 @@ -4095,7 +4095,7 @@
@@ -75,8 +75,23 @@ index 4376913076151ad78dcc4059ad4152fad25478da..ed698be50d6894af8f063cbe4cda5275
                (_treeBaseDuration.return = completedWork),
                (_treeBaseDuration = _treeBaseDuration.sibling);
        else if ((completedWork.mode & ProfileMode) !== NoMode) {
+@@ -15776,6 +15776,14 @@
+           break;
+         case 5:
+           resetHooksOnUnwind(unitOfWork);
++          var fiber = unitOfWork;
++          fiber === hydrationParentFiber &&
++            (isHydrating
++              ? (popToNextHostParent(fiber),
++                5 === fiber.tag &&
++                  null != fiber.stateNode &&
++                  (nextHydratableInstance = fiber.stateNode))
++              : (popToNextHostParent(fiber), (isHydrating = !0)));
+         default:
+           unwindInterruptedWork(current, unitOfWork),
+             (unitOfWork = workInProgress =
 diff --git a/dist/compiled/react-dom/cjs/react-dom-client.production.js b/dist/compiled/react-dom/cjs/react-dom-client.production.js
-index 755076a5cf15273f024c18fdc6a8805f1e36860b..94bb50a8aff7384094fbf91bd3b475d79bfcdcf3 100644
+index 755076a5cf15273f024c18fdc6a8805f1e36860b..d8eb316e063c99b19c86d036212e213872b16295 100644
 --- a/dist/compiled/react-dom/cjs/react-dom-client.production.js
 +++ b/dist/compiled/react-dom/cjs/react-dom-client.production.js
 @@ -2472,7 +2472,7 @@ function createWorkInProgress(current, pendingProps) {
@@ -117,8 +132,23 @@ index 755076a5cf15273f024c18fdc6a8805f1e36860b..94bb50a8aff7384094fbf91bd3b475d7
          (child$106.return = completedWork),
          (child$106 = child$106.sibling);
    else
+@@ -11210,6 +11210,14 @@ function replaySuspendedUnitOfWork(unitOfWork) {
+       break;
+     case 5:
+       resetHooksOnUnwind(next);
++      var fiber = next;
++      fiber === hydrationParentFiber &&
++        (isHydrating
++          ? (popToNextHostParent(fiber),
++            5 === fiber.tag &&
++              null != fiber.stateNode &&
++              (nextHydratableInstance = fiber.stateNode))
++          : (popToNextHostParent(fiber), (isHydrating = !0)));
+     default:
+       unwindInterruptedWork(current, next),
+         (next = workInProgress =
 diff --git a/dist/compiled/react-dom/cjs/react-dom-profiling.development.js b/dist/compiled/react-dom/cjs/react-dom-profiling.development.js
-index 43d0363849598f796873fffaf33117d54b76de19..3b10aa89f5a56add71db3c001784d2579bf8abfe 100644
+index 43d0363849598f796873fffaf33117d54b76de19..69ced70728f090b12139e7ec1d0dd61f5f1a1c2b 100644
 --- a/dist/compiled/react-dom/cjs/react-dom-profiling.development.js
 +++ b/dist/compiled/react-dom/cjs/react-dom-profiling.development.js
 @@ -4103,7 +4103,7 @@
@@ -179,8 +209,23 @@ index 43d0363849598f796873fffaf33117d54b76de19..3b10aa89f5a56add71db3c001784d257
                (_treeBaseDuration.return = completedWork),
                (_treeBaseDuration = _treeBaseDuration.sibling);
        else if ((completedWork.mode & ProfileMode) !== NoMode) {
+@@ -15784,6 +15784,14 @@
+           break;
+         case 5:
+           resetHooksOnUnwind(unitOfWork);
++          var fiber = unitOfWork;
++          fiber === hydrationParentFiber &&
++            (isHydrating
++              ? (popToNextHostParent(fiber),
++                5 === fiber.tag &&
++                  null != fiber.stateNode &&
++                  (nextHydratableInstance = fiber.stateNode))
++              : (popToNextHostParent(fiber), (isHydrating = !0)));
+         default:
+           unwindInterruptedWork(current, unitOfWork),
+             (unitOfWork = workInProgress =
 diff --git a/dist/compiled/react-dom/cjs/react-dom-profiling.profiling.js b/dist/compiled/react-dom/cjs/react-dom-profiling.profiling.js
-index 85185b07d38d122ada8ed308523b181da102ccad..1defe7a7572c5ddcd152d2d8a9f3d1594b61241e 100644
+index 85185b07d38d122ada8ed308523b181da102ccad..a25cd40ec44461cd8e573ff2e282b89619bc2a4d 100644
 --- a/dist/compiled/react-dom/cjs/react-dom-profiling.profiling.js
 +++ b/dist/compiled/react-dom/cjs/react-dom-profiling.profiling.js
 @@ -2559,7 +2559,7 @@ function createWorkInProgress(current, pendingProps) {
@@ -232,8 +277,23 @@ index 85185b07d38d122ada8ed308523b181da102ccad..1defe7a7572c5ddcd152d2d8a9f3d159
            (treeBaseDuration$110.return = completedWork),
            (treeBaseDuration$110 = treeBaseDuration$110.sibling);
    else if (0 !== (completedWork.mode & 2)) {
+@@ -11814,6 +11814,14 @@ function replaySuspendedUnitOfWork(unitOfWork) {
+       break;
+     case 5:
+       resetHooksOnUnwind(next);
++      var fiber = next;
++      fiber === hydrationParentFiber &&
++        (isHydrating
++          ? (popToNextHostParent(fiber),
++            5 === fiber.tag &&
++              null != fiber.stateNode &&
++              (nextHydratableInstance = fiber.stateNode))
++          : (popToNextHostParent(fiber), (isHydrating = !0)));
+     default:
+       unwindInterruptedWork(current, next),
+         (next = workInProgress =
 diff --git a/dist/compiled/react-dom-experimental/cjs/react-dom-client.development.js b/dist/compiled/react-dom-experimental/cjs/react-dom-client.development.js
-index 00530847f2c96e18ef96e2b172ab1f0c5955e029..f406eedb169fb8f98055d880779200f2faa44d1d 100644
+index 00530847f2c96e18ef96e2b172ab1f0c5955e029..33c2739e9ea0123aeecc974712a09a6acfc0a65e 100644
 --- a/dist/compiled/react-dom-experimental/cjs/react-dom-client.development.js
 +++ b/dist/compiled/react-dom-experimental/cjs/react-dom-client.development.js
 @@ -4921,7 +4921,7 @@
@@ -294,8 +354,23 @@ index 00530847f2c96e18ef96e2b172ab1f0c5955e029..f406eedb169fb8f98055d880779200f2
                (_treeBaseDuration.return = completedWork),
                (_treeBaseDuration = _treeBaseDuration.sibling);
        else if ((completedWork.mode & ProfileMode) !== NoMode) {
+@@ -19477,6 +19477,14 @@
+           break;
+         case 5:
+           resetHooksOnUnwind(unitOfWork);
++          var fiber = unitOfWork;
++          fiber === hydrationParentFiber &&
++            (isHydrating
++              ? (popToNextHostParent(fiber),
++                5 === fiber.tag &&
++                  null != fiber.stateNode &&
++                  (nextHydratableInstance = fiber.stateNode))
++              : (popToNextHostParent(fiber), (isHydrating = !0)));
+         default:
+           unwindInterruptedWork(current, unitOfWork),
+             (unitOfWork = workInProgress =
 diff --git a/dist/compiled/react-dom-experimental/cjs/react-dom-client.production.js b/dist/compiled/react-dom-experimental/cjs/react-dom-client.production.js
-index 1f7a79567a3e6ff140709894f70c266498e5110d..c2ae2fdc3a216b59d15f66edef6dd52cf9d6a3ce 100644
+index 1f7a79567a3e6ff140709894f70c266498e5110d..f119633bece343cc5a0d240f237ddd959ccbc82c 100644
 --- a/dist/compiled/react-dom-experimental/cjs/react-dom-client.production.js
 +++ b/dist/compiled/react-dom-experimental/cjs/react-dom-client.production.js
 @@ -2560,7 +2560,7 @@ function createWorkInProgress(current, pendingProps) {
@@ -336,8 +411,23 @@ index 1f7a79567a3e6ff140709894f70c266498e5110d..c2ae2fdc3a216b59d15f66edef6dd52c
          (child$115.return = completedWork),
          (child$115 = child$115.sibling);
    else
+@@ -13180,6 +13180,14 @@ function replaySuspendedUnitOfWork(unitOfWork) {
+       break;
+     case 5:
+       resetHooksOnUnwind(next);
++      var fiber = next;
++      fiber === hydrationParentFiber &&
++        (isHydrating
++          ? (popToNextHostParent(fiber),
++            5 === fiber.tag &&
++              null != fiber.stateNode &&
++              (nextHydratableInstance = fiber.stateNode))
++          : (popToNextHostParent(fiber), (isHydrating = !0)));
+     default:
+       unwindInterruptedWork(current, next),
+         (next = workInProgress =
 diff --git a/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.development.js b/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.development.js
-index ba87af29890227eeff25a3eb7ce8b3d604822227..076f38e51a9bef6210e0515914057b9e54bf67e6 100644
+index ba87af29890227eeff25a3eb7ce8b3d604822227..d6d67180a4ca257e72f9c09c75cfbfd33fb7098a 100644
 --- a/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.development.js
 +++ b/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.development.js
 @@ -4929,7 +4929,7 @@
@@ -398,8 +488,23 @@ index ba87af29890227eeff25a3eb7ce8b3d604822227..076f38e51a9bef6210e0515914057b9e
                (_treeBaseDuration.return = completedWork),
                (_treeBaseDuration = _treeBaseDuration.sibling);
        else if ((completedWork.mode & ProfileMode) !== NoMode) {
+@@ -19485,6 +19485,14 @@
+           break;
+         case 5:
+           resetHooksOnUnwind(unitOfWork);
++          var fiber = unitOfWork;
++          fiber === hydrationParentFiber &&
++            (isHydrating
++              ? (popToNextHostParent(fiber),
++                5 === fiber.tag &&
++                  null != fiber.stateNode &&
++                  (nextHydratableInstance = fiber.stateNode))
++              : (popToNextHostParent(fiber), (isHydrating = !0)));
+         default:
+           unwindInterruptedWork(current, unitOfWork),
+             (unitOfWork = workInProgress =
 diff --git a/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.profiling.js b/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.profiling.js
-index 8c82c27064dcd3538105e677d375b8f43ff70bc7..5aab017567dc97d7f2845aa6ff7862de42d3eaf9 100644
+index 8c82c27064dcd3538105e677d375b8f43ff70bc7..ab002aadc2306ec9b30079ef353824ad07955331 100644
 --- a/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.profiling.js
 +++ b/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.profiling.js
 @@ -2822,7 +2822,7 @@ function createWorkInProgress(current, pendingProps) {
@@ -451,8 +556,23 @@ index 8c82c27064dcd3538105e677d375b8f43ff70bc7..5aab017567dc97d7f2845aa6ff7862de
            (treeBaseDuration$124.return = completedWork),
            (treeBaseDuration$124 = treeBaseDuration$124.sibling);
    else if (0 !== (completedWork.mode & 2)) {
+@@ -14705,6 +14705,14 @@ function replaySuspendedUnitOfWork(unitOfWork) {
+       break;
+     case 5:
+       resetHooksOnUnwind(next);
++      var fiber = next;
++      fiber === hydrationParentFiber &&
++        (isHydrating
++          ? (popToNextHostParent(fiber),
++            5 === fiber.tag &&
++              null != fiber.stateNode &&
++              (nextHydratableInstance = fiber.stateNode))
++          : (popToNextHostParent(fiber), (isHydrating = !0)));
+     default:
+       unwindInterruptedWork(current, next),
+         (next = workInProgress =
 diff --git a/dist/compiled/react-dom-experimental/cjs/react-dom-unstable_testing.development.js b/dist/compiled/react-dom-experimental/cjs/react-dom-unstable_testing.development.js
-index 38e4149c03dd00476195c7f9d886953551907ba3..0a6ed2946bd90b434342037f134cddc51260dfe3 100644
+index 38e4149c03dd00476195c7f9d886953551907ba3..9223baf742db03cda0a210ee4b045c5dbafe83f1 100644
 --- a/dist/compiled/react-dom-experimental/cjs/react-dom-unstable_testing.development.js
 +++ b/dist/compiled/react-dom-experimental/cjs/react-dom-unstable_testing.development.js
 @@ -4962,7 +4962,7 @@
@@ -513,8 +633,23 @@ index 38e4149c03dd00476195c7f9d886953551907ba3..0a6ed2946bd90b434342037f134cddc5
                (_treeBaseDuration.return = completedWork),
                (_treeBaseDuration = _treeBaseDuration.sibling);
        else if ((completedWork.mode & ProfileMode) !== NoMode) {
+@@ -19700,6 +19700,14 @@
+           break;
+         case 5:
+           resetHooksOnUnwind(unitOfWork);
++          var fiber = unitOfWork;
++          fiber === hydrationParentFiber &&
++            (isHydrating
++              ? (popToNextHostParent(fiber),
++                5 === fiber.tag &&
++                  null != fiber.stateNode &&
++                  (nextHydratableInstance = fiber.stateNode))
++              : (popToNextHostParent(fiber), (isHydrating = !0)));
+         default:
+           unwindInterruptedWork(current, unitOfWork),
+             (unitOfWork = workInProgress =
 diff --git a/dist/compiled/react-dom-experimental/cjs/react-dom-unstable_testing.production.js b/dist/compiled/react-dom-experimental/cjs/react-dom-unstable_testing.production.js
-index 424eff78c13ddf87dca5ca385afdd6575519cd65..909ac2579366f389b9f6c0cab4c98122585696e1 100644
+index 424eff78c13ddf87dca5ca385afdd6575519cd65..9cd6f7160972632b44dd77a019ff100be9e8221b 100644
 --- a/dist/compiled/react-dom-experimental/cjs/react-dom-unstable_testing.production.js
 +++ b/dist/compiled/react-dom-experimental/cjs/react-dom-unstable_testing.production.js
 @@ -2646,7 +2646,7 @@ function createWorkInProgress(current, pendingProps) {
@@ -555,3 +690,18 @@ index 424eff78c13ddf87dca5ca385afdd6575519cd65..909ac2579366f389b9f6c0cab4c98122
          (child$115.return = completedWork),
          (child$115 = child$115.sibling);
    else
+@@ -13452,6 +13452,14 @@ function replaySuspendedUnitOfWork(unitOfWork) {
+       break;
+     case 5:
+       resetHooksOnUnwind(next);
++      var fiber = next;
++      fiber === hydrationParentFiber &&
++        (isHydrating
++          ? (popToNextHostParent(fiber),
++            5 === fiber.tag &&
++              null != fiber.stateNode &&
++              (nextHydratableInstance = fiber.stateNode))
++          : (popToNextHostParent(fiber), (isHydrating = !0)));
+     default:
+       unwindInterruptedWork(current, next),
+         (next = workInProgress =

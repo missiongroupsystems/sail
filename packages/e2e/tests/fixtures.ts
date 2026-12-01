@@ -8,6 +8,8 @@ export const GUEST = process.env.E2E_GUEST_URL ?? "http://localhost:3001";
 /** The first-run stack: an API on an empty database and its own back office (playwright.config.ts). */
 export const SETUP_API = process.env.E2E_SETUP_API_URL ?? "http://localhost:8091";
 export const SETUP_WEB = process.env.E2E_SETUP_WEB_URL ?? "http://localhost:3002";
+/** The apps are production builds served by next start (E2E_SERVERS=production, as in CI), not development servers. */
+export const PRODUCTION = process.env.E2E_SERVERS === "production";
 
 type DemoMerchant = { merchantId: string; brandId: string; outletId: string; stationId: string };
 
@@ -129,6 +131,37 @@ export async function settleTable(name: string): Promise<void> {
 /* ------------------------------------------------------------------ fixtures */
 
 /**
+ * What the watch fixture records on the pages it is attached to: console errors, uncaught errors (React's hydration
+ * errors in a production build arrive here, through window.reportError, as "Minified React error #418"), and responses
+ * of 400 or more from the register or the apps, less those declared expected. watch.spec.ts tests it.
+ */
+export function watchPages() {
+  const problems: string[] = [];
+  const allowed: Allowed[] = [];
+  const allowedConsole: RegExp[] = [];
+  const attach = (p: Page) => {
+    p.on("console", (m) => {
+      if (m.type() !== "error") return;
+      // The browser logs every 4xx/5xx response as a console error too; the response handler judges those.
+      if (/Failed to load resource: the server responded with a status of \d+/.test(m.text())) return;
+      if (allowedConsole.some((r) => r.test(m.text()))) return;
+      problems.push(`console error on ${p.url()}: ${m.text().slice(0, 4000)}`);
+    });
+    p.on("pageerror", (e) => {
+      if (!allowedConsole.some((r) => r.test(e.message))) problems.push(`uncaught on ${p.url()}: ${e.message}`);
+    });
+    p.on("response", (r: Response) => {
+      if (r.status() < 400) return;
+      const url = r.url();
+      if (![API, WEB, GUEST, SETUP_API, SETUP_WEB].some((origin) => url.startsWith(origin))) return;
+      if (allowed.some((a) => a.status === r.status() && a.url.test(url))) return;
+      problems.push(`HTTP ${r.status()} ${r.request().method()} ${url}`);
+    });
+  };
+  return { problems, allow: (a: Allowed) => void allowed.push(a), allowConsole: (r: RegExp) => void allowedConsole.push(r), attach };
+}
+
+/**
  * Every test watches its pages: a console error, or a response of 400 or more from the register or the apps, fails
  * the test unless the test declared it expected (a wrong PIN on purpose, say). This is what catches a refused
  * permission or a duplicate payment call that the screen itself shrugs off.
@@ -152,30 +185,9 @@ export const test = base.extend<{ watch: { allow: (a: Allowed) => void; /** A co
   ],
   watch: [
     async ({ page }, use, testInfo) => {
-      const problems: string[] = [];
-      const allowed: Allowed[] = [];
-      const allowedConsole: RegExp[] = [];
-      const attach = (p: Page) => {
-        p.on("console", (m) => {
-          if (m.type() !== "error") return;
-          // The browser logs every 4xx/5xx response as a console error too; the response handler judges those.
-          if (/Failed to load resource: the server responded with a status of \d+/.test(m.text())) return;
-          if (allowedConsole.some((r) => r.test(m.text()))) return;
-          problems.push(`console error on ${p.url()}: ${m.text().slice(0, 4000)}`);
-        });
-        p.on("pageerror", (e) => {
-          if (!allowedConsole.some((r) => r.test(e.message))) problems.push(`uncaught on ${p.url()}: ${e.message}`);
-        });
-        p.on("response", (r: Response) => {
-          if (r.status() < 400) return;
-          const url = r.url();
-          if (![API, WEB, GUEST, SETUP_API, SETUP_WEB].some((origin) => url.startsWith(origin))) return;
-          if (allowed.some((a) => a.status === r.status() && a.url.test(url))) return;
-          problems.push(`HTTP ${r.status()} ${r.request().method()} ${url}`);
-        });
-      };
+      const { problems, allow, allowConsole, attach } = watchPages();
       attach(page);
-      await use({ allow: (a) => allowed.push(a), allowConsole: (r) => allowedConsole.push(r), attach });
+      await use({ allow, allowConsole, attach });
       if (testInfo.status === testInfo.expectedStatus) expect(problems, "console errors and failed requests").toEqual([]);
       else if (problems.length) await testInfo.attach("console errors and failed requests", { body: problems.join("\n"), contentType: "text/plain" });
     },
@@ -232,6 +244,46 @@ export async function textContrast(page: Page, selector: string): Promise<{ rati
     const [l1, l2] = [lum(parse(color)), lum(parse(background))].sort((a, b) => b - a);
     return { ratio: (l1! + 0.05) / (l2! + 0.05), color, background };
   }, selector);
+}
+
+/**
+ * Whether the web app's cookies stay in this page's browser. A production build (next start) sets the session, scope
+ * and preference cookies Secure, and WebKit drops a Secure cookie on plain-http localhost (Chromium treats localhost as
+ * secure and keeps it); a development server sets them without Secure. So in WebKit on production builds, signing in
+ * through the form, or anything that sets a preference (POST /api/prefs), leaves no cookie behind.
+ */
+export function keepsAppCookies(page: Page): boolean {
+  return !PRODUCTION || page.context().browser()?.browserType().name() !== "webkit";
+}
+
+/**
+ * Sign in to the back office and open `path` (Today by default): through the sign-in form, so that Chromium always and
+ * WebKit on the development servers sign in as a person does, the form sending them on to `path` as a link to a page
+ * behind sign-in would. Where the browser drops the session cookie the form's answer sets (keepsAppCookies is false:
+ * WebKit on production builds), it is given the register's token for the same person as a cookie without Secure
+ * instead, and no remembered scope: the pages then start on the merchant's first brand and outlets. Either way the page
+ * opened is `path` itself, so a test for another page does not pass through Today and leave it loading (WebKit reports
+ * the rail's prefetches that a navigation cuts short as console errors).
+ */
+export async function signInBackOffice(page: Page, email: string, password: string, path = "/today"): Promise<void> {
+  if (!keepsAppCookies(page)) {
+    const token = await signInToken(API, email, password);
+    await page.context().addCookies([{ name: "sail_session", value: token, url: WEB, httpOnly: true, sameSite: "Lax" }]);
+    await page.goto(`${WEB}${path}`);
+    await expect(page).toHaveURL(`${WEB}${path}`);
+    return;
+  }
+  await page.goto(path === "/today" ? `${WEB}/login` : `${WEB}/login?next=${encodeURIComponent(path)}`);
+  const signIn = async () => {
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click({ timeout: 10_000 });
+    await page.waitForURL(`${WEB}${path}`, { timeout: 30_000 });
+  };
+  // A development server can cut the first sign-in short while it compiles Today, so there it is tried until it
+  // lands. A production build compiles nothing: one try, so a sign-in that cannot work fails at once, not after minutes.
+  if (PRODUCTION) await signIn();
+  else await expect(signIn).toPass({ timeout: 300_000 });
 }
 
 /**

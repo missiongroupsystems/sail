@@ -7,6 +7,8 @@ import { defineConfig, devices } from "@playwright/test";
  * E2E_REUSE_SERVERS=1 runs against servers already up; E2E_API_URL and E2E_WEB_URL move them as in playwright.config.ts.
  */
 const reuse = Boolean(process.env.E2E_REUSE_SERVERS);
+// The back office here is always a production build: fixtures.ts reads this (PRODUCTION), so WebKit signs in by cookie.
+process.env.E2E_SERVERS = "production";
 const api = process.env.E2E_API_URL ?? "http://localhost:8080";
 const web = process.env.E2E_WEB_URL ?? "http://localhost:3000";
 
