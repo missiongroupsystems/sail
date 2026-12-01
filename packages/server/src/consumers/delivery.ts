@@ -295,9 +295,9 @@ const REPLAY_NEVER_REPORTED =
 
 /**
  * Claims the first parked event of an aggregate a person asked to replay, passing over the (consumer, merchant) pairs
- * in `skip`. "moved" when it stopped a replay instead of claiming it; busy when an Admin request holds or wants the
- * pair's Admin lock (the pump then passes over that pair for the rest of its pass); null when there is none to claim
- * now.
+ * in `skip`. "moved" when it stopped a replay instead of claiming it; busy when the pair's locks are held elsewhere (the
+ * pump then passes over that pair, and the next candidate, of another merchant say, can go in the same pass); null
+ * when there is none to claim.
  *
  * A replay is one attempt. A parked event still holding a lease token, past its lease, was claimed by an earlier
  * replay attempt that never reported an outcome: the handler ended its process, the process died or stopped during the
@@ -306,7 +306,7 @@ const REPLAY_NEVER_REPORTED =
  * again (and take every other stream's calls down with it).
  *
  * Lock order as in `claimStreamOnce`: the Admin lock (tried, shared), the enable row's KEY SHARE, the replay lock, then
- * the parked row. None of them is waited for: if another session holds one, this is busy (the Admin lock) or null.
+ * the parked row. None of them is waited for: if another session holds one, this is busy for that pair.
  */
 async function claimReplay(names: string[], skip: Set<string>, pick: (p: ReplayRow) => void = () => {}): Promise<Claim | Busy | "moved" | null> {
   const leaseFrom = performance.now();
@@ -324,17 +324,18 @@ async function claimReplay(names: string[], skip: Set<string>, pick: (p: ReplayR
     if (!c) return null;
     pick(c);
     if (!(await tryAdminLock(t, c.consumer, c.merchant_id))) return { busy: pairKey(c.consumer, c.merchant_id), admin: true };
+    const busy = { busy: pairKey(c.consumer, c.merchant_id), admin: false };
     const [e] = await t`select 1 from event_consumer_merchants where consumer = ${c.consumer} and merchant_id = ${c.merchant_id} and not paused for key share skip locked`;
-    if (!e) return null;
+    if (!e) return busy;
     const [l] = await t<{ ok: boolean }[]>`select pg_try_advisory_xact_lock(hashtextextended(${replayLockKey(c.consumer, c.merchant_id)}, 0)) as ok`;
-    if (!l?.ok) return null;
+    if (!l?.ok) return busy;
     const [p] = await t<{ event_id: string; attempts: number; lease_token: string | null }[]>`
       select event_id, attempts, lease_token from event_consumer_parked p
       where id = ${c.id} and replayed_at is null and replay_requested_at is not null and (leased_until is null or leased_until < now())
         and id = (select min(q.id) from event_consumer_parked q where q.consumer = p.consumer and q.merchant_id = p.merchant_id
           and q.aggregate_kind = p.aggregate_kind and q.aggregate_id = p.aggregate_id and q.replayed_at is null)
       for update skip locked`;
-    if (!p) return null;
+    if (!p) return busy;
     if (p.lease_token) {
       logger.warn({ consumer: c.consumer, merchant_id: c.merchant_id, parked_id: c.id }, "an event consumer's replay attempt never reported an outcome; the replay is stopped and the handler is not called again");
       await stopReplay(t, c, REPLAY_NEVER_REPORTED);
@@ -595,8 +596,9 @@ export function createConsumerRunner(names: string[] = eventConsumers().map((c) 
   const pump = async (): Promise<number> => {
     let claimed = 0;
     let replays = true;
-    // (consumer, merchant) pairs passed over for the rest of this pass: an Admin request holds or wants their Admin
-    // lock, so the next candidate, of another merchant say, goes instead.
+    // (consumer, merchant) pairs passed over for the rest of this pass: their locks are held elsewhere (an Admin
+    // request, or another process's replay), so the next candidate, of another merchant say, goes instead. A replay
+    // passed over for its replay lock leaves that merchant's streams to go on.
     const skipReplays = new Set<string>();
     const skipStreams = new Set<string>();
     while (!stopped && active < limits.inFlight) {

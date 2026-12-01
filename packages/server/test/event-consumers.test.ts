@@ -320,6 +320,38 @@ describe("order and completeness", () => {
     expect((await parked()).error).toMatch(/^claiming the replay failed: /);
   });
 
+  it("a replay that cannot take its locks in this pass does not hold up another merchant's replay", async () => {
+    setConsumerLimitsForTests({ maxAttempts: 1, backoffBaseMs: 0 });
+    const f = consumer(["order.fired"]);
+    await enable(A, f.name);
+    await enable(B, f.name);
+    const [X, Y] = [randomUUID(), randomUUID()];
+    f.failAggregates.add(X).add(Y);
+    // A's event is parked first, so its replay is the lowest parked id across both merchants.
+    await append(A, A.outletId, "order.fired", X);
+    await drainOnce([f.name]);
+    await append(B, B.outletId, "order.fired", Y);
+    await drainOnce([f.name]);
+    f.failAggregates.clear();
+    for (const m of [A, B]) {
+      const r = await call("POST", `/v1/event-consumers/${f.name}/replay`, { token: m.admin.token, body: { reason: "Downstream is back" } });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    }
+    const calls = (aggregate: string) => f.calls.filter((c) => c.event.aggregate.id === aggregate).length;
+    // Another session holds A's replay lock (another process recording a replay for A, say).
+    await db.sql.begin(async (t) => {
+      await t`select pg_advisory_xact_lock(hashtextextended(${replayLockKey(f.name, A.merchantId)}, 0))`;
+      const run = runner([f.name]);
+      await until("B's replay", async () => {
+        await run.tick();
+        return calls(Y) === 2;
+      }, 3_000);
+      expect(calls(X)).toBe(1);
+    });
+    await drainOnce([f.name]);
+    expect(calls(X)).toBe(2);
+  });
+
   it("crosses a long run of events it does not want in bounded steps, one claim per step", async () => {
     setConsumerLimitsForTests({ scanStep: 3 });
     const f = consumer(["order.fired"]);
