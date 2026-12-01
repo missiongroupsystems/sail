@@ -209,8 +209,87 @@ from `actor` the staff member's `name` (their id and role stay); from `approval`
 of keys, not a reading of the text. **Not removed:** free text people type, passed as typed: an order's `notes` and
 `delivery_notes`, a line's notes, and the `reason.text` of a void, refund, reopen or other staff action. A cashier can
 type a name, a phone number or an address into any of them, so treat free text as personal data (and as untrusted).
-The context is `{ merchantId, signal, log }`; `records` is reserved for reading the merchant's records (an order as
-the register sees it), which a later release adds.
+The context is `{ merchantId, signal, log, records }`; `records` reads the merchant's records (see Reading an order).
+
+**Reading an order.** `ctx.records.order(orderId)` returns the order as the register stores it, or `null` when the
+event's merchant has no such order (another merchant's id, an id that does not exist, or a string that is not an id).
+A handler that tells another system what was sold reads it on `order.completed` or `order.cancelled`, by
+`event.aggregate.id`, instead of adding up events:
+
+```ts
+import { registerEventConsumer, type OrderRecord } from "@sail/server";
+
+registerEventConsumer({
+  name: "ext.stock",
+  types: ["order.completed", "order.cancelled"],
+  handle: async (event, { records, signal }) => {
+    const order: OrderRecord | null = await records.order(event.aggregate.id);
+    if (!order) return;
+    await stockSystem.post(event.id, order, { signal }); // the whole order as it stands: a retry posts the same
+  },
+});
+```
+
+- **What it reads.** The order as `orders.get` returns it (its lines, adjustments, totals, bills and payments, from the
+  same service), its refunds as stored, and whether it was reopened (from its `order.reopened` events). Nothing is
+  priced again: the money is the register's own and agrees to the cent with `orders.get` and the receipt. It is the
+  order as it is when the handler reads it, which can be later than the event (an order completed, reopened and
+  completed again reads the same on both `order.completed` events); `order_version` tells two states apart.
+- **How.** Each call is a short read-only transaction of its own on the API's connections, as the register at the
+  event's merchant (every outlet and brand), under row-level security. It is never inside delivery's transactions and
+  takes none of delivery's locks. It honours the handler's `signal`: once the signal is aborted the call rejects with
+  its reason.
+- **Personal data** as in events: no customer or staff names and no contact details (`customer_id`, `opened_by_id`
+  and `station_id` are ids). **Free text is passed as typed:** the order's and each line's `notes` and a payment's
+  `reference`. Treat them as personal data, and as untrusted.
+
+```json
+{
+  "version": "1.0",
+  "id": "8f0c…", "merchant_id": "…", "outlet_id": "…", "brand_id": "…",
+  "order_no": "P-0042", "order_version": 14, "status": "completed",
+  "channel": "pos", "channel_link_id": "…", "order_type": "dine_in",
+  "table": { "id": "…", "name": "12" }, "pax": 2, "customer_id": null, "station_id": "…", "opened_by_id": "…",
+  "business_date": "2026-12-01", "opened_at": "2026-12-01T11:02:13.000Z", "first_fired_at": "2026-12-01T11:04:40.000Z",
+  "completed_at": "2026-12-01T12:15:09.000Z", "cancelled_at": null, "reopened": false, "reopen_count": 0,
+  "currency": "SGD", "currency_exponent": 2,
+  "totals": { "tax_mode": "inclusive", "subtotal": 3600, "discount_total": -360, "fee_total": 0, "tax_total": 268,
+    "taxes": [{ "name": "GST", "bps": 900, "amount": 268, "taxable": 2972 }], "total": 3240,
+    "paid_total": 3240, "rounding_total": 0, "tip_total": 300, "refunded_total": 0, "balance": 0 },
+  "lines": [{ "id": "…", "product_id": "…", "sku": "100001", "name": "Burger", "quantity": 2,
+    "unit_price": 1650, "unit_amount": 1800, "open_price": null, "status": "fired", "voided": false, "voided_at": null,
+    "fired_at": "2026-12-01T11:04:40.000Z", "seat_no": null, "category_id": "…", "tax_class_id": "…",
+    "modifiers": [{ "modifier_id": "…:…", "group_id": "…", "group_name": "Extras", "product_id": "…",
+      "name": "Extra cheese", "sku": "MOD-CHEESE", "quantity": 1, "price": 150 }],
+    "amounts": { "base": 3600, "discount": -360, "net": 3240, "fee": 0, "tax": 268, "total": 3240 },
+    "taxes": [{ "name": "GST", "bps": 900, "amount": 268, "taxable": 2972 }], "notes": null }],
+  "adjustments": [{ "id": "…", "rule_key": "promo:ten", "name": "Ten off", "kind": "discount", "level": "order",
+    "report_class": "promo", "total": -360, "tax_total": -30, "lines": [{ "line_id": "…", "amount": -360, "tax_amount": -30 }] }],
+  "payments": [{ "id": "…", "check_id": "…", "tender_type_id": "…", "tender": "Card", "is_cash": false, "amount": 3240,
+    "rounding": 0, "tip": 300, "status": "recorded", "reversal": null, "reference": null,
+    "created_at": "2026-12-01T12:15:09.000Z", "reversed_at": null }],
+  "refunds": [],
+  "notes": null
+}
+```
+
+The fields, all in `OrderRecord` (exported from `@sail/server` with the types of its parts and `ORDER_RECORD_VERSION`):
+
+- Amounts are integers in the currency's minor units (`currency_exponent` digits); a discount is negative. Times are
+  ISO 8601 in UTC; `business_date` is the order's own business day, and a refund's is the day it counts on.
+- `lines[]`: every line, voided ones too (`voided: true`, amounts 0). `quantity` is the line's; a modifier's
+  `quantity` is per item and its `price` per one of them. A modifier's `group_name` and `sku` are kept from when the
+  line was sold; on lines sold before Sail kept them they are `null`.
+- `payments[]`: every payment on the order's bills, oldest first. One reversed by a void or a reopen stays, with
+  `status: "reversed"` and its `reversal`; only `recorded` ones count. `amount` is what it put on the bill; `rounding`
+  and `tip` are on top of it.
+- `refunds[]`: each refund with its lines (`quantity` 0 on a refund by amount), the payments it went back to, and the
+  tips given back (`tip`, on top of `totals.total`).
+- `totals`: as `orders.get`, plus `paid_total`, `rounding_total`, `tip_total`, `refunded_total` and `balance`.
+
+**Versioning.** `version` is `major.minor`. A minor version only adds fields; read what you need and ignore the rest.
+A change to a field's meaning or type, or a removal, is a new major version. A test in Sail pins the record's shape to
+its version, so the shape cannot change without the version.
 
 **Delivery.** At least once, in `seq` order within a stream, and streams independent of each other. A stream is one
 outlet's events, or the merchant's merchant-level events (`outlet_id: null`). Events of types the consumer did not

@@ -87,7 +87,8 @@ export const orders = pgTable(
   ],
 );
 
-export type LineModifier = { modifier_id: string; product_id: string; name: string; quantity: number; price: number; group_id: string };
+/** `group_name` and `sku` are kept from when the line was sold; absent on lines sold before Sail kept them. */
+export type LineModifier = { modifier_id: string; product_id: string; name: string; quantity: number; price: number; group_id: string; group_name?: string; sku?: string | null };
 
 export const orderLines = pgTable(
   "order_lines",
