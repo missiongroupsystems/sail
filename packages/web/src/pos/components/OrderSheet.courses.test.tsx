@@ -6,6 +6,7 @@ import { LocaleProvider } from "@sail/ui";
 import type { CompiledMenu, GuestRound, OrderSnapshot, SnapshotLine } from "../api/types";
 import { OrderSheet, type OrderSheetProps } from "./OrderSheet";
 import { PosProvider, type PosContextValue } from "./PosContext";
+import { useUiStore } from "../state/ui";
 
 /** The order sheet with courses, rendered: what sits under which header, which marks show, and the dock. */
 
@@ -111,35 +112,119 @@ test("a choice counted twice reads 2× Name on its line under its course header"
   assert.doesNotMatch(row.textContent ?? "", /1× Pandan/);
 });
 
-test("a late course is kept in view while the order fills in after it opens, until the list is touched", async () => {
-  const scrolled: string[] = [];
-  const original = HTMLElement.prototype.scrollIntoView;
+/**
+ * The late course on opening. Geometry in this DOM is all zeros, so it is given here: the list shows 300 px and each
+ * course header sits 1000 px down its content. Only the list may scroll: `scrollIntoView` (which can move every scrolling
+ * ancestor) is never called, and a scrolling box around the sheet stays where it is.
+ */
+async function lateSheet() {
+  const intoView: string[] = [];
+  const originals = { intoView: HTMLElement.prototype.scrollIntoView, rect: HTMLElement.prototype.getBoundingClientRect };
   HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
-    scrolled.push(this.getAttribute("data-course") ?? "?");
+    intoView.push(this.getAttribute("data-course") ?? "?");
   };
-  try {
-    const starters = [line("s1", "Popiah", "fired", 1)];
-    const courses = [course(1, { sent: 1 })];
-    const late = new Set([1]);
-    const props = (o: OrderSnapshot): OrderSheetProps => ({ order: o, actions: {} as never, rules: undefined, activeSeat: null, onSeat: noop, onLine: noop, onDiscount: noop, onBill: noop, onPay: noop, onReprintRound: noop, pendingRounds: [], onAcceptRound: noop, onRejectRound: noop, jobs: [], lateJobIds: new Set(), lateCourses: late, onReopen: noop, onRefund: noop });
-    const sheet = (o: OrderSnapshot) => (
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    const box = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 400, width: 400, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    if (this.classList.contains("overflow-y-auto")) return box(0, 300);
+    const list = this.closest<HTMLElement>(".overflow-y-auto");
+    if (this.hasAttribute("data-course") && list) return box(1000 - list.scrollTop, 40);
+    return box(0, 0);
+  };
+  const restore = () => {
+    HTMLElement.prototype.scrollIntoView = originals.intoView;
+    HTMLElement.prototype.getBoundingClientRect = originals.rect;
+  };
+  const starters = [line("s1", "Popiah", "fired", 1)];
+  const courses = [course(1, { sent: 1 })];
+  const late = new Set([1]);
+  const props = (o: OrderSnapshot, loaded: boolean): OrderSheetProps => ({ order: o, loaded, actions: {} as never, rules: undefined, activeSeat: null, onSeat: noop, onLine: noop, onDiscount: noop, onBill: noop, onPay: noop, onReprintRound: noop, pendingRounds: [], onAcceptRound: noop, onRejectRound: noop, jobs: [], lateJobIds: new Set(), lateCourses: late, onReopen: noop, onRefund: noop });
+  const sheet = (o: OrderSnapshot, loaded: boolean) => (
+    <div className="outer" style={{ overflow: "auto", height: "200px" }}>
       <LocaleProvider settings={{ currency: "SGD", currencyExponent: 2, locale: "en-SG", timeZone: "Asia/Singapore" }}>
         <PosProvider value={pos}>
-          <OrderSheet {...props(o)} />
+          <OrderSheet {...props(o, loaded)} />
         </PosProvider>
       </LocaleProvider>
-    );
-    const view = await mount(sheet(order(starters, courses)));
-    assert.deepEqual(scrolled, ["1"], "brought into view on opening");
-    // The order read afresh: drinks added on another station come above the courses and push the Starters down.
-    const drinks = Array.from({ length: 12 }, (_, i) => line(`d${i}`, "Canned drink", "fired", null));
-    await view.rerender(sheet(order([...drinks, ...starters], courses)));
-    assert.deepEqual(scrolled, ["1", "1"], "kept in view as the order fills in");
-    // Once the person touches the list, it stays where they put it.
-    view.container.querySelector<HTMLElement>(".overflow-y-auto")!.dispatchEvent(new Event("pointerdown"));
-    await view.rerender(sheet(order([...drinks, line("d-new", "Teh", "fired", null), ...starters], courses)));
-    assert.deepEqual(scrolled, ["1", "1"]);
+    </div>
+  );
+  return { intoView, restore, starters, courses, sheet };
+}
+const listOf = (root: HTMLElement) => root.querySelector<HTMLElement>(".overflow-y-auto")!;
+const outerOf = (root: HTMLElement) => root.querySelector<HTMLElement>(".outer")!;
+const drinks = Array.from({ length: 12 }, (_, i) => line(`d${i}`, "Canned drink", "fired", null));
+
+test("a late course is brought into view on opening and again when the register's order arrives, by scrolling the list alone", async () => {
+  useUiStore.setState({ inFlight: {} });
+  const t = await lateSheet();
+  try {
+    const view = await mount(t.sheet(order(t.starters, t.courses), false));
+    const list = listOf(view.container);
+    // The header (1000 to 1040) is brought to the list's bottom edge: 1040 - 300.
+    assert.equal(list.scrollTop, 740, "brought into view on opening");
+    // The register's order arrives with drinks added on another station above the courses, which push them down.
+    list.scrollTop = 0;
+    await view.rerender(t.sheet(order([...drinks, ...t.starters], t.courses), true));
+    assert.equal(list.scrollTop, 740, "kept in view as the register's order arrives");
+    assert.deepEqual(t.intoView, [], "never scrollIntoView, which can move what is around the list");
+    assert.equal(outerOf(view.container).scrollTop, 0, "nothing outside the list scrolls");
+    assert.equal(document.documentElement.scrollTop, 0);
   } finally {
-    HTMLElement.prototype.scrollIntoView = original;
+    t.restore();
+  }
+});
+
+test("an add from the menu while the late course is kept in view does not move the list", async () => {
+  useUiStore.setState({ inFlight: {} });
+  const t = await lateSheet();
+  try {
+    const view = await mount(t.sheet(order(t.starters, t.courses), false));
+    const list = listOf(view.container);
+    assert.equal(list.scrollTop, 740);
+    list.scrollTop = 100;
+    // A tap on a product in the menu grid: its line shows at once, before the register answers.
+    const added = line("n1", "Teh", "pending", null, { optimistic: true } as Partial<SnapshotLine>);
+    await view.rerender(t.sheet(order([added, ...t.starters], t.courses), false));
+    assert.equal(list.scrollTop, 100, "the person's own add leaves the list where it is");
+    // The register's answer, and its order read afterwards, do not bring it back either: the person is working.
+    useUiStore.getState().beginMutation("order-1");
+    useUiStore.getState().endMutation("order-1");
+    await view.rerender(t.sheet(order([...drinks, line("n1", "Teh", "pending", null), ...t.starters], t.courses), true));
+    assert.equal(list.scrollTop, 100);
+    assert.deepEqual(t.intoView, []);
+  } finally {
+    t.restore();
+  }
+});
+
+test("any other local line action stops the following too", async () => {
+  useUiStore.setState({ inFlight: {} });
+  const t = await lateSheet();
+  try {
+    const view = await mount(t.sheet(order(t.starters, t.courses), false));
+    const list = listOf(view.container);
+    list.scrollTop = 100;
+    // A write of this order (a Hold, a quantity, a send) from anywhere on the screen.
+    useUiStore.getState().beginMutation("order-1");
+    await view.rerender(t.sheet(order([...drinks, ...t.starters], t.courses), true));
+    useUiStore.getState().endMutation("order-1");
+    assert.equal(list.scrollTop, 100);
+    assert.deepEqual(t.intoView, []);
+  } finally {
+    t.restore();
+  }
+});
+
+test("once the person touches the list, it stays where they put it", async () => {
+  useUiStore.setState({ inFlight: {} });
+  const t = await lateSheet();
+  try {
+    const view = await mount(t.sheet(order(t.starters, t.courses), false));
+    const list = listOf(view.container);
+    list.dispatchEvent(new Event("pointerdown"));
+    list.scrollTop = 100;
+    await view.rerender(t.sheet(order([...drinks, ...t.starters], t.courses), true));
+    assert.equal(list.scrollTop, 100);
+  } finally {
+    t.restore();
   }
 });

@@ -160,6 +160,8 @@ export function OrderScreen({ orderId }: { orderId: string }) {
           )}
           <OrderSheet
             order={snap}
+            // The register's own read has arrived (until then the station's cached copy shows): the sheet's late course follows it.
+            loaded={order.isFetchedAfterMount}
             actions={actions}
             rules={rules.data}
             activeSeat={activeSeat}

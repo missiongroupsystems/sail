@@ -41,6 +41,8 @@ export type OrderSheetProps = {
   readyLineIds?: Set<string>;
   /** Courses sent longer ago than the kitchen's late minutes (see `lateCourseNos`): their chip reads Late. */
   lateCourses?: ReadonlySet<number>;
+  /** False while the order shown is the station's cached copy, true once the register's own read of it has arrived. */
+  loaded?: boolean;
   /** Closed order (Reopen, Refund; receipts are per bill on the closed order's summary). */
   onReopen: () => void;
   onRefund: () => void;
@@ -72,7 +74,14 @@ const NO_COURSES: ReadonlySet<number> = new Set();
 /** How long after an order opens its late course is still brought into view (the open tickets are read after it). */
 const LATE_SCROLL_MS = 5000;
 
-export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, onDiscount, onBill, onPay, onReprintRound, pendingRounds, onAcceptRound, accepting = NONE, onRejectRound, jobs, lateJobIds, readyLineIds, lateCourses = NO_COURSES, onReopen, onRefund }: OrderSheetProps) {
+/** How far a list scrolls to bring a row into view at its nearer edge (0 when it is in view already). */
+function nearestOffset(list: { top: number; bottom: number }, row: { top: number; bottom: number }): number {
+  if (row.top < list.top || row.bottom - row.top > list.bottom - list.top) return row.top - list.top;
+  if (row.bottom > list.bottom) return row.bottom - list.bottom;
+  return 0;
+}
+
+export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, onSeat, onLine, onDiscount, onBill, onPay, onReprintRound, pendingRounds, onAcceptRound, accepting = NONE, onRejectRound, jobs, lateJobIds, readyLineIds, lateCourses = NO_COURSES, onReopen, onRefund }: OrderSheetProps) {
   const { money, clock } = useLocale();
   const { station, offline, staff, menu } = usePos();
   const pricing = usePricing(order.id);
@@ -187,12 +196,21 @@ export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, 
   const looseHeld = byCourse?.loose.filter((l) => l.fire_round == null && l.status === "held") ?? [];
 
   // Opening an order with a late course: that course is brought into view, so it is never left scrolled away. The order
-  // on screen may first be the one this station had (lines added elsewhere since come a moment later and push the
-  // course down), so for its first seconds the course is kept in view as the order fills in, until the person touches
-  // or scrolls the list. A course that turns late later, while someone works on the order, leaves the list where it is.
+  // on screen may first be the copy this station had cached; when the register's own read of it arrives (`loaded`),
+  // lines added elsewhere since can push the course down, so it is brought into view once more. That is all it
+  // follows: within its first seconds, a touch on the list or any line action of the person's own (an add from the
+  // menu, a change, a send) stops it, and a course that turns late later leaves the list where it is. Only the list's
+  // own scroll position moves: `scrollIntoView` could scroll the page or a panel around the list too.
   const scroller = useRef<HTMLDivElement>(null);
-  const opened = useRef<{ id: string; at: number; touched: boolean } | null>(null);
-  if (opened.current?.id !== order.id) opened.current = { id: order.id, at: Date.now(), touched: false };
+  const opened = useRef<{ id: string; at: number; touched: boolean; local: Set<string>; busy: number } | null>(null);
+  const busy = useUiStore((s) => s.inFlight[order.id] ?? 0);
+  if (opened.current?.id !== order.id) opened.current = { id: order.id, at: Date.now(), touched: false, local: new Set(order.lines.filter((l) => l.optimistic).map((l) => l.id)), busy };
+  {
+    // A line of the person's own on screen (an add not yet answered) or a write of this order begun since opening.
+    const o = opened.current;
+    if (busy > o.busy || order.lines.some((l) => l.optimistic && !o.local.has(l.id))) o.touched = true;
+    o.busy = busy;
+  }
   const firstLate = byCourse ? (byCourse.groups.find((g) => lateCourses.has(g.course.course_no))?.course.course_no ?? null) : null;
   useEffect(() => {
     const el = scroller.current;
@@ -206,12 +224,13 @@ export function OrderSheet({ order, actions, rules, activeSeat, onSeat, onLine, 
       for (const e of events) el.removeEventListener(e, touched);
     };
   }, []);
-  const lineCount = order.lines.length;
   useEffect(() => {
     const o = opened.current!;
-    if (firstLate == null || o.touched || Date.now() - o.at > LATE_SCROLL_MS) return;
-    scroller.current?.querySelector<HTMLElement>(`[data-course="${firstLate}"]`)?.scrollIntoView?.({ block: "nearest" });
-  }, [firstLate, order.id, lineCount, pendingRounds.length]);
+    const el = scroller.current;
+    if (firstLate == null || !el || o.touched || Date.now() - o.at > LATE_SCROLL_MS) return;
+    const target = el.querySelector<HTMLElement>(`[data-course="${firstLate}"]`);
+    if (target) el.scrollTop += nearestOffset(el.getBoundingClientRect(), target.getBoundingClientRect());
+  }, [firstLate, order.id, loaded, pendingRounds.length]);
 
   return (
     <section className={PANEL + " flex h-full w-[400px] shrink-0 flex-col overflow-hidden max-[1100px]:w-[360px] max-[900px]:w-[340px]"} aria-label="Order">
