@@ -1,10 +1,12 @@
 -- Event consumers: where each extension consumer is in each stream, which merchants enabled it, and the events it parked.
 -- Generated tables, with hand-written parts:
 -- 1. lock_timeout first (SET LOCAL lasts until the set's transaction ends, so it is pooler-safe). The events index goes
---    first, while the set holds no other lock: building it takes a SHARE lock on events, which holds back every event
---    append until the set commits, so a wait for it gives up after 2 seconds instead of queueing requests behind it. On a
---    large events table, build it beforehand with CREATE UNIQUE INDEX CONCURRENTLY under the same name (IF NOT EXISTS
---    then skips it; docs/self-hosting.md, "Indexes on large tables"). The new tables come after; their foreign keys take
+--    first, before this migration takes any other lock. That is all it can promise: the runner applies every pending
+--    migration in one transaction, so when earlier ones are pending too, their locks are already held while it builds.
+--    Building it takes a SHARE lock on events, which holds back every event append until the whole set commits, so a
+--    wait for that lock gives up after 2 seconds instead of queueing requests behind it. On a large events table, build
+--    it beforehand with CREATE UNIQUE INDEX CONCURRENTLY under the same name (IF NOT EXISTS then skips it;
+--    docs/self-hosting.md, "Indexes on large tables"). The new tables come after; their foreign keys take
 --    short locks on merchants and outlets. Nothing is added to the events write path but this index on merchant-level
 --    rows: no column, trigger or query.
 -- 2. events_merchant_level_seq_uq: the consumers role reads the merchant-level stream by (merchant_id, seq) where

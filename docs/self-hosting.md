@@ -120,7 +120,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS "print_jobs_reprint_of_idx" ON "print_jo
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "kitchen_tickets_outlet_bumped_idx" ON "kitchen_tickets" USING btree ("outlet_id","bumped_at") WHERE bumped_at is not null;
 ```
 
-If `events` is large, build migration `0063_event_consumers.sql`'s index the same way before you upgrade (while it builds, a plain build holds back every event append):
+If `events` is large (millions of rows), build migration `0063_event_consumers.sql`'s index the same way before you deploy the release that has it. A plain build holds back every event append (every sale, payment and day close writes one) until the migrations commit, and the runner applies all pending migrations in one transaction, so the hold lasts for the build and for every other pending migration; the migration also gives up if it waits more than 2 seconds for the table, and then nothing is applied. Build it on a direct connection, not through a transaction pooler (a concurrent build cannot run inside a transaction):
 
 ```sql
 CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "events_merchant_level_seq_uq" ON "events" USING btree ("merchant_id","seq") WHERE outlet_id is null;
