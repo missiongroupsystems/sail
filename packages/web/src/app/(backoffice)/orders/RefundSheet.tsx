@@ -113,7 +113,7 @@ export function RefundSheet({ order, checks, initialCheckId, isOpen, onClose }: 
   const paidSoFar = (c: CheckSnapshot) => `paid ${money(c.paid_total)}${c.refunded_total ? ` · ${money(c.refunded_total)} already refunded` : ""}`;
 
   const reasons = useQuery({
-    queryKey: keys.voidReasons,
+    queryKey: [...keys.voidReasons, { includeArchived: false }],
     queryFn: () => req(api.GET("/v1/void-reasons", { params: { query: {} } })).then((r) => r.data),
     enabled: isOpen,
     staleTime: 5 * 60_000,

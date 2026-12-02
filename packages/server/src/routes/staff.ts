@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { RoleSchema, type AuditAction } from "@sail/shared";
 import { db } from "../db/client.js";
 import { withEveryOutlet } from "../db/every-outlet.js";
@@ -13,6 +13,12 @@ import { auditLabels } from "../services/audit-labels.js";
 import { hashSecret, pinLookup } from "../auth/tokens.js";
 import { PIN_TAKEN_LIMITS, pinScope, returnPinAttempt, takePinAttempt } from "../services/pin-attempts.js";
 import { endBackofficeAccess } from "../services/staff-access.js";
+
+/**
+ * An audit page cursor: microseconds since the epoch, an underscore, the entry id. Sixteen digits reach the year 2286,
+ * past any entry the register writes, and stay inside bigint and the timestamp range, so a longer number is a 400.
+ */
+const AUDIT_CURSOR = /^\d{1,16}_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 export const StaffSchema = z.object({
   id: z.string(),
@@ -209,7 +215,8 @@ export function staffRoutes(app: OpenAPIHono<AppEnv>) {
           from: z.iso.datetime().optional(),
           to: z.iso.datetime().optional(),
           limit: z.coerce.number().int().min(1).max(500).default(100),
-          cursor: z.string().optional(),
+          /** The `next_cursor` of the page before: the last entry's time in microseconds and its id. */
+          cursor: z.string().regex(AUDIT_CURSOR).optional(),
         }),
       },
       responses: { 200: jsonResponse(listResponse(AuditEntrySchema)), ...errorResponses },
@@ -244,13 +251,25 @@ export function staffRoutes(app: OpenAPIHono<AppEnv>) {
       if (q.order_id) conds.push(sql`(${auditLog.targetId} = ${q.order_id} or ${auditLog.details}->>'order_id' = ${q.order_id})`);
       if (q.from) conds.push(gte(auditLog.occurredAt, new Date(q.from)));
       if (q.to) conds.push(lte(auditLog.occurredAt, new Date(q.to)));
-      if (q.cursor) conds.push(sql`${auditLog.occurredAt} < ${new Date(q.cursor)}`);
-      const read = () => db().select().from(auditLog).where(and(...conds)).orderBy(desc(auditLog.occurredAt)).limit(q.limit + 1);
+      // Keyset on (time, id) at the column's full precision: entries one transaction writes share a time, and a cursor
+      // cut to milliseconds would skip the entries within that millisecond. Only strings reach the raw fragment.
+      if (q.cursor) {
+        const [micros, id] = q.cursor.split("_") as [string, string];
+        conds.push(sql`(${auditLog.occurredAt}, ${auditLog.id}) < (timestamptz 'epoch' + ${micros}::bigint * interval '1 microsecond', ${id}::uuid)`);
+      }
+      const read = () =>
+        db()
+          .select({ ...getTableColumns(auditLog), cursorAt: sql<string>`(extract(epoch from ${auditLog.occurredAt}) * 1000000)::bigint::text` })
+          .from(auditLog)
+          .where(and(...conds))
+          .orderBy(desc(auditLog.occurredAt), desc(auditLog.id))
+          .limit(q.limit + 1);
       // The audit log itself is the merchant's (tenant policy only): seeing every brand changes which targets are known
       // to be another brand's, not which entries can be read.
       const rows = everyBrand ? await withEveryOutlet(read) : await read();
       const page = rows.slice(0, q.limit);
-      const next = rows.length > q.limit ? page[page.length - 1]!.occurredAt.toISOString() : null;
+      const last = page[page.length - 1];
+      const next = rows.length > q.limit && last ? `${last.cursorAt}_${last.id}` : null;
       const labels = await auditLabels(p.merchantId, page);
       return c.json(
         {

@@ -14,6 +14,7 @@ import type { Outlet } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
 import { useSession } from "@/lib/session-context";
 import { useFreshErrors } from "@/lib/fresh-errors";
+import { greyPill, greyPillAlert } from "@/components/office/parts";
 
 export function RelaysView({ outlets, scope, initialOutletId, initialRelays, initialPrinters }: { outlets: Outlet[]; scope: Scope; initialOutletId: string | null; initialRelays: Relay[]; initialPrinters: Printer[] }) {
   const { dayClock, locale } = useLocale();
@@ -28,7 +29,7 @@ export function RelaysView({ outlets, scope, initialOutletId, initialRelays, ini
   const [newName, setNewName] = useState("");
 
   const relays = useQuery({
-    queryKey: boKeys.relays(outletId ?? ""),
+    queryKey: [...boKeys.relays(outletId ?? ""), { includeArchived: true }],
     queryFn: () => req(api.GET("/v1/relays", { params: { query: { outlet_id: outletId!, include_archived: "true" } } })).then((r) => r.data),
     enabled: outletId !== null,
     initialData: outletId === initialOutletId ? initialRelays : undefined,
@@ -88,7 +89,7 @@ export function RelaysView({ outlets, scope, initialOutletId, initialRelays, ini
                     <RelayCard
                       relay={r}
                       className="h-full"
-                      detail={<span className="text-caption text-ink-3 tabular">{r.paired_at ? `Paired ${dayClock(r.paired_at)}` : "Not paired yet"}</span>}
+                      detail={r.paired_at ? <span className="text-caption text-ink-3 tabular">{`Paired ${dayClock(r.paired_at)}`}</span> : undefined}
                     />
                   </button>
                 </li>
@@ -152,11 +153,11 @@ function RelaySheet({ relay, printers, canEdit, canPair, onClose }: { relay: Rel
       footer={
         <>
           {relay && canEdit ? (
-            <Button variant={relay.archived ? "secondary" : "destructive"} onPress={() => (relay.archived ? patch.mutate({ archived: false }) : confirm.ask({ title: "Archive this relay?", body: "Printers behind it stop printing until they are on another relay. You can restore it later.", confirmLabel: "Archive relay", cancelLabel: "Keep the relay", onConfirm: () => patch.mutate({ archived: true }) }))} isPending={patch.isPending && patch.variables?.archived !== undefined} className="mr-auto">
-              {relay.archived ? "Restore relay" : "Archive relay"}
+            <Button variant="secondary" onPress={() => (relay.archived ? patch.mutate({ archived: false }) : confirm.ask({ title: "Archive this relay?", body: "Printers behind it stop printing until they are on another relay. You can restore it later.", confirmLabel: "Archive relay", cancelLabel: "Keep the relay", onConfirm: () => patch.mutate({ archived: true }) }))} isPending={patch.isPending && patch.variables?.archived !== undefined} className={`mr-auto ${relay.archived ? greyPill : greyPillAlert}`}>
+              {relay.archived ? "Restore relay" : "Archive relay…"}
             </Button>
           ) : null}
-          <Button variant="quiet" onPress={onClose}>
+          <Button variant="secondary" className={greyPill} onPress={onClose}>
             Close
           </Button>
           {canEdit ? (

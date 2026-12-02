@@ -291,6 +291,15 @@ describe("templates (golden text at both widths)", () => {
         for (const needle of ["REPRINT", "Delivery", "Ben Tan 9123 4567", "Ready by 8:05 pm", "Deliver to:", "Notes:"]) expect(out.text).toContain(needle);
       });
 
+      it("kitchen ticket with no table or customer prints the order type once (user test T4 #5)", () => {
+        const header: TicketHeader = { ...dineInHeader, order_type: "takeaway", table_name: undefined, pax: undefined, customer_ref: undefined, round_no: undefined, job_id: "7a6e0001" };
+        const out = renderKitchenTicket({ header, kind: "kitchen", lines: [{ quantity: 1, name: "Kopi", modifiers: [] }] }, profile);
+        fitsColumns(out.text);
+        expect(out.text.split("Takeaway").length - 1).toBe(1);
+        const dineIn = renderKitchenTicket({ header: { ...header, order_type: "dine_in" }, kind: "kitchen", lines: [{ quantity: 1, name: "Kopi", modifiers: [] }] }, profile);
+        expect(dineIn.text.split("Dine-in").length - 1).toBe(1);
+      });
+
       it("kitchen ticket with courses: no-course lines first, then a heading per course in course order", () => {
         const out = renderKitchenTicket(coursedTicket, profile);
         expect(out.text).toMatchSnapshot();
