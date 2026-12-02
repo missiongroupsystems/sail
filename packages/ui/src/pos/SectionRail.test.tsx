@@ -25,7 +25,4 @@ describe("SectionRail rows", () => {
     expect(html).toMatch(/<button(?![^>]*aria-label)[^>]*><span title="Weekend specials from the grill"[^>]*>Weekend specials from the grill<\/span><\/button>/);
     expect(html).toMatch(/<button(?![^>]*aria-label)[^>]*><span title="Weekend specials from the wok"[^>]*>Weekend specials from the wok<\/span><\/button>/);
   });
-  it("show the whole name from 1180px, where the rail has the height, and keep two lines narrower", () => {
-    expect(html.match(/line-clamp-2 [^"]*min-\[1180px\]:line-clamp-none/g)).toHaveLength(2);
-  });
 });
