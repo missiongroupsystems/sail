@@ -23,7 +23,9 @@ export type RuleWarning = {
   product_ids?: string[];
 };
 
-export function validateRuleSet(rulesIn: readonly PricingRuleInput[], catalogue: readonly CatalogueProduct[] = []): RuleWarning[] {
+/** `opts.money` writes amounts in the messages for people ("$1.00", not "100"), as `price()` does in its trace. */
+export function validateRuleSet(rulesIn: readonly PricingRuleInput[], catalogue: readonly CatalogueProduct[] = [], opts: { money?: (cents: number) => string } = {}): RuleWarning[] {
+  const m = opts.money ?? ((c: number) => String(c));
   const rules = rulesIn.map((r) => PricingRuleSchema.parse(r));
   const warnings: RuleWarning[] = [];
 
@@ -65,10 +67,10 @@ export function validateRuleSet(rulesIn: readonly PricingRuleInput[], catalogue:
     if (r.cap != null) {
       const minValue = r.value.type === "fixed" ? r.value.amount : r.value.min;
       if (r.calc === "fixed_per_order" && r.cap < minValue) {
-        warnings.push({ code: "cap_below_minimum", severity: "blocking", message: `"${r.name}" has a cap (${r.cap}) below its minimum value (${minValue}); the cap always wins.`, rule_ids: [r.id] });
+        warnings.push({ code: "cap_below_minimum", severity: "blocking", message: `"${r.name}" has a cap (${m(r.cap)}) below its minimum value (${m(minValue)}); the cap always wins.`, rule_ids: [r.id] });
       }
       if (r.calc === "fixed_per_unit" && r.cap < minValue) {
-        warnings.push({ code: "cap_below_minimum", severity: "blocking", message: `"${r.name}" has a cap (${r.cap}) below one unit's value (${minValue}).`, rule_ids: [r.id] });
+        warnings.push({ code: "cap_below_minimum", severity: "blocking", message: `"${r.name}" has a cap (${m(r.cap)}) below one unit's value (${m(minValue)}).`, rule_ids: [r.id] });
       }
     }
     if (r.value.type === "open" && r.value.min === 0 && r.value.max === 0) {

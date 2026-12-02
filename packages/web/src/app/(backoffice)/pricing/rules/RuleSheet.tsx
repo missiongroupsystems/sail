@@ -10,6 +10,7 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import { CHANNELS, CHANNEL_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL, REPORT_CLASSES, REPORT_CLASS_LABEL, ROLES, ROLE_LABEL, slugKey } from "@/components/backoffice/labels";
 import { ProductSearch } from "@/components/backoffice/ProductSearch";
 import { Warnings } from "@/components/backoffice/Warnings";
+import { greyPillAlert } from "@/components/office/parts";
 import { productName, useProductsById } from "@/components/backoffice/products";
 import { taxClassItems, useTaxClasses } from "@/components/backoffice/tax-classes";
 import { FormSection, RhfCheckboxGroup, RhfSelect, RhfSwitch, RhfTextField } from "@/components/forms/fields";
@@ -18,6 +19,7 @@ import { api } from "@/lib/api.browser";
 import type { Brand, Category, CustomerGroup, Outlet, PricingRuleVersion } from "@/lib/api/types";
 import { keys } from "@/lib/query";
 import type { RuleRow } from "./RulesView";
+import { ofSeverity } from "./rule-warnings";
 import { emptyForm, formFrom, NONE, RuleFormSchema, toBody, type RuleForm } from "./rule-form";
 import { useFreshErrors } from "@/lib/fresh-errors";
 import { useCan } from "@/lib/can";
@@ -164,7 +166,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
         ) : (
           <>
             {row && row.current.status !== "archived" && mayEdit.ok ? (
-              <Button variant="destructive" onPress={() => setArchiving(true)} isDisabled={busy} className="mr-auto">
+              <Button variant="secondary" onPress={() => setArchiving(true)} isDisabled={busy} className={`mr-auto ${greyPillAlert}`}>
                 Archive rule…
               </Button>
             ) : null}
@@ -184,7 +186,9 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
             Saved as version {saved.version.version}, {saved.version.status === "scheduled" ? `scheduled for ${dayClock(saved.version.effective_from)}` : "effective now"}.
           </p>
           <p className="text-ink-2">The register checked the resulting rule set:</p>
-          <Warnings warnings={saved.warnings} tone={saved.warnings.some((w) => w.startsWith("blocking")) ? "blocking" : "advisory"} />
+          {/* The register sends "blocking: …" and "advisory: …": each kind in its own box, without the machine word. */}
+          <Warnings warnings={ofSeverity(saved.warnings, "blocking")} tone="blocking" />
+          <Warnings warnings={ofSeverity(saved.warnings, "advisory")} />
         </div>
       ) : (
         <form id="rule-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} className="flex flex-col gap-8">
@@ -451,3 +455,4 @@ function ProductList({ control, name, byId, label }: { control: ReturnType<typeo
     />
   );
 }
+

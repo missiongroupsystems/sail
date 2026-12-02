@@ -32,13 +32,13 @@ test("guest: the register's totals before sending, and the tax note from the fir
   await test.step("the item sheet carries the line's total: Laksa with prawn, two of them", async () => {
     await phone.getByRole("button", { name: /^Laksa,/ }).click();
     const sheet = phone.getByRole("dialog", { name: "Laksa" });
-    await expect(sheet.getByRole("button", { name: "Add to order · $18.00" })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Add · $18.00" })).toBeVisible();
     await sheet.getByRole("button", { name: "Increase quantity" }).click();
-    await expect(sheet.getByRole("button", { name: "Add 2 to order · $36.00" })).toBeVisible();
-    await sheet.getByRole("button", { name: /^Add 2 to order/ }).click();
+    await expect(sheet.getByRole("button", { name: "Add 2 · $36.00" })).toBeVisible();
+    await sheet.getByRole("button", { name: /^Add 2 · / }).click();
     await expect(sheet).toBeHidden();
     await phone.getByRole("button", { name: /^Kopi,/ }).click();
-    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: "Add to order · $1.80" }).click();
+    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: "Add · $1.80" }).click();
   });
 
   await test.step("the cart bar and the review show the register's total; the review each line's amount", async () => {
@@ -83,7 +83,7 @@ test("guest: browser Back closes an open sheet and nothing else (C-10)", async (
 
   await test.step("a sheet closed by its own button leaves Back where it was", async () => {
     await phone.getByRole("button", { name: /^Kopi,/ }).click();
-    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
     await expect(phone.getByRole("dialog", { name: "Kopi" })).toBeHidden();
     await phone.getByRole("button", { name: /^View your order/ }).click();
     await expect(phone.getByRole("heading", { name: "Your order" })).toBeVisible();
@@ -126,7 +126,7 @@ test("guest: sticky bars are opaque on the page background, so scrolled text nev
   };
   await opaque("div.sticky");
   await phone.getByRole("button", { name: /^Kopi,/ }).click();
-  await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+  await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
   await opaque("div.fixed.bottom-0 > div");
   await phone.getByRole("button", { name: /^View your order/ }).click();
   await opaque("header.sticky");
@@ -256,7 +256,7 @@ test("guest: a fresh table orders, a long kitchen note shows whole, and the phon
   expect(await note.evaluate((el) => el.tagName)).toBe("TEXTAREA");
   await note.fill("Severe nut allergy, please keep it away from anything with peanuts or tree nuts");
   expect(await note.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
-  await sheet.getByRole("button", { name: /^Add to order/ }).click();
+  await sheet.getByRole("button", { name: /^Add (to order|·)/ }).click();
   await expect(sheet).toBeHidden();
 
   await ctx.setOffline(true);

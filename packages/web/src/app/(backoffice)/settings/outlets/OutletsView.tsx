@@ -20,8 +20,8 @@ const outletColumns = (labels: { business: string; tax: string }, brandName: Map
   ...(brandName.size > 1 ? [{ key: "brand_id", header: "Brand", sortable: true, sortValue: (o: Outlet) => brandName.get(o.brand_id) ?? "", render: (o: Outlet) => <span className="text-ink-2">{brandName.get(o.brand_id) ?? "—"}</span> } satisfies DataTableColumn<Outlet>] : []),
   { key: "address", header: "Address", render: (o) => <Quiet>{o.address ?? "—"}</Quiet> },
   { key: "phone", header: "Phone", render: (o) => (o.phone ? <span className="tabular">{o.phone}</span> : <Quiet>—</Quiet>) },
-  { key: "business_registration_no", header: labels.business, render: (o) => (o.business_registration_no ? <span className="tabular break-words">{o.business_registration_no}</span> : <Quiet>—</Quiet>) },
-  { key: "tax_registration_no", header: labels.tax, render: (o) => (o.tax_registration_no ? <span className="tabular break-words">{o.tax_registration_no}</span> : <Quiet>—</Quiet>) },
+  { key: "business_registration_no", header: labels.business, render: (o) => (o.business_registration_no ? <span className="tabular whitespace-nowrap">{o.business_registration_no}</span> : <Quiet>—</Quiet>) },
+  { key: "tax_registration_no", header: labels.tax, render: (o) => (o.tax_registration_no ? <span className="tabular whitespace-nowrap">{o.tax_registration_no}</span> : <Quiet>—</Quiet>) },
   { key: "business_day_cutoff", header: "Day ends", sortable: true, render: (o) => <span className="tabular">{o.business_day_cutoff ?? "Merchant default"}</span> },
   { key: "hours", header: "Hours", render: (o) => <Quiet>{summariseHours(o.hours)}</Quiet> },
 ];

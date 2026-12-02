@@ -178,11 +178,11 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
         </p>
         <div className="flex items-center gap-2">
           {canCreate.ok ? (
-            // The black button is for the kind the merchant keeps most of (a fee first on an empty list).
-            <Button size="sm" variant={rows.length - fees > fees ? "primary" : "secondary"} onPress={() => setSheet({ mode: "create", kind: "discount" })}>Add discount</Button>
+            // One primary that stays put: Add fee (a service charge or a deposit usually comes first), not one that moves with the counts.
+            <Button size="sm" variant="secondary" onPress={() => setSheet({ mode: "create", kind: "discount" })}>Add discount</Button>
           ) : null}
           {canCreate.ok ? (
-            <Button size="sm" variant={rows.length - fees > fees ? "secondary" : "primary"} onPress={() => setSheet({ mode: "create", kind: "fee" })}>
+            <Button size="sm" variant="primary" onPress={() => setSheet({ mode: "create", kind: "fee" })}>
             Add fee
           </Button>
           ) : null}

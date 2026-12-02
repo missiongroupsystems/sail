@@ -140,7 +140,7 @@ export function ChoiceGroup({ name, rule, required, met, mode, maxSelect, maxPer
         {name}
         {parentLabel ? <span className="font-sans text-body text-ink-2"> · for {parentLabel}</span> : null}
       </Label>
-      <Text slot="description" className={cx("shrink-0 rounded-chip px-2 py-0.5 text-[12.5px] font-medium", ruleTone, required && !met && !errorMessage && "bg-status-sent-tint")} role={errorMessage ? "alert" : undefined}>
+      <Text slot="description" className={cx("shrink-0 rounded-chip px-2 py-0.5 text-[12.5px] font-medium", ruleTone, errorMessage ? "bg-status-alert-tint" : required && !met && "bg-status-sent-tint")} role={errorMessage ? "alert" : undefined}>
         {errorMessage ?? rule}
       </Text>
     </div>

@@ -245,7 +245,7 @@ test.describe("courses from the back office to the bill", () => {
       for (const name of [PRODUCTS.main, PRODUCTS.dessert]) {
         await phone.getByRole("button", { name: new RegExp(`^${name},`) }).click();
         const sheet = phone.getByRole("dialog", { name });
-        await sheet.getByRole("button", { name: /^Add to order/ }).click();
+        await sheet.getByRole("button", { name: /^Add (to order|·)/ }).click();
         await expect(sheet).toBeHidden();
       }
       await phone.getByRole("button", { name: /^View your order, 2 items/ }).click();

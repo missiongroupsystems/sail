@@ -38,8 +38,8 @@ test.describe("walk fixes", () => {
       await twin("PUT", "/v1/me/scope", { brand_id: brand.id, outlet_id: null });
       const first = await signIn(browser, TWIN_ADMIN);
       await first.goto(`${WEB}/settings/stations`);
-      // Stations works on one outlet: with all outlets in scope it shows, and the scope names, the brand's first by name.
-      await expect(scopeButton(first)).toHaveAccessibleName(`Scope: Twin Group ▸ ${brand.name} ▸ ${early.name}`);
+      // Stations works on one outlet: with all outlets in scope it shows the brand's first by name, and the trigger says so.
+      await expect(scopeButton(first)).toHaveAccessibleName(`Scope: Twin Group ▸ ${brand.name} ▸ All outlets, showing ${early.name} on this page`);
       await scopeButton(first).click();
       await first.getByRole("button", { name: /Outlet/ }).click();
       await Promise.all([first.waitForResponse((r) => r.url().endsWith("/api/prefs") && r.ok()), first.getByRole("option", { name: chosen.name, exact: true }).click()]);
@@ -65,7 +65,8 @@ test.describe("walk fixes", () => {
       await third.goto(`${WEB}/settings/outlets`);
       await expect(scopeButton(third)).toHaveAccessibleName(`Scope: Twin Group ▸ ${brand.name} ▸ All outlets`);
       await third.goto(`${WEB}/settings/stations`);
-      await expect(scopeButton(third)).toHaveAccessibleName(`Scope: Twin Group ▸ ${brand.name} ▸ ${early.name}`);
+      // Stations shows the brand's one live outlet: with one outlet, all of them is that one, so the trigger says All outlets.
+      await expect(scopeButton(third)).toHaveAccessibleName(`Scope: Twin Group ▸ ${brand.name} ▸ All outlets`);
       await third.context().close();
     } finally {
       for (const o of [early, chosen]) await twin("PATCH", `/v1/outlets/${o.id}`, { archived: true }).catch(() => null);

@@ -1,4 +1,5 @@
 import { ApiError, idempotencyKey, outcomeUnknown, req } from "@/lib/api";
+import { tenderOrder } from "@/lib/tender-order";
 import type { PosApi } from "./client";
 import type {
   ChannelLink,
@@ -363,7 +364,8 @@ export async function printPrebill(api: PosApi, orderId: string, checkId?: strin
 
 export async function listTenderTypes(api: PosApi, outletId?: string | null): Promise<TenderType[]> {
   const res = await req(api.GET("/v1/tender-types", { params: { query: outletId ? { outlet_id: outletId } : {} } }));
-  return (res.data as unknown as TenderType[]).filter((t) => !t.archived).sort((a, b) => a.sort - b.sort);
+  // The order the back office numbers them in (Settings › Payment methods).
+  return tenderOrder(res.data as unknown as TenderType[]);
 }
 
 export type PaymentInput = {
