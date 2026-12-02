@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
+import { signSailToken } from "../src/auth/tokens.js";
 import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /** When a station's pairing ends, the iPad's PIN session says so as the pairing ending, so the POS goes to pairing (final review B-P15). */
@@ -69,6 +70,25 @@ describe("a PIN session after its station's pairing ended", () => {
     }
     const [row] = await db.sql<{ ended_at: Date | null }[]>`select ended_at from staff_sessions where id = ${sessionOf(pin)}`;
     expect(row!.ended_at).toBeNull();
+  });
+
+  // A PIN token signed before tokens named their pairing: the same session, the same claims, no `pairing`.
+  const legacy = async (pin: string) => {
+    const { typ: _typ, iat: _iat, exp: _exp, pairing, ...claims } = JSON.parse(Buffer.from(pin.split(".")[1]!, "base64url").toString("utf8")) as Record<string, string | number>;
+    expect(pairing).toBeTypeOf("string");
+    return signSailToken({ ...(claims as Record<string, string>), typ: "pin" } as Parameters<typeof signSailToken>[0], 3600);
+  };
+
+  it("a PIN token without a pairing claim keeps working on the same pairing and says station_unpaired after a pairing again", async () => {
+    const token = await pair();
+    const pin = await legacy((await call<{ data: { session_token: string } }>("POST", "/v1/stations/sessions", { token, body: { pin: "333333" } })).body.data.session_token);
+    expect(JSON.parse(Buffer.from(pin.split(".")[1]!, "base64url").toString("utf8"))).not.toHaveProperty("pairing");
+    expect((await call("GET", `/v1/outlets/${A.outletId}/floor`, { token: pin })).status).toBe(200);
+    expect((await call("GET", `/v1/outlets/${A.outletId}/floor`, { token: pin })).status).toBe(200);
+    await pair();
+    const r = await call<{ code: string; details?: { reason?: string } }>("GET", `/v1/outlets/${A.outletId}/floor`, { token: pin });
+    expect(r.status).toBe(401);
+    expect(r.body.details?.reason).toBe("station_unpaired");
   });
 
   it("a session simply signed out still says the session ended", async () => {

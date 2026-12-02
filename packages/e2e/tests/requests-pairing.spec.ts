@@ -161,8 +161,10 @@ test("a table request's Done takes its card off the Now rail, after QR rounds we
  * The register told such an iPad "Your PIN session has ended" with no reason when the sign-in and the other iPad's
  * pairing fell in the same millisecond (the resolver compared the two times after reading them into JS, which keeps
  * milliseconds only), so the POS locked and kept the station. The capture run's servers ran their clock at 1/1000 of
- * real speed, which put the two in one millisecond about one run in five; the server test station-unpaired.test.ts
- * holds the case itself. This is the run's sequence on the POS.
+ * real speed, which put the two in one millisecond about one run in five. This test cannot make that instant happen:
+ * the guard for it is the server test station-unpaired.test.ts. This is the run's sequence on the POS, ending with a
+ * Lock whose end of the old PIN session is the one request let through after the other iPad paired, so what the iPad
+ * learns, and from which answer, is the same on every run.
  */
 test("an iPad whose station was paired on another iPad goes to pairing, after an unpair tried offline and a pairing again", async ({ browser }) => {
   test.setTimeout(300_000);
@@ -199,12 +201,19 @@ test("an iPad whose station was paired on another iPad goes to pairing, after an
     await pair(page, "First again");
     await keyIn(page, "PIN keys", CASHIER_PIN);
     await expect(nav).toBeVisible();
-    const ordersTab = await nav.getByRole("button", { name: "Orders", exact: true }).boundingBox();
+    // From here the iPad's reads are held, so none can be answered for the old pairing before the Lock below.
+    await page.route(/\/v1\//, (route) => (route.request().method() === "GET" ? undefined : route.fallback()));
     const other = await device(browser, { width: 1180, height: 820 });
     await pair(other.page, "Second");
     await other.context.close();
+    // Lock ends the PIN session with its own token: the register answers that the pairing ended (another iPad paired).
+    const ended = page.waitForResponse((r) => r.url().endsWith("/v1/stations/sessions/end"));
+    await page.getByRole("banner").getByRole("button", { name: "Lock", exact: true }).click();
+    const answer = await ended;
+    expect(answer.status()).toBe(401);
+    expect(((await answer.json()) as { details?: { reason?: string } }).details?.reason).toBe("station_unpaired");
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     const gone = page.getByText("This iPad is no longer paired to its station. Enter a new code from the back office.");
-    if (!(await gone.isVisible()) && ordersTab) await page.mouse.click(ordersTab.x + ordersTab.width / 2, ordersTab.y + ordersTab.height / 2);
     await expect(gone).toBeVisible();
     await expect(page.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible({ timeout: 5_000 });
     await expect(pad).toHaveCount(0);
