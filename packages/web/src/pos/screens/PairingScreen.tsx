@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, cx, PinPad, TextField } from "@sail/ui";
+import { Button, cx, InlineError, PinPad, TextField } from "@sail/ui";
 import { ProductLogo } from "@/components/ProductLogo";
 import { useEffect, useRef, useState } from "react";
 import { toApiError, type ApiError } from "@/lib/api";
@@ -117,12 +117,14 @@ export function PairingScreen({ device = "iPad", hint = "In the back office, ope
       <TextField label={`Name for this ${device}`} value={label} onChange={setLabel} placeholder="Bar iPad" inputClassName="min-h-14 text-line" maxLength={80} />
     </div>
   );
-  // The error once. How to get a code is the line above. Its two lines are kept free while there is none, so the block,
-  // centred on the screen, does not move the field under a finger when an error appears or changes length.
+  // The error once, in the product's inline error, inside a live region that is always in the page (one added with the
+  // error is announced less reliably). How to get a code is the line above. Room for its two lines is kept while there
+  // is none, so the block, centred on the screen, does not move the field under a finger when an error appears or
+  // changes length.
   const alert = (
-    <p role="alert" className="min-h-[2lh] text-body text-status-alert">
-      {problem}
-    </p>
+    <div role="alert" className="min-h-[calc(2*var(--lh-body)+var(--spacing)*5)]">
+      <InlineError error={problem} announce={false} />
+    </div>
   );
   const button = (
     // On the iPad it is the form's submit button, so Enter in the code or the name field pairs; the display has no form.
@@ -164,7 +166,7 @@ export function PairingScreen({ device = "iPad", hint = "In the back office, ope
   return (
     <main className="flex h-dvh w-full items-center justify-center bg-bg px-8">
       <div className="grid w-full max-w-[880px] grid-cols-[1fr_auto] items-center gap-16">
-        <section className="flex max-w-[420px] flex-col gap-6">
+        <section className="flex max-w-[440px] flex-col gap-6">
           {intro}
           {name}
           {alert}

@@ -131,7 +131,8 @@ test.describe("iPad pairing", () => {
         await field(p).press("Enter");
         const two = p.getByRole("alert").filter({ hasText: "expired or was replaced" });
         await expect(two).toBeVisible();
-        const lines = await two.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+        // The message's own lines, inside the inline error's tinted box.
+        const lines = await two.locator("p").evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
         expect(lines, "the replaced message takes two lines").toBe(2);
         expect({ heading: await box(heading), field: await box(field(p)), button: await box(p.getByRole("button", { name: "Pair this iPad", exact: true })) }, "after the replaced message").toEqual(before);
       });

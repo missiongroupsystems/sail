@@ -289,17 +289,20 @@ export async function openTickets(outletId: string, scope: string[] | null, dest
   const base = [eq(kitchenTickets.outletId, outletId), ...scopeConds(scope, destinationId)];
   const day = await boardDay(outletId);
   const old = fromEarlierDay(day.today);
+  // The bar's Recall: the latest bump that recall accepts, so it never offers a ticket with nothing left to make (T9-3).
+  const recallable = [...base, ...doneToday(day.start), leftToMake];
   if (opts.done) {
-    const [done, [earlier]] = await Promise.all([
+    const [done, last, [earlier]] = await Promise.all([
       loadTickets([...base, ...doneToday(day.start)], "bumped", DONE_LIMIT),
+      loadTickets(recallable, "bumped", 1),
       db().select({ n: sql<number>`count(*)::int` }).from(kitchenTickets).where(and(...base, isNull(kitchenTickets.bumpedAt), old)),
     ]);
-    return { open: done, lastBumped: done[0] ?? null, earlier: earlier?.n ?? 0 };
+    return { open: done, lastBumped: last[0] ?? null, earlier: earlier?.n ?? 0 };
   }
   const unbumped = [...base, isNull(kitchenTickets.bumpedAt)];
   const [open, last, [earlier]] = await Promise.all([
     loadTickets([...unbumped, opts.earlier ? old : sql`not ${old}`]),
-    loadTickets([...base, eq(kitchenTickets.status, "ready")], "bumped", 1),
+    loadTickets(recallable, "bumped", 1),
     db().select({ n: sql<number>`count(*)::int` }).from(kitchenTickets).where(and(...unbumped, old)),
   ]);
   return { open, lastBumped: last[0] ?? null, earlier: earlier?.n ?? 0 };
@@ -387,7 +390,7 @@ export async function actOnTicket(action: TicketAction, ticketId: string, p: Pri
     // Already where the action leaves it: a double tap or the other display got there first.
     const settled = action === "start" ? current.status === "in_progress" : action === "bump" ? current.bumped_at !== null : current.bumped_at === null && current.status !== "cancelled";
     if (settled) return { ticket: current, changed: false, events: [] };
-    if (action === "recall" && current.status === "ready") throw AppError.state("Only a ticket bumped today, with something still to make, can be recalled", [], "Send the items again from the POS.");
+    if (action === "recall" && current.status === "ready") throw AppError.state("Only a ticket bumped today, with something still to make, can be recalled.", [], "Send the items again from the POS.");
     const allowed = current.status === "cancelled" ? ["kitchen_tickets.bump"] : current.status === "ready" ? ["kitchen_tickets.recall"] : ["kitchen_tickets.bump"];
     throw AppError.state(`The ticket is ${current.status.replace("_", " ")}`, allowed);
   }

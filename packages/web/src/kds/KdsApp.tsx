@@ -1,11 +1,11 @@
 "use client";
 
-import { Button, ConnectionIndicator, deviceLocale, deviceTimeZone, Icon, InlineError, LocaleProvider, Pill, SegmentedControl, useLocale, type ConnectionStatus, type LocaleSettings } from "@sail/ui";
+import { Button, ConnectionIndicator, deviceLocale, deviceTimeZone, Eyebrow, Icon, InlineError, LocaleProvider, Pill, SegmentedControl, useLocale, type ConnectionStatus, type LocaleSettings } from "@sail/ui";
 import { Check, ChefHat, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject, type ReactNode, type Ref } from "react";
 import { Button as AriaButton } from "react-aria-components";
-import { ApiError, idempotencyKey, onOutcomeUnknown } from "@/lib/api";
+import { ApiError, idempotencyKey, onOutcomeUnknown, toApiError } from "@/lib/api";
 import { merchantLocale } from "@/lib/locale";
 import { createPosApi, POS_API_URL, type PosApi } from "@/pos/api/client";
 import { actOnKitchenTicket, getMerchant, kitchenAllDay, listEvents, listKitchenTickets } from "@/pos/api/register";
@@ -16,6 +16,7 @@ import { useThemeScheduler } from "@/pos/lib/theme";
 import { PairingScreen } from "@/pos/screens/PairingScreen";
 import { useThemeStore, type ThemeMode } from "@/pos/state/ui";
 import { boardChange, boardRefresher, coursesOn, heldOwners } from "./courses";
+import { registerUnreachable, retryDelay } from "./recovery";
 import { useDisplayStore } from "./state";
 import { DONE_LIMIT, TicketCard, ticketTitle, toClear } from "./TicketCard";
 
@@ -57,11 +58,36 @@ function Pairing() {
 
 function Board({ station }: { station: Station }) {
   const api = kdsApi();
-  const merchant = useQuery({ queryKey: keys.merchant, queryFn: () => getMerchant(api), staleTime: 10 * 60_000 });
+  // A register that cannot answer for now (a restart, a short outage) is read again by itself, backing off to every
+  // 30 s, so the board comes back with no one at the screen; a refusal is not retried, and a 401 un-pairs (T9-2).
+  const merchant = useQuery({
+    queryKey: keys.merchant,
+    queryFn: () => getMerchant(api),
+    staleTime: 10 * 60_000,
+    retry: false,
+    refetchInterval: (q) => (q.state.data === undefined && q.state.status === "error" && registerUnreachable(q.state.error) ? retryDelay(q.state.errorUpdateCount) : false),
+    refetchIntervalInBackground: true,
+  });
+  // A read of a query with no data clears its error while it is on the wire: the last failure stays on screen until an
+  // answer replaces it, and Try again looks busy only after a press, not during the screen's own reads.
+  const [failed, setFailed] = useState<unknown>(null);
+  if (merchant.error && merchant.error !== failed) setFailed(merchant.error);
+  const [pressed, setPressed] = useState(false);
+  const error = merchant.error ?? (merchant.isFetching ? failed : null);
   if (!merchant.data) {
     return (
-      <main className="flex h-dvh w-full flex-col items-center justify-center gap-4 bg-bg px-8">
-        {merchant.error ? <Unpaired error={merchant.error} /> : null}
+      <main className="flex h-dvh w-full flex-col items-center justify-center bg-bg px-8">
+        {error ? (
+          <NotReached
+            station={station}
+            error={error}
+            retrying={pressed}
+            onRetry={() => {
+              setPressed(true);
+              void merchant.refetch().finally(() => setPressed(false));
+            }}
+          />
+        ) : null}
       </main>
     );
   }
@@ -72,15 +98,34 @@ function Board({ station }: { station: Station }) {
   );
 }
 
-function Unpaired({ error }: { error: unknown }) {
+/**
+ * The register did not give this screen its settings. An outage keeps the pairing and says the board comes back by
+ * itself; only a refusal shows the register's words and, last, a quiet way to pair the screen again.
+ */
+function NotReached({ station, error, retrying, onRetry }: { station: Station; error: unknown; retrying: boolean; onRetry: () => void }) {
   const unpair = useDisplayStore((s) => s.unpair);
+  const outage = registerUnreachable(error);
   return (
-    <div className="flex flex-col items-start gap-4">
-      <InlineError error={error as ApiError} />
-      <Button variant="secondary" size="lg" onPress={unpair}>
-        Pair this screen again
-      </Button>
-    </div>
+    <section aria-labelledby="kds-not-reached" className="flex w-full max-w-[440px] flex-col gap-6">
+      <div>
+        <Eyebrow>{station.name}</Eyebrow>
+        <h1 id="kds-not-reached" className="mt-1 font-heading text-[26px] leading-tight font-semibold tracking-[-0.02em] text-ink">
+          {outage ? "The register is not answering" : "The register refused this screen"}
+        </h1>
+        {outage ? <p className="mt-2 text-[14.5px] text-ink-2">This screen is still paired. The tickets come back on their own as soon as the register answers.</p> : null}
+      </div>
+      {outage ? null : <InlineError error={toApiError(error)} />}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="secondary" size="lg" isPending={retrying} onPress={onRetry}>
+          Try again
+        </Button>
+        {outage ? null : (
+          <Button variant="quiet" size="lg" onPress={unpair}>
+            Pair this screen again
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -192,6 +237,9 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
     onSuccess: (_t, v) => setBumped(v.done ? { text: v.done, at: Date.now() } : null),
     onSettled: settle,
   });
+  // A refusal belongs to the view it was met in: it does not stay above the next one (T9-3).
+  const { reset: resetAct } = act;
+  useEffect(() => resetAct(), [view, resetAct]);
   const pendingId = act.isPending ? act.variables?.id : null;
   const board = useBoardPages(tickets.data);
   const open = useMemo(() => tickets.data?.data ?? [], [tickets.data]);
@@ -203,21 +251,22 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
   return (
     <main className="flex h-dvh w-full min-w-0 flex-col bg-bg">
       {/* The kitchen bar: what this screen is, how many tickets, Recall, the theme, the time and the connection. */}
-      {/* Everything but the station's name keeps its size: the name truncates first, so the clock and the online state always fit (review 3, S6). */}
-      <header className="flex h-14 shrink-0 items-center gap-x-4 border-b border-rule bg-surface px-5 max-[1180px]:gap-x-3 max-[960px]:gap-x-2 max-[960px]:px-4">
+      {/* Everything but the station's name keeps its size: the name truncates first, so the clock and the online state always fit (review 3, S6).
+          On a wall screen (1600 px and wider) the bar's type and controls scale up as the cards' do (T9 look 8). */}
+      <header className="flex h-14 shrink-0 items-center min-[1600px]:h-16 gap-x-4 border-b border-rule bg-surface px-5 max-[1180px]:gap-x-3 max-[960px]:gap-x-2 max-[960px]:px-4">
         {/* The left group gives way (its name truncates first, then the group clips); the right group never leaves the screen. */}
         <div className="flex min-w-0 flex-1 items-center gap-x-4 overflow-hidden max-[1180px]:gap-x-3 max-[960px]:gap-x-2">
         {/* The station's name is the screen's one name: it takes the room left over, on up to two lines, and truncates past that (whole on hover). */}
-        <h1 className="min-w-[4.5rem] flex-1 font-heading text-[18px] leading-tight font-semibold text-ink line-clamp-2" title={station.name}>
+        <h1 className="min-w-[4.5rem] flex-1 font-heading text-[18px] leading-tight font-semibold text-ink line-clamp-2 min-[1600px]:text-[22px]" title={station.name}>
           {station.name}
         </h1>
-        <p className="flex shrink-0 items-center gap-2 text-[14.5px] text-ink">
+        <p className="flex shrink-0 items-center gap-2 text-[14.5px] text-ink min-[1600px]:text-[17px]">
           <span className="tabular">{doneView ? (open.length >= DONE_LIMIT ? `Latest ${DONE_LIMIT} done` : `${open.length} done`) : open.length === 1 ? "1 ticket" : `${open.length} tickets`}{earlierView ? " from earlier days" : ""}</span>
-          {lateCount > 0 ? <Pill tone="alert">{lateCount} late</Pill> : null}
+          {lateCount > 0 ? <Pill tone="alert" className="min-[1600px]:h-8 min-[1600px]:text-[15px]">{lateCount} late</Pill> : null}
         </p>
         {earlierView || doneView ? (
           <QuietButton buttonRef={backRef} onPress={() => setView("board")}>
-            <Icon icon={ChevronLeft} size={18} />
+            <Icon icon={ChevronLeft} size={18} className={BAR_ICON} />
             {earlierView ? "Back to today" : "Back to the board"}
           </QuietButton>
         ) : (
@@ -240,18 +289,18 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
           isDisabled={!last || act.isPending}
           onPress={() => last && act.mutate({ id: last.id, action: "recall", key: idempotencyKey() })}
           aria-label={last ? `Recall ${ticketTitle(last)}` : "Recall"}
-          className="press flex min-h-12 shrink-0 items-center gap-2 rounded-full bg-surface-2 px-5 text-[15px] max-[960px]:min-w-12 max-[960px]:justify-center max-[960px]:px-3 font-medium text-ink outline-none transition-colors duration-[120ms] data-[hovered]:bg-surface-3 data-[pressed]:bg-surface-3 data-[disabled]:text-ink-disabled data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus"
+          className="press flex min-h-12 shrink-0 items-center gap-2 rounded-full bg-surface-2 px-5 text-[15px] min-[1600px]:min-h-14 min-[1600px]:text-[18px] max-[960px]:min-w-12 max-[960px]:justify-center max-[960px]:px-3 font-medium text-ink outline-none transition-colors duration-[120ms] data-[hovered]:bg-surface-3 data-[pressed]:bg-surface-3 data-[disabled]:text-ink-disabled data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus"
         >
-          <Icon icon={RotateCcw} size={18} />
+          <Icon icon={RotateCcw} size={18} className={BAR_ICON} />
           {/* Below a wide screen the button says Recall alone, and in portrait shows its icon alone (its name still names the
               ticket), so the bar keeps its room. */}
-          <span className="max-w-[220px] truncate max-[1180px]:hidden">{last ? `Recall ${ticketTitle(last)}` : "Recall"}</span>
+          <span className="max-w-[220px] truncate max-[1180px]:hidden min-[1600px]:max-w-[280px]">{last ? `Recall ${ticketTitle(last)}` : "Recall"}</span>
           <span className="hidden max-[1180px]:inline max-[960px]:hidden">Recall</span>
         </AriaButton>
-        <SegmentedControl aria-label="Theme" options={THEMES} selectedId={mode} onSelect={(id) => setMode(id as ThemeMode)} className="shrink-0 p-0.5" />
-        <span className="shrink-0 text-[15px] whitespace-nowrap text-ink tabular">{clock(new Date(now))}</span>
+        <SegmentedControl aria-label="Theme" options={THEMES} selectedId={mode} onSelect={(id) => setMode(id as ThemeMode)} className="shrink-0 p-0.5 min-[1600px]:*:min-h-12 min-[1600px]:*:text-[17px]" />
+        <span className="shrink-0 text-[15px] whitespace-nowrap text-ink tabular min-[1600px]:text-[18px]">{clock(new Date(now))}</span>
         {/* Online is the normal state: the indicator shows only when the screen is reconnecting or offline, and stays a live region for screen readers. */}
-        <ConnectionIndicator status={status} className={status === "online" ? "sr-only" : undefined} />
+        <ConnectionIndicator status={status} className={status === "online" ? "sr-only" : "min-[1600px]:text-[15px]"} />
       </header>
       <div className="flex min-h-0 flex-1">
         {/* Tickets run down each column to the foot of the screen and on into the next, oldest first; columns past the edge
@@ -279,6 +328,10 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
             </div>
             {/* Extends the board to whole pages, so the last page holds only its own columns. */}
             <span ref={board.spacer} aria-hidden className="pointer-events-none absolute top-0 left-0 h-px w-px" />
+            {/* Where a swipe comes to rest: one mark at the start of each column, outside the columns. WebKit placed a card's
+                own snap area in CSS columns one column gap to the right, so the board rested at 16 px, cutting the oldest
+                column and counting it as before (T9-1). */}
+            <span ref={board.snaps} aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-px" />
           </div>
         </section>
         <AllDay items={allDay.data ?? []} />
@@ -303,6 +356,7 @@ const COLUMN_GAP = 16;
 function useBoardPages(data: unknown) {
   const ref = useRef<HTMLDivElement>(null);
   const spacer = useRef<HTMLSpanElement>(null);
+  const snaps = useRef<HTMLSpanElement>(null);
   const [hidden, setHidden] = useState({ before: 0, after: 0 });
   const measure = useCallback(() => {
     const el = ref.current;
@@ -312,14 +366,29 @@ function useBoardPages(data: unknown) {
     let before = 0;
     let after = 0;
     let right = 0;
+    const starts = new Set<number>();
     for (const card of el.querySelectorAll<HTMLElement>("[data-ticket]")) {
       const r = card.getBoundingClientRect();
       right = Math.max(right, r.right - box.left + el.scrollLeft);
+      starts.add(Math.round(r.left - box.left + el.scrollLeft));
       if (r.right > box.right + 1) after++;
       else if (r.left < box.left - 1) before++;
     }
     const pages = Math.max(1, Math.ceil((right + COLUMN_GAP) / pageWidth - 0.01));
     if (spacer.current) spacer.current.style.left = `${pages * pageWidth - COLUMN_GAP - 1}px`;
+    // A snap mark at each column's start (and at 0), rebuilt only when the columns move.
+    const marks = snaps.current;
+    const lefts = [...new Set([0, ...starts])].sort((a, b) => a - b);
+    if (marks && marks.dataset.lefts !== lefts.join()) {
+      marks.dataset.lefts = lefts.join();
+      marks.replaceChildren(
+        ...lefts.map((left) => {
+          const m = document.createElement("span");
+          m.style.cssText = `position:absolute;top:0;left:${left}px;width:1px;height:1px;scroll-snap-align:start`;
+          return m;
+        }),
+      );
+    }
     setHidden((h) => (h.before === before && h.after === after ? h : { before, after }));
   }, []);
   useEffect(() => {
@@ -342,8 +411,11 @@ function useBoardPages(data: unknown) {
     const at = dir > 0 ? Math.floor(el.scrollLeft / pageWidth + 0.01) : Math.ceil(el.scrollLeft / pageWidth - 0.01);
     el.scrollTo({ left: Math.max(0, (at + dir) * pageWidth), behavior: "smooth" });
   };
-  return { ref, spacer, before: hidden.before, after: hidden.after, page };
+  return { ref, spacer, snaps, before: hidden.before, after: hidden.after, page };
 }
+
+/** The bar's icons grow with its type on a wall screen, by the cards' rule (from 1600 px wide, about a fifth larger). */
+const BAR_ICON = "min-[1600px]:size-[21px]";
 
 /** The kitchen bar's quiet pill, as Recall's. */
 function QuietButton({ onPress, children, buttonRef }: { onPress: () => void; children: ReactNode; buttonRef?: Ref<HTMLButtonElement> }) {
@@ -351,7 +423,7 @@ function QuietButton({ onPress, children, buttonRef }: { onPress: () => void; ch
     <AriaButton
       ref={buttonRef}
       onPress={onPress}
-      className="press flex min-h-12 shrink-0 items-center gap-1.5 rounded-full bg-surface-2 px-4 text-[15px] font-medium text-ink tabular outline-none transition-colors duration-[120ms] data-[hovered]:bg-surface-3 data-[pressed]:bg-surface-3 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus"
+      className="press flex min-h-12 shrink-0 items-center gap-1.5 rounded-full bg-surface-2 px-4 text-[15px] min-[1600px]:min-h-14 min-[1600px]:text-[18px] font-medium text-ink tabular outline-none transition-colors duration-[120ms] data-[hovered]:bg-surface-3 data-[pressed]:bg-surface-3 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus"
     >
       {children}
     </AriaButton>
@@ -362,11 +434,11 @@ function QuietButton({ onPress, children, buttonRef }: { onPress: () => void; ch
 function PageButton({ icon, count, word, onPress, trailing }: { icon: typeof ChevronLeft; count: number; word: string; onPress: () => void; trailing?: boolean }) {
   return (
     <QuietButton onPress={onPress}>
-      {trailing ? null : <Icon icon={icon} size={18} />}
+      {trailing ? null : <Icon icon={icon} size={18} className={BAR_ICON} />}
       <span>
         {count} <span>{word}</span>
       </span>
-      {trailing ? <Icon icon={icon} size={18} /> : null}
+      {trailing ? <Icon icon={icon} size={18} className={BAR_ICON} /> : null}
     </QuietButton>
   );
 }
