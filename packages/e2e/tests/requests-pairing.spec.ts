@@ -217,32 +217,42 @@ type Category = { id: string; name: string; parent_id: string | null; sort: numb
 type Route = import("@playwright/test").Route;
 const run = () => `${String(Date.now()).slice(-6)}${Math.floor(Math.random() * 100)}`;
 
-test("Categories: a move writes one category at a time, and none is still on the wire when the Move buttons come back", async ({ page, watch }) => {
-  watch.allow({ status: 500, url: /\/api\/v1\/categories\//, why: "the route refuses the move's first write" });
+test("Categories: a move writes one category at a time, busy until the last lands, and a refusal leaves the list as the register has it", async ({ page, watch }) => {
+  watch.allow({ status: 500, url: /\/api\/v1\/categories\//, why: "the route refuses the move's second write" });
   const id = run();
+  const names = ["c", "a", "b"].map((n) => `zz Write ${id} ${n}`);
   const top = (await register<{ data: Category[] }>("GET", "/v1/categories")).data.filter((c) => !c.parent_id);
   const base = Math.max(0, ...top.map((c) => c.sort)) + 10;
-  for (const [n, sort] of [["c", base], ["a", base + 1], ["b", base + 2]] as const) {
-    const made = (await register<{ data: Category }>("POST", "/v1/categories", { name: `zz Write ${id} ${n}`, parent_id: null })).data;
-    await register("PATCH", `/v1/categories/${made.id}`, { sort });
+  for (const [i, name] of names.entries()) {
+    const made = (await register<{ data: Category }>("POST", "/v1/categories", { name, parent_id: null })).data;
+    await register("PATCH", `/v1/categories/${made.id}`, { sort: base + i });
   }
   await signInBackOffice(page, SG_ADMIN, devLocal().admin_password, "/menu/categories");
-  const down = page.getByRole("button", { name: `Move zz Write ${id} c down` });
+  const down = page.getByRole("button", { name: `Move ${names[0]} down` });
   await expect(down).toBeEnabled();
-  // The first write is refused; any later one is held on the wire until the test lets it go.
+  // The first write is held on the wire until the test lets it go; the second is refused; any later one would go through.
   const held: Route[] = [];
   let sent = 0;
   await page.route(/\/api\/v1\/categories\/[0-9a-f-]{36}$/, (route) => {
     if (route.request().method() !== "PATCH") return route.fallback();
     sent += 1;
-    if (sent === 1) return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ code: "internal", message: "The register could not save this" }) });
-    held.push(route);
+    if (sent === 1) return void held.push(route);
+    if (sent === 2) return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ code: "internal", message: "The register could not save this" }) });
+    return route.continue();
   });
   await down.click();
+  await expect.poll(() => held.length).toBe(1);
+  // One write on the wire, nothing beside it, and the Move buttons wait for it.
+  expect(sent).toBe(1);
+  await expect(down).toBeDisabled();
+  await held[0]!.continue();
   await expect(page.getByText("The register could not save this")).toBeVisible();
   await expect(down).toBeEnabled();
-  expect({ sent, held: held.length }).toEqual({ sent: 1, held: 0 });
-  for (const r of held) await r.continue();
+  // The refusal stopped the rest: no write went after it.
+  expect(sent).toBe(2);
+  // The list shows what the register stored: the first write landed, the refused one did not.
+  const stored = (await register<{ data: Category[] }>("GET", "/v1/categories")).data.filter((c) => names.includes(c.name)).sort((x, y) => x.sort - y.sort || x.name.localeCompare(y.name)).map((c) => c.name);
+  await expect(page.getByRole("button", { name: new RegExp(`^zz Write ${id} [abc]$`) })).toHaveText(stored);
   await page.unroute(/\/api\/v1\/categories\/[0-9a-f-]{36}$/);
 });
 

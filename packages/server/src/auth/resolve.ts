@@ -5,7 +5,7 @@ import { AppError } from "../lib/errors.js";
 import { config } from "../config.js";
 import type { Principal } from "./principal.js";
 import { identityProvider } from "./identity.js";
-import { peekTokenType, sha256, verifySailToken } from "./tokens.js";
+import { pairingTag, peekTokenType, sha256, verifySailToken } from "./tokens.js";
 
 /**
  * Turn a bearer token into a Principal. Runs inside the request transaction
@@ -33,17 +33,17 @@ export async function resolvePrincipal(token: string, t: RequestTx, opts: Resolv
 
   if (typ === "pin") {
     const claims = await verifySailToken(token, "pin");
-    // Started before the station's current pairing, compared by Postgres to the microsecond: read into JS, both times
-    // lose their microseconds, and a sign-in and another iPad's pairing in the same millisecond would compare equal.
-    const startedBeforePairing = sql<boolean>`coalesce(${staffSessions.startedAt} < ${stations.pairedAt}, false)`;
-    const [found] = await t.db.select({ sess: staffSessions, station: { archivedAt: stations.archivedAt, tokenHash: stations.tokenHash }, startedBeforePairing }).from(staffSessions).innerJoin(stations, eq(stations.id, staffSessions.stationId)).where(eq(staffSessions.id, claims.session_id!)).limit(1);
+    const [found] = await t.db.select({ sess: staffSessions, station: { archivedAt: stations.archivedAt, tokenHash: stations.tokenHash }, startedBeforePairing: sql<boolean>`coalesce(${staffSessions.startedAt} < ${stations.pairedAt}, false)` }).from(staffSessions).innerJoin(stations, eq(stations.id, staffSessions.stationId)).where(eq(staffSessions.id, claims.session_id!)).limit(1);
     const sess = found?.sess;
     if (!sess) throw new AppError("unauthenticated", "Your PIN session has ended", { remedy: "Sign in again with your PIN." });
     // A session lives only as long as the station's pairing it started under: archiving or pairing another device ends it.
     // That is said as the pairing ending, even once the session is marked ended, so the iPad goes to pairing rather than
     // to a PIN pad that cannot work (final review B-P15).
+    // The token names the pairing it started under, so no clock is compared: a sign-in and another iPad's pairing in the
+    // same instant cannot be told apart by time. A token from before the claim existed falls back to Postgres's times.
     const st = found.station;
-    if (st.archivedAt || !st.tokenHash || found.startedBeforePairing) {
+    const pairingEnded = claims.pairing ? !st.tokenHash || pairingTag(st.tokenHash) !== claims.pairing : found.startedBeforePairing;
+    if (st.archivedAt || !st.tokenHash || pairingEnded) {
       if (!sess.endedAt) await t.db.update(staffSessions).set({ endedAt: new Date() }).where(eq(staffSessions.id, sess.id));
       throw new AppError("unauthenticated", "This station is no longer paired", { remedy: "Pair the device again from the back office.", details: { reason: "station_unpaired" } });
     }

@@ -3,11 +3,11 @@
 import { BrandButton, Icon, InlineError, Pill, useLocale, type RoundStage } from "@sail/ui";
 import { ReceiptText, Utensils } from "lucide-react";
 import type { ApiError } from "@/lib/api";
-import { lineStatusLabel, lineStatusTone, roundStage, shownStatus, showsPayPrompt } from "@/lib/status";
+import { lineStatusLabel, lineStatusTone, nothingToPay, roundRemoved, roundStage, shownStatus, showsPayPrompt } from "@/lib/status";
 import type { GuestLine, GuestOrder, GuestSession, OrderView } from "@/lib/types";
 import { Dock, PageHeader } from "./Shell";
 import { TotalsPanel } from "./TotalsPanel";
-import { hasBilledLines, hasWaitingRound, LineText, RoundHead, stagePill, WaitingTotal } from "./StatusView";
+import { hasBilledLines, hasWaitingRound, LineText, NoLines, removedPill, RoundHead, stagePill, WaitingTotal } from "./StatusView";
 
 export type OurTableViewProps = {
   session: GuestSession;
@@ -45,7 +45,8 @@ export function OurTableView({ session, orderView, loading, error, onBack, onCal
   // staff added is in no round, so it always has one.
   const renderLine = (line: GuestLine, roundIsMine = false, roundStageOf: RoundStage | null = null) => {
     const l = { ...line, status: shownStatus(line, rounds) };
-    const pill = roundStageOf == null || lineStage(l, order) !== roundStageOf;
+    // A turned-down round's lines were never taken, so they carry no "Removed" of their own: the round's pill says Not accepted.
+    const pill = roundStageOf == null || (roundStageOf !== "rejected" && lineStage(l, order) !== roundStageOf);
     const mark = l.mine && !roundIsMine;
     return (
       <li key={l.id} className="flex flex-col gap-1 py-3">
@@ -71,7 +72,8 @@ export function OurTableView({ session, orderView, loading, error, onBack, onCal
       <main className="flex w-full min-w-0 flex-col gap-3 px-4 pb-44 pt-4">
         {!orderView && loading ? <p className="text-[15px] text-ink-2">Checking with the kitchen…</p> : null}
         {!orderView && error ? <InlineError error={{ message: error.message, remedy: error.remedy ?? "Try again in a moment." }} /> : null}
-        {orderView && lines.length === 0 ? (
+        {/* Nothing ordered: no line and no round (a round staff removed every item of has no line left, but was ordered). */}
+        {orderView && lines.length === 0 && rounds.length === 0 ? (
           <div className="flex flex-col items-center gap-4 px-4 py-20 text-center">
             <span className="flex size-14 items-center justify-center rounded-full bg-surface-2 text-ink">
               <Icon icon={Utensils} size={24} />
@@ -88,21 +90,29 @@ export function OurTableView({ session, orderView, loading, error, onBack, onCal
 
         {rounds.map((r) => {
           const rl = lines.filter((l) => r.line_ids.includes(l.id));
-          if (!rl.length && r.status !== "rejected") return null;
+          // A round staff took and then removed every item of stays, as on the status screen: its head, Removed, and
+          // what staff removed (T10 B1). Only a round still waiting with no line read yet is left out.
+          const removed = roundRemoved(r, orderView);
+          if (!rl.length && r.status === "pending") return null;
           const stage = roundStage(r, order);
           return (
             <section key={r.id} aria-label={`Order sent ${clock(r.submitted_at)}`} className="flex flex-col rounded-sheet border border-rule bg-surface">
               <RoundHead
                 title={r.guest_name ?? (r.mine ? "Your order" : "Order")}
                 at={`Sent ${clock(r.submitted_at)}`}
-                pill={stagePill(stage, session.hold_orders)}
+                pill={removed ? removedPill : stagePill(stage, session.hold_orders)}
                 extra={r.mine && r.guest_name ? yours : null}
               />
-              {stage === "rejected" && r.reject_reason ? <p className="px-4 pb-2 text-[13.5px] text-status-alert wrap-anywhere">Not accepted: {r.reject_reason}</p> : null}
+              {/* The Not accepted pill says it once; the reason follows in plain words, as on the status screen. */}
+              {stage === "rejected" && r.reject_reason ? <p className="px-4 pb-2 text-[13.5px] text-ink-2 wrap-anywhere">{r.reject_reason}</p> : null}
               {rl.length ? (
                 <div className="border-t border-rule-subtle px-4">
                   <ul className="flex flex-col divide-y divide-rule-subtle">{rl.map((l) => renderLine(l, r.mine, stage))}</ul>
                   <WaitingTotal round={r} />
+                </div>
+              ) : removed ? (
+                <div className="border-t border-rule-subtle px-4">
+                  <NoLines round={r} />
                 </div>
               ) : null}
             </section>
@@ -118,7 +128,12 @@ export function OurTableView({ session, orderView, loading, error, onBack, onCal
         ) : null}
 
         {orderView?.totals && hasBilledLines(orderView) ? <TotalsPanel totals={orderView.totals} soFar={hasWaitingRound(orderView)} /> : null}
-        {showsPayPrompt(orderView) ? <p className="px-1 pt-1 text-[14px] leading-snug text-ink-2">Pay at the counter or ask your server for the bill.</p> : null}
+        {/* Staff removed every item and the register's total is zero: nothing to pay, in the same quiet line. */}
+        {nothingToPay(orderView) ? (
+          <p className="px-1 pt-1 text-[14px] leading-snug text-ink-2">Nothing to pay.</p>
+        ) : showsPayPrompt(orderView) ? (
+          <p className="px-1 pt-1 text-[14px] leading-snug text-ink-2">Pay at the counter or ask your server for the bill.</p>
+        ) : null}
       </main>
 
       <Dock>
@@ -128,7 +143,7 @@ export function OurTableView({ session, orderView, loading, error, onBack, onCal
           </BrandButton>
           {/* "Order more" once the table has ordered something; a fresh table simply orders. */}
           <BrandButton variant="accent" className="min-h-14 flex-[1.4] text-[16.5px]" onPress={onOrderMore}>
-            {lines.length ? "Order more" : "Order"}
+            {lines.length || rounds.length ? "Order more" : "Order"}
           </BrandButton>
         </div>
       </Dock>

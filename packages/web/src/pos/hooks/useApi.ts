@@ -20,7 +20,11 @@ export function posApi(): PosApi {
   if (!singleton) {
     singleton = createPosApi({
       getToken: currentToken,
-      onUnauthenticated: (response) => {
+      onUnauthenticated: (response, sentWith) => {
+        // Sent with a token this iPad has already let go of (it unpaired itself, or the session was locked): the answer
+        // is about that token, not the current one. A read still on the wire when the person pressed Unpair would
+        // otherwise come back 401 and say the register ended the pairing (capture run, unpair offline).
+        if (sentWith !== currentToken()) return;
         void response
           .json()
           .then((b: { details?: { reason?: string } } | null) => b?.details?.reason ?? null)

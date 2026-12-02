@@ -1,5 +1,6 @@
 "use client";
 
+import { percentText } from "@sail/ui";
 import { useQuery } from "@tanstack/react-query";
 import { req } from "@/lib/api";
 import { api } from "@/lib/api.browser";
@@ -16,9 +17,18 @@ export function useTaxClasses(enabled = true) {
   });
 }
 
-/** "VAT 20%", "State sales tax + Local sales tax", or "Exempt" for no components. */
-export function componentsText(components: TaxComponent[]): string {
-  return components.length ? components.map((c) => c.name).join(" + ") : "Exempt";
+/**
+ * "VAT 20%", "State sales tax 4% + Local sales tax 4.5%", or "Exempt" for no components. Each component's name with
+ * its rate; a name that already ends with its rate ("GST 9%") is not given it twice.
+ */
+export function componentsText(components: Pick<TaxComponent, "name" | "bps">[]): string {
+  if (!components.length) return "Exempt";
+  return components
+    .map((c) => {
+      const rate = `${c.bps < 0 ? `-${percentText(-c.bps)}` : percentText(c.bps)}%`;
+      return c.name.replace(/\s+/g, " ").trim().endsWith(rate) ? c.name : `${c.name} ${rate}`;
+    })
+    .join(" + ");
 }
 
 /** The class's rate for every outlet and order type. */

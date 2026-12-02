@@ -306,12 +306,13 @@ test("4: a box of four on the guest's phone: a flavour taken three times counts 
       // Three is the most of one flavour.
       await expect(increase).toBeDisabled();
       // Three of the four are chosen: one more to go (not three more, as if one flavour were one choice).
-      await expect(sheet.getByText("Choose 1 more: Flavours")).toBeVisible();
+      // The button shows the rule ("Choose 1 more") and names the group in its accessible name.
+      await expect(sheet.getByRole("button", { name: "Choose 1 more: Flavours" })).toBeVisible();
       await sheet.getByText("Pandan", { exact: true }).click();
       // Four in the box: the last flavour cannot be added, and Pandan cannot go up.
       await expect(sheet.getByRole("checkbox", { name: /^Kueh lapis/ })).toBeDisabled();
       await expect(sheet.getByRole("button", { name: "Increase pandan" })).toBeDisabled();
-      await sheet.getByRole("button", { name: /^Add to order/ }).click();
+      await sheet.getByRole("button", { name: /^Add (to order|·)/ }).click();
       await expect(sheet).toBeHidden();
       await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
       await expect(phone.getByText("3× Ondeh ondeh")).toBeVisible();
