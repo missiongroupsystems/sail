@@ -47,7 +47,7 @@ function guestOrderable(p: CompiledProduct | undefined): p is CompiledProduct {
 
 /** The price a menu row shows: its own, or "from" the lowest its required choices allow when it has none of its own. */
 function listedPrice(menu: CompiledMenu, p: CompiledProduct): { price: number; priceFrom: boolean } {
-  const from = fromPrice(p.price, p.modifier_groups.map((g) => menu.modifier_groups[g]));
+  const from = fromPrice(p.price, p.modifier_groups, menu.modifier_groups);
   return from != null ? { price: from, priceFrom: true } : { price: p.price, priceFrom: false };
 }
 

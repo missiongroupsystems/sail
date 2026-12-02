@@ -91,7 +91,7 @@ export function Catalogue({ order, actions, activeSeat, waitingLineIds }: Catalo
                   const product = menu.products[tile.product_id];
                   const own = product && !product.open_price ? priceFor(product, order.order_type) : null;
                   // No price of its own, priced by a required choice: the lowest it can be ordered at, "from $9.00".
-                  const from = product && own != null ? fromPrice(own, product.modifier_groups.map((g) => menu.modifier_groups[g])) : null;
+                  const from = product && own != null ? fromPrice(own, product.modifier_groups, menu.modifier_groups) : null;
                   return (
                     <Tile
                       key={tile.id}
