@@ -403,7 +403,7 @@ test.describe("guest phone", () => {
       const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
       await page.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
       await page.getByRole("button", { name: /^Kopi,/ }).click({ timeout: 180_000 });
-      await page.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+      await page.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
       await page.getByRole("button", { name: /^View your order, 1 item/ }).click();
       await page.getByRole("button", { name: /^Send/ }).first().click();
       await expect(page.getByRole("heading", { name: "Order sent" })).toBeVisible();

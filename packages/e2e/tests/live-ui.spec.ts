@@ -246,7 +246,7 @@ test("guest-sizes 5–7: Check again opens a just-seated table, Send counts the 
     await expect(phone.getByText(/isn.t ready for ordering yet/)).toHaveCount(0);
 
     await phone.getByRole("button", { name: /^Kopi,/ }).click();
-    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
     await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
     await expect(phone.getByRole("button", { name: "Send 1 item to the kitchen" })).toBeVisible();
     await phone.getByRole("button", { name: /^Back|Menu/ }).first().click();

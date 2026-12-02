@@ -10,6 +10,9 @@ const box = { id: "box", name: "Kueh box of four", modifier_groups: ["g"] } as u
 describe("a group that allows an option several times", () => {
   it("counts every unit towards the group's choices, as the register does", () => {
     expect(unmetRequirement(menu, box, { g: [{ id: "ondeh", quantity: 3 }] })?.message).toBe("Choose 1 more: Flavours");
+    // The item sheet's button at 390 wide has room for the rule alone; its accessible name keeps the group (T10 B4).
+    expect(unmetRequirement(menu, box, { g: [{ id: "ondeh", quantity: 3 }] })?.short).toBe("Choose 1 more");
+    expect(unmetRequirement(menu, box, {})?.short).toBe("Choose 4");
     expect(unmetRequirement(menu, box, { g: [{ id: "ondeh", quantity: 3 }, { id: "pandan", quantity: 1 }] })).toBeNull();
   });
   it("sends each option with its count", () => {

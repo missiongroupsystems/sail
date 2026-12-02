@@ -249,13 +249,14 @@ test("S other: a sold-out line on the guest review cannot be increased", async (
   try {
     await phone.goto(`${GUEST}/t/${token}`);
     await phone.getByRole("button", { name: /^Kopi,/ }).click();
-    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
     await phone.getByRole("button", { name: /^View your order/ }).click();
     await expect(phone.getByRole("button", { name: "Increase quantity of Kopi" })).toBeEnabled();
     await register("POST", "/v1/stock/sold-out", { outlet_id: outletId, product_id: kopi.id, until: "indefinite" });
     await phone.reload();
     if (await phone.getByRole("button", { name: /^View your order/ }).isVisible().catch(() => false)) await phone.getByRole("button", { name: /^View your order/ }).click();
-    await expect(phone.getByText("Sold out. Remove it to send the rest.")).toBeVisible();
+    // The inline notice: "Sold out." with what to do under it.
+    await expect(phone.getByRole("alert").filter({ hasText: "Sold out." })).toContainText("Remove it to send the rest.");
     await expect(phone.getByRole("button", { name: "Increase quantity of Kopi" })).toBeDisabled();
   } finally {
     await register("POST", "/v1/stock/restore", { outlet_id: outletId, product_id: kopi.id }).catch(() => undefined);

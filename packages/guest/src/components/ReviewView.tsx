@@ -47,6 +47,8 @@ function maxQuantity(menu: CompiledMenu, productId: string): number {
   return cap != null ? Math.max(1, Math.min(50, cap)) : 50;
 }
 
+const sendAgainIn = (n: number) => `You can send again in ${n} ${n === 1 ? "second" : "seconds"}.`;
+
 export function ReviewView({ session, menu, items, guestName, onGuestName, canOrder, sending, error, onEdit, onRemove, onQuantity, onSend, onBack, onClearError, tax, quote }: ReviewViewProps) {
   // How many things go to the kitchen, as on the cart bar (a count, not a figure the register prices).
   const count = items.reduce((n, item) => n + item.quantity, 0);
@@ -141,9 +143,7 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
                     </p>
                   </div>
                   {goneKeys.has(item.key) ? (
-                    <p role="alert" className="text-[14.5px] leading-snug text-status-alert">
-                      {menu.products[item.product_id]?.sold_out || !menu.products[item.product_id] ? "Sold out." : (menu.products[item.product_id]?.unavailable_reason ?? "Not available right now.").replace(/([^.!?])$/, "$1.")} Remove it to send the rest.
-                    </p>
+                    <InlineError error={{ message: menu.products[item.product_id]?.sold_out || !menu.products[item.product_id] ? "Sold out." : (menu.products[item.product_id]?.unavailable_reason ?? "Not available right now.").replace(/([^.!?])$/, "$1."), remedy: "Remove it to send the rest." }} />
                   ) : null}
                   {itemError ? <InlineError error={{ message: itemError.message, remedy: itemError.remedy ?? (error?.kind === "group" ? "Tap the item to choose." : null) }} /> : null}
                   {/* Wraps rather than widening the page: stepper, Edit and Remove fit one row at 360 px, and never push past it. */}
@@ -198,9 +198,14 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
       {items.length > 0 ? (
         <Dock>
           <div className="flex flex-col gap-2">
+            {/* One round every few seconds from a phone: say why Send waits, so it does not read as a failed send (T10). */}
+            {/* Said once, politely, in a live region that is always here; the number on screen counts down unannounced. */}
+            <p role="status" className="sr-only">
+              {error?.kind === "rate_limited" ? sendAgainIn(error.retryIn) : ""}
+            </p>
             {error?.kind === "rate_limited" && retryIn > 0 ? (
-              <p role="status" className="text-caption text-ink-2">
-                {error.error.message} · Try again in {retryIn} s
+              <p aria-hidden className="text-center text-caption text-ink-2">
+                {sendAgainIn(retryIn)}
               </p>
             ) : null}
             <BrandButton variant="accent" block className="min-h-14 text-[16.5px]" onPress={onSend} isPending={sending} isDisabled={!canOrder || retryIn > 0 || goneKeys.size > 0}>

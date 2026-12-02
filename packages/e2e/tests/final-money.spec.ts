@@ -156,7 +156,7 @@ test("M10: a paid table thanks the guest; the menu banner follows the round's re
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await phone.goto(`${GUEST}/t/${token}`);
   await phone.getByRole("button", { name: /^Kopi,/ }).click({ timeout: 120_000 });
-  await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+  await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
   await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
   await phone.getByRole("button", { name: /^Send/ }).first().click();
   await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();

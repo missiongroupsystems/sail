@@ -365,7 +365,7 @@ test("U4: two phones follow the table: Send shows the round at once, both get th
     }
     // Phone A sends from the screen: its round is there at once, never "No orders" first.
     await phoneA.getByRole("button", { name: /^Kopi,/ }).click();
-    await phoneA.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+    await phoneA.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
     await phoneA.getByRole("button", { name: /^View your order, 1 item/ }).click();
     await phoneA.getByRole("button", { name: /^Send/ }).first().click();
     await expect(phoneA.getByRole("heading", { name: "Order sent" })).toBeVisible();

@@ -486,7 +486,7 @@ test.describe("back office and POS together", () => {
       await test.step("with the channel on, the same code opens the menu and the guest orders", async () => {
         await phone.goto(address);
         await phone.getByRole("button", { name: /^Kopi,/ }).click();
-        await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+        await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
         await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
         await phone.getByRole("button", { name: /^Send/ }).first().click();
         await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();
