@@ -4,6 +4,11 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Outlets: a legal name for an outlet that is its own company
+An outlet can now carry the registered name of the company it trades under, for a merchant whose outlets are separate legal companies. Set it in Settings > Outlets (Legal name, beside the registration numbers), through `outlets.create` and `outlets.update` (`legal_name`, trimmed, at most 200 characters; empty or null clears it; Admin, as the registration numbers), or with an optional `legal_name` column in the importer's outlets file (a file without the column leaves the stored name alone). With one set, the outlet's tax invoice PDF and its credit notes are issued under it instead of the merchant's name, and its receipts, pre-bills and refund receipts (printed and digital) print it just above the registration numbers (`legal_name` on the bill document). Without one, every document is as before. An invoice already issued keeps the seller it was issued under, and a credit note takes its whole seller (name, address, registration numbers) from the invoice it credits. A long name wraps on the PDF. Brand and outlet names are unchanged. The outlet's events and audit entries from `outlets.create` and `outlets.update` carry the field; an import writes neither per outlet ([csv-mapping](docs/csv-mapping.md)). **Migration** `0066_outlet_legal_name.sql` adds the nullable `outlets.legal_name` (no default, no table rewrite; gives up after 2 seconds of waiting for the table's lock). An older API ignores it.
+
+**For extensions.** `consumerRecords(merchantId, signal)`, the reader behind a consumer's `ctx.records`, is now exported from `@sail/server` beside the `ConsumerRecords` type, so a downstream layer need not import it by path. The guest app's extension types are a public entry, `@sail/guest/extensions` (`GuestExtensions`), as `@sail/web/extensions` is for the web app.
+
 ### Extensions: the guest app's brand
 The guest app shows a downstream brand's icon, or its initial without one, from a `guest` module in the `SAIL_EXTENSIONS` folder; a stock build keeps Sail's sail. Details: [extensions](docs/extensions.md#guest-app).
 

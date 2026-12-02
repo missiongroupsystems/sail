@@ -5,7 +5,7 @@ import { checkAllocations, checks, merchantSettings, orderAdjustments, orderLine
 import { AppError } from "../lib/errors.js";
 import type { Principal } from "../auth/principal.js";
 import { billDocumentFor } from "./checks.js";
-import { nextDocumentNo, type InvoiceDocument } from "./documents.js";
+import { nextDocumentNo, sellerOf, type InvoiceDocument } from "./documents.js";
 import { currentBusinessDate } from "./business-day.js";
 import { openShiftFor } from "./payments.js";
 import { registerRefundTotals } from "./shifts.js";
@@ -152,7 +152,9 @@ export async function createRefund(input: { refundId: string; checkId: string; r
     credit_note_no: creditNoteNo ?? undefined,
     invoice_no: ref.check.invoiceNo ?? undefined,
   };
-  const creditNote: InvoiceDocument | null = creditNoteNo ? { ...receipt, kind: "refund_receipt", invoice_no: ref.check.invoiceNo ?? undefined, invoice: { ...(ref.check.invoiceDocument as InvoiceDocument).invoice, number: creditNoteNo, issued_at: now.toISOString() } } : null;
+  // The credit note is under the invoice's seller, whole (name, address, registration numbers), not the outlet's current one.
+  const invoiced = ref.check.invoiceDocument as InvoiceDocument;
+  const creditNote: InvoiceDocument | null = creditNoteNo ? { ...receipt, ...sellerOf(invoiced), kind: "refund_receipt", invoice_no: ref.check.invoiceNo ?? undefined, invoice: { ...invoiced.invoice, number: creditNoteNo, issued_at: now.toISOString() } } : null;
 
   const [refund] = await db()
     .insert(refunds)

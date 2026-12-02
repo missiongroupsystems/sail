@@ -13,7 +13,7 @@ export { AppError, isAppError } from "./lib/errors.js";
 export { appendEvent, type AppendEventInput } from "./lib/events.js";
 export { registerWorkerTask, type WorkerTask } from "./worker/index.js";
 export { registerEventConsumer, type ConsumerContext, type ConsumerEvent, type EventConsumer } from "./consumers/registry.js";
-export { ORDER_RECORD_VERSION, type ConsumerRecords, type OrderRecord, type OrderRecordAdjustment, type OrderRecordLine, type OrderRecordModifier, type OrderRecordPayment, type OrderRecordRefund } from "./consumers/records.js";
+export { consumerRecords, ORDER_RECORD_VERSION, type ConsumerRecords, type OrderRecord, type OrderRecordAdjustment, type OrderRecordLine, type OrderRecordModifier, type OrderRecordPayment, type OrderRecordRefund } from "./consumers/records.js";
 export { EVENT_TYPES, EVENT_TYPE_ALIASES, type EventType } from "@sail/shared";
 export { registerPaymentProvider } from "./payments/provider.js";
 export { onCancel, onFire, onVoid } from "./routes/orders.js";

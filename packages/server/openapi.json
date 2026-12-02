@@ -7692,6 +7692,12 @@
                               "null"
                             ]
                           },
+                          "legal_name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "business_registration_no": {
                             "type": [
                               "string",
@@ -7749,6 +7755,7 @@
                           "brand_id",
                           "address",
                           "phone",
+                          "legal_name",
                           "business_registration_no",
                           "tax_registration_no",
                           "business_day_cutoff",
@@ -8051,7 +8058,7 @@
           "organisation"
         ],
         "operationId": "outlets.create",
-        "description": "Creates an outlet with its hours, business and tax registration numbers, and an optional business-day cutoff override.",
+        "description": "Creates an outlet with its hours, business and tax registration numbers, an optional legal name (the registered company name its documents print as the seller instead of the merchant's), and an optional business-day cutoff override.",
         "summary": "Create an outlet",
         "x-sail": {
           "op": "outlets.create",
@@ -8103,6 +8110,14 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "legal_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200,
+                    "description": "The registered company name, when the outlet is a legal company of its own. Its tax invoices and credit notes are issued under it instead of the merchant's name, and its receipts, pre-bills and refund receipts print it above the registration numbers. Null or empty: invoices use the merchant's name and receipts print no name."
                   },
                   "business_registration_no": {
                     "type": [
@@ -8194,6 +8209,12 @@
                             "null"
                           ]
                         },
+                        "legal_name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "business_registration_no": {
                           "type": [
                             "string",
@@ -8251,6 +8272,7 @@
                         "brand_id",
                         "address",
                         "phone",
+                        "legal_name",
                         "business_registration_no",
                         "tax_registration_no",
                         "business_day_cutoff",
@@ -8585,7 +8607,7 @@
           "organisation"
         ],
         "operationId": "outlets.update",
-        "description": "Changes an outlet's details, hours, registration numbers or its business-day cutoff override.",
+        "description": "Changes an outlet's details, hours, legal name, registration numbers or its business-day cutoff override.",
         "summary": "Update an outlet",
         "x-sail": {
           "op": "outlets.update",
@@ -8644,6 +8666,14 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "legal_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200,
+                    "description": "The registered company name, when the outlet is a legal company of its own. Its tax invoices and credit notes are issued under it instead of the merchant's name, and its receipts, pre-bills and refund receipts print it above the registration numbers. Null or empty: invoices use the merchant's name and receipts print no name."
                   },
                   "business_registration_no": {
                     "type": [
@@ -8734,6 +8764,12 @@
                             "null"
                           ]
                         },
+                        "legal_name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "business_registration_no": {
                           "type": [
                             "string",
@@ -8791,6 +8827,7 @@
                         "brand_id",
                         "address",
                         "phone",
+                        "legal_name",
                         "business_registration_no",
                         "tax_registration_no",
                         "business_day_cutoff",
@@ -71540,7 +71577,7 @@
           "payments"
         ],
         "operationId": "documents.issue_invoice",
-        "description": "Numbered PDF tax invoice for a paid bill, including the outlet's business and tax registration numbers. Gap-free numbering per merchant. Issued once; later calls return the same number.",
+        "description": "Numbered PDF tax invoice for a paid bill, including the outlet's business and tax registration numbers, under the outlet's legal name when it has one, else the merchant's name. Gap-free numbering per merchant. Issued once; later calls return the same number.",
         "summary": "Issue a tax invoice",
         "x-sail": {
           "op": "documents.issue_invoice",

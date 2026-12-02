@@ -333,7 +333,7 @@ test.describe("back office", () => {
     await page.goto(`${WEB}/settings/outlets`);
     await page.getByRole("button", { name: "Add outlet" }).first().click();
     const sheet = page.getByRole("dialog", { name: "New outlet" });
-    await sheet.getByLabel("Name").fill(`Brandless ${String(Date.now()).slice(-6)}`);
+    await sheet.getByRole("textbox", { name: "Name", exact: true }).fill(`Brandless ${String(Date.now()).slice(-6)}`);
     await sheet.getByRole("button", { name: "Add outlet" }).click();
     await expect(sheet.getByText("Choose a brand", { exact: true }).last()).toBeVisible();
     const brand = sheet.getByRole("button", { name: /Brand/ });

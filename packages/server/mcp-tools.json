@@ -1902,7 +1902,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Issue a tax invoice\n\nNumbered PDF tax invoice for a paid bill, including the outlet's business and tax registration numbers. Gap-free numbering per merchant. Issued once; later calls return the same number.\n\nRisk tier T2. Needs role cashier or above. Emits invoice.issued.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Issue a tax invoice\n\nNumbered PDF tax invoice for a paid bill, including the outlet's business and tax registration numbers, under the outlet's legal name when it has one, else the merchant's name. Gap-free numbering per merchant. Issued once; later calls return the same number.\n\nRisk tier T2. Needs role cashier or above. Emits invoice.issued.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -357,4 +357,46 @@ test.describe("back office, as an Admin", () => {
       await register("PATCH", `/v1/outlets/${outletId}`, { business_registration_no: before.business_registration_no, tax_registration_no: before.tax_registration_no });
     }
   });
+
+  test("outlets: the legal name is set beside the registration numbers, saved trimmed, and cleared back to the merchant's", async ({ page }) => {
+    test.setTimeout(300_000);
+    const { outletId } = devLocal();
+    type O = { id: string; name: string; legal_name: string | null };
+    const stored = async () => (await register<{ data: O[] }>("GET", "/v1/outlets")).data.find((o) => o.id === outletId)!;
+    const before = await stored();
+    const legal = `Harbour Quay ${stamp()} Pte. Ltd.`;
+    try {
+      await register("PATCH", `/v1/outlets/${outletId}`, { legal_name: null });
+      await signIn(page, SG_ADMIN, "/settings/outlets");
+      const table = page.getByRole("grid", { name: "Outlets" }).or(page.getByRole("table", { name: "Outlets" }));
+      const row = table.getByRole("row").filter({ has: page.getByRole("rowheader", { name: before.name, exact: true }) });
+      const sheet = page.getByRole("dialog", { name: before.name });
+      const field = sheet.getByRole("textbox", { name: "Legal name" });
+      await openWith(row.getByRole("rowheader"), sheet);
+      // Empty, with its hint, just above the registration numbers.
+      await expect(field).toHaveValue("");
+      await expect(sheet.getByText("If empty, invoices use the merchant's name and receipts print none.", { exact: true })).toBeVisible();
+      const { business_registration_label } = (await register<{ data: { settings: { business_registration_label: string } } }>("GET", "/v1/merchant")).data.settings;
+      const registration = sheet.getByRole("textbox", { name: business_registration_label, exact: true });
+      await expect(registration).toBeVisible();
+      const [fieldBox, registrationBox] = [await field.boundingBox(), await registration.boundingBox()];
+      expect(fieldBox!.y).toBeLessThan(registrationBox!.y);
+
+      await field.fill(`  ${legal}  `);
+      await snap(page, "outlet-legal-name");
+      await sheet.getByRole("button", { name: "Save changes" }).click();
+      await expect(sheet).toBeHidden();
+      await expect.poll(async () => (await stored()).legal_name).toBe(legal);
+
+      // Opened again it shows the name; emptied, the outlet goes back to the merchant's name.
+      await openWith(row.getByRole("rowheader"), sheet);
+      await expect(field).toHaveValue(legal);
+      await field.fill("");
+      await sheet.getByRole("button", { name: "Save changes" }).click();
+      await expect(sheet).toBeHidden();
+      await expect.poll(async () => (await stored()).legal_name).toBeNull();
+    } finally {
+      await register("PATCH", `/v1/outlets/${outletId}`, { legal_name: before.legal_name });
+    }
+  });
 });

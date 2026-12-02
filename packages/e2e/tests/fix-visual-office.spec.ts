@@ -61,7 +61,7 @@ test.describe("one-brand back office", () => {
       await page.goto(`${WEB}/settings/outlets`);
       await page.getByRole("button", { name: "Add outlet" }).first().click();
       const sheet = page.getByRole("dialog", { name: "New outlet" });
-      await sheet.getByLabel("Name").fill(name);
+      await sheet.getByRole("textbox", { name: "Name", exact: true }).fill(name);
       await sheet.getByRole("button", { name: "Add outlet" }).click();
       await expect(sheet).toBeHidden();
       // It opens when the café's outlet does, not closed all week.
@@ -101,11 +101,11 @@ test.describe("one-brand back office", () => {
       await page.goto(`${WEB}/settings/outlets`);
       await page.getByRole("button", { name: "Add outlet" }).first().click();
       const sheet = page.getByRole("dialog", { name: "New outlet" });
-      await sheet.getByLabel("Name").fill(name);
+      await sheet.getByRole("textbox", { name: "Name", exact: true }).fill(name);
       const answered = page.waitForResponse((r) => /\/v1\/brands\?/.test(r.url()) && r.request().method() === "GET");
       release();
       await answered;
-      await expect(sheet.getByLabel("Name")).toHaveValue(name);
+      await expect(sheet.getByRole("textbox", { name: "Name", exact: true })).toHaveValue(name);
       await sheet.getByRole("button", { name: "Add outlet" }).click();
       await expect(sheet).toBeHidden();
       await expect(page.getByRole("row", { name: new RegExp(name) })).toBeVisible();

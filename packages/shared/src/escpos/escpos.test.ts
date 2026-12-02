@@ -520,6 +520,22 @@ describe("templates (golden text at both widths)", () => {
     expect(us).toMatch(/Local sales tax +\$2\.20/);
   });
 
+  it("prints the seller's legal name, when the outlet has one, centred just above its registration numbers; without one, no name line", () => {
+    const registered: BillDocument = { ...receiptInclusiveCash, business_registration: { label: "UEN", value: "201234567A" }, tax_registration: { label: "GST Reg No", value: "M90312345X" } };
+    for (const profile of [PROFILES["80mm"], PROFILES["58mm"]]) {
+      const lines = renderBill({ ...registered, legal_name: "Harbour Quay Pte. Ltd." }, profile).text.split("\n").map((l) => l.trim());
+      const at = lines.indexOf("Harbour Quay Pte. Ltd.");
+      expect(at).toBeGreaterThan(0);
+      expect(lines.slice(at + 1, at + 3)).toEqual(["UEN 201234567A", "GST Reg No M90312345X"]);
+      // The brand and outlet lines are still first.
+      expect(lines.slice(0, at).join(" ")).toContain("Kopitiam");
+      // Without a legal name the receipt is exactly as before: the golden snapshots above ("templates (golden text at
+      // both widths)", receiptInclusiveCash with its UEN) are unchanged.
+      expect(renderBill(registered, profile).text).not.toContain("Harbour Quay Pte. Ltd.");
+    }
+    expect(BillDocumentSchema.safeParse({ ...registered, legal_name: "" }).success).toBe(false);
+  });
+
   it("prints taxes lowest rate first, then by name, whatever order the register sent them in (C-8)", () => {
     const base: BillDocument = { ...receiptInclusiveCash, adjustments: [], totals: { subtotal: 4880, discount_total: 0, fee_total: 0, tax_total: 643, total: 4880, tax_mode: "inclusive", taxes: [{ name: "VAT 19%", bps: 1900, amount: 543 }, { name: "VAT 7%", bps: 700, amount: 100 }] } };
     const out = renderBill(base, PROFILES["80mm"]).text;

@@ -383,7 +383,7 @@ export interface paths {
         put?: never;
         /**
          * Create an outlet
-         * @description Creates an outlet with its hours, business and tax registration numbers, and an optional business-day cutoff override.
+         * @description Creates an outlet with its hours, business and tax registration numbers, an optional legal name (the registered company name its documents print as the seller instead of the merchant's), and an optional business-day cutoff override.
          */
         post: operations["outlets.create"];
         delete?: never;
@@ -407,7 +407,7 @@ export interface paths {
         head?: never;
         /**
          * Update an outlet
-         * @description Changes an outlet's details, hours, registration numbers or its business-day cutoff override.
+         * @description Changes an outlet's details, hours, legal name, registration numbers or its business-day cutoff override.
          */
         patch: operations["outlets.update"];
         trace?: never;
@@ -2607,7 +2607,7 @@ export interface paths {
         put?: never;
         /**
          * Issue a tax invoice
-         * @description Numbered PDF tax invoice for a paid bill, including the outlet's business and tax registration numbers. Gap-free numbering per merchant. Issued once; later calls return the same number.
+         * @description Numbered PDF tax invoice for a paid bill, including the outlet's business and tax registration numbers, under the outlet's legal name when it has one, else the merchant's name. Gap-free numbering per merchant. Issued once; later calls return the same number.
          */
         post: operations["documents.issue_invoice"];
         delete?: never;
@@ -6645,6 +6645,7 @@ export interface operations {
                             brand_id: string;
                             address: string | null;
                             phone: string | null;
+                            legal_name: string | null;
                             business_registration_no: string | null;
                             tax_registration_no: string | null;
                             business_day_cutoff: string | null;
@@ -6787,6 +6788,8 @@ export interface operations {
                     brand_id: string;
                     address?: string | null;
                     phone?: string | null;
+                    /** @description The registered company name, when the outlet is a legal company of its own. Its tax invoices and credit notes are issued under it instead of the merchant's name, and its receipts, pre-bills and refund receipts print it above the registration numbers. Null or empty: invoices use the merchant's name and receipts print no name. */
+                    legal_name?: string | null;
                     business_registration_no?: string | null;
                     tax_registration_no?: string | null;
                     business_day_cutoff?: string | null;
@@ -6815,6 +6818,7 @@ export interface operations {
                             brand_id: string;
                             address: string | null;
                             phone: string | null;
+                            legal_name: string | null;
                             business_registration_no: string | null;
                             tax_registration_no: string | null;
                             business_day_cutoff: string | null;
@@ -6964,6 +6968,8 @@ export interface operations {
                     brand_id?: string;
                     address?: string | null;
                     phone?: string | null;
+                    /** @description The registered company name, when the outlet is a legal company of its own. Its tax invoices and credit notes are issued under it instead of the merchant's name, and its receipts, pre-bills and refund receipts print it above the registration numbers. Null or empty: invoices use the merchant's name and receipts print no name. */
+                    legal_name?: string | null;
                     business_registration_no?: string | null;
                     tax_registration_no?: string | null;
                     business_day_cutoff?: string | null;
@@ -6993,6 +6999,7 @@ export interface operations {
                             brand_id: string;
                             address: string | null;
                             phone: string | null;
+                            legal_name: string | null;
                             business_registration_no: string | null;
                             tax_registration_no: string | null;
                             business_day_cutoff: string | null;
