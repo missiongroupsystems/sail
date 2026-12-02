@@ -32,6 +32,8 @@ export async function holdingMetadata(origin: string) {
     const html = body.toString();
     const head = html.slice(0, Math.max(0, html.indexOf("</head>")));
     const segment = STREAMED_METADATA.exec(html);
+    const t = html.indexOf("<title");
+    console.log("PROBE", req.url, "len", html.length, "title at", t, "body at", html.indexOf("<body"), "\n", JSON.stringify(html.slice(Math.max(0, t - 600), t + 1500)));
     const close = html.lastIndexOf("</body>");
     held.push({ path: req.url ?? "", headRels: [...head.matchAll(LINK_RELS)].map((m) => m[1]!).sort(), segment: segment && close > segment.index ? segment[0] : null });
     if (!segment || close < segment.index) return res.end(html);
