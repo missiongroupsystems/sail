@@ -80,6 +80,12 @@ Sail's migrations and can change in any release.
 - **Turbo's cache cannot see the folder** when it lies outside `packages/web`: an edit there reuses the last build.
   Build the web app with `pnpm --filter @sail/web build` (no Turbo cache), or pass `--force` to `turbo run build`.
 
+### Guest app
+
+The guest app reads the same `SAIL_EXTENSIONS` folder (relative to `packages/guest`, or absolute), webpack only, and
+takes only `brand.icon` from its `index`: the browser-tab and home-screen icon. Without one it keeps Sail's icon; the
+name, mark, rail and pages stay with the web app.
+
 ## Migrations
 
 An extension's tables live in a Postgres schema of its own, with its own Drizzle migrations folder (`meta/_journal.json`

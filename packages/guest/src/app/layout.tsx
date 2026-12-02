@@ -1,14 +1,17 @@
 import { localeFromAcceptLanguage } from "@sail/ui";
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
+import extensions from "@sail/extensions";
 import type { ReactNode } from "react";
 import { fontClassNames } from "@/lib/fonts";
+import { iconMetadata } from "@/lib/icons";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: "Scan to order", template: "%s" },
   description: "Order from your table",
   formatDetection: { telephone: false, address: false, email: false },
+  ...iconMetadata(extensions.brand?.icon),
 };
 
 // No maximum-scale and no user-scalable=no: pinch zoom is never disabled in the guest app.

@@ -13,6 +13,11 @@ const config: NextConfig = {
   // Both workspace packages export TypeScript source.
   transpilePackages: ["@sail/shared", "@sail/ui"],
   poweredByHeader: false,
+  // Metadata in the head before the body for every request, as Next does for bots, instead of streamed into the
+  // body: a streamed segment that arrives after React has rendered the metadata itself adds the icon and manifest
+  // links a second time (packages/e2e/tests/head-links.extension.spec.ts). Every page's metadata is static, so the
+  // head waits on nothing.
+  htmlLimitedBots: /.*/,
   // forbidden(): a page the person's role may not read shows a refusal (app/(backoffice)/forbidden.tsx), not a 500.
   experimental: { authInterrupts: true },
   // The end-to-end run starts a second back office for first-run setup; it builds into its own directory.
