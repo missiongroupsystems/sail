@@ -20,4 +20,9 @@ describe("SectionRail rows", () => {
     expect(html).not.toMatch(/truncate">Weekend/);
     expect(html.match(/line-clamp-2[^"]*">Weekend specials from the/g)).toHaveLength(2);
   });
+  it("name each section in full, as its accessible name and its title, where the clamp cuts it", () => {
+    // The button's text is its accessible name, and nothing but the name: the clamp only hides it from sight.
+    expect(html).toMatch(/<button(?![^>]*aria-label)[^>]*><span title="Weekend specials from the grill"[^>]*>Weekend specials from the grill<\/span><\/button>/);
+    expect(html).toMatch(/<button(?![^>]*aria-label)[^>]*><span title="Weekend specials from the wok"[^>]*>Weekend specials from the wok<\/span><\/button>/);
+  });
 });

@@ -11,9 +11,10 @@
     "types": ["node"],
     "plugins": [{ "name": "next" }],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@sail/extensions/guest": ["./src/extensions/none/guest.ts"]
     }
   },
-  "include": ["next-env.d.ts", "next.config.ts", "src/**/*.ts", "src/**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules", ".next"]
+  "include": ["next-env.d.ts", "next.config.ts", "test/**/*.ts", "src/**/*.ts", "src/**/*.tsx", ".next/types/**/*.ts", ".next-extension/types/**/*.ts"],
+  "exclude": ["node_modules", ".next", ".next-extension"]
 }
