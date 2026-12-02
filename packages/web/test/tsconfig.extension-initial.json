@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["../src/*"],
+      "@sail/extensions": ["./extension-initial/index.tsx"],
+      "@sail/extensions/pages": ["./extension-initial/pages.tsx"]
+    }
+  }
+}
