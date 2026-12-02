@@ -25,7 +25,7 @@ const config: NextConfig = {
   // links a second time (packages/e2e/tests/head-links.extension.spec.ts). Every page's metadata is static, so the
   // head waits on nothing. The head is sent before any of the body for every request: a generateMetadata that waits on
   // the register would hold up the first byte of the page.
-  htmlLimitedBots: /.*/,
+
   // The extension end-to-end run builds the guest app with the test extension into its own directory, as the web app's.
   distDir: process.env.SAIL_GUEST_DIST_DIR || ".next",
   webpack: (webpackConfig, { webpack }) => {

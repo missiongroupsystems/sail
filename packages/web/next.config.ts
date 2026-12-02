@@ -18,7 +18,7 @@ const config: NextConfig = {
   // links a second time (packages/e2e/tests/head-links.extension.spec.ts). Every page's metadata is static, so the
   // head waits on nothing. The head is sent before any of the body for every request: a generateMetadata that waits on
   // the register would hold up the first byte of the page.
-  htmlLimitedBots: /.*/,
+
   // forbidden(): a page the person's role may not read shows a refusal (app/(backoffice)/forbidden.tsx), not a 500.
   experimental: { authInterrupts: true },
   // The end-to-end run starts a second back office for first-run setup; it builds into its own directory.
