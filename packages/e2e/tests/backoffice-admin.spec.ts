@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { devLocal, expect, register, SG_ADMIN, shot, signInBackOffice, test, TWIN_ADMIN, WEB } from "./fixtures";
+import { devLocal, expect, keepsAppCookies, register, SG_ADMIN, shot, signInBackOffice, test, TWIN_ADMIN, WEB } from "./fixtures";
 
 /**
  * What two Admins found driving the back office: the scope picker, archived customers, the floor's save status, a
@@ -19,6 +19,26 @@ const twin = <T>(method: string, path: string, body?: unknown) => register<T>(me
 async function signIn(page: Page, email = SG_ADMIN, path = "/today") {
   await signInBackOffice(page, email, devLocal().admin_password, path);
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+}
+
+/**
+ * WebKit on a production build drops the Secure scope cookie /api/prefs sets on http://localhost (keepsAppCookies), so
+ * a scope chosen there would not stick. There the answer is passed on with the cookie made non-Secure: the request, the
+ * register's write and the page's refresh are the app's own.
+ */
+async function keepScopeCookie(page: Page) {
+  if (keepsAppCookies(page)) return;
+  await page.route("**/api/prefs", async (route) => {
+    const answer = await route.fetch();
+    const headers = { ...answer.headers() };
+    if (headers["set-cookie"]) headers["set-cookie"] = headers["set-cookie"].replace(/;\s*Secure/gi, "");
+    await route.fulfill({ response: answer, headers });
+  });
+}
+
+/** A scope remembered for this browser, as the sign-in form leaves it from the register (not Secure, so WebKit keeps it). */
+async function rememberScope(page: Page, scope: { brandId: string; outletId: string | null }) {
+  await page.context().addCookies([{ name: "sail_scope", value: JSON.stringify(scope), url: WEB, httpOnly: true, sameSite: "Lax" }]);
 }
 
 /** Presses until what it opens is there: a press before the page has hydrated does nothing. */
@@ -45,9 +65,9 @@ test.describe("back office, as an Admin", () => {
     test.setTimeout(300_000);
     const quay = await quayCoffee();
     const harbour = devLocal().twin;
+    await keepScopeCookie(page);
     try {
-      await signIn(page, TWIN_ADMIN);
-      await page.goto(`${WEB}/settings/stations`);
+      await signIn(page, TWIN_ADMIN, "/settings/stations");
       const trigger = page.getByRole("button", { name: /^Scope:/ }).first();
       const picker = page.getByRole("dialog", { name: "Change scope" });
       await openWith(trigger, picker);
@@ -155,6 +175,11 @@ test.describe("back office, as an Admin", () => {
     await twin("PUT", "/v1/me/scope", { brand_id: quay.brandId, outlet_id: quay.dock });
     try {
       await signIn(page, TWIN_ADMIN, "/team");
+      // The form's sign-in brings the register's scope; a sign-in by token (WebKit on a build) does not.
+      if (!keepsAppCookies(page)) {
+        await rememberScope(page, { brandId: quay.brandId, outletId: quay.dock });
+        await page.reload();
+      }
       await expect(page.getByText(/who can work at Quay Coffee · Dock/)).toBeVisible();
       const sheet = page.getByRole("dialog", { name: "New staff member" });
       await openWith(page.getByRole("button", { name: "Add staff member" }), sheet);
@@ -238,7 +263,8 @@ test.describe("back office, as an Admin", () => {
   test("payment methods: the list's Order is the number the sheet shows", async ({ page }) => {
     test.setTimeout(300_000);
     const name = `Voucher ${stamp()}`;
-    const made = await register<{ data: { id: string } }>("POST", "/v1/tender-types", { name, is_cash: false, opens_drawer: false, is_terminal: false, requires_approval: true, requires_reference: false, sort: 9 });
+    // Stored 8 is the ninth place counted from 1: the list and the sheet both read 9.
+    const made = await register<{ data: { id: string } }>("POST", "/v1/tender-types", { name, is_cash: false, opens_drawer: false, is_terminal: false, requires_approval: true, requires_reference: false, sort: 8 });
     try {
       await signIn(page, SG_ADMIN, "/settings/payment-methods");
       const row = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: new RegExp(name) }) });
@@ -255,9 +281,9 @@ test.describe("back office, as an Admin", () => {
 
   test("not found: the page carries the product's logo", async ({ page, watch }) => {
     test.setTimeout(300_000);
-    watch.allow({ status: 404, url: /\/no-page-here$/, why: "the page that is not there is the point of the test" });
-    await signIn(page);
-    await page.goto(`${WEB}/no-page-here`);
+    watch.allow({ status: 404, url: /\/no-page-here(\?_rsc=[^/]*)?$/, why: "the page that is not there is the point of the test" });
+    // Straight to the address, not through Today: leaving Today at once cuts its rail prefetches short (WebKit logs them).
+    await signIn(page, SG_ADMIN, "/no-page-here");
     await expect(page.getByRole("heading", { name: "There is no page here" })).toBeVisible();
     await snap(page, "not-found");
     await expect(page.getByRole("img", { name: "Sail" })).toBeVisible();

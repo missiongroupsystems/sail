@@ -28,11 +28,11 @@ const Schema = z.object({
   is_terminal: z.boolean(),
   requires_approval: z.boolean(),
   requires_reference: z.boolean(),
-  sort: z.string().regex(/^\d*$/, "A whole number"),
+  sort: z.string().regex(/^\d*$/, "A whole number").refine((v) => v !== "0", "From 1"),
 });
 type Values = z.infer<typeof Schema>;
 
-const defaults = (t: TenderType | null): Values => ({ name: t?.name ?? "", is_cash: t?.is_cash ?? false, opens_drawer: t?.opens_drawer ?? false, is_terminal: t?.is_terminal ?? false, requires_approval: t?.requires_approval ?? true, requires_reference: t?.requires_reference ?? false, sort: t ? String(t.sort) : "" });
+const defaults = (t: TenderType | null): Values => ({ name: t?.name ?? "", is_cash: t?.is_cash ?? false, opens_drawer: t?.opens_drawer ?? false, is_terminal: t?.is_terminal ?? false, requires_approval: t?.requires_approval ?? true, requires_reference: t?.requires_reference ?? false, sort: t ? String(t.sort + 1) : "" });
 
 /** Payment methods (the API says tender). */
 /** Settings › Payment methods. The register and the API call them tender types; people see "payment methods". */
@@ -49,8 +49,9 @@ export function PaymentMethodsView({ initialTenders }: { initialTenders: TenderT
   const rows = tenders.data.filter((t) => showArchived || !t.archived);
 
   const columns: DataTableColumn<TenderType>[] = [
-    // The stored order, the number the sheet edits (as Void reasons shows it): one meaning for "Order" in both places.
-    { key: "sort", header: "Order", numeric: true, sortable: true, width: 80, render: (t) => t.sort },
+    // "Order" means one thing in the list and the sheet: the stored order counted from 1, so the methods read 1, 2, 3
+    // as the POS lists them (A P19) and the sheet edits that same number.
+    { key: "sort", header: "Order", numeric: true, sortable: true, width: 80, render: (t) => t.sort + 1 },
     // How each is taken is in the Cash and Card terminal columns, so "Card" and "Card (terminal)" read as two different
     // things (A P19) without a second line restating them. A pill only for an archived method.
     {
@@ -124,7 +125,7 @@ function TenderSheet({ state, nextSort, onClose }: { state: SheetState; nextSort
   };
   const save = useMutation<unknown, ApiError, Values>({
     mutationFn: (v) => {
-      const body = { name: v.name.trim(), is_cash: v.is_cash, opens_drawer: v.opens_drawer, is_terminal: v.is_terminal, requires_approval: v.requires_approval, requires_reference: v.requires_reference, sort: v.sort === "" ? nextSort : Number(v.sort) };
+      const body = { name: v.name.trim(), is_cash: v.is_cash, opens_drawer: v.opens_drawer, is_terminal: v.is_terminal, requires_approval: v.requires_approval, requires_reference: v.requires_reference, sort: v.sort === "" ? nextSort : Number(v.sort) - 1 };
       return tender ? req(api.PATCH("/v1/tender-types/{id}", { params: { path: { id: tender.id } }, body })) : req(api.POST("/v1/tender-types", { body }));
     },
     onSuccess: settle,
@@ -165,7 +166,7 @@ function TenderSheet({ state, nextSort, onClose }: { state: SheetState; nextSort
         <SheetSection>
           <div className="grid gap-4 sm:grid-cols-[1fr_120px]">
             <RhfTextField control={form.control} name="name" label="Name" placeholder="Cash" autoFocus={!tender} />
-            <RhfTextField control={form.control} name="sort" label="Order" numeric inputMode="numeric" placeholder={String(nextSort)} />
+            <RhfTextField control={form.control} name="sort" label="Order" numeric inputMode="numeric" placeholder={String(nextSort + 1)} />
           </div>
         </SheetSection>
         {(tender as { provider?: string | null } | null)?.provider ? (
