@@ -35,16 +35,18 @@ export const ALL = "__all__";
 export function ScopePicker({ merchantName, brands, outlets, value, shownOutletId, onChange, collapsed, className }: ScopePickerProps) {
   const brand = brands.find((b) => b.id === value.brandId) ?? null;
   const ofBrand = outlets.filter((o) => !brand || o.brandId === undefined || o.brandId === brand.id);
-  // With all outlets in scope, a page that works on one outlet is named by the outlet it shows.
-  const outlet = ofBrand.find((o) => o.id === value.outletId) ?? (value.outletId === null ? ofBrand.find((o) => o.id === shownOutletId) : undefined) ?? null;
+  const outlet = ofBrand.find((o) => o.id === value.outletId) ?? null;
   const brandLabel = brand?.name ?? "No brand yet";
   const outletLabel = outlet?.name ?? "All outlets";
   const allOutlets = brand ? `All outlets of ${brand.name}` : "All outlets";
-  const summary = `${merchantName} ▸ ${brandLabel} ▸ ${outletLabel}`;
-  // The trigger names only what narrows the view, so it fits: one brand with one outlet is just the brand; one brand
-  // with several is the outlet part; several brands are the brand, and the outlet's own name once one is chosen.
   const liveBrands = brands.filter((b) => !b.archived);
   const liveOutlets = ofBrand.filter((o) => !o.archived);
+  // With all outlets in scope, a page that works on one outlet shows one of them: the trigger still names the scope,
+  // and says on a quiet second line which outlet this page shows. With one outlet, all of them is that one.
+  const shown = value.outletId === null && liveOutlets.length > 1 ? (ofBrand.find((o) => o.id === shownOutletId) ?? null) : null;
+  const summary = `${merchantName} ▸ ${brandLabel} ▸ ${outletLabel}${shown ? `, showing ${shown.name} on this page` : ""}`;
+  // The trigger names only what narrows the view, so it fits: one brand with one outlet is just the brand; one brand
+  // with several is the outlet part; several brands are the brand, and the outlet's own name once one is chosen.
   const ownOutlet = outlet ? outletOwnName(outlet.name, brand?.name) : "All outlets";
   // Two parts ("Brand · Outlet") when both fit; when they do not, the outlet's own name alone, so the part that
   // changes is never the part cut off.
@@ -83,11 +85,18 @@ export function ScopePicker({ merchantName, brands, outlets, value, shownOutletI
         ) : (
           <>
             {/* The merchant is fixed by the sign-in; the popover and the accessible name carry the full scope. */}
-            <span ref={box} className="relative min-w-0 flex-1 truncate text-[14px] leading-5 font-medium text-ink">
-              {both && fits ? both : single}
-              {both ? (
-                <span ref={probe} aria-hidden className="invisible absolute top-0 left-0 whitespace-nowrap">
-                  {both}
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span ref={box} className="relative min-w-0 truncate text-[14px] leading-5 font-medium text-ink">
+                {both && fits ? both : single}
+                {both ? (
+                  <span ref={probe} aria-hidden className="invisible absolute top-0 left-0 whitespace-nowrap">
+                    {both}
+                  </span>
+                ) : null}
+              </span>
+              {shown ? (
+                <span data-shown-note="" className="min-w-0 truncate text-caption text-ink-3">
+                  {`showing ${outletOwnName(shown.name, brand?.name)} on this page`}
                 </span>
               ) : null}
             </span>
@@ -116,7 +125,9 @@ export function ScopePicker({ merchantName, brands, outlets, value, shownOutletI
           <Select
             label="Outlet"
             items={[{ id: ALL, label: allOutlets }, ...ofBrand.filter((o) => !o.archived || o.id === value.outletId).map((o) => ({ id: o.id, label: o.name }))]}
-            selectedKey={outlet?.id ?? ALL}
+            // The scope's own outlet, not the one a page shows while the scope covers all of them: otherwise "All outlets"
+            // never reads as chosen, and choosing it looks like it did nothing.
+            selectedKey={ofBrand.some((o) => o.id === value.outletId) ? value.outletId : ALL}
             onSelectionChange={(key) => onChange({ ...value, outletId: key === ALL || key === null ? null : key })}
           />
         </AriaDialog>

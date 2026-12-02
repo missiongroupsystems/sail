@@ -84,7 +84,19 @@ export function TeamView({ initialStaff, outlets, brands, scope }: { initialStaf
   // are not limited to other brands. With an outlet chosen, people who can work at that outlet.
   const brandOutlets = useMemo(() => new Set(outlets.filter((o) => o.brand_id === scope.brandId).map((o) => o.id)), [outlets, scope.brandId]);
   const inBrand = (s: Staff) => !scope.brandId || ((s.brand_ids.length === 0 || s.brand_ids.includes(scope.brandId)) && (s.outlet_ids.length === 0 || s.outlet_ids.some((id) => brandOutlets.has(id))));
-  const rows = staff.data.filter((s) => (showInactive || s.active) && inBrand(s) && (!scope.outletId || s.outlet_ids.length === 0 || s.outlet_ids.includes(scope.outletId)));
+  const inScope = (s: Staff) => inBrand(s) && (!scope.outletId || s.outlet_ids.length === 0 || s.outlet_ids.includes(scope.outletId));
+  const rows = staff.data.filter((s) => (showInactive || s.active) && inScope(s));
+  // Someone just added who works only outside the scope is not listed: say they were added, and why they are not here.
+  const [added, setAdded] = useState<string | null>(null);
+  // The note is about the scope it was written in: another scope lists other people, so it goes.
+  const scopeKey = `${scope.brandId ?? ""}/${scope.outletId ?? ""}`;
+  const [noteScope, setNoteScope] = useState(scopeKey);
+  if (noteScope !== scopeKey) {
+    setNoteScope(scopeKey);
+    setAdded(null);
+  }
+  const scopeName = scopedOutlet?.name ?? brands.find((b) => b.id === scope.brandId)?.name ?? null;
+  const onAdded = (s: Staff) => setAdded(inScope(s) || !scopeName ? null : `Added ${s.name}. They work outside ${scopeName}, so they are not listed here.`);
 
   const columns: DataTableColumn<Staff>[] = [
     {
@@ -137,7 +149,7 @@ export function TeamView({ initialStaff, outlets, brands, scope }: { initialStaf
             Show inactive
           </Switch>
           {canCreate.ok ? (
-            <Button size="sm" variant="primary" onPress={() => setSheet({ mode: "create" })}>
+            <Button size="sm" variant="primary" onPress={() => { setAdded(null); setSheet({ mode: "create" }); }}>
             Add staff member
           </Button>
           ) : (
@@ -146,6 +158,11 @@ export function TeamView({ initialStaff, outlets, brands, scope }: { initialStaf
           )}
         </div>
       </div>
+      {added ? (
+        <div className="mb-4 rounded-[14px] bg-surface-2 px-5 py-3" role="status">
+          <p className="text-body text-ink">{added}</p>
+        </div>
+      ) : null}
       <DataTable
         aria-label="Staff"
         columns={columns}
@@ -156,12 +173,12 @@ export function TeamView({ initialStaff, outlets, brands, scope }: { initialStaf
         rowClassName={(s) => (s.active ? undefined : "text-ink-2")}
         emptyState={<EmptyState variant="centred" title="Nobody here yet" hint="Select Add staff member to invite the first person." />}
       />
-      <StaffSheet state={sheet} outlets={outlets} brands={brands} onClose={() => setSheet(null)} />
+      <StaffSheet state={sheet} outlets={outlets} brands={brands} onClose={() => setSheet(null)} onAdded={onAdded} />
     </>
   );
 }
 
-function StaffSheet({ state, outlets, brands, onClose }: { state: SheetState; outlets: Outlet[]; brands: Brand[]; onClose: () => void }) {
+function StaffSheet({ state, outlets, brands, onClose, onAdded }: { state: SheetState; outlets: Outlet[]; brands: Brand[]; onClose: () => void; onAdded: (s: Staff) => void }) {
   const qc = useQueryClient();
   const { me } = useSession();
   const staff = state?.mode === "edit" ? state.staff : null;
@@ -197,8 +214,9 @@ function StaffSheet({ state, outlets, brands, onClose }: { state: SheetState; ou
       const { active: _active, ...create } = body;
       return (await req(api.POST("/v1/staff", { body: { ...create, name: body.name!, role: body.role! } }))).data;
     },
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
       await qc.invalidateQueries({ queryKey: ["staff"] });
+      if (!staff) onAdded(saved);
       onClose();
     },
     // A refusal that names a field shows under it; the message also stays at the foot of the form.
