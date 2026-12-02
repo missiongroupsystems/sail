@@ -254,7 +254,10 @@ test("item 12: an item with no price of its own, priced by a required choice, sh
       await phone.close();
     }
   } finally {
+    // Leave the catalogue as found: other specs read the products list (its first row, say).
     await put(first.items).catch(() => undefined);
+    for (const id of [wine.data.id, glass.data.id, bottle.data.id]) await register("PATCH", `/v1/products/${id}`, { archived: true }).catch(() => undefined);
+    await register("PATCH", `/v1/modifier-groups/${group.data.id}`, { archived: true }).catch(() => undefined);
   }
 });
 
