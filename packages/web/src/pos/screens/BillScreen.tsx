@@ -2,7 +2,7 @@
 
 import { Button, Checkbox, Icon, Money, SegmentedControl, Sheet, Skeleton, taxRows, type BillCardLine, type BillCardRow, useLocale, modifierLabel } from "@sail/ui";
 import { KeyRound } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import type { CheckSnapshot, OrderSnapshot, SnapshotLine } from "../api/types";
 import { Frame } from "../components/Frame";
@@ -11,7 +11,7 @@ import { GREY_PILL, PANEL, PANEL_LABEL } from "../components/styles";
 import { CheckBillCard } from "../components/TipLeft";
 import { RefundSheet } from "../components/RefundSheet";
 import { useOrder } from "../hooks/queries";
-import { roleAtLeast, useOrderActions } from "../hooks/useOrderActions";
+import { dropHeldWrite, flushHeldWrite, holdWrite, roleAtLeast, useOrderActions } from "../hooks/useOrderActions";
 import { ORDER_TYPE_LABEL } from "../lib/format";
 import { useNavStore } from "../state/nav";
 import { useUiStore } from "../state/ui";
@@ -83,18 +83,12 @@ export function BillScreen({ orderId }: { orderId: string }) {
   const [sharing, setSharing] = useState<SnapshotLine | null>(null);
   const [refundCheck, setRefundCheck] = useState<CheckSnapshot | null>(null);
   const [evenN, setEvenN] = useState<number | null>(null);
-  const evenTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** A count of bills chosen on Even is sent 250 ms later; a mode chosen in between, or leaving the screen, drops it. */
-  const dropPendingEven = () => {
-    if (evenTimer.current) clearTimeout(evenTimer.current);
-    evenTimer.current = null;
-  };
-  useEffect(() => {
-    const timer = evenTimer;
-    return () => {
-      if (timer.current) clearTimeout(timer.current);
-    };
-  }, []);
+  /**
+   * A count of bills chosen on Even is held back 250 ms, so a run of taps sends only the last; a mode chosen in between
+   * drops it. Any other write to the order (Pre-bill, a payment) sends it first, and leaving the screen sends it.
+   */
+  const dropPendingEven = () => dropHeldWrite(orderId);
+  useEffect(() => () => flushHeldWrite(orderId), [orderId]);
 
   useEffect(() => {
     if (snap && mode === null) setMode(detectMode(snap));
@@ -167,11 +161,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
 
   const changeEven = (n: number) => {
     setEvenN(n);
-    dropPendingEven();
-    evenTimer.current = setTimeout(() => {
-      evenTimer.current = null;
-      void actions.splitEven(n);
-    }, 250);
+    holdWrite(orderId, 250, () => void actions.splitEven(n));
   };
 
   const changeShared = async (s: "even" | "manual") => {

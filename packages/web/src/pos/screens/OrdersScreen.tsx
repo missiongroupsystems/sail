@@ -2,6 +2,7 @@
 
 import { ClipboardList, Plus, ShoppingBag } from "lucide-react";
 import { Badge, Button, EmptyState, Icon, Menu, MenuItem, MenuTrigger, Money, SegmentedControl, Sheet, Skeleton, TextField, type BadgeTone, useLocale } from "@sail/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { idempotencyKey, toApiError } from "@/lib/api";
@@ -9,7 +10,8 @@ import { markReady, openOrder, type OpenOrderInput } from "../api/register";
 import type { OrderSnapshot, OrderType } from "../api/types";
 import { Frame } from "../components/Frame";
 import { usePos } from "../components/PosContext";
-import { useApplySnapshot, useOpenOrders, useTodaysOrders } from "../hooks/queries";
+import { posKeys, useApplySnapshot, useOpenOrders, useTodaysOrders } from "../hooks/queries";
+import { inTurn } from "../hooks/useOrderActions";
 import { useApi } from "../hooks/useApi";
 import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL, readyByExample, todayAt } from "../lib/format";
 import { useNavStore } from "../state/nav";
@@ -34,6 +36,7 @@ export function OrdersScreen() {
   const [seenToday, setSeenToday] = useState(false);
   const today = useTodaysOrders(station.outlet_id, view === "today" || seenToday);
   const applySnapshot = useApplySnapshot();
+  const qc = useQueryClient();
   const openOrderScreen = useNavStore((s) => s.openOrder);
   const notify = useUiStore((s) => s.notify);
   const [creating, setCreating] = useState<OrderType | null>(null);
@@ -49,7 +52,8 @@ export function OrdersScreen() {
   const ready = async (o: OrderSnapshot) => {
     setBusy(o.id);
     try {
-      const res = await markReady(api, o.id, { expectedVersion: o.version });
+      // In this station's turn on the order, with the newer of the list's version and the open order's, read then.
+      const res = await inTurn(o.id, () => markReady(api, o.id, { expectedVersion: Math.max(o.version, qc.getQueryData<OrderSnapshot>(posKeys.order(o.id))?.version ?? 0) }));
       applySnapshot(res.data);
     } catch (e) {
       const err = toApiError(e);

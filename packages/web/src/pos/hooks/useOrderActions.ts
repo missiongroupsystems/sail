@@ -32,7 +32,68 @@ const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  */
 const writes = new Map<string, Promise<unknown>>();
 
-function inTurn<T>(orderId: string, write: () => Promise<T>): Promise<T> {
+/**
+ * The versions this station's own writes left on each order (the queue's known results, the last few): a version
+ * conflict whose newer version is one of them was this station's own write, not another station's.
+ */
+const ownVersions = new Map<string, number[]>();
+const OWN_VERSIONS_KEPT = 20;
+function noteOwnVersion(orderId: string, result: unknown) {
+  const version = (result as { data?: { version?: unknown } } | null)?.data?.version;
+  if (typeof version !== "number") return;
+  const kept = [...(ownVersions.get(orderId) ?? []), version].slice(-OWN_VERSIONS_KEPT);
+  ownVersions.set(orderId, kept);
+}
+/** The register refused a version, and the version it has now is one this station's own write left. */
+function ownConflict(orderId: string, e: unknown): boolean {
+  if (!(e instanceof ApiError) || e.code !== "version_conflict") return false;
+  const current = e.details?.current_version;
+  return typeof current === "number" && (ownVersions.get(orderId) ?? []).includes(current);
+}
+
+/**
+ * A write held back a moment on each order (a count of bills chosen on Even goes 250 ms after its tap, so a run of
+ * taps sends only the last). Any other write this station makes to the order sends it first, so the writes go in the
+ * order of the taps: none is lost and none is sent twice.
+ */
+const heldWrites = new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => void }>();
+
+/** Holds `send` back `ms`, in place of the write already held on the order. */
+export function holdWrite(orderId: string, ms: number, send: () => void) {
+  dropHeldWrite(orderId);
+  const held = {
+    send,
+    timer: setTimeout(() => {
+      if (heldWrites.get(orderId) === held) heldWrites.delete(orderId);
+      send();
+    }, ms),
+  };
+  heldWrites.set(orderId, held);
+}
+
+/** Forgets the write held on the order: a later choice has taken its place. */
+export function dropHeldWrite(orderId: string) {
+  const held = heldWrites.get(orderId);
+  if (!held) return;
+  clearTimeout(held.timer);
+  heldWrites.delete(orderId);
+}
+
+/** Sends the write held on the order now, so it takes its turn before whatever comes next. */
+export function flushHeldWrite(orderId: string) {
+  const held = heldWrites.get(orderId);
+  if (!held) return;
+  clearTimeout(held.timer);
+  heldWrites.delete(orderId);
+  held.send();
+}
+
+/**
+ * Every write this station makes to an order goes through here: the write held on the order first, then the writes
+ * already queued, then this one, which reads the order's version only when its turn comes.
+ */
+export function inTurn<T>(orderId: string, write: () => Promise<T>): Promise<T> {
+  flushHeldWrite(orderId);
   const previous = writes.get(orderId) ?? Promise.resolve();
   const result = previous.then(write);
   const settled = result.then(
@@ -102,6 +163,30 @@ export function useOrderActions(orderId: string) {
   const key = useMemo(() => posKeys.order(orderId), [orderId]);
   const snapshot = useCallback(() => qc.getQueryData<OrderSnapshot>(key), [qc, key]);
 
+  /**
+   * One write, sent with the version it is given; refused because this station's own earlier write moved the order
+   * on, it reads the order again and goes once more with the version it read, still in its turn. A conflict with
+   * another station's change is thrown as it came.
+   */
+  const sendOwn = useCallback(
+    async <T,>(exec: (expectedVersion: number | null) => Promise<T>, version: () => number | null): Promise<T> => {
+      let res: T;
+      try {
+        res = await exec(version());
+      } catch (e) {
+        if (!ownConflict(orderId, e)) throw e;
+        applySnapshot(qc, await reg.getOrder(api, orderId));
+        res = await exec(version());
+      }
+      noteOwnVersion(orderId, res);
+      return res;
+    },
+    [api, orderId, qc],
+  );
+
+  /** A write outside `run` (pre-bill, payments, refunds), in this station's turn on the order, with the version read then. */
+  const inOrderTurn = useCallback(<T,>(exec: (expectedVersion: number | null) => Promise<T>): Promise<T> => inTurn(orderId, () => sendOwn(exec, () => snapshot()?.version ?? null)), [orderId, sendOwn, snapshot]);
+
   const fail = useCallback(
     (e: unknown) => {
       const err = toApiError(e);
@@ -116,17 +201,16 @@ export function useOrderActions(orderId: string) {
    * returns, and handle a version conflict: refetch, then either retry once
    * without a version (safe for adding lines) or tell the user in one line.
    * It waits for this station's earlier writes to the order (see `inTurn`), and
-   * reads the version only then, so a conflict is always another station's.
+   * reads the version only then; a conflict with this station's own write is
+   * read again and retried once (`sendOwn`), so the message is for another station's.
    */
   const run = useCallback(
     async (exec: (expectedVersion: number | null) => Promise<MutationResult>, opts: { versioned?: boolean; onConflict?: "retry-unversioned" | "refetch" | "rethrow"; onRetried?: () => void } = {}): Promise<OrderSnapshot | null> => {
       beginMutation(orderId);
       try {
         return await inTurn(orderId, async () => {
-          const current = snapshot();
-          const expected = opts.versioned === false ? null : (current?.version ?? null);
           try {
-            const res = await exec(expected);
+            const res = await sendOwn(exec, () => (opts.versioned === false ? null : (snapshot()?.version ?? null)));
             applySnapshot(qc, res.data);
             for (const w of res.warnings) notify({ text: w, tone: "info", orderId }, 6000);
             return res.data;
@@ -150,7 +234,7 @@ export function useOrderActions(orderId: string) {
         endMutation(orderId);
       }
     },
-    [beginMutation, endMutation, key, notify, orderId, qc, snapshot],
+    [beginMutation, endMutation, key, notify, orderId, qc, sendOwn, snapshot],
   );
 
   /**
@@ -779,7 +863,7 @@ export function useOrderActions(orderId: string) {
   const prebill = useCallback(
     async (checkId?: string | null) => {
       try {
-        const res = await reg.printPrebill(api, orderId, checkId, { expectedVersion: snapshot()?.version ?? null });
+        const res = await inOrderTurn((expected) => reg.printPrebill(api, orderId, checkId, { expectedVersion: expected }));
         applySnapshot(qc, res.data);
         const n = res.jobs?.length ?? 0;
         notify({ text: n ? `Printing ${n === 1 ? "the pre-bill" : `${n} pre-bills`}` : "Pre-bill requested", remedy: n ? null : "No receipt printer is set up for this station.", tone: n ? "success" : "info", orderId }, 4000);
@@ -790,7 +874,7 @@ export function useOrderActions(orderId: string) {
         return null;
       }
     },
-    [api, fail, notify, orderId, qc, snapshot],
+    [api, fail, inOrderTurn, notify, orderId, qc],
   );
 
   /* ---- Payments ---- */
@@ -834,7 +918,7 @@ export function useOrderActions(orderId: string) {
           { action: "payments.record", target_kind: "order", target_id: orderId, args: { check_id: check.id, tender_type_id: input.tender_type_id, amount: input.amount, tip_cents: tip, reference: input.reference ?? null } },
           `Take ${money(due ?? input.amount)} by ${tenderName}`,
           [`${check.label} · balance ${money(check.balance)}`, `Amount ${money(input.amount)}`, tip ? `Tip ${money(tip)}` : null, due != null && due !== input.amount ? `Total charged ${money(due)}` : null].filter(Boolean).join(" · "),
-          (overrideId) => reg.recordPayment(api, check.id, input, { key: input.payment_id, expectedVersion: snapshot()?.version ?? null, overrideId }),
+          (overrideId) => inOrderTurn((expected) => reg.recordPayment(api, check.id, input, { key: input.payment_id, expectedVersion: expected, overrideId })),
         );
         if (!res) return null;
         applySnapshot(qc, res.data);
@@ -866,7 +950,7 @@ export function useOrderActions(orderId: string) {
         endMutation(orderId);
       }
     },
-    [api, beginMutation, endMutation, fail, key, money, notify, orderId, qc, refreshIfBalanceChanged, snapshot, withApproval],
+    [api, beginMutation, endMutation, fail, inOrderTurn, key, money, notify, orderId, qc, refreshIfBalanceChanged, withApproval],
   );
 
   /**
@@ -876,7 +960,7 @@ export function useOrderActions(orderId: string) {
   const startTerminal = useCallback(
     async (check: CheckSnapshot, input: { intent_id: string; tender_type_id: string; amount: number; tip_cents?: number }): Promise<PaymentIntent | null> => {
       try {
-        const intent = await reg.startTerminalPayment(api, check.id, input, { key: input.intent_id, expectedVersion: snapshot()?.version ?? null });
+        const intent = await inOrderTurn((expected) => reg.startTerminalPayment(api, check.id, input, { key: input.intent_id, expectedVersion: expected }));
         void qc.invalidateQueries({ queryKey: posKeys.paymentIntents(orderId) });
         return intent;
       } catch (e) {
@@ -886,7 +970,7 @@ export function useOrderActions(orderId: string) {
         return null;
       }
     },
-    [api, fail, key, orderId, qc, refreshIfBalanceChanged, snapshot],
+    [api, fail, inOrderTurn, key, orderId, qc, refreshIfBalanceChanged],
   );
 
   const cancelTerminal = useCallback(
@@ -909,7 +993,7 @@ export function useOrderActions(orderId: string) {
     async (payment: CheckPayment, reason: string) => {
       beginMutation(orderId);
       try {
-        const res = await withApproval({ action: "payments.void", target_kind: "payment", target_id: payment.id, args: { amount: payment.amount } }, `Void ${money(payment.amount)} by ${payment.tender}`, `Reason: ${reason}`, (overrideId) => reg.voidPayment(api, payment.id, reason, { expectedVersion: snapshot()?.version ?? null, overrideId }));
+        const res = await withApproval({ action: "payments.void", target_kind: "payment", target_id: payment.id, args: { amount: payment.amount } }, `Void ${money(payment.amount)} by ${payment.tender}`, `Reason: ${reason}`, (overrideId) => inOrderTurn((expected) => reg.voidPayment(api, payment.id, reason, { expectedVersion: expected, overrideId })));
         if (!res) return null;
         applySnapshot(qc, res.data);
         void qc.invalidateQueries({ queryKey: posKeys.paymentIntents(orderId) });
@@ -923,7 +1007,7 @@ export function useOrderActions(orderId: string) {
         endMutation(orderId);
       }
     },
-    [api, beginMutation, endMutation, fail, key, money, notify, orderId, qc, snapshot, withApproval],
+    [api, beginMutation, endMutation, fail, inOrderTurn, key, money, notify, orderId, qc, withApproval],
   );
 
   const complete = useCallback(async () => {
@@ -986,8 +1070,16 @@ export function useOrderActions(orderId: string) {
   const issueInvoice = useCallback(
     async (checkId: string) => {
       try {
-        const inv = await reg.issueInvoice(api, checkId);
-        void qc.invalidateQueries({ queryKey: key });
+        // Issuing moves the order's version on without returning the order: in turn, and read again before the next write.
+        const inv = await inTurn(orderId, async () => {
+          const issued = await reg.issueInvoice(api, checkId);
+          const fresh = await reg.getOrder(api, orderId).catch(() => null);
+          if (fresh) {
+            applySnapshot(qc, fresh);
+            noteOwnVersion(orderId, { data: fresh });
+          } else void qc.invalidateQueries({ queryKey: key });
+          return issued;
+        });
         // A role that may read the PDF opens it from the receipt screen; only one that may not is sent to the back office (M5).
         notify({ text: `${inv.reused ? "Invoice" : "Invoice issued"} ${inv.invoice_no}`, remedy: mayReadInvoice ? undefined : "The PDF is in the back office under the order.", tone: "success", orderId }, 6000);
         return inv;
@@ -1050,7 +1142,7 @@ export function useOrderActions(orderId: string) {
       const refundId = input.refund_id ?? idempotencyKey();
       beginMutation(orderId);
       try {
-        const res = await withApproval({ action: "refunds.create", target_kind: "check", target_id: check.id, args: { request: input.request, tender_split: input.tender_split, total, ...(tip > 0 ? { tip } : {}) } }, tip > 0 ? `Refund ${money(total)} and a ${money(tip)} tip` : `Refund ${money(total)}`, `${check.label} · ${input.reason}`, (overrideId) => reg.createRefund(api, check.id, { ...input, refund_id: refundId }, { key: refundId, expectedVersion: snapshot()?.version ?? null, overrideId }));
+        const res = await withApproval({ action: "refunds.create", target_kind: "check", target_id: check.id, args: { request: input.request, tender_split: input.tender_split, total, ...(tip > 0 ? { tip } : {}) } }, tip > 0 ? `Refund ${money(total)} and a ${money(tip)} tip` : `Refund ${money(total)}`, `${check.label} · ${input.reason}`, (overrideId) => inOrderTurn((expected) => reg.createRefund(api, check.id, { ...input, refund_id: refundId }, { key: refundId, expectedVersion: expected, overrideId })));
         if (!res) return null;
         applySnapshot(qc, res.data);
         void qc.invalidateQueries({ queryKey: posKeys.refunds(orderId) });
@@ -1063,7 +1155,7 @@ export function useOrderActions(orderId: string) {
         endMutation(orderId);
       }
     },
-    [api, beginMutation, endMutation, fail, money, notify, orderId, qc, snapshot, withApproval],
+    [api, beginMutation, endMutation, fail, inOrderTurn, money, notify, orderId, qc, withApproval],
   );
 
   const printRefundReceipt = useCallback(
