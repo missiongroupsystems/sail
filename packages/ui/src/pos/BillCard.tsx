@@ -4,6 +4,7 @@ import { Lock } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { cx } from "../lib/cx";
+import { useEdgeFade } from "../lib/use-edge-fade";
 import { Icon } from "../components/Icon";
 import { Money } from "../components/Money";
 
@@ -52,6 +53,7 @@ const STATUS_LABEL: Record<BillCardStatus, string> = { open: "", paid: "Paid", p
 
 /** One bill as a column card: lines with their share, totals, a lock when paid, and the bill's own actions. */
 export function BillCard({ label, status, lines, rows, tenders, isTarget, onPress, isDisabled, actions, statusLabel, partPaid, note, className }: BillCardProps) {
+  const { ref: linesRef, onScroll: onLinesScroll, fadeClass: linesFade } = useEdgeFade<HTMLDivElement>([lines.length], "y");
   const paid = status !== "open";
   const body = (
     <>
@@ -70,7 +72,8 @@ export function BillCard({ label, status, lines, rows, tenders, isTarget, onPres
           </span>
         ) : null}
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1">
+      {/* A list longer than the card scrolls, and its edge fades where there is more, so a row cut mid-way reads as more to see. */}
+      <div ref={linesRef} onScroll={onLinesScroll} className={cx("min-h-0 flex-1 overflow-y-auto px-2 py-1", linesFade)}>
         {lines.length === 0 ? <p className="px-2 py-3 text-[14.5px] text-ink-3">Nothing on this bill yet.</p> : null}
         {lines.map((l) => {
           const inner = (

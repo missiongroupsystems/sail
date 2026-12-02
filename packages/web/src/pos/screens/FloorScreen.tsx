@@ -300,10 +300,21 @@ function PaxPicker({ suggested, isPending, onPick }: { suggested: number; isPend
   if (more) {
     return (
       <div className="flex flex-col items-center gap-6 pt-4">
-        <QuantityStepper value={n} onChange={choose} min={9} max={99} label="Guests" />
-        <Button variant="primary" size="lg" isPending={isPending} onPress={() => onPick(n)} className="min-w-[240px]">
-          Seat {n} guests
-        </Button>
+        {/* The stepper says what it counts, and the way back to 1–8 is beside the seat button. */}
+        <div className="flex flex-col items-center gap-2">
+          <span className="text-line text-ink-2" aria-hidden>
+            Guests
+          </span>
+          <QuantityStepper value={n} onChange={choose} min={9} max={99} label="Guests" />
+        </div>
+        <div className="flex items-center gap-3">
+          <Button variant="quiet" size="lg" isDisabled={isPending} onPress={() => setMore(false)} className="text-ink-2!">
+            Back to 1–8
+          </Button>
+          <Button variant="primary" size="lg" isPending={isPending} onPress={() => onPick(n)} className="min-w-[240px]">
+            Seat {n} guests
+          </Button>
+        </div>
       </div>
     );
   }

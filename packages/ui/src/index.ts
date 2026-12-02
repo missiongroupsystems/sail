@@ -30,6 +30,7 @@ export { BusinessDay } from "./components/BusinessDay";
 export { LocaleProvider, useLocale } from "./lib/locale";
 export { sortTaxes, taxRows, type TaxAmountLike, type TaxRow } from "./lib/tax";
 export { soldOutText } from "./lib/sold-out";
+export { fromPrice, type FromPriceGroup } from "./lib/from-price";
 export { modifierLabel } from "./lib/modifier-label";
 export { outletOwnName } from "./lib/outlet-name";
 export { FieldText } from "./components/FieldText";

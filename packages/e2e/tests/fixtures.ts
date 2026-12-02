@@ -348,6 +348,19 @@ export async function pairAndSignIn(page: Page, pin: string, merchant: "sg" | "e
   await expect(page.getByRole("navigation", { name: "Destinations" })).toBeVisible();
 }
 
+/**
+ * A register call as the person signed in on this POS page, with its PIN session: for what the register records as
+ * theirs, such as a shift they open and may then close themselves.
+ */
+export async function registerAsPage<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
+  const token = await page.evaluate(() => (JSON.parse(sessionStorage.getItem("sail.pos.session") ?? "{}") as { state?: { token?: string } }).state?.token ?? null);
+  if (!token) throw new Error("no PIN session on the page");
+  const res = await fetch(`${API}${path}`, { method, headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID(), authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const json = (await res.json()) as T;
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${JSON.stringify(json)}`);
+  return json;
+}
+
 /** A display screen of its own, paired to the demo outlet's kitchen display station. */
 export async function pairedDisplay(browser: Browser) {
   const { outletId } = devLocal();

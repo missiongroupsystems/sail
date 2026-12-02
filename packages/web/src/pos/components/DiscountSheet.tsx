@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import type { ManualRule, OrderSnapshot } from "../api/types";
 import type { useOrderActions } from "../hooks/useOrderActions";
-import { describeRuleValue } from "../lib/format";
+import { describeRuleValue, needsSignedIn } from "../lib/format";
 import { usePos } from "./PosContext";
 
 const RANK: Record<string, number> = { server: 10, cashier: 20, manager: 30, finance: 40, admin: 50 };
@@ -49,6 +49,9 @@ export function DiscountSheet({ isOpen, onClose, order, rules, actions }: Discou
   const needsLines = rule?.level === "line" && lineIds !== null && lineIds.size === 0;
   const canApply = rule && inRange && !needsReason && !needsLines && !busy && !offline;
   const above = (r: ManualRule) => (RANK[staff.role] ?? 0) < (RANK[r.min_role] ?? 0);
+  // Above the role and not open to an override: only someone with the rule's role, signed in, can apply it. No approval
+  // is offered for it, since the register refuses one.
+  const signedInOnly = (r: ManualRule) => above(r) && !r.override_allowed;
 
   const apply = async () => {
     if (!rule) return;
@@ -89,23 +92,25 @@ export function DiscountSheet({ isOpen, onClose, order, rules, actions }: Discou
             {rules.map((r) => (
               <li key={r.rule_key}>
                 <AriaButton
+                  isDisabled={signedInOnly(r)}
                   onPress={() => {
                     setRule(r);
                     setDigits("");
                     setReason(null);
                     setLineIds(r.level === "line" ? new Set(live.map((l) => l.id)) : null);
                   }}
-                  className="press pos-touch flex min-h-16 w-full items-center justify-between gap-3 rounded-tile bg-surface px-4 text-left shadow-[inset_0_0_0_1px_var(--line-strong)] outline-none data-[hovered]:bg-surface-2 data-[pressed]:scale-[0.98] data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-status-seated"
+                  className="press pos-touch flex min-h-16 w-full items-center justify-between gap-3 rounded-tile bg-surface px-4 text-left shadow-[inset_0_0_0_1px_var(--line-strong)] outline-none data-[hovered]:bg-surface-2 data-[pressed]:scale-[0.98] data-[disabled]:cursor-not-allowed data-[disabled]:bg-surface-2 data-[disabled]:shadow-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-status-seated"
                 >
                   <span className="min-w-0">
-                    <span className="block truncate text-line text-ink">{r.name}</span>
+                    <span className={signedInOnly(r) ? "block truncate text-line text-ink-disabled" : "block truncate text-line text-ink"}>{r.name}</span>
                     <span className="block text-caption text-ink-2 tabular">
                       {describeRuleValue(r, money)}
                       {r.kind === "fee" ? " · fee" : ""}
                       {r.reason_required ? " · reason required" : ""}
                     </span>
+                    {signedInOnly(r) ? <span className="block text-caption text-ink-2">{needsSignedIn(r.min_role)}</span> : null}
                   </span>
-                  {above(r) ? <Badge tone="bill">{approvalOf(r.min_role)}</Badge> : null}
+                  {above(r) && r.override_allowed ? <Badge tone="bill">{approvalOf(r.min_role)}</Badge> : null}
                 </AriaButton>
               </li>
             ))}

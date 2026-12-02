@@ -120,7 +120,7 @@ export function PinPad({ value, onChange, onComplete, length = 6, error, showErr
           ))}
         </div>
         <p className={cx("text-[14px] h-5 font-medium", error ? "text-status-alert" : "text-ink-2")}>
-          {locked ? `Try again in ${lockedForSeconds} s` : error ? (showErrorText ? error : "") : isPending ? "Checking…" : unlockHint && value.length >= 4 && value.length < length ? "Unlock" : ""}
+          {locked ? (error ? `${error.replace(/\s*Try again.*$/, "")} Try again in ${lockedForSeconds} s` : `Try again in ${lockedForSeconds} s`) : error ? (showErrorText ? error : "") : isPending ? "Checking…" : unlockHint && value.length >= 4 && value.length < length ? "Unlock" : ""}
         </p>
       </div>
       <div className="grid grid-cols-3 gap-2.5" role="group" aria-label="PIN keys">
