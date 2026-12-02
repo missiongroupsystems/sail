@@ -38,6 +38,8 @@ jobs:
         run: pnpm --filter @sail/relay test
       - name: Web unit tests
         run: pnpm --filter @sail/web test
+      - name: Guest unit tests
+        run: pnpm --filter @sail/guest test
       - name: OpenAPI contract is committed and reviewed, and the apps' generated types and op-roles match it
         run: pnpm --filter @sail/server openapi:check
       - name: MCP tool manifest matches the routes
@@ -134,7 +136,8 @@ jobs:
           retention-days: 7
 
   e2e-extension:
-    # The /x/ gate in a back office built with the test extension, served by next start (packages/e2e/extension.config.ts).
+    # The /x/ gate in a back office, and the brand in a guest app, built with the test extension, served by next start
+    # (packages/e2e/extension.config.ts).
     name: End-to-end (extension pages, Chromium and WebKit)
     runs-on: ubuntu-latest
     timeout-minutes: 30
