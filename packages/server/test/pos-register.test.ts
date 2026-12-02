@@ -6,7 +6,7 @@ import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./
 
 /**
  * Register fixes from the POS testers' rounds: a pre-bill at an outlet with no receipt printer still marks the bill as
- * asked; Remove customer takes the customer's name off the order and its kitchen tickets; a shift says who opened it,
+ * asked; Remove customer takes off the order and its kitchen tickets only the name attach put there; a shift says who opened it,
  * so the POS can tell a Cashier up front that someone else's shift needs a Manager.
  */
 
@@ -68,6 +68,56 @@ describe("Remove customer", () => {
     const mine = tickets.body.data.filter((x) => x.order_id === id);
     expect(mine.length).toBeGreaterThan(0);
     for (const ticket of mine) expect(ticket.customer_name ?? null).toBeNull();
+  });
+
+  // Detach takes off only the name attach put there: a name a person typed stays on the order and its tickets.
+  async function ticketNames(id: string) {
+    const tickets = await call<{ data: { order_id: string; customer_name: string | null }[] }>("GET", `/v1/outlets/${A.outletId}/kitchen-tickets`, { token: A.admin.token });
+    return tickets.body.data.filter((x) => x.order_id === id).map((x) => x.customer_name);
+  }
+
+  it("keeps a takeaway's typed name when its mobile linked the customer", async () => {
+    const t = A.admin.token;
+    const o = await call<Body>("POST", "/v1/orders", { token: t, body: { order_id: randomUUID(), order_type: "takeaway", outlet_id: A.outletId, brand_id: A.brandId, customer_ref: { name: "Typed Tan", mobile: "+6500005555" } } });
+    expect(o.status, JSON.stringify(o.body)).toBe(201);
+    const id = o.body.data.id;
+    expect(o.body.data.customer_id).not.toBeNull();
+    expect((await call("POST", `/v1/orders/${id}/lines`, { token: t, body: { lines: [{ line_id: randomUUID(), product_id: ids.laksa, quantity: 1 }] } })).status).toBe(200);
+    expect((await call("POST", `/v1/orders/${id}/fire`, { token: t, body: {} })).status).toBe(200);
+    const detached = await call<Body>("DELETE", `/v1/orders/${id}/customer`, { token: A.cashier.token, body: {} });
+    expect(detached.status, JSON.stringify(detached.body)).toBe(200);
+    expect(detached.body.data.customer_id).toBeNull();
+    expect(detached.body.data.customer_ref?.name).toBe("Typed Tan");
+    expect(await ticketNames(id)).toEqual(expect.arrayContaining(["Typed Tan"]));
+    expect((await ticketNames(id)).every((n) => n === "Typed Tan")).toBe(true);
+  });
+
+  it("keeps a name typed after the customer was attached", async () => {
+    const id = await sentTakeaway();
+    const cust = await call<{ data: { id: string } }>("PUT", "/v1/customers", { token: A.manager.token, body: { name: "Hana Guest", mobile: "+6500006666" } });
+    expect((await call("POST", `/v1/orders/${id}/customer`, { token: A.cashier.token, body: { customer_id: cust.body.data.id } })).status).toBe(200);
+    const typed = await call<Body>("PATCH", `/v1/orders/${id}`, { token: A.cashier.token, body: { customer_ref: { name: "Window seat" } } });
+    expect(typed.status, JSON.stringify(typed.body)).toBe(200);
+    const detached = await call<Body>("DELETE", `/v1/orders/${id}/customer`, { token: A.cashier.token, body: {} });
+    expect(detached.status, JSON.stringify(detached.body)).toBe(200);
+    expect(detached.body.data.customer_id).toBeNull();
+    expect(detached.body.data.customer_ref?.name).toBe("Window seat");
+    const names = await ticketNames(id);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.every((n) => n === "Window seat")).toBe(true);
+  });
+
+  it("changes nothing on an order with no customer attached", async () => {
+    const id = await sentTakeaway("Walk-in");
+    const before = await call<Body>("GET", `/v1/orders/${id}`, { token: A.admin.token });
+    const detached = await call<Body & { events: unknown[] }>("DELETE", `/v1/orders/${id}/customer`, { token: A.cashier.token, body: {} });
+    expect(detached.status, JSON.stringify(detached.body)).toBe(200);
+    expect(detached.body.events).toEqual([]);
+    expect(detached.body.data.version).toBe(before.body.data.version);
+    expect(detached.body.data.customer_ref?.name).toBe("Walk-in");
+    const names = await ticketNames(id);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.every((n) => n === "Walk-in")).toBe(true);
   });
 });
 

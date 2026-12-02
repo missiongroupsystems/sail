@@ -53524,7 +53524,7 @@
           "orders"
         ],
         "operationId": "orders.detach_customer",
-        "description": "Removes the customer; group discounts re-evaluate.",
+        "description": "Removes the customer; group discounts re-evaluate. Clears the order's name, and the kitchen tickets' name, only when attach put it there (the name is still the customer's and no mobile was typed); a typed name stays, and a pickup or delivery order keeps its name. With no customer attached it changes nothing.",
         "summary": "Detach the customer",
         "x-sail": {
           "op": "orders.detach_customer",

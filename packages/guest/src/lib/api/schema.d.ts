@@ -1832,7 +1832,7 @@ export interface paths {
         post: operations["orders.attach_customer"];
         /**
          * Detach the customer
-         * @description Removes the customer; group discounts re-evaluate.
+         * @description Removes the customer; group discounts re-evaluate. Clears the order's name, and the kitchen tickets' name, only when attach put it there (the name is still the customer's and no mobile was typed); a typed name stays, and a pickup or delivery order keeps its name. With no customer attached it changes nothing.
          */
         delete: operations["orders.detach_customer"];
         options?: never;

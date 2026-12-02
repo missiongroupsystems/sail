@@ -3450,7 +3450,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Detach the customer\n\nRemoves the customer; group discounts re-evaluate.\n\nRisk tier T1. Needs role server or above. Emits order.customer_detached, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Detach the customer\n\nRemoves the customer; group discounts re-evaluate. Clears the order's name, and the kitchen tickets' name, only when attach put it there (the name is still the customer's and no mobile was typed); a typed name stays, and a pickup or delivery order keeps its name. With no customer attached it changes nothing.\n\nRisk tier T1. Needs role server or above. Emits order.customer_detached, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {
