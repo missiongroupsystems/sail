@@ -55,7 +55,9 @@ test("a table request's Done takes its card off the Now rail, after QR rounds we
   const ipad = await device(browser, { width: 1180, height: 820 });
   const page = ipad.page;
   const phones: BrowserContext[] = [];
-  const now = page.getByRole("complementary", { name: "Now" });
+  const rail = page.getByRole("complementary", { name: "Now" });
+  // This table's cards only: other specs can leave QR orders waiting at other tables.
+  const now = rail.getByRole("listitem").filter({ hasText: `Table ${table.name} · ` });
   const nav = page.getByRole("navigation", { name: "Destinations" });
   const floor = () => nav.getByRole("button", { name: "Floor", exact: true }).click();
   let orderId: string | null = null;
@@ -137,7 +139,7 @@ test("a table request's Done takes its card off the Now rail, after QR rounds we
       await phone1.page.goto(url);
       await phone1.page.getByRole("button", { name: "Call staff", exact: true }).click();
       await phone1.page.getByRole("dialog", { name: "Call staff" }).getByRole("list", { name: "Table requests" }).getByRole("button").first().click();
-      const card = now.getByRole("listitem").filter({ hasText: `Table ${table.name} · Water` });
+      const card = now.filter({ hasText: `Table ${table.name} · Water` });
       await expect(card).toBeVisible();
       const acked = page.waitForResponse((r) => /\/v1\/service-requests\/[^/]+\/acknowledge$/.test(r.url()));
       await now.getByRole("button", { name: "Done" }).first().click();
@@ -145,7 +147,6 @@ test("a table request's Done takes its card off the Now rail, after QR rounds we
       expect((await register<{ data: unknown[] }>("GET", `/v1/outlets/${outletId}/service-requests?status=open`)).data).toHaveLength(0);
       // Well inside the rail's 60 s poll: Done's own read and the stream take it off.
       await expect(card).toHaveCount(0, { timeout: 8_000 });
-      await expect(now.getByText("Nothing waiting")).toBeVisible();
     });
   } finally {
     orderId = (await register<{ data: { tables: { id: string; order: { id: string } | null }[] } }>("GET", `/v1/outlets/${outletId}/floor`)).data.tables.find((t) => t.id === table.id)?.order?.id ?? null;
