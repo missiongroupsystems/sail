@@ -91,6 +91,31 @@ test("T8 1: a discount whose rule allows no override says who must be signed in,
   }
 });
 
+test("T8 1: removing a discount whose rule allows no override says who must be signed in, with no PIN sheet", async ({ page }) => {
+  test.setTimeout(240_000);
+  const ids = await productIds();
+  const tag = crypto.randomUUID().slice(0, 6);
+  const ruleKey = `manager-only-${tag}`;
+  const ruleName = `Manager only ${tag}`;
+  await register("POST", "/v1/pricing-rules", { rule_key: ruleKey, body: { id: ruleKey, kind: "discount", name: ruleName, calc: "percent", level: "order", value: { type: "fixed", amount: 1000 }, scope: { type: "all" }, priority: 70, application: "manual", min_role: "manager", override_allowed: false, reason_required: false, report_class: "promo" } });
+  const { table, orderId } = await sentTable([{ product_id: ids["Otah"]!, quantity: 1 }]);
+  // A Manager applied it (through the register); a Server then tries to take it off.
+  await register("POST", `/v1/orders/${orderId}/adjustments`, { application_id: crypto.randomUUID(), rule_key: ruleKey });
+  try {
+    await pairAndSignIn(page, SERVER_PIN);
+    await openTable(page, table.name);
+    await page.getByRole("button", { name: `Remove ${ruleName}` }).click();
+    await expect(page.getByText(`${ruleName} needs a Manager or above signed in`)).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Manager approval" })).toHaveCount(0);
+    await bothThemes(page, "T8-1-discount-remove");
+    const o = await register<{ data: { manual_applications: unknown[] } }>("GET", `/v1/orders/${orderId}`);
+    expect(o.data.manual_applications).toHaveLength(1);
+  } finally {
+    await settleOrder(orderId).catch(() => undefined);
+    await register("POST", `/v1/pricing-rules/${ruleKey}/archive`, {});
+  }
+});
+
 test("T8 2: a Cashier cannot start closing a shift someone else opened, and is told why; T6 1: the count says small differences need no reason", async ({ page }) => {
   test.setTimeout(240_000);
   const stationId = await ownStation("Register shift");
