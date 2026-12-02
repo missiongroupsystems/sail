@@ -34,6 +34,7 @@ export type BillDocumentLike = {
   refund_reason?: string;
   footer_lines?: string[];
   outlet_phone?: string;
+  legal_name?: string;
   business_registration?: { label: string; value: string };
   tax_registration?: { label: string; value: string };
 };
@@ -162,10 +163,11 @@ export function BillDocumentView({ document: doc, className }: BillDocumentViewP
         </section>
       ) : null}
 
-      {doc.footer_lines?.length || doc.outlet_phone || doc.business_registration || doc.tax_registration ? (
+      {doc.footer_lines?.length || doc.outlet_phone || doc.legal_name || doc.business_registration || doc.tax_registration ? (
         <footer className="flex flex-col items-center gap-1 pt-1 text-center text-caption text-ink-2 wrap-anywhere">
           {doc.footer_lines?.map((f, i) => <p key={i}>{f}</p>)}
           {doc.outlet_phone ? <p className="tabular">Tel {doc.outlet_phone}</p> : null}
+          {doc.legal_name ? <p>{doc.legal_name}</p> : null}
           {[doc.business_registration, doc.tax_registration].map((reg, i) =>
             reg ? (
               <p key={i} className="font-mono">

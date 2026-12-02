@@ -177,6 +177,8 @@ export function buildBillDocument(data: BillDocument, cols: number): DocLine[] {
 
   doc.push(...outletBlock(h, { largeName: true }));
   if (data.outlet_phone) doc.push(text(`Tel ${data.outlet_phone}`, { align: "center" }));
+  // The seller's legal name, when the outlet is a company of its own, heads the registration numbers it goes with.
+  if (data.legal_name) for (const t of wrap(data.legal_name, cols)) doc.push(text(t, { align: "center" }));
   for (const reg of [data.business_registration, data.tax_registration]) if (reg) doc.push(text(`${reg.label} ${reg.value}`, { align: "center" }));
   doc.push(text(rule(cols)));
 

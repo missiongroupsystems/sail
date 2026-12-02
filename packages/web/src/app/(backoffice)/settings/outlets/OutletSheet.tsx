@@ -39,6 +39,7 @@ const Schema = z.object({
   brand_id: z.string().min(1, "Choose a brand"),
   address: z.string(),
   phone: z.string(),
+  legal_name: z.string().trim().max(200, "Use 200 characters or fewer"),
   business_registration_no: z.string(),
   tax_registration_no: z.string(),
   business_day_cutoff: z.string().refine((v) => v === "" || TIME_RE.test(v), "Use 24-hour time, like 04:00"),
@@ -53,6 +54,7 @@ function defaults(outlet: Outlet | null, brandId: string | null = null, startHou
     brand_id: outlet?.brand_id ?? brandId ?? "",
     address: outlet?.address ?? "",
     phone: outlet?.phone ?? "",
+    legal_name: outlet?.legal_name ?? "",
     business_registration_no: outlet?.business_registration_no ?? "",
     tax_registration_no: outlet?.tax_registration_no ?? "",
     business_day_cutoff: outlet?.business_day_cutoff ?? "",
@@ -66,6 +68,7 @@ function toBody(v: Values): Omit<OutletCreate, "id"> {
     brand_id: v.brand_id,
     address: v.address.trim() || null,
     phone: v.phone.trim() || null,
+    legal_name: v.legal_name.trim() || null,
     business_registration_no: v.business_registration_no.trim() || null,
     tax_registration_no: v.tax_registration_no.trim() || null,
     business_day_cutoff: v.business_day_cutoff || null,
@@ -206,6 +209,7 @@ export function OutletSheet({ state, onClose }: { state: OutletSheetState; onClo
           <div className="grid gap-4 sm:grid-cols-2">
             <RhfTextField control={form.control} name="phone" label="Phone" type="tel" inputMode="tel" numeric />
           </div>
+          <RhfTextField control={form.control} name="legal_name" label="Legal name" description="For an outlet that is its own company. Printed as the seller on tax invoices and receipts. Empty uses the merchant's name." />
           <div className="grid gap-4 sm:grid-cols-2">
             <RhfTextField control={form.control} name="business_registration_no" label={business_registration_label} />
             <RhfTextField control={form.control} name="tax_registration_no" label={tax_registration_label} />

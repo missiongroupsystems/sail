@@ -85,7 +85,7 @@ for the web app and a third for the guest app (see Guest app):
 
 The guest app (customers' phones) reads the same `SAIL_EXTENSIONS` folder, but only its third module:
 
-- `guest`: its default export is a `GuestExtensions` object (`packages/guest/src/extensions/types.ts`), the brand's
+- `guest`: its default export is a `GuestExtensions` object (`import type { GuestExtensions } from "@sail/guest/extensions"`), the brand's
   `name` and optional `icon`, and nothing else. The guest app never imports `index` or `pages`, so a mark, a rail section
   or a page cannot reach customers' phones. Keep it to plain values: whatever it imports is bundled into the guest app.
   `index` can reuse it (`import guest from "./guest"`, then `brand: { ...guest.brand, mark: Mark }`).
@@ -266,6 +266,9 @@ registerEventConsumer({
   },
 });
 ```
+
+A downstream layer that reads orders outside a handler (a worker task, a tool of its own) uses the same reader,
+`consumerRecords(merchantId, signal)` from `@sail/server`, which returns a `ConsumerRecords`.
 
 - **What it reads.** The order as `orders.get` returns it (its lines, adjustments, totals, bills and payments, from the
   same service), its refunds as stored, and whether it was reopened (from its `order.reopened` events: a completed

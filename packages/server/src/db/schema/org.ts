@@ -81,6 +81,8 @@ export const outlets = pgTable(
       .references(() => brands.id),
     address: text("address"),
     phone: text("phone"),
+    /** The registered company name, when the outlet is a legal company of its own. Printed as the seller on documents in place of the merchant's name. */
+    legalName: text("legal_name"),
     /** Company or business registration number printed on documents, after the merchant's label. */
     businessRegistrationNo: text("business_registration_no"),
     /** Tax (VAT, sales tax) registration number printed on documents. */

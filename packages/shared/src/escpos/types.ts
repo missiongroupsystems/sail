@@ -197,6 +197,8 @@ export const BillDocumentSchema = z.object({
   refund_reason: z.string().optional(),
   footer_lines: z.array(z.string()).optional(),
   outlet_phone: z.string().optional(),
+  /** The seller's registered company name when the outlet is a legal company of its own; printed with the registration numbers. */
+  legal_name: z.string().min(1).optional(),
   business_registration: RegistrationSchema.optional(),
   tax_registration: RegistrationSchema.optional(),
   digital_receipt_url: z.string().optional(),

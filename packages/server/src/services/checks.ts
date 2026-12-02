@@ -484,9 +484,10 @@ function sharedWithPaid(chks: { id: string; lockedAt: Date | null }[], allocs: {
   return (checkId: string) => new Set(allocs.filter((a) => a.checkId !== checkId && locked.has(a.checkId) && allocs.some((b) => b.checkId === checkId && b.orderLineId === a.orderLineId)).map((a) => a.orderLineId));
 }
 
-/** The outlet's registration numbers as printed, each after the merchant's label for it. */
-export function registrations(settings: typeof merchantSettings.$inferSelect, outlet: typeof outlets.$inferSelect | undefined): Pick<BillDocument, "business_registration" | "tax_registration"> {
+/** The outlet's legal identity as printed: its legal name when it has one, and its registration numbers, each after the merchant's label for it. */
+export function registrations(settings: typeof merchantSettings.$inferSelect, outlet: typeof outlets.$inferSelect | undefined): Pick<BillDocument, "legal_name" | "business_registration" | "tax_registration"> {
   return {
+    legal_name: outlet?.legalName || undefined,
     business_registration: outlet?.businessRegistrationNo ? { label: settings.businessRegistrationLabel, value: outlet.businessRegistrationNo } : undefined,
     tax_registration: outlet?.taxRegistrationNo ? { label: settings.taxRegistrationLabel, value: outlet.taxRegistrationNo } : undefined,
   };

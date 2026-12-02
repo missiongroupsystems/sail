@@ -285,7 +285,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
                 if (live.length !== 1) throw new Error(live.length === 0 ? "brand_legacy_id is required: the merchant has no brand yet (import brands first)" : "brand_legacy_id is required: the merchant has more than one brand");
                 brandId = live[0]!.id;
               }
-              const { id } = await upsert("outlets", lid, { brand_id: brandId, name, ...Object.fromEntries(["address", "phone", "business_registration_no", "tax_registration_no", "business_day_cutoff"].map((f) => [f, opt(row, f, (v) => v, null)])) });
+              const { id } = await upsert("outlets", lid, { brand_id: brandId, name, ...Object.fromEntries(["address", "phone", "business_registration_no", "tax_registration_no", "business_day_cutoff"].map((f) => [f, opt(row, f, (v) => v, null)])), legal_name: opt(row, "legal_name", (v) => { if (v.length > 200) throw new Error("legal_name is longer than 200 characters"); return v; }, null) });
               legacy.outlets!.set(lid, id);
               break;
             }

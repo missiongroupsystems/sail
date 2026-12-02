@@ -26,6 +26,7 @@ export async function nextDocumentNo(merchantId: string, kind: "invoice" | "cred
 }
 
 export type InvoiceDocument = BillDocument & {
+  /** `merchant_name` is the seller's legal name: the outlet's when it is a company of its own, else the merchant's. */
   invoice: { number: string; issued_at: string; merchant_name: string; outlet_address: string | null };
   /** Credit notes issued with the invoice for refunds made before it, each with its (negative) total (review 5, V3). */
   credit_notes?: { number: string; total: number }[];
@@ -39,10 +40,10 @@ export async function issueInvoice(checkId: string, bill: BillDocument): Promise
   if (check.status !== "paid" && check.status !== "partially_refunded" && check.status !== "refunded") throw AppError.state(`${check.label} is not paid yet`, ["pay the bill first"], "An invoice can be issued once the bill is paid.");
   if (check.invoiceNo && check.invoiceDocument) return { check, document: check.invoiceDocument as InvoiceDocument, reused: true, creditNotes: [] };
   const [merchant] = await db().select().from(merchants).where(eq(merchants.id, check.merchantId)).limit(1);
-  const [outlet] = await db().select({ address: outlets.address }).from(outlets).where(eq(outlets.id, check.outletId)).limit(1);
+  const [outlet] = await db().select({ address: outlets.address, legalName: outlets.legalName }).from(outlets).where(eq(outlets.id, check.outletId)).limit(1);
   const number = await nextDocumentNo(check.merchantId, "invoice");
   const issuedAt = new Date();
-  const document: InvoiceDocument = { ...bill, invoice_no: number, invoice: { number, issued_at: issuedAt.toISOString(), merchant_name: merchant?.name ?? "", outlet_address: outlet?.address ?? null } };
+  const document: InvoiceDocument = { ...bill, invoice_no: number, invoice: { number, issued_at: issuedAt.toISOString(), merchant_name: outlet?.legalName || merchant?.name || "", outlet_address: outlet?.address ?? null } };
   // The invoice records the sale; a refund made before it was issued is corrected by a credit note issued with it, in
   // this transaction, as a refund of an invoiced bill is (review 5, V3). A refund of only a tip changes nothing the
   // invoice holds, so it gets none.

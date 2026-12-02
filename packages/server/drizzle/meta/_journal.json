@@ -463,6 +463,13 @@
       "when": 1796143657540,
       "tag": "0065_refunds_order_index",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796207674643,
+      "tag": "0066_outlet_legal_name",
+      "breakpoints": true
     }
   ]
 }

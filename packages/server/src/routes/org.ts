@@ -77,6 +77,8 @@ export const OutletSchema = z.object({
   brand_id: z.string(),
   address: z.string().nullable(),
   phone: z.string().nullable(),
+  /** The registered company name printed as the seller on this outlet's documents. Null: the merchant's name. */
+  legal_name: z.string().nullable(),
   business_registration_no: z.string().nullable(),
   tax_registration_no: z.string().nullable(),
   business_day_cutoff: z.string().nullable(),
@@ -91,6 +93,13 @@ const OutletInput = z.object({
   brand_id: z.uuid().describe("The brand this outlet trades as. An outlet has exactly one; it can change only while the outlet has no orders."),
   address: z.string().nullable().optional(),
   phone: z.string().nullable().optional(),
+  legal_name: z
+    .string()
+    .trim()
+    .max(200)
+    .nullable()
+    .optional()
+    .describe("The registered company name, when the outlet is a legal company of its own. Its tax invoice, receipts and refund receipts print it as the seller instead of the merchant's name. Null or empty: the merchant's name."),
   business_registration_no: z.string().nullable().optional(),
   tax_registration_no: z.string().nullable().optional(),
   business_day_cutoff: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
@@ -146,6 +155,7 @@ export const toOutlet = (o: typeof outlets.$inferSelect) => ({
   brand_id: o.brandId,
   address: o.address,
   phone: o.phone,
+  legal_name: o.legalName,
   business_registration_no: o.businessRegistrationNo,
   tax_registration_no: o.taxRegistrationNo,
   business_day_cutoff: o.businessDayCutoff,
@@ -409,10 +419,10 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     }
     const [row] = await db()
       .insert(outlets)
-      .values({ id, merchantId: p.merchantId, brandId: body.brand_id, name: body.name, address: body.address ?? null, phone: body.phone ?? null, businessRegistrationNo: body.business_registration_no ?? null, taxRegistrationNo: body.tax_registration_no ?? null, businessDayCutoff: body.business_day_cutoff ?? null, hours: body.hours ?? {}, serviceThemeFrom: body.service_theme_from ?? "18:00", legacyId: body.legacy_id ?? null })
+      .values({ id, merchantId: p.merchantId, brandId: body.brand_id, name: body.name, address: body.address ?? null, phone: body.phone ?? null, legalName: body.legal_name || null, businessRegistrationNo: body.business_registration_no ?? null, taxRegistrationNo: body.tax_registration_no ?? null, businessDayCutoff: body.business_day_cutoff ?? null, hours: body.hours ?? {}, serviceThemeFrom: body.service_theme_from ?? "18:00", legacyId: body.legacy_id ?? null })
       .returning();
     const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "outlet.created", aggregate: { kind: "outlet", id: row!.id }, operationId: "outlets.create", payload: toOutlet(row!), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
-    await recordAudit(p, { action: "outlets.create", targetKind: "outlet", targetId: row!.id, details: { name: row!.name } });
+    await recordAudit(p, { action: "outlets.create", targetKind: "outlet", targetId: row!.id, details: { name: row!.name, ...(row!.legalName && { legal_name: row!.legalName }) } });
     return c.json({ data: toOutlet(row!), events: [ev], warnings: [] }, 201);
   });
 
@@ -421,6 +431,8 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     const body = c.req.valid("json");
     if (Object.keys(body).length === 0) throw AppError.validation("Nothing to update");
+    // An empty name is no name: the outlet's documents go back to the merchant's, and the event and audit say null.
+    if (body.legal_name === "") body.legal_name = null;
     if (body.archived === false) {
       // An outlet comes back on a brand that is not archived. An archived outlet may still hold an enabled channel of another brand (the upgrade to one brand per outlet left
       // those at archived outlets as they were). Trading again with it would sell that brand's menu here.
@@ -467,6 +479,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
         ...(body.name !== undefined && { name: body.name }),
         ...(body.address !== undefined && { address: body.address }),
         ...(body.phone !== undefined && { phone: body.phone }),
+        ...(body.legal_name !== undefined && { legalName: body.legal_name }),
         ...(body.business_registration_no !== undefined && { businessRegistrationNo: body.business_registration_no }),
         ...(body.tax_registration_no !== undefined && { taxRegistrationNo: body.tax_registration_no }),
         ...(body.business_day_cutoff !== undefined && { businessDayCutoff: body.business_day_cutoff }),
