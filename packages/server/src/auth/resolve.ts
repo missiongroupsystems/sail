@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { RequestTx } from "../db/client.js";
 import { staff, staffSessions, stations } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -33,14 +33,17 @@ export async function resolvePrincipal(token: string, t: RequestTx, opts: Resolv
 
   if (typ === "pin") {
     const claims = await verifySailToken(token, "pin");
-    const [found] = await t.db.select({ sess: staffSessions, station: { archivedAt: stations.archivedAt, tokenHash: stations.tokenHash, pairedAt: stations.pairedAt } }).from(staffSessions).innerJoin(stations, eq(stations.id, staffSessions.stationId)).where(eq(staffSessions.id, claims.session_id!)).limit(1);
+    // Started before the station's current pairing, compared by Postgres to the microsecond: read into JS, both times
+    // lose their microseconds, and a sign-in and another iPad's pairing in the same millisecond would compare equal.
+    const startedBeforePairing = sql<boolean>`coalesce(${staffSessions.startedAt} < ${stations.pairedAt}, false)`;
+    const [found] = await t.db.select({ sess: staffSessions, station: { archivedAt: stations.archivedAt, tokenHash: stations.tokenHash }, startedBeforePairing }).from(staffSessions).innerJoin(stations, eq(stations.id, staffSessions.stationId)).where(eq(staffSessions.id, claims.session_id!)).limit(1);
     const sess = found?.sess;
     if (!sess) throw new AppError("unauthenticated", "Your PIN session has ended", { remedy: "Sign in again with your PIN." });
     // A session lives only as long as the station's pairing it started under: archiving or pairing another device ends it.
     // That is said as the pairing ending, even once the session is marked ended, so the iPad goes to pairing rather than
     // to a PIN pad that cannot work (final review B-P15).
     const st = found.station;
-    if (st.archivedAt || !st.tokenHash || (st.pairedAt && sess.startedAt < st.pairedAt)) {
+    if (st.archivedAt || !st.tokenHash || found.startedBeforePairing) {
       if (!sess.endedAt) await t.db.update(staffSessions).set({ endedAt: new Date() }).where(eq(staffSessions.id, sess.id));
       throw new AppError("unauthenticated", "This station is no longer paired", { remedy: "Pair the device again from the back office.", details: { reason: "station_unpaired" } });
     }

@@ -39,6 +39,19 @@ describe("a PIN session after its station's pairing ended", () => {
     }
   });
 
+  it("says station_unpaired when the session started in the same millisecond as the pairing that ended it", async () => {
+    const first = await pair();
+    const pin = (await call<{ data: { session_token: string } }>("POST", "/v1/stations/sessions", { token: first, body: { pin: "333333" } })).body.data.session_token;
+    await pair();
+    // On a slow or coarse clock the sign-in and the next pairing share a millisecond: 100 µs apart here.
+    const at = (await db.sql<{ ms: string }[]>`select date_trunc('milliseconds', now())::text as ms`)[0]!.ms;
+    await db.sql`update staff_sessions set started_at = ${at}::timestamptz + interval '100 microseconds' where station_id = ${station} and started_at = (select max(started_at) from staff_sessions where station_id = ${station})`;
+    await db.sql`update stations set paired_at = ${at}::timestamptz + interval '200 microseconds' where id = ${station}`;
+    const r = await call<{ code: string; details?: { reason?: string } }>("GET", `/v1/outlets/${A.outletId}/floor`, { token: pin });
+    expect(r.status).toBe(401);
+    expect(r.body.details?.reason).toBe("station_unpaired");
+  });
+
   it("a session simply signed out still says the session ended", async () => {
     const token = await pair();
     const pin = (await call<{ data: { session_token: string } }>("POST", "/v1/stations/sessions", { token, body: { pin: "333333" } })).body.data.session_token;

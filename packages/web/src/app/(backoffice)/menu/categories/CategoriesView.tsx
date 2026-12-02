@@ -61,9 +61,12 @@ export function CategoriesView({ initialCategories }: { initialCategories: Categ
       const next = siblings.slice();
       const [moved] = next.splice(from, 1);
       next.splice(to, 0, moved!);
-      await Promise.all(next.map((c, i) => (c.sort === i ? null : req(api.PATCH("/v1/categories/{id}", { params: { path: { id: c.id } }, body: { sort: i }, headers: { "Idempotency-Key": idempotencyKey() } })))).filter(Boolean));
+      // One write at a time, in order: a refused write stops the rest, so none is still landing once the error shows and
+      // the Move buttons come back, and the next move starts from what the register stored.
+      for (const [i, c] of next.entries()) if (c.sort !== i) await req(api.PATCH("/v1/categories/{id}", { params: { path: { id: c.id } }, body: { sort: i }, headers: { "Idempotency-Key": idempotencyKey() } }));
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.categories }),
+    // Read again after a refusal too: the writes before it landed. The buttons stay busy until the list is back.
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.categories }),
   });
 
   const Row = ({ c, siblings, depth }: { c: Category; siblings: Category[]; depth: 0 | 1 }) => {
