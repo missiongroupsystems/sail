@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { AmountSchema, CourseNoSchema, ORDER_TYPES, OrderTypeSchema, registerOperations, type OperationSpec } from "@sail/shared";
+import { AmountSchema, changedPrice, CourseNoSchema, MAX_AMOUNT, ORDER_TYPES, OrderTypeSchema, registerOperations, type OperationSpec, type PriceChange } from "@sail/shared";
 import { db, tx } from "../db/client.js";
 import { availabilityRules, menuItems, menuSections, menus, modifierGroups, modifierOptions, productModifierGroups, productPrices, products, reportCategories, stockStatus } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -29,7 +29,7 @@ ops({
   "products.get": { op: "products.get", summary: "Get a product", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "products.create": { op: "products.create", summary: "Create a product", description: "Creates a product. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["product.created"] },
   "products.update": { op: "products.update", summary: "Update a product", description: "Changes a product, its prices per order type, tags, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["product.updated"] },
-  "products.bulk_price": { op: "products.bulk_price", summary: "Bulk price edit", description: "Sets base prices for many products at once. Prices are integers in the currency's minor units.", emits: ["product.updated"] },
+  "products.bulk_price": { op: "products.bulk_price", summary: "Bulk price edit", description: "Changes base prices for many products at once. Send either `changes` (each product's new price) or `product_ids` with one `change` that the register applies to each product's stored price: `set` one price, `add` a signed amount, or `percent` a signed change in basis points (-500 lowers each price by 5%, rounded to the nearest minor unit; a percentage that would make a price zero is refused with 400, set the price instead). Send `expected`, the prices the change was worked out from: a stored price that differs refuses the whole edit with 409 `state_conflict`, `details.reason` `prices_changed` and `details.current`, so a change sent twice is not applied twice. Prices are integers in the currency's minor units.", emits: ["product.updated"] },
   "modifier_groups.list": { op: "modifier_groups.list", summary: "List modifier groups", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "modifier_groups.get": { op: "modifier_groups.get", summary: "Get a modifier group with its options", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "modifier_groups.create": { op: "modifier_groups.create", summary: "Create a modifier group", emits: ["modifier_group.created"] },
@@ -170,6 +170,70 @@ async function writePricesAndGroups(merchantId: string, productId: string, price
     await db().delete(productModifierGroups).where(eq(productModifierGroups.productId, productId));
     if (groupIds.length) await db().insert(productModifierGroups).values(groupIds.map((groupId, i) => ({ merchantId, productId, groupId, sort: i })));
   }
+}
+
+/** One change for many products, as the person chose it: the register works out each new price from the stored one. */
+const BulkPriceChangeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("set"), price: AmountSchema }),
+  z.object({ kind: z.literal("add"), amount: z.number().int().min(-MAX_AMOUNT).max(MAX_AMOUNT).describe("Signed, in minor units: -50 lowers each price by 0.50.") }),
+  z.object({ kind: z.literal("percent"), bps: z.number().int().min(-10_000).max(100_000).describe("Signed basis points: -500 lowers each price by 5%, 1000 raises it by 10%.") }),
+]);
+const BulkPriceBody = z.union([
+  z.object({ changes: z.array(z.object({ product_id: z.uuid(), price: AmountSchema, prices_by_order_type: z.partialRecord(OrderTypeSchema, AmountSchema).optional() })).min(1).max(5000) }),
+  z.object({
+    product_ids: z.array(z.uuid()).min(1).max(5000),
+    change: BulkPriceChangeSchema,
+    order_type_prices: z.boolean().default(true).describe("For add and percent: change each per-order-type price the same way. A set price leaves them as they are."),
+    expected: z
+      .array(z.object({ product_id: z.uuid(), price: AmountSchema, prices_by_order_type: z.partialRecord(OrderTypeSchema, AmountSchema).optional() }))
+      .max(5000)
+      .optional()
+      .describe("The prices the change was worked out from, as the client showed them. When any stored price differs (the per-order-type ones too, when the change touches them; none given means none), the whole edit is refused with 409 and `details.current`, the prices stored now. A change sent again under a new key is then refused instead of applied twice."),
+  }),
+]);
+
+type Expected = { product_id: string; price: number; prices_by_order_type?: Partial<Record<string, number>> };
+
+/**
+ * Each product's new prices under `change`, from the prices stored now, read under row locks. An unknown product
+ * refuses the whole edit; so does a stored price that differs from `expected`, the one the person was shown.
+ */
+async function bulkChanges(merchantId: string, ids: string[], change: PriceChange, orderTypePrices: boolean, expected: Expected[] | undefined) {
+  const rows = await db().select({ id: products.id, price: products.price }).from(products).where(and(inArray(products.id, ids), eq(products.merchantId, merchantId))).for("update");
+  const byId = new Map(rows.map((r) => [r.id, r.price]));
+  const missing = ids.find((id) => !byId.has(id));
+  if (missing) throw AppError.notFound("product", missing);
+  const touchesOthers = change.kind !== "set" && orderTypePrices;
+  const others = touchesOthers || expected ? await db().select().from(productPrices).where(inArray(productPrices.productId, ids)) : [];
+  const othersOf = (id: string) => Object.fromEntries(others.filter((x) => x.productId === id).map((x) => [x.orderType, x.price])) as Record<string, number>;
+  if (expected) {
+    const shown = new Map(expected.map((e) => [e.product_id, e]));
+    const same = (a: Record<string, number | undefined>, b: Record<string, number>) => Object.keys(b).length === Object.keys(a).length && Object.entries(b).every(([k, v]) => a[k] === v);
+    const stale = [...new Set(ids)].some((id) => {
+      const e = shown.get(id);
+      return !e || e.price !== byId.get(id) || (touchesOthers && !same(e.prices_by_order_type ?? {}, othersOf(id)));
+    });
+    if (stale) {
+      throw new AppError("state_conflict", "Prices changed since they were read", {
+        remedy: "Check the change against the current prices, then send it again.",
+        details: { reason: "prices_changed", current: [...new Set(ids)].map((id) => ({ product_id: id, price: byId.get(id)!, prices_by_order_type: othersOf(id) })) },
+      });
+    }
+  }
+  const within = (was: number, n: number) => {
+    if (n > MAX_AMOUNT) throw AppError.validation("A new price would be above the largest the register accepts", { remedy: "Choose a smaller change.", limit: MAX_AMOUNT });
+    // A percentage cannot make a price free: that is a decision to take product by product, by setting the price.
+    if (change.kind === "percent" && was > 0 && n <= 0) throw AppError.validation("This change would make a price zero", { remedy: "To make something free, set its price directly." });
+    return n;
+  };
+  return [...new Set(ids)].map((id) => {
+    const mine = touchesOthers ? Object.entries(othersOf(id)) : [];
+    return {
+      product_id: id,
+      price: within(byId.get(id)!, changedPrice(byId.get(id)!, change)),
+      prices_by_order_type: mine.length ? Object.fromEntries(mine.map(([k, v]) => [k, within(v, changedPrice(v, change))])) : undefined,
+    };
+  });
 }
 
 async function loadGroup(row: typeof modifierGroups.$inferSelect) {
@@ -346,10 +410,11 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
 
   defineOp(
     app,
-    { op: "products.bulk_price", method: "post", path: "/v1/products/bulk-price", tags: ["catalogue"], request: { body: jsonBody(z.object({ changes: z.array(z.object({ product_id: z.uuid(), price: AmountSchema, prices_by_order_type: z.partialRecord(OrderTypeSchema, AmountSchema).optional() })).min(1).max(5000) })) }, responses: { 200: jsonResponse(mutationResponse(z.object({ updated: z.number().int() }))), ...errorResponses } },
+    { op: "products.bulk_price", method: "post", path: "/v1/products/bulk-price", tags: ["catalogue"], request: { body: jsonBody(BulkPriceBody) }, responses: { 200: jsonResponse(mutationResponse(z.object({ updated: z.number().int() }))), ...errorResponses } },
     async (c) => {
       const p = c.get("principal");
-      const { changes } = c.req.valid("json");
+      const body = c.req.valid("json");
+      const changes = "changes" in body ? body.changes : await bulkChanges(p.merchantId, body.product_ids, body.change, body.order_type_prices, body.expected);
       let updated = 0;
       for (const ch of changes) {
         const rows = await db()

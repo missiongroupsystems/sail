@@ -112,6 +112,8 @@ export function ProductsView({ initialPage, categories, brands, scope }: { initi
       isRowHeader: true,
       sortable: true,
       width: "2fr",
+      // The columns keep their widths (steadyColumns), so a long name wraps inside its own instead of running over SKU.
+      className: "whitespace-normal!",
       // A pill marks the exception only: a Component among products, an archived row when archived ones are shown.
       render: (p) => (
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">

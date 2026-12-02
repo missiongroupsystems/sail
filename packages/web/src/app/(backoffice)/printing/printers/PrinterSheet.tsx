@@ -16,6 +16,7 @@ import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Station } from "@/lib/api/types";
 import { useFreshErrors } from "@/lib/fresh-errors";
+import { greyPill, greyPillAlert } from "@/components/office/parts";
 
 export type PrinterSheetState = { mode: "create" } | { mode: "edit"; printer: Printer } | null;
 
@@ -150,11 +151,11 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
       footer={
         <>
           {printer && canEdit ? (
-            <Button variant={printer.archived ? "secondary" : "destructive"} onPress={() => (printer.archived ? archive.mutate(false) : confirm.ask({ title: `Archive ${printer.name}?`, body: "Tickets stop printing on it. You can restore it later.", confirmLabel: "Archive printer", cancelLabel: "Keep the printer", onConfirm: () => archive.mutate(true) }))} isPending={archive.isPending} isDisabled={save.isPending} className="mr-auto">
-              {printer.archived ? "Restore printer" : "Archive printer"}
+            <Button variant="secondary" onPress={() => (printer.archived ? archive.mutate(false) : confirm.ask({ title: `Archive ${printer.name}?`, body: "Tickets stop printing on it. You can restore it later.", confirmLabel: "Archive printer", cancelLabel: "Keep the printer", onConfirm: () => archive.mutate(true) }))} isPending={archive.isPending} isDisabled={save.isPending} className={`mr-auto ${printer.archived ? greyPill : greyPillAlert}`}>
+              {printer.archived ? "Restore printer" : "Archive printer…"}
             </Button>
           ) : null}
-          <Button variant="quiet" onPress={onClose} isDisabled={busy}>
+          <Button variant="secondary" className={greyPill} onPress={onClose} isDisabled={busy}>
             {canEdit ? "Cancel" : "Close"}
           </Button>
           {canEdit ? (

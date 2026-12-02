@@ -278,7 +278,7 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
                     Reopen order
                   </Button>
                 ) : null}
-                <span className="text-caption text-ink-2">{!canRefund ? rolesFor("refunds.create") : o.status === "completed" && !canReopen ? rolesFor("orders.reopen") : o.status === "completed" && !sameDay ? "Reopen: same business day only" : ""}</span>
+                <span className="text-caption text-ink-2">{!canRefund ? rolesFor("refunds.create") : o.status === "completed" && !canReopen ? rolesFor("orders.reopen") : o.status === "completed" && !sameDay ? "Reopen works on the same business day only. Correct a past day with a refund: it counts on today." : ""}</span>
               </div>
             ) : null}
           </SheetSection>

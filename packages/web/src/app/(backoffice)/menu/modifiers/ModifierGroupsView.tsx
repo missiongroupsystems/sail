@@ -82,7 +82,7 @@ export function ModifierGroupsView({ initialGroups }: { initialGroups: ModifierG
   const [sheet, setSheet] = useState<SheetState>(null);
 
   const groups = useQuery({
-    queryKey: keys.modifierGroups,
+    queryKey: [...keys.modifierGroups, { includeArchived: true }],
     queryFn: () => req(api.GET("/v1/modifier-groups", { params: { query: { include_archived: "true", limit: 500 } } })).then((r) => r.data),
     initialData: initialGroups,
   });
