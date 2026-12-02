@@ -1,6 +1,7 @@
 "use client";
 
 import { endSession } from "../api/register";
+import { noteLocked } from "../hooks/useApi";
 import type { PosApi } from "../api/client";
 import { useSessionStore } from "../state/session";
 import { useUiStore } from "../state/ui";
@@ -12,6 +13,7 @@ import { useUiStore } from "../state/ui";
  */
 export function lockStation(api: PosApi, note: string | null): Promise<void> {
   const token = useSessionStore.getState().token;
+  if (token) noteLocked(token);
   useSessionStore.getState().lock(note);
   useUiStore.getState().clearForLock();
   if (!token) return Promise.resolve();

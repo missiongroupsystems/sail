@@ -17,6 +17,7 @@ import type { Category } from "@/lib/api/types";
 import { keys } from "@/lib/query";
 import { useFreshErrors } from "@/lib/fresh-errors";
 import { useCan } from "@/lib/can";
+import { reorderWrites } from "./reorder";
 
 const ROOT = "__root__";
 type SheetState = { mode: "create"; parentId: string | null } | { mode: "edit"; category: Category } | null;
@@ -55,15 +56,16 @@ export function CategoriesView({ initialCategories }: { initialCategories: Categ
 
   const reorder = useMutation<unknown, ApiError, { siblings: Category[]; from: number; to: number }>({
     mutationFn: async ({ siblings, from, to }) => {
-      // Renumber the siblings in their new order; only the ones whose sort changed are written. Each write carries a key
-      // of its own: a move back sends a write word for word like one a second earlier, and the client's double-click
+      // Only the rows whose stored sort differs from the new one are written (a move one place: two). Each write carries a
+      // key of its own: a move back sends a write word for word like one a second earlier, and the client's double-click
       // guard answered it with the earlier answer instead of sending it, so the row landed one place off (T2 bug 8).
-      const next = siblings.slice();
-      const [moved] = next.splice(from, 1);
-      next.splice(to, 0, moved!);
-      await Promise.all(next.map((c, i) => (c.sort === i ? null : req(api.PATCH("/v1/categories/{id}", { params: { path: { id: c.id } }, body: { sort: i }, headers: { "Idempotency-Key": idempotencyKey() } })))).filter(Boolean));
+      // One write at a time, in order: a refused write stops the rest, so none is still landing once the error shows and
+      // the Move buttons come back, and the next move starts from what the register stored. The register has no ordered
+      // call for categories, so a list with tied sorts is renumbered row by row once.
+      for (const w of reorderWrites(siblings, from, to)) await req(api.PATCH("/v1/categories/{id}", { params: { path: { id: w.id } }, body: { sort: w.sort }, headers: { "Idempotency-Key": idempotencyKey() } }));
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.categories }),
+    // Read again after a refusal too: the writes before it landed. The buttons stay busy until the list is back.
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.categories }),
   });
 
   const Row = ({ c, siblings, depth }: { c: Category; siblings: Category[]; depth: 0 | 1 }) => {

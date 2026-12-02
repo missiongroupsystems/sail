@@ -20,6 +20,8 @@ export type SailClaimsInput = {
   station_id?: string;
   staff_id?: string;
   session_id?: string;
+  /** On a PIN token: which pairing of its station the session started under (pairingTag of the station's token hash). */
+  pairing?: string;
   relay_id?: string;
   table_id?: string;
   order_id?: string;
@@ -52,6 +54,11 @@ export async function signSailToken(claims: SailClaimsInput, ttlSeconds: number 
   let jwt = new SignJWT(claims as JWTPayload).setProtectedHeader({ alg: "HS256" }).setIssuer(ISSUER).setIssuedAt().setJti(randomBytes(12).toString("hex"));
   if (ttlSeconds != null) jwt = jwt.setExpirationTime(Math.floor(Date.now() / 1000) + ttlSeconds);
   return jwt.sign(secretFor(claims.typ));
+}
+
+/** Names one pairing of a station without giving out its token hash: a PIN session is tied to the pairing it started under. */
+export function pairingTag(stationTokenHash: string): string {
+  return sha256(`pairing:${stationTokenHash}`).slice(0, 32);
 }
 
 /** Peek at the unverified `typ` claim to pick the right secret. */

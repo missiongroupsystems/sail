@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject, type
 import { Button as AriaButton } from "react-aria-components";
 import { ApiError, idempotencyKey, onOutcomeUnknown, toApiError } from "@/lib/api";
 import { merchantLocale } from "@/lib/locale";
-import { createPosApi, POS_API_URL, type PosApi } from "@/pos/api/client";
+import { POS_API_URL } from "@/pos/api/client";
 import { actOnKitchenTicket, getMerchant, kitchenAllDay, listEvents, listKitchenTickets } from "@/pos/api/register";
 import type { AllDayItem, KitchenTicket, Station } from "@/pos/api/types";
 import { OutletStream } from "@/pos/events/stream";
@@ -17,17 +17,12 @@ import { PairingScreen } from "@/pos/screens/PairingScreen";
 import { useThemeStore, type ThemeMode } from "@/pos/state/ui";
 import { boardChange, boardRefresher, coursesOn, heldOwners } from "./courses";
 import { registerUnreachable, retryDelay } from "./recovery";
+import { kdsApi } from "./api";
 import { useDisplayStore } from "./state";
 import { DONE_LIMIT, TicketCard, ticketTitle, toClear } from "./TicketCard";
 
 const DEVICE_LOCALE: LocaleSettings = { currency: null, currencyExponent: null, locale: deviceLocale(), timeZone: deviceTimeZone() };
 
-let client: PosApi | null = null;
-/** One register client for the display, reading the display station's token; a 401 (station re-paired or archived) un-pairs the screen. */
-function kdsApi(): PosApi {
-  client ??= createPosApi({ getToken: () => useDisplayStore.getState().token, onUnauthenticated: () => useDisplayStore.getState().unpair() });
-  return client;
-}
 
 const keys = { merchant: ["kds", "merchant"] as const, tickets: ["kds", "tickets"] as const, allDay: ["kds", "all-day"] as const };
 

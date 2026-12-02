@@ -8,7 +8,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { Badge, Button, Dialog, EmptyState, Icon, InlineError, Menu as ActionMenu, MenuItem, MenuTrigger, Money, Select, Skeleton, Switch, TextField, useLocale, Pill } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, GripVertical, Pencil, Plus, X } from "lucide-react";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { BrandChoice } from "@/components/backoffice/OutletChoice";
 import { ProductSearch } from "@/components/backoffice/ProductSearch";
@@ -263,12 +263,19 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
     }
   };
 
-  const save = useMutation<{ data: Menu; warnings: string[] }, ApiError, void>({
-    mutationFn: () => req(api.PATCH("/v1/menus/{id}", { params: { path: { id: summary.id } }, body: { sections: toInput(sections) } })),
-    onSuccess: async (r) => {
+  // The draft as it is now, for a save that comes back: a change made while the save was on the wire is kept.
+  const current = useRef(draft);
+  useEffect(() => {
+    current.current = draft;
+  });
+  const save = useMutation<{ data: Menu; warnings: string[] }, ApiError, Draft[]>({
+    mutationFn: (sending) => req(api.PATCH("/v1/menus/{id}", { params: { path: { id: summary.id } }, body: { sections: toInput(sending) } })),
+    onSuccess: async (r, sending) => {
       setWarnings(r.warnings);
-      setDirty(false);
       qc.setQueryData(keys.menu(summary.id), r.data);
+      // Changed since it was sent: the draft stays as it is, still to save, rather than going back to what was saved.
+      if (current.current !== sending) return;
+      setDirty(false);
       setDraft(toDraft(r.data.sections, locale));
     },
   });
@@ -349,7 +356,7 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
           <Button onPress={() => addSection(null)}>
             <Icon icon={Plus} size={16} /> Add section
           </Button>
-          <Button variant="primary" isDisabled={!dirty} isPending={save.isPending} onPress={() => save.mutate()}>
+          <Button variant="primary" isDisabled={!dirty} isPending={save.isPending} onPress={() => save.mutate(sections)}>
             {dirty ? "Save menu order" : "Saved"}
           </Button>
           {/* Archiving sits out of the way, at the row's quiet end, and asks once (A P15). */}
