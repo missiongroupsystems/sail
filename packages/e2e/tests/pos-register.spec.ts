@@ -353,9 +353,15 @@ test("T8 5, 6: the refund sheet shows no amount the register did not quote: a la
   await sheet.getByRole("group", { name: "What to refund" }).getByRole("button", { name: "Whole bill" }).click();
   await expect.poll(() => held.length).toBeGreaterThan(0);
   await sheet.getByRole("group", { name: "What to refund" }).getByRole("button", { name: "Some items" }).click();
-  for (const release of held.splice(0)) release();
+  // Let the held quote answer, and wait until its reply has reached the page.
+  let answered = 0;
+  page.on("requestfinished", (r) => {
+    if (/\/refunds\/quote$/.test(r.url())) answered++;
+  });
+  const released = held.splice(0);
+  for (const release of released) release();
+  await expect.poll(() => answered).toBeGreaterThanOrEqual(released.length);
   const summary = sheet.getByRole("complementary", { name: "Refund summary" });
-  await page.waitForTimeout(1_000);
   await expect(summary.locator("div").filter({ hasText: /^Back to/ }).last()).toContainText("—");
   await expect(summary).not.toContainText("$");
   await page.unroute(/\/refunds\/quote$/);
