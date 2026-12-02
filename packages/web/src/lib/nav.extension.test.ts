@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { initialIcon, PRODUCT_ICON, PRODUCT_MARK, PRODUCT_NAME } from "./brand";
+import { HARBOUR_ICON } from "../../test/extension";
 import { checkExtensionPages, extensionPage, extensionSectionPage, pageMinRole, RAIL, SECTIONS } from "./nav";
 
 // Run with test/tsconfig.extension.json, which maps @sail/extensions to test/extension.
@@ -35,8 +36,8 @@ test("an extension's brand replaces the product name and mark", () => {
   assert.equal(typeof PRODUCT_MARK, "function");
 });
 
-test("a brand without an icon of its own gets its initial, never the sail", () => {
-  assert.equal(PRODUCT_ICON, "/brand-icon.svg");
+test("a brand's own icon replaces the sail, and the initial icon is the name's first letter", () => {
+  assert.equal(PRODUCT_ICON, HARBOUR_ICON);
   assert.match(initialIcon("harbour"), />H<\/text><\/svg>$/);
   assert.match(initialIcon("& Co"), />&#38;<\/text>/);
   assert.doesNotMatch(initialIcon("Harbour"), /M118 392/);

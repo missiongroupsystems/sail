@@ -52,7 +52,8 @@ Sail's migrations and can change in any release.
 
 ## Web
 
-`SAIL_EXTENSIONS` names a folder, relative to `packages/web` or absolute, with two modules:
+`SAIL_EXTENSIONS` names a folder, relative to `packages/web` or absolute (the same in the guest app), with two modules
+for the web app and a third for the guest app (see Guest app):
 
 - `index`: its default export is an `Extensions` object (`packages/web/src/extensions/types.ts`): rail sections,
   pages with their roles, and the brand. The whole app imports it, so it holds no page components.
@@ -79,6 +80,42 @@ Sail's migrations and can change in any release.
   goes to sign in; `/brand-icon.svg` answers 404.
 - **Turbo's cache cannot see the folder** when it lies outside `packages/web`: an edit there reuses the last build.
   Build the web app with `pnpm --filter @sail/web build` (no Turbo cache), or pass `--force` to `turbo run build`.
+
+### Guest app
+
+The guest app (customers' phones) reads the same `SAIL_EXTENSIONS` folder, but only its third module:
+
+- `guest`: its default export is a `GuestExtensions` object (`packages/guest/src/extensions/types.ts`), the brand's
+  `name` and optional `icon`, and nothing else. The guest app never imports `index` or `pages`, so a mark, a rail section
+  or a page cannot reach customers' phones. Keep it to plain values: whatever it imports is bundled into the guest app.
+  `index` can reuse it (`import guest from "./guest"`, then `brand: { ...guest.brand, mark: Mark }`).
+
+To brand the guest app:
+
+1. Add `guest.ts` to the folder: `export default { brand: { name: "Harbour", icon: "https://…/icon.png" } }`, typed as
+   `GuestExtensions`. `packages/web/test/extension/guest.ts` (with an icon) and `test/extension-initial/guest.ts`
+   (without) are examples.
+2. Build with the same `SAIL_EXTENSIONS` value as the web app: `SAIL_EXTENSIONS=/srv/shop/ext pnpm --filter @sail/guest
+   build`. A relative path is read from `packages/web` in both apps, so `SAIL_EXTENSIONS=test/extension` builds both.
+3. The browser-tab and home-screen icon is then `icon`, or without one the name's initial (`/brand-icon.svg`, the same
+   generated icon as the web app's), never Sail's sail. Only a stock build (no `SAIL_EXTENSIONS`) keeps the sail.
+
+- **A folder without `guest`** (`guest.ts`, or `guest/index.ts`; `.tsx`, `.js`, `.jsx` and `.mjs` too) stops the guest
+  app's build, dev server and start with a message naming the folder, so a downstream brand is never shown as Sail's
+  sail.
+- **Not branding the guest app?** Add a `guest.ts` that exports an empty object (`export default {}`): the guest app
+  keeps Sail's own icon. A downstream that does not deploy the guest app can instead leave it out of its build (build
+  only the web app: `pnpm --filter @sail/web build`).
+- **`@/` imports.** In the web app, `@/` inside the folder resolves to `packages/web/src`, as in Sail's own files (not a
+  stable part of the contract). In the guest app, a `guest` module (or anything it imports from the folder) that imports
+  `@/…` stops the build with a message naming the file: use relative paths or packages. Sail's own packages and
+  `node_modules` are never checked, even in a folder that holds the Sail checkout.
+- **Webpack only**, as for the web app.
+- **Turbo's cache never sees the folder** for the guest app: it lies outside `packages/guest` (the default, under
+  `packages/web`, too), so an edit to `guest` reuses the last guest build. Build it with
+  `pnpm --filter @sail/guest build` (no Turbo cache), or pass `--force` to `turbo run build`.
+- `SAIL_GUEST_DIST_DIR` builds into another directory than `.next` (as `SAIL_WEB_DIST_DIR` for the web app): the
+  extension end-to-end run uses `.next-extension`, so a stock build or a running dev server keeps its own.
 
 ## Migrations
 

@@ -8,7 +8,11 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
-    "./styles.css": "./src/styles.css"
+    "./styles.css": "./src/styles.css",
+    "./initial-icon": {
+      "types": "./src/lib/initial-icon.ts",
+      "default": "./src/lib/initial-icon.ts"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

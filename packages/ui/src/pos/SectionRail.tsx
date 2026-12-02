@@ -45,8 +45,10 @@ export function SectionRail({ items, selectedId, onSelect, folder, footer, class
               aria-current={selected ? "page" : undefined}
               className={cx(item, selected ? "bg-surface font-medium text-ink shadow-segment" : "text-ink-2 data-[hovered]:text-ink")}
             >
-              {/* A long name takes a second line, so sections that start alike can be told apart; two lines fit the row. */}
-              <span className="min-w-0 leading-tight line-clamp-2 [overflow-wrap:anywhere]">{it.label}</span>
+              {/* A long name takes a second line, so sections that start alike can be told apart; two lines fit the row. A
+                  longer one is cut; its title and the button's accessible name (its text) carry the whole name. The rail
+                  keeps its width at every size: the grid's fixed columns leave it no room that holds at 1194 or 1366. */}
+              <span title={it.label} className="min-w-0 leading-tight line-clamp-2 [overflow-wrap:anywhere]">{it.label}</span>
             </AriaButton>
           );
         })}

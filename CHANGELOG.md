@@ -4,6 +4,13 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Extensions: the guest app's brand
+The guest app shows a downstream brand's icon, or its initial without one, from a `guest` module in the `SAIL_EXTENSIONS` folder; a stock build keeps Sail's sail. Details: [extensions](docs/extensions.md#guest-app).
+
+**For extensions (breaking).** A build that sets `SAIL_EXTENSIONS` now needs a `guest` module in that folder (`guest.ts` or `guest/index.ts`), or the guest app's build, dev server and start stop at config load. A relative `SAIL_EXTENSIONS` is now read from `packages/web` in both apps. To adopt it:
+- Add `guest.ts` with `export default { brand: { name, icon } }` (typed `GuestExtensions`), or `export default {}` to keep Sail's own icon.
+- Or leave the guest app out of a build that does not deploy it, and make a relative `SAIL_EXTENSIONS` relative to `packages/web`.
+
 ### POS register: requests, approvals, shift close, customer, pre-bill and layout
 Fixes from three people driving the POS as a Cashier, a Server and a Manager. A discount whose rule allows no override (`override_allowed: false`) no longer shows an approval badge or asks for a PIN the register then refuses: the rule is greyed and says who must be signed in. A Cashier is told on the shift card that someone else's shift needs a Manager to close, before the checklist and count; shifts now carry `opened_by_id`. The close count says how much difference needs no reason (`cash_variance_threshold`, unchanged). The day close is offered only once no order of the day is open, and a closed day is named in the panel. Remove customer takes the customer's name off a dine-in or takeaway order and its kitchen tickets (a pickup or delivery order keeps its name). Add a seat shows and chooses the new seat. The lock screen drops an old PIN error once the next PIN starts, and a lockout says why beside its countdown. A Server's Pay on a narrow bill shows its approval as the dock does, so it fits. The approval sheet and the refund's failed quote show the register's refusal as an inline error; the refund sheet never shows an amount the register did not quote (a late answer for a choice since changed, or a failed quote). A bill card's line list fades at the edge where it scrolls. A product whose own price is zero and whose price comes from a required choice shows "from" its lowest price on the POS tile and the guest menu (`fromPrice` in `@sail/ui`). **API:** `checks.print_prebill` with no receipt printer now marks the bill as requested and returns no `jobs`, instead of 422 `no_receipt_printer`.
 
