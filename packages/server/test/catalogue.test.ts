@@ -65,10 +65,105 @@ describe("catalogue", () => {
     expect((await call("GET", "/v1/products", { token: B.admin.token })).body).toMatchObject({ data: [] });
   });
 
-  it("duplicate SKUs are refused and the request rolls back", async () => {
+  it("duplicate SKUs are refused in words, under the SKU field, and the request rolls back", async () => {
     const r = await call<{ code: string }>("POST", "/v1/products", { token: A.admin.token, body: { name: "Dup", sku: "LAK-001", price: 1 } });
     expect(r.status).toBe(409);
-    expect(r.body.code).toBe("state_conflict");
+    expect(r.body).toEqual({ code: "state_conflict", message: "Another product already uses this SKU", remedy: "Use a different SKU, or edit the product that has it.", details: { field: "sku" } });
+    // Changing another product to that SKU is refused the same way.
+    const other = await call<{ data: { id: string } }>("POST", "/v1/products", { token: A.admin.token, body: { name: "Other", sku: "OTH-001", price: 1 } });
+    const moved = await call("PATCH", `/v1/products/${other.body.data.id}`, { token: A.admin.token, body: { sku: "LAK-001" } });
+    expect(moved.status).toBe(409);
+    expect(moved.body).toMatchObject({ details: { field: "sku" } });
+  });
+
+  it("bulk price edit: the register applies one change to each stored price, and a negative percentage lowers them", async () => {
+    const mk = async (name: string, price: number, prices_by_order_type?: Record<string, number>) => (await call<{ data: { id: string } }>("POST", "/v1/products", { token: A.admin.token, body: { name, price, prices_by_order_type } })).body.data.id;
+    const tea = await mk("Bulk tea", 480, { delivery: 560 });
+    const cake = await mk("Bulk cake", 1250);
+    const priceOf = async (id: string) => (await call<{ data: { price: number; prices_by_order_type: Record<string, number> } }>("GET", `/v1/products/${id}`, { token: A.admin.token })).body.data;
+
+    const down = await call<{ data: { updated: number } }>("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { product_ids: [tea, cake], change: { kind: "percent", bps: -500 } } });
+    expect(down.status, JSON.stringify(down.body)).toBe(200);
+    expect(down.body.data.updated).toBe(2);
+    expect(await priceOf(tea)).toMatchObject({ price: 456, prices_by_order_type: { delivery: 532 } });
+    expect((await priceOf(cake)).price).toBe(1188);
+
+    // Order-type prices left as they are when asked; an amount is signed; a set price leaves order-type prices alone.
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { product_ids: [tea], change: { kind: "add", amount: -56 }, order_type_prices: false } })).status).toBe(200);
+    expect(await priceOf(tea)).toMatchObject({ price: 400, prices_by_order_type: { delivery: 532 } });
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { product_ids: [tea], change: { kind: "set", price: 500 } } })).status).toBe(200);
+    expect(await priceOf(tea)).toMatchObject({ price: 500, prices_by_order_type: { delivery: 532 } });
+
+    // Nothing past the register's largest price, and another merchant's product refuses the whole edit.
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { product_ids: [tea], change: { kind: "percent", bps: -10_001 } } })).status).toBe(400);
+    const other = (await call<{ data: { id: string } }>("POST", "/v1/products", { token: B.admin.token, body: { name: "Not yours", price: 100 } })).body.data.id;
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { product_ids: [tea, other], change: { kind: "percent", bps: 1000 } } })).status).toBe(404);
+    expect((await priceOf(tea)).price).toBe(500);
+  });
+
+  it("bulk price edit: a percentage that would make a selected price zero or less is refused, and nothing changes", async () => {
+    const mk = async (name: string, price: number, prices_by_order_type?: Record<string, number>) => (await call<{ data: { id: string } }>("POST", "/v1/products", { token: A.admin.token, body: { name, price, prices_by_order_type } })).body.data.id;
+    const bun = await mk("Zero bun", 480);
+    const crumb = await mk("Zero crumb", 900, { delivery: 1 });
+    const priceOf = async (id: string) => (await call<{ data: { price: number; prices_by_order_type: Record<string, number> } }>("GET", `/v1/products/${id}`, { token: A.admin.token })).body.data;
+
+    const all = await call<{ code: string; message: string; remedy: string }>("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { product_ids: [bun, crumb], change: { kind: "percent", bps: -10_000 } } });
+    expect(all.status).toBe(400);
+    expect(all.body).toMatchObject({ code: "validation", message: "This change would make a price zero", remedy: "To make something free, set its price directly." });
+    // An order-type price of 0.01 less 60% rounds to zero: refused too, unless the order-type prices are left as they are.
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { product_ids: [bun, crumb], change: { kind: "percent", bps: -6000 } } })).status).toBe(400);
+    expect(await priceOf(bun)).toMatchObject({ price: 480 });
+    expect(await priceOf(crumb)).toMatchObject({ price: 900, prices_by_order_type: { delivery: 1 } });
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { product_ids: [bun, crumb], change: { kind: "percent", bps: -6000 }, order_type_prices: false } })).status).toBe(200);
+    expect(await priceOf(crumb)).toMatchObject({ price: 360, prices_by_order_type: { delivery: 1 } });
+  });
+
+  it("bulk price edit: a stored price that differs from the one the sheet showed refuses the whole edit, and nothing changes", async () => {
+    const mk = async (name: string, price: number, prices_by_order_type?: Record<string, number>) => (await call<{ data: { id: string } }>("POST", "/v1/products", { token: A.admin.token, body: { name, price, prices_by_order_type } })).body.data.id;
+    const tea = await mk("Stale tea", 480, { delivery: 560 });
+    const cake = await mk("Stale cake", 1250);
+    const priceOf = async (id: string) => (await call<{ data: { price: number; prices_by_order_type: Record<string, number> } }>("GET", `/v1/products/${id}`, { token: A.admin.token })).body.data;
+    // Someone else changes the cake after the sheet read it at 12.50.
+    expect((await call("PATCH", `/v1/products/${cake}`, { token: A.admin.token, body: { price: 1300 } })).status).toBe(200);
+
+    const body = { product_ids: [tea, cake], change: { kind: "percent", bps: -500 }, expected: [{ product_id: tea, price: 480, prices_by_order_type: { delivery: 560 } }, { product_id: cake, price: 1250 }] };
+    const r = await call<{ code: string; message: string; details: { reason: string; current: { product_id: string; price: number; prices_by_order_type: Record<string, number> }[] } }>("POST", "/v1/products/bulk-price", { token: A.admin.token, body });
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ code: "state_conflict", message: "Prices changed since they were read", details: { reason: "prices_changed" } });
+    // The answer carries the prices stored now, so the sheet can show a fresh preview.
+    expect(r.body.details.current).toEqual(expect.arrayContaining([{ product_id: tea, price: 480, prices_by_order_type: { delivery: 560 } }, { product_id: cake, price: 1300, prices_by_order_type: {} }]));
+    expect(await priceOf(tea)).toMatchObject({ price: 480, prices_by_order_type: { delivery: 560 } });
+    expect((await priceOf(cake)).price).toBe(1300);
+
+    // A changed order-type price refuses it too, when the change touches them; not when it leaves them as they are.
+    expect((await call("PATCH", `/v1/products/${tea}`, { token: A.admin.token, body: { prices_by_order_type: { delivery: 600 } } })).status).toBe(200);
+    const fresh = { product_ids: [tea], change: { kind: "percent", bps: -500 }, expected: [{ product_id: tea, price: 480, prices_by_order_type: { delivery: 560 } }] };
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body: fresh })).status).toBe(409);
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { ...fresh, order_type_prices: false } })).status).toBe(200);
+    expect(await priceOf(tea)).toMatchObject({ price: 456, prices_by_order_type: { delivery: 600 } });
+  });
+
+  it("bulk price edit: a second Save after an unanswered first one applies the change once", async () => {
+    const tea = (await call<{ data: { id: string } }>("POST", "/v1/products", { token: A.admin.token, body: { name: "Twice tea", price: 480 } })).body.data.id;
+    const priceOf = async (id: string) => (await call<{ data: { price: number } }>("GET", `/v1/products/${id}`, { token: A.admin.token })).body.data.price;
+    const body = { product_ids: [tea], change: { kind: "percent", bps: -500 }, expected: [{ product_id: tea, price: 480 }] };
+    // The first Save is done but its answer is lost; the client's own retry reuses the key and gets the stored answer.
+    const key = randomUUID();
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body, idempotencyKey: key })).status).toBe(200);
+    const replayed = await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body, idempotencyKey: key });
+    expect(replayed.status).toBe(200);
+    expect(replayed.headers.get("idempotent-replayed")).toBe("true");
+    // The person presses Save again, under a new key: refused, not applied a second time (4.80, 4.56, never 4.33).
+    expect((await call("POST", "/v1/products/bulk-price", { token: A.admin.token, body })).status).toBe(409);
+    expect(await priceOf(tea)).toBe(456);
+  });
+
+  it("bulk price edit: the absolute shape (each product's new price) still works", async () => {
+    const tea = (await call<{ data: { id: string } }>("POST", "/v1/products", { token: A.admin.token, body: { name: "Absolute tea", price: 480, prices_by_order_type: { delivery: 560 } } })).body.data.id;
+    const r = await call<{ data: { updated: number } }>("POST", "/v1/products/bulk-price", { token: A.admin.token, body: { changes: [{ product_id: tea, price: 500, prices_by_order_type: { delivery: 580 } }] } });
+    expect(r.status).toBe(200);
+    expect(r.body.data.updated).toBe(1);
+    expect((await call<{ data: { price: number; prices_by_order_type: Record<string, number> } }>("GET", `/v1/products/${tea}`, { token: A.admin.token })).body.data).toMatchObject({ price: 500, prices_by_order_type: { delivery: 580 } });
   });
 
   it("compiles the channel link's menu with resolved modifier prices, parent categories, availability and stock", async () => {
