@@ -1,0 +1,283 @@
+import type { Locator, Page } from "@playwright/test";
+import { devLocal, expect, register, SG_ADMIN, shot, signInBackOffice, test, TWIN_ADMIN, WEB } from "./fixtures";
+
+/**
+ * What two Admins found driving the back office: the scope picker, archived customers, the floor's save status, a
+ * person added outside the scope, and Settings and Pricing details. Each test is the report's steps. Set
+ * E2E_SHOTS=<dir> to keep a screenshot of each screen at 1440×900 (the before and after of the change).
+ */
+const SHOTS = process.env.E2E_SHOTS;
+const snap = async (page: Page, name: string) => {
+  if (!SHOTS) return;
+  // Once a sheet or a popover has finished coming in.
+  await page.waitForTimeout(700);
+  await shot(page, `${SHOTS}/${test.info().project.name}-${name}.png`);
+};
+const stamp = () => String(Date.now()).slice(-6);
+const twin = <T>(method: string, path: string, body?: unknown) => register<T>(method, path, body, TWIN_ADMIN);
+
+async function signIn(page: Page, email = SG_ADMIN, path = "/today") {
+  await signInBackOffice(page, email, devLocal().admin_password, path);
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+}
+
+/** Presses until what it opens is there: a press before the page has hydrated does nothing. */
+async function openWith(trigger: Locator, opened: Locator) {
+  await expect(async () => {
+    await trigger.click({ timeout: 5_000 });
+    await expect(opened).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 120_000 });
+}
+
+/** The Twin Group's second brand and its two outlets (brand-scope.spec.ts makes the same ones, by the same names). */
+async function quayCoffee() {
+  const brands = (await twin<{ data: { id: string; name: string }[] }>("GET", "/v1/brands")).data;
+  const brandId = brands.find((b) => b.name === "Quay Coffee")?.id ?? (await twin<{ data: { id: string } }>("POST", "/v1/brands", { name: "Quay Coffee" })).data.id;
+  const have = (await twin<{ data: { id: string; name: string }[] }>("GET", "/v1/outlets")).data;
+  const outlet = async (name: string) => have.find((o) => o.name === name)?.id ?? (await twin<{ data: { id: string } }>("POST", "/v1/outlets", { name, brand_id: brandId })).data.id;
+  return { brandId, dock: await outlet("Quay Coffee · Dock"), arcade: await outlet("Quay Coffee · Arcade") };
+}
+
+test.describe("back office, as an Admin", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("scope picker: All outlets of a brand reads as chosen on a page that shows one outlet", async ({ page }) => {
+    test.setTimeout(300_000);
+    const quay = await quayCoffee();
+    const harbour = devLocal().twin;
+    try {
+      await signIn(page, TWIN_ADMIN);
+      await page.goto(`${WEB}/settings/stations`);
+      const trigger = page.getByRole("button", { name: /^Scope:/ }).first();
+      const picker = page.getByRole("dialog", { name: "Change scope" });
+      await openWith(trigger, picker);
+      await picker.getByRole("button", { name: /Brand/ }).click();
+      await page.getByRole("option", { name: "Quay Coffee" }).click();
+      await expect(trigger).toHaveAccessibleName(/Quay Coffee/);
+      // One outlet, then all of them again.
+      if (!(await picker.isVisible())) await openWith(trigger, picker);
+      await picker.getByRole("button", { name: /Outlet/ }).click();
+      await page.getByRole("option", { name: "Quay Coffee · Dock" }).click();
+      await expect.poll(async () => (await page.context().cookies()).find((c) => c.name === "sail_scope")?.value ?? "").toContain(quay.dock);
+      if (!(await picker.isVisible())) await openWith(trigger, picker);
+      await picker.getByRole("button", { name: /Outlet/ }).click();
+      await page.getByRole("option", { name: "All outlets of Quay Coffee" }).click();
+      await expect(picker.getByRole("button", { name: /Outlet/ })).toContainText("All outlets of Quay Coffee");
+      // Remembered once the register has answered: a reload before that would still carry the outlet.
+      await expect.poll(async () => decodeURIComponent((await page.context().cookies()).find((c) => c.name === "sail_scope")?.value ?? "")).toContain('"outletId":null');
+      await page.reload();
+      await openWith(trigger, picker);
+      // The page still shows one outlet's stations (the trigger names it), but the scope is all of the brand's.
+      await expect(picker.getByRole("button", { name: /Outlet/ })).toContainText("All outlets of Quay Coffee");
+      await picker.getByRole("button", { name: /Outlet/ }).click();
+      await snap(page, "scope-all-outlets");
+      await expect(page.getByRole("option", { selected: true })).toHaveText("All outlets of Quay Coffee");
+      await page.keyboard.press("Escape");
+    } finally {
+      // The register remembers the scope for the next sign-in: put it back on the first brand.
+      await twin("PUT", "/v1/me/scope", { brand_id: harbour.brandId, outlet_id: null });
+    }
+  });
+
+  test("customers: any part of a name finds them, and an archived customer can be listed and restored", async ({ page }) => {
+    test.setTimeout(300_000);
+    const id = stamp();
+    // Letters only after the first word, so the name search is not answered by the mobile's digits.
+    const tag = [...id].map((d) => "abcdefghij"[Number(d)]).join("");
+    const name = `Zed Another${tag}`;
+    const mobile = `+659${id}1`;
+    const made = await register<{ data: { id: string } }>("PUT", "/v1/customers", { name, mobile });
+    // A second customer, so the full list (shown while a search is answered) is never the one row a search finds.
+    await register("PUT", "/v1/customers", { name: `Decoy ${tag}`, mobile: `+658${id}2` });
+    await signIn(page, SG_ADMIN, "/pricing/customers");
+    const find = page.getByRole("searchbox", { name: "Find a customer" });
+    const rows = page.getByRole("grid", { name: "Customers" }).or(page.getByRole("table", { name: "Customers" }));
+    await find.fill(`Another${tag}`);
+    await page.waitForTimeout(1_500);
+    await snap(page, "customers-part-of-name");
+    await expect(rows.getByRole("rowheader")).toHaveCount(1);
+    await expect(rows.getByRole("rowheader", { name: new RegExp(name) })).toBeVisible();
+    // The mobile number rule stands: its digits find the customer.
+    await find.fill(id);
+    await expect(rows.getByRole("rowheader", { name: new RegExp(name) })).toBeVisible();
+
+    // Archived through the register: the page is read again, as it would be on the next visit.
+    await register("PUT", "/v1/customers", { id: made.data.id, name, mobile, archived: true });
+    await page.reload();
+    await find.fill(`Another${tag}`);
+    await expect(page.getByText("No customers match")).toBeVisible();
+    await page.getByText("Show archived", { exact: true }).click();
+    const row = rows.getByRole("rowheader", { name: new RegExp(name) });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText("Archived");
+    await snap(page, "customers-archived");
+    const sheet = page.getByRole("dialog", { name });
+    await openWith(row, sheet);
+    await sheet.getByRole("button", { name: "Restore customer" }).click();
+    await expect(sheet).toBeHidden();
+    await expect.poll(async () => (await register<{ data: { id: string; archived: boolean }[] }>("GET", `/v1/customers?q=${encodeURIComponent(name)}`)).data.find((c) => c.id === made.data.id)?.archived).toBe(false);
+  });
+
+  test("floor: a seats value that cannot be saved reads Not saved yet, not Saved", async ({ page }) => {
+    test.setTimeout(300_000);
+    const { outletId } = devLocal();
+    const areaName = `Seats ${stamp()}`;
+    const area = await register<{ data: { id: string } }>("POST", "/v1/areas", { outlet_id: outletId, name: areaName, sort: 61 });
+    const table = await register<{ data: { id: string; name: string } }>("POST", "/v1/tables", { outlet_id: outletId, area_id: area.data.id, name: "S1", seats: 4, x: 0, y: 0, w: 2, h: 2 });
+    try {
+      await signIn(page, SG_ADMIN, "/floor");
+      const plan = page.getByRole("application", { name: `Floor plan for ${areaName}` });
+      await openWith(page.getByRole("navigation", { name: "Areas" }).getByRole("button", { name: areaName, exact: true }), plan);
+      await plan.getByRole("button", { name: /^S1, 4 seats/ }).click();
+      const panel = page.locator("aside");
+      // A change that saves brings the status line.
+      await panel.getByRole("textbox", { name: "Seats" }).fill("5");
+      await panel.getByRole("textbox", { name: "Seats" }).press("Enter");
+      await expect(panel.getByText("Saved", { exact: true })).toBeVisible();
+      await panel.getByRole("textbox", { name: "Seats" }).fill("100");
+      await panel.getByRole("textbox", { name: "Seats" }).press("Enter");
+      await expect(panel.getByText("From 1 to 99 seats")).toBeVisible();
+      await page.waitForTimeout(1_000);
+      await snap(page, "floor-seats-invalid");
+      await expect(panel.getByText("Not saved yet.")).toBeVisible();
+      await expect(panel.getByText("Saved", { exact: true })).toHaveCount(0);
+    } finally {
+      await register("PATCH", `/v1/tables/${table.data.id}`, { archived: true });
+    }
+  });
+
+  test("team: a person added for an outlet outside the scope is said to be added, and why they are not listed", async ({ page }) => {
+    test.setTimeout(300_000);
+    const quay = await quayCoffee();
+    const harbour = devLocal().twin;
+    const name = `Out Of Scope ${stamp()}`;
+    // The scope on one outlet; the new person works only at the brand's other one.
+    await twin("PUT", "/v1/me/scope", { brand_id: quay.brandId, outlet_id: quay.dock });
+    try {
+      await signIn(page, TWIN_ADMIN, "/team");
+      await expect(page.getByText(/who can work at Quay Coffee · Dock/)).toBeVisible();
+      const sheet = page.getByRole("dialog", { name: "New staff member" });
+      await openWith(page.getByRole("button", { name: "Add staff member" }), sheet);
+      await sheet.getByLabel("Name", { exact: true }).fill(name);
+      await sheet.getByText(/Arcade$/).click();
+      await expect(sheet.getByRole("checkbox", { name: /Arcade/ })).toBeChecked();
+      await sheet.getByRole("button", { name: "Add staff member" }).click();
+      await expect(sheet).toBeHidden();
+      await page.waitForTimeout(1_500);
+      await snap(page, "team-added-outside");
+      await expect(page.getByRole("status").filter({ hasText: `Added ${name}` })).toContainText("outside Quay Coffee · Dock");
+      await expect(page.getByRole("rowheader", { name: new RegExp(name) })).toHaveCount(0);
+    } finally {
+      await twin("PUT", "/v1/me/scope", { brand_id: harbour.brandId, outlet_id: null });
+      const staff = (await twin<{ data: { id: string; name: string }[] }>("GET", "/v1/staff")).data.find((s) => s.name === name);
+      if (staff) await twin("PATCH", `/v1/staff/${staff.id}`, { active: false });
+    }
+  });
+
+  test("tax classes: the Rate column shows each component's rate", async ({ page }) => {
+    test.setTimeout(300_000);
+    const name = `Reduced ${stamp()}`;
+    const made = await register<{ data: { id: string } }>("POST", "/v1/tax-classes", { name, components: [{ name: "Levy", bps: 500 }] });
+    try {
+      await signIn(page, SG_ADMIN, "/settings/tax");
+      const row = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: new RegExp(name) }) });
+      await expect(row).toBeVisible();
+      await snap(page, "tax-classes");
+      await expect(row).toContainText("Levy 5%");
+      // A name that already carries its rate is not given it twice.
+      await expect(page.getByRole("row").filter({ hasText: /GST 9%/ }).first()).not.toContainText("9% 9%");
+      // "Default" is a plain word, not a status: not in the paid green.
+      await expect(page.getByRole("row").filter({ hasText: /Default/ }).locator(".text-status-paid")).toHaveCount(0);
+    } finally {
+      await register("PATCH", `/v1/tax-classes/${made.data.id}`, { archived: true });
+    }
+  });
+
+  test("pricing: checks write amounts as money; one fixed primary; Archive rule is not a red fill", async ({ page }) => {
+    test.setTimeout(300_000);
+    const key = `cap_money_${stamp()}`;
+    // A manual discount nobody applies: the other specs' prices do not change.
+    await register("POST", "/v1/pricing-rules", { rule_key: key, body: { kind: "discount", name: `Cap check ${key.slice(-6)}`, calc: "fixed_per_order", level: "order", value: { type: "open", min: 500, max: 1000 }, cap: 100, scope: { type: "all" }, priority: 50, application: "manual", min_role: "manager", report_class: "promo" } });
+    try {
+      await signIn(page, SG_ADMIN, "/pricing/rules");
+      await expect(page.getByText(/has a cap \(/)).toBeVisible();
+      await snap(page, "pricing-rules");
+      await expect(page.getByText(/has a cap \(\$1\.00\) below its minimum value \(\$5\.00\)/)).toBeVisible();
+      await expect(page.getByText(/\(100\)|\(500\)/)).toHaveCount(0);
+      // One primary that does not move with the counts: Add fee.
+      await expect(page.getByRole("button", { name: "Add fee" })).toHaveClass(/bg-primary/);
+      await expect(page.getByRole("button", { name: "Add discount" })).not.toHaveClass(/bg-primary/);
+      const sheet = page.getByRole("dialog", { name: `Cap check ${key.slice(-6)}` });
+      await openWith(page.getByRole("rowheader", { name: new RegExp(`Cap check ${key.slice(-6)}`) }), sheet);
+      await snap(page, "pricing-rule-sheet");
+      await expect(sheet.getByRole("button", { name: "Archive rule…" })).not.toHaveClass(/bg-status-alert/);
+    } finally {
+      await register("POST", `/v1/pricing-rules/${key}/archive`, {});
+    }
+  });
+
+  test("channel link: a sixth table request label says Up to 5, not nothing", async ({ page }) => {
+    test.setTimeout(300_000);
+    await signIn(page, SG_ADMIN, "/settings/channels");
+    const sheet = page.getByRole("dialog", { name: "New channel link" });
+    await openWith(page.getByRole("button", { name: "Add channel link" }), sheet);
+    await sheet.getByRole("button", { name: /Channel/ }).click();
+    await page.getByRole("option", { name: "Scan to order" }).click();
+    const labels = sheet.getByRole("textbox", { name: "Table request labels" });
+    // Four come with a new link: a fifth fits, a sixth does not.
+    for (const label of ["Napkins", "Menu"]) {
+      await labels.fill(label);
+      await labels.press("Enter");
+    }
+    await sheet.getByText("Up to 5", { exact: false }).last().scrollIntoViewIfNeeded();
+    await snap(page, "channel-link-labels");
+    await expect(sheet.getByText("Up to 5 table request labels")).toBeVisible();
+    await sheet.getByRole("button", { name: "Cancel" }).click();
+  });
+
+  test("payment methods: the list's Order is the number the sheet shows", async ({ page }) => {
+    test.setTimeout(300_000);
+    const name = `Voucher ${stamp()}`;
+    const made = await register<{ data: { id: string } }>("POST", "/v1/tender-types", { name, is_cash: false, opens_drawer: false, is_terminal: false, requires_approval: true, requires_reference: false, sort: 9 });
+    try {
+      await signIn(page, SG_ADMIN, "/settings/payment-methods");
+      const row = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: new RegExp(name) }) });
+      await expect(row).toBeVisible();
+      await snap(page, "payment-methods");
+      await expect(row.getByRole("gridcell").or(row.getByRole("cell")).first()).toHaveText("9");
+      const sheet = page.getByRole("dialog", { name });
+      await openWith(row.getByRole("rowheader"), sheet);
+      await expect(sheet.getByRole("textbox", { name: "Order" })).toHaveValue("9");
+    } finally {
+      await register("PATCH", `/v1/tender-types/${made.data.id}`, { archived: true });
+    }
+  });
+
+  test("not found: the page carries the product's logo", async ({ page, watch }) => {
+    test.setTimeout(300_000);
+    watch.allow({ status: 404, url: /\/no-page-here$/, why: "the page that is not there is the point of the test" });
+    await signIn(page);
+    await page.goto(`${WEB}/no-page-here`);
+    await expect(page.getByRole("heading", { name: "There is no page here" })).toBeVisible();
+    await snap(page, "not-found");
+    await expect(page.getByRole("img", { name: "Sail" })).toBeVisible();
+  });
+
+  test("outlets: a registration number is not broken across lines", async ({ page }) => {
+    test.setTimeout(300_000);
+    const { outletId } = devLocal();
+    const before = (await register<{ data: { id: string; business_registration_no: string | null; tax_registration_no: string | null }[] }>("GET", "/v1/outlets")).data.find((o) => o.id === outletId)!;
+    await register("PATCH", `/v1/outlets/${outletId}`, { business_registration_no: "FAKE-UEN-0712345", tax_registration_no: "FAKE-GST-0712345" });
+    try {
+      await signIn(page, SG_ADMIN, "/settings/outlets");
+      await expect(page.getByText("FAKE-UEN-0712345", { exact: true })).toBeVisible();
+      await snap(page, "outlets");
+      for (const text of ["FAKE-UEN-0712345", "FAKE-GST-0712345"]) {
+        const lines = await page.getByText(text, { exact: true }).evaluate((el) => el.getClientRects().length);
+        expect(lines, `${text} on one line`).toBe(1);
+      }
+    } finally {
+      await register("PATCH", `/v1/outlets/${outletId}`, { business_registration_no: before.business_registration_no, tax_registration_no: before.tax_registration_no });
+    }
+  });
+});

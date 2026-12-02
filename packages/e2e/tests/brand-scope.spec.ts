@@ -170,7 +170,7 @@ test.describe("brand scope", () => {
     const picker = page.getByRole("button", { name: /^Scope: / });
     const scope = page.getByRole("dialog", { name: "Change scope" });
 
-    await test.step("Orders shows the brand's first outlet, and the trigger, the picker and the row all name it", async () => {
+    await test.step("Orders shows the brand's first outlet: the trigger and the row name it, and the picker's Outlet is the scope, all of them", async () => {
       await page.goto(`${WEB}/orders?range=all`);
       await expect(outletsRow(page).getByRole("button", { name: ownName("A2") })).toHaveAttribute("aria-current", "true");
       await expect(picker).toHaveAccessibleName(`Scope: Twin Group ▸ ${NAMES.A} ▸ ${NAMES.A2}`);
@@ -180,7 +180,8 @@ test.describe("brand scope", () => {
         await picker.click({ timeout: 5_000 });
         await expect(scope).toBeVisible({ timeout: 5_000 });
       }).toPass({ timeout: 120_000 });
-      await expect(scope.getByRole("button", { name: /Outlet/ })).toContainText(NAMES.A2);
+      // The scope is all of the brand's outlets, so that is what the picker's Outlet says (and what choosing it keeps).
+      await expect(scope.getByRole("button", { name: /Outlet/ })).toContainText(`All outlets of ${NAMES.A}`);
       await page.keyboard.press("Escape");
     });
 
