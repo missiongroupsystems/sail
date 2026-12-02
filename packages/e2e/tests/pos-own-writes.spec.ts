@@ -107,15 +107,15 @@ test("'3 bills' then Pay at once: the split is sent on the way to Pay, and the p
   try {
     await evenBill(page, table.name);
     const before = (await getOrder(order.id)).version;
-    const { writes, release, heldOne } = await holdFirstWrite(page);
+    const { writes, release } = await holdFirstWrite(page);
     await page.getByRole("group", { name: "Number of bills" }).getByRole("button", { name: "3 bills" }).click();
     await page.getByRole("region", { name: "Bill 1" }).getByRole("button", { name: /^Pay / }).click();
-    await expect(page.getByRole("group", { name: "Payment method" })).toBeVisible();
     // The tap on 3 bills was not lost on leaving the bill: it is on its way.
-    await heldOne;
+    await expect.poll(() => writes.map((w) => w.name)).toEqual(["split"]);
     await page.clock.runFor(1000);
     release();
     await page.clock.resume();
+    await expect(page.getByRole("group", { name: "Payment method" })).toBeVisible();
     await expect.poll(async () => (await getOrder(order.id)).checks.length).toBe(3);
     const third = (await getOrder(order.id)).checks[0]!.balance;
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Card", exact: true }).click();
