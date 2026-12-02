@@ -81,3 +81,92 @@ describe("tender_types: a saved place", () => {
     expect((await list()).find((t) => t.id === ids.old)?.sort).toBe(11);
   });
 });
+
+/** Waits until `n` requests are blocked on a lock (they are queued behind the test's open transaction). */
+const blocked = async (n: number) => {
+  for (let i = 0; i < 200; i++) {
+    const [r] = await db.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
+    if (r!.n >= n) return;
+    await new Promise((res) => setTimeout(res, 25));
+  }
+  throw new Error(`fewer than ${n} requests waiting on a lock`);
+};
+const deadlocks = async () => (await db.sql<{ n: number }[]>`select deadlocks::int as n from pg_stat_database where datname = current_database()`)[0]!.n;
+
+describe("tender_types: saves at the same time", () => {
+  /**
+   * The test holds Card's row; A moves Card (waits on it), then B moves Voucher. Without one lock taken first, B holds
+   * Voucher and waits on Card while A, once released, holds Card and waits on Voucher: a deadlock.
+   */
+  it("two moves both succeed, the later one on a fresh read, with no deadlock", async () => {
+    const before = await deadlocks();
+    let a!: Promise<{ status: number }>;
+    let b!: Promise<{ status: number }>;
+    await db.sql.begin(async (t) => {
+      await t`select 1 from tender_types where id = ${ids.card} for update`;
+      a = call("PATCH", `/v1/tender-types/${ids.card}`, { token: A.admin.token, body: { sort: 0 } });
+      await blocked(1);
+      b = call("PATCH", `/v1/tender-types/${ids.voucher}`, { token: A.admin.token, body: { sort: 1 } });
+      await blocked(2);
+    });
+    const [ra, rb] = await Promise.all([a, b]);
+    expect([ra.status, rb.status]).toEqual([200, 200]);
+    expect(await deadlocks()).toBe(before);
+    // A put Card first; B, reading after A committed, put Voucher second among [Card, Cash, Room].
+    expect(await live()).toEqual([["Card", 0], ["Voucher", 1], ["Cash", 2], ["Room", 3]]);
+  });
+
+  it("a create and a move both succeed and the places stay dense and unique", async () => {
+    const before = await deadlocks();
+    let a!: Promise<{ status: number }>;
+    let b!: Promise<{ status: number }>;
+    await db.sql.begin(async (t) => {
+      await t`select 1 from tender_types where id = ${ids.room} for update`;
+      a = call("PATCH", `/v1/tender-types/${ids.room}`, { token: A.admin.token, body: { sort: 0 } });
+      await blocked(1);
+      b = call("POST", "/v1/tender-types", { token: A.admin.token, body: { name: "House", sort: 4 } });
+      await blocked(2);
+    });
+    const [ra, rb] = await Promise.all([a, b]);
+    expect([ra.status, rb.status]).toEqual([200, 201]);
+    expect(await deadlocks()).toBe(before);
+    const rows = await live();
+    expect(rows.map(([, n]) => n)).toEqual([0, 1, 2, 3, 4]);
+    expect(rows[0]).toEqual(["Room", 0]);
+    expect(rows[4]).toEqual(["House", 4]);
+  });
+});
+
+describe("tender_types: restore and archive", () => {
+  it("a restored method is placed last among the live ones", async () => {
+    await patch(ids.old, { archived: false });
+    expect(await live()).toEqual([["Cash", 0], ["Card", 1], ["Room", 2], ["Voucher", 3], ["Old", 4]]);
+  });
+
+  it("a restored method takes the place sent with it", async () => {
+    await patch(ids.old, { archived: false, sort: 1 });
+    expect(await live()).toEqual([["Cash", 0], ["Old", 1], ["Card", 2], ["Room", 3], ["Voucher", 4]]);
+  });
+
+  it("an archived method keeps its number and the live ones are not moved", async () => {
+    await patch(ids.card, { archived: true, sort: 0 });
+    expect(await live()).toEqual([["Cash", 0], ["Room", 11], ["Voucher", 11]]);
+    expect((await list()).find((t) => t.id === ids.card)?.sort).toBe(10);
+    await patch(ids.card, { sort: 2 });
+    expect((await list()).find((t) => t.id === ids.card)?.sort).toBe(10);
+  });
+});
+
+describe("tender_types: the record of a move", () => {
+  it("the event and the audit carry the place stored, not the number sent", async () => {
+    const neighbours = async () => (await db.sql`select 1 from audit_log where merchant_id = ${A.merchantId} and action = 'tender_types.update' and target_id <> ${ids.card}`).length;
+    const before = await neighbours();
+    await patch(ids.card, { sort: 99 });
+    const [ev] = await db.sql<{ payload: { sort: number } }[]>`select payload from events where merchant_id = ${A.merchantId} and aggregate_id = ${ids.card} and type = 'tender_type.updated' order by seq desc limit 1`;
+    expect(ev!.payload.sort).toBe(3);
+    const [au] = await db.sql<{ details: { sort: number } }[]>`select details from audit_log where merchant_id = ${A.merchantId} and target_id = ${ids.card} and action = 'tender_types.update' order by occurred_at desc limit 1`;
+    expect(au!.details.sort).toBe(3);
+    // Neighbours renumbered around it get no entries of their own.
+    expect(await neighbours()).toBe(before);
+  });
+});
