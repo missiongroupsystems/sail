@@ -3,15 +3,15 @@
 import { Button, Checkbox, Icon, Money, SegmentedControl, Sheet, Skeleton, taxRows, type BillCardLine, type BillCardRow, useLocale, modifierLabel } from "@sail/ui";
 import { KeyRound } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
-import type { CheckSnapshot, OrderSnapshot, SnapshotLine } from "../api/types";
+import type { CheckSnapshot, OrderSnapshot, PaymentIntent, SnapshotLine } from "../api/types";
 import { Frame } from "../components/Frame";
 import { usePos } from "../components/PosContext";
 import { GREY_PILL, PANEL, PANEL_LABEL } from "../components/styles";
 import { CheckBillCard } from "../components/TipLeft";
 import { RefundSheet } from "../components/RefundSheet";
-import { posKeys, useOrder } from "../hooks/queries";
+import { posKeys, useOrder, usePaymentIntents } from "../hooks/queries";
 import { dropHeldWrite, flushHeldWrite, holdWrite, landHeldWrite, roleAtLeast, useOrderActions } from "../hooks/useOrderActions";
 import { ORDER_TYPE_LABEL } from "../lib/format";
 import { useNavStore } from "../state/nav";
@@ -62,8 +62,20 @@ export function billRows(check: CheckSnapshot, taxMode: string): BillCardRow[] {
   return rows;
 }
 
-/** The register still takes a new split: the order is open and no bill is paid. */
-const splittable = (o: OrderSnapshot) => o.status !== "completed" && o.status !== "cancelled" && !o.checks.some((c) => c.locked);
+/** A bill the split cannot change: paid or part paid, closed, or holding a tax invoice. */
+const holdsSplit = (c: CheckSnapshot) => c.locked || c.payments.some((p) => p.status === "recorded") || c.status !== "open" || Boolean(c.invoice_no);
+
+/**
+ * Why the register would refuse a new split now, else null: the one rule for the split controls and for a count of
+ * bills still held when the screen is left.
+ */
+function splitLock(o: OrderSnapshot, intents: readonly PaymentIntent[] | undefined): string | null {
+  if (o.status === "completed" || o.status === "cancelled") return "The order is closed.";
+  const held = o.checks.find(holdsSplit);
+  if (held) return `${held.label} is paid. Refund it to change the split.`;
+  if (intents?.some((i) => i.state === "pending")) return "A card payment is waiting on the terminal. Cancel it or wait for it to finish, then split the bill.";
+  return null;
+}
 
 /**
  * The Bill screen: One / Even / By seat / By item, bills as
@@ -78,6 +90,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
   const notify = useUiStore((s) => s.notify);
   const inFlight = useUiStore((s) => (s.inFlight[orderId] ?? 0) > 0);
   const order = useOrder(orderId);
+  const intents = usePaymentIntents(orderId);
   const actions = useOrderActions(orderId);
   const snap = order.data;
 
@@ -90,18 +103,32 @@ export function BillScreen({ orderId }: { orderId: string }) {
   /**
    * A count of bills chosen on Even is held back 250 ms, so a run of taps sends only the last; a mode chosen in between
    * drops it. Any other write to the order (Pre-bill, a payment) sends it first, and leaving the screen sends it, unless
-   * the order can no longer be split (paid, closed or cancelled meanwhile): then it is dropped.
+   * the register would refuse the split by then (`splitLock`): then it is dropped.
    */
   const qc = useQueryClient();
   const dropPendingEven = () => dropHeldWrite(orderId);
   useEffect(
     () => () => {
       const now = qc.getQueryData<OrderSnapshot>(posKeys.order(orderId));
-      if (now && !splittable(now)) dropHeldWrite(orderId);
+      if (now && splitLock(now, qc.getQueryData<PaymentIntent[]>(posKeys.paymentIntents(orderId)))) dropHeldWrite(orderId);
       else flushHeldWrite(orderId);
     },
     [orderId, qc],
   );
+  /** Counts of bills sent and not landed yet: Pay and Pre-bill are busy meanwhile. */
+  const [countsSending, setCountsSending] = useState(0);
+  /** The bill whose Pay waits for a count of bills to land. */
+  const [payWaiting, setPayWaiting] = useState<string | null>(null);
+  const payWaits = useRef(false);
+  /** The last count of bills chosen; an earlier one that fails leaves the chips alone. */
+  const lastCount = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (snap && mode === null) setMode(detectMode(snap));
@@ -112,8 +139,8 @@ export function BillScreen({ orderId }: { orderId: string }) {
 
   const live = useMemo(() => (snap?.lines ?? []).filter((l) => l.status !== "voided" && !l.optimistic), [snap]);
   const linesById = useMemo(() => new Map(live.map((l) => [l.id, l])), [live]);
-  const paidChecks = useMemo(() => (snap?.checks ?? []).filter((c) => c.locked || c.payments.some((p) => p.status === "recorded") || c.status !== "open"), [snap]);
-  const lockReason = paidChecks.length ? `${paidChecks[0]!.label} is paid. Refund it to change the split.` : null;
+  const paidChecks = useMemo(() => (snap?.checks ?? []).filter(holdsSplit), [snap]);
+  const lockReason = snap ? splitLock(snap, intents.data) : null;
   // A bill whose invoice was cancelled by a credit note stays on the order through any re-split (review 5 W2): with more
   // than one, the order cannot go back to fewer bills than that.
   const keepAtLeast = (snap?.checks ?? []).filter((c) => c.cancelled_invoices?.length).length;
@@ -174,7 +201,18 @@ export function BillScreen({ orderId }: { orderId: string }) {
 
   const changeEven = (n: number) => {
     setEvenN(n);
-    holdWrite(orderId, 250, () => actions.splitEven(n));
+    const mine = ++lastCount.current;
+    holdWrite(orderId, 250, async () => {
+      setCountsSending((k) => k + 1);
+      try {
+        const ok = await actions.splitEven(n, { held: true });
+        // The last count chosen did not go through: the chips show the register's count again.
+        if (!ok && lastCount.current === mine) setEvenN(null);
+        return ok;
+      } finally {
+        setCountsSending((k) => k - 1);
+      }
+    });
   };
 
   const changeShared = async (s: "even" | "manual") => {
@@ -236,13 +274,31 @@ export function BillScreen({ orderId }: { orderId: string }) {
         onPress: !canPick || check.locked ? undefined : isMoveTarget(check) ? () => void moveTo(check) : () => setSelectedLine(selectedLine === a.line_id ? null : a.line_id),
       }));
 
-  /** Pay opens once a count of bills just chosen has landed, so the amount it offers is the bill's after it; not when it failed. */
+  /**
+   * Pay opens once a count of bills just chosen has landed, so the amount it offers is the bill's after it; not when it
+   * failed, and not when the cashier has left this bill meanwhile. A second tap while it waits does nothing.
+   */
   const payFor = async (check: CheckSnapshot) => {
-    if (offline) return;
-    if (!(await landHeldWrite(orderId))) return;
-    if (!qc.getQueryData<OrderSnapshot>(posKeys.order(orderId))?.checks.some((c) => c.id === check.id)) return;
+    if (offline || payWaits.current) return;
+    payWaits.current = true;
+    setPayWaiting(check.id);
+    let landed: boolean;
+    try {
+      landed = await landHeldWrite(orderId);
+    } finally {
+      payWaits.current = false;
+      setPayWaiting(null);
+    }
+    const screen = useNavStore.getState().screen;
+    if (!mounted.current || screen.kind !== "bill" || screen.orderId !== orderId) return;
+    if (!landed) return;
+    if (!qc.getQueryData<OrderSnapshot>(posKeys.order(orderId))?.checks.some((c) => c.id === check.id)) {
+      notify({ text: `${check.label} is no longer on the order`, tone: "info", orderId }, 5000);
+      return;
+    }
     openPay(orderId, check.id, "bill");
   };
+  const busy = countsSending > 0 || payWaiting !== null;
 
   return (
     <Frame
@@ -357,11 +413,11 @@ export function BillScreen({ orderId }: { orderId: string }) {
                       </>
                     ) : (
                       <>
-                        <Button size="lg" variant="quiet" isDisabled={offline} onPress={() => void actions.prebill(check.id)} className={GREY_PILL}>
+                        <Button size="lg" variant="quiet" isDisabled={offline || busy} onPress={() => void actions.prebill(check.id)} className={GREY_PILL}>
                           Pre-bill
                         </Button>
                         {/* One primary on the screen: the next bill to pay; the other bills' Pay is secondary (review 3, S7). */}
-                        <Button size="lg" variant={check.id === nextToPay ? "primary" : "secondary"} isDisabled={offline || check.balance <= 0 || live.length === 0} onPress={() => void payFor(check)} className="flex-1">
+                        <Button size="lg" variant={check.id === nextToPay ? "primary" : "secondary"} isDisabled={offline || busy || check.balance <= 0 || live.length === 0} isPending={payWaiting === check.id} onPress={() => void payFor(check)} className="flex-1">
                           Pay {money(check.balance)}
                           {/* The approval as the dock shows it, a key and the role, so the pill fits a narrow bill (T7 B3). */}
                           {!canPay ? (
@@ -394,7 +450,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
               </span>
             )}
             <div className="flex-1" />
-            <Button size="lg" variant="quiet" isDisabled={offline || !snap.checks.some((c) => c.status === "open" && !isEmptyBill(c))} onPress={() => void actions.prebill(null)} className={GREY_PILL}>
+            <Button size="lg" variant="quiet" isDisabled={offline || busy || !snap.checks.some((c) => c.status === "open" && !isEmptyBill(c))} onPress={() => void actions.prebill(null)} className={GREY_PILL}>
               {snap.checks.filter((c) => c.status === "open" && !isEmptyBill(c)).length > 1 ? "Print all pre-bills" : "Print pre-bill"}
             </Button>
             <Button size="lg" variant="quiet" onPress={back} className={GREY_PILL + " min-w-[120px] max-[960px]:min-w-0"}>

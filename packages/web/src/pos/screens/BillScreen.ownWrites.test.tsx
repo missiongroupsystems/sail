@@ -40,7 +40,7 @@ type Call = { path: string; method: string; body: Record<string, unknown>; key: 
  * `afterConflict` and `beforeOrderRead` run once, as another station writing at that moment.
  */
 function stubRegister() {
-  const server = { version: 1, n: 2, balance: 2400, splitRefusal: null as string | null };
+  const server = { version: 1, n: 2, balance: 2400, splitRefusal: null as string | null, refuseNextSplit: null as string | null };
   const hooks: { afterConflict: (() => void) | null; beforeOrderRead: (() => void) | null } = { afterConflict: null, beforeOrderRead: null };
   const calls: Call[] = [];
   let release = () => {};
@@ -69,6 +69,11 @@ function stubRegister() {
     }
     if (++writes === 1) await held;
     if (call.path.endsWith("/checks/split-even") && server.splitRefusal) return reply(409, { code: "state_conflict", message: server.splitRefusal });
+    if (call.path.endsWith("/checks/split-even") && server.refuseNextSplit) {
+      const message = server.refuseNextSplit;
+      server.refuseNextSplit = null;
+      return reply(409, { code: "state_conflict", message });
+    }
     const expected = call.body.expected_version;
     if (typeof expected === "number" && expected !== server.version) {
       const res = reply(409, { code: "version_conflict", message: "The order was changed by someone else", details: { current_version: server.version, expected_version: expected, order_id: ORDER } });
@@ -220,6 +225,8 @@ for (const [what, gone] of [
   ["paid", (o: OrderSnapshot) => ({ ...o, checks: o.checks.map((c, i) => (i === 0 ? { ...c, locked: true, status: "paid" } : c)) })],
   ["closed", (o: OrderSnapshot) => ({ ...o, status: "completed" })],
   ["cancelled", (o: OrderSnapshot) => ({ ...o, status: "cancelled" })],
+  ["invoiced", (o: OrderSnapshot) => ({ ...o, checks: o.checks.map((c, i) => (i === 0 ? { ...c, invoice_no: "INV-1" } : c)) })],
+  ["waiting on a card terminal", (o: OrderSnapshot) => o],
 ] as const) {
   test(`leaving the bill inside the 250 ms once the order was ${what} drops the count of bills: nothing sent, no error`, LIMIT, () =>
     withClock(async () => {
@@ -229,6 +236,7 @@ for (const [what, gone] of [
       await tap(button("3 bills"));
       // Heard from the register meanwhile (this station's payment, or another station's).
       qc.setQueryData(posKeys.order(ORDER), gone(order(2, 2)) as OrderSnapshot);
+      if (what === "waiting on a card terminal") qc.setQueryData(posKeys.paymentIntents(ORDER), [{ id: "intent-1", order_id: ORDER, check_id: "check-1", state: "pending" }]);
       await leave();
       await clock(300);
       await quiet(register);
@@ -452,3 +460,103 @@ for (const [what, write, path] of [
       ]);
     }));
 }
+
+/* ---- What the cashier sees while a count of bills is on its way ---- */
+
+const pressed = () => [...document.querySelectorAll<HTMLElement>('[aria-label="Number of bills"] button[aria-pressed="true"]')].map((b) => b.getAttribute("aria-label"));
+/** Every screen the station opened, in turn. */
+function screensOpened() {
+  const seen: string[] = [];
+  const stop = useNavStore.subscribe((s, prev) => {
+    if (s.screen !== prev.screen) seen.push(s.screen.kind);
+  });
+  return { seen, stop };
+}
+
+for (const [what, away] of [
+  ["leaving the bill", async (view: Awaited<ReturnType<typeof render>>) => view.leave()],
+  ["opening another order", async () => act(async () => useNavStore.setState({ screen: { kind: "bill", orderId: "00000000-0000-4000-8000-0000000000f9", from: "floor" } }))],
+] as const) {
+  test(`${what} while Pay waits for the count of bills: Pay never opens`, LIMIT, () =>
+    withClock(async () => {
+      const register = stubRegister();
+      const view = await render(order(1, 2));
+      await tap(button("3 bills"));
+      await tap(payButton("Bill 1"));
+      await until("the split sent", () => register.calls.some((c) => c.method === "POST"));
+      await away(view);
+      const opened = screensOpened();
+      register.release();
+      await quiet(register);
+      opened.stop();
+      assert.deepEqual(opened.seen, [], "no Pay screen opened");
+      assert.equal(register.server.n, 3, "the count of bills still went");
+    }));
+}
+
+test("a second tap on Pay while it waits does nothing: the controls are busy, and Pay opens once", LIMIT, () =>
+  withClock(async () => {
+    const register = stubRegister();
+    await render(order(1, 2));
+    await tap(button("3 bills"));
+    await tap(payButton("Bill 1"));
+    await until("the split sent", () => register.calls.some((c) => c.method === "POST"));
+    assert.ok(payButton("Bill 1").hasAttribute("data-disabled"), "Pay is busy");
+    assert.ok(button("Pre-bill").hasAttribute("data-disabled"), "Pre-bill is busy");
+    const opened = screensOpened();
+    await tap(payButton("Bill 1"));
+    register.release();
+    await quiet(register);
+    opened.stop();
+    assert.deepEqual(opened.seen, ["pay"]);
+    assert.deepEqual(register.writes().map((w) => w.path), ["/checks/split-even"]);
+  }));
+
+test("Pay tapped on a bill the count of bills removes says so", LIMIT, () =>
+  withClock(async () => {
+    const register = stubRegister();
+    register.server.n = 3;
+    await render(order(1, 3));
+    await tap(button("2 bills"));
+    const third = [...document.querySelector('[aria-label="Bill 3"]')!.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.startsWith("Pay "))!;
+    await tap(third);
+    register.release();
+    await quiet(register);
+    assert.equal(useNavStore.getState().screen.kind, "bill", "Pay does not open");
+    assert.deepEqual(told(), ["Bill 3 is no longer on the order"]);
+  }));
+
+test("'3 bills' refused while '4 bills' waits behind it: 4 still goes, and the register and the chips both say 4", LIMIT, () =>
+  withClock(async () => {
+    const register = stubRegister();
+    register.server.refuseNextSplit = "Bill 1 has tax invoice INV-1";
+    await render(order(1, 2));
+    await tap(button("3 bills"));
+    await clock(300);
+    await until("3 sent", () => register.calls.some((c) => c.method === "POST"));
+    await tap(button("4 bills"));
+    await clock(300);
+    register.release();
+    await quiet(register);
+    assert.deepEqual(register.writes().map((w) => [w.path, w.status]), [
+      ["/checks/split-even", 409],
+      ["/checks/split-even", 200],
+    ]);
+    assert.equal(register.server.n, 4);
+    assert.deepEqual(pressed(), ["4 bills"]);
+    assert.ok(told().length <= 1, "one notice for 3 at most");
+  }));
+
+test("a refused count of bills with nothing after it: the chips go back to the register's count", LIMIT, () =>
+  withClock(async () => {
+    const register = stubRegister();
+    register.release();
+    register.server.splitRefusal = "Bill 1 has tax invoice INV-1";
+    await render(order(1, 2));
+    await tap(button("3 bills"));
+    await clock(300);
+    await quiet(register);
+    assert.equal(register.server.n, 2);
+    assert.deepEqual(pressed(), ["2 bills"]);
+    assert.deepEqual(told(), ["Bill 1 has tax invoice INV-1"]);
+  }));

@@ -125,11 +125,12 @@ export function landHeldWrite(orderId: string): Promise<boolean> {
 /**
  * Every write this station makes to an order goes through here: the write held on the order first, then the writes
  * already queued, then this one, which reads the order's version only when its turn comes. When the held write failed,
- * this one is not sent (`HeldWriteFailed`).
+ * this one is not sent (`HeldWriteFailed`), unless it is itself a newer held write (`held`): that one takes its place
+ * and goes on its own merits.
  */
-export function inTurn<T>(orderId: string, write: () => Promise<T>): Promise<T> {
+export function inTurn<T>(orderId: string, write: () => Promise<T>, opts: { held?: boolean } = {}): Promise<T> {
   flushHeldWrite(orderId);
-  const held = landing.get(orderId);
+  const held = opts.held ? undefined : landing.get(orderId);
   const previous = writes.get(orderId) ?? Promise.resolve();
   const result = previous.then(async () => {
     if (held && !(await held)) throw new HeldWriteFailed();
@@ -258,7 +259,7 @@ export function useOrderActions(orderId: string) {
    * read again and retried once (`sendOwn`), so the message is for another station's.
    */
   const run = useCallback(
-    async (exec: (expectedVersion: number | null) => Promise<MutationResult>, opts: { versioned?: boolean; onConflict?: "retry-unversioned" | "refetch" | "rethrow"; onRetried?: () => void } = {}): Promise<OrderSnapshot | null> => {
+    async (exec: (expectedVersion: number | null) => Promise<MutationResult>, opts: { versioned?: boolean; onConflict?: "retry-unversioned" | "refetch" | "rethrow"; onRetried?: () => void; held?: boolean } = {}): Promise<OrderSnapshot | null> => {
       beginMutation(orderId);
       try {
         return await inTurn(orderId, async () => {
@@ -283,7 +284,7 @@ export function useOrderActions(orderId: string) {
             }
             throw e;
           }
-        });
+        }, { held: opts.held });
       } finally {
         endMutation(orderId);
       }
@@ -872,10 +873,11 @@ export function useOrderActions(orderId: string) {
 
   /* ---- Bills: the register recomputes every split; the response is the only source of amounts. ---- */
 
+  /** `held`: the count of bills held back on the Bill screen, which an earlier held count that failed does not stop. */
   const splitEven = useCallback(
-    async (n: number) => {
+    async (n: number, opts: { held?: boolean } = {}) => {
       try {
-        return await run((expected) => reg.splitEven(api, orderId, n, { expectedVersion: expected }));
+        return await run((expected) => reg.splitEven(api, orderId, n, { expectedVersion: expected }), { held: opts.held });
       } catch (e) {
         fail(e);
         return null;
