@@ -4,7 +4,7 @@ import { useConfirm } from "@/components/backoffice/Confirm";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button, DataTable, EmptyState, InlineError, Sheet, Switch, type DataTableColumn, Pill, FieldsLocked, useLocale } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { greyPill, greyPillAlert, SheetSection, TwoLine } from "@/components/office/parts";
@@ -18,21 +18,28 @@ import type { TenderType } from "@/lib/api/types";
 import { keys } from "@/lib/query";
 import { useFreshErrors } from "@/lib/fresh-errors";
 import { useCan } from "@/lib/can";
+import { placeError, tenderPlaces } from "@/lib/tender-order";
 
 type SheetState = { mode: "create" } | { mode: "edit"; tender: TenderType } | null;
 
-const Schema = z.object({
-  name: z.string().trim().min(1, "Enter a name"),
-  is_cash: z.boolean(),
-  opens_drawer: z.boolean(),
-  is_terminal: z.boolean(),
-  requires_approval: z.boolean(),
-  requires_reference: z.boolean(),
-  sort: z.string().regex(/^\d*$/, "A whole number").refine((v) => v !== "0", "From 1"),
-});
-type Values = z.infer<typeof Schema>;
+/** `places` is how many places the Order field may take: the live methods, plus one for a new method. */
+const schema = (places: () => number) =>
+  z.object({
+    name: z.string().trim().min(1, "Enter a name"),
+    is_cash: z.boolean(),
+    opens_drawer: z.boolean(),
+    is_terminal: z.boolean(),
+    requires_approval: z.boolean(),
+    requires_reference: z.boolean(),
+    sort: z.string().superRefine((v, ctx) => {
+      const message = placeError(v, places());
+      if (message) ctx.addIssue({ code: "custom", message });
+    }),
+  });
+type Values = z.infer<ReturnType<typeof schema>>;
 
-const defaults = (t: TenderType | null): Values => ({ name: t?.name ?? "", is_cash: t?.is_cash ?? false, opens_drawer: t?.opens_drawer ?? false, is_terminal: t?.is_terminal ?? false, requires_approval: t?.requires_approval ?? true, requires_reference: t?.requires_reference ?? false, sort: t ? String(t.sort + 1) : "" });
+// "Order" is the method's place in the list, 1 first, as the POS offers them; the stored numbers are never shown.
+const defaults = (t: TenderType | null, place: number | undefined): Values => ({ name: t?.name ?? "", is_cash: t?.is_cash ?? false, opens_drawer: t?.opens_drawer ?? false, is_terminal: t?.is_terminal ?? false, requires_approval: t?.requires_approval ?? true, requires_reference: t?.requires_reference ?? false, sort: place ? String(place) : "" });
 
 /** Payment methods (the API says tender). */
 /** Settings › Payment methods. The register and the API call them tender types; people see "payment methods". */
@@ -47,11 +54,12 @@ export function PaymentMethodsView({ initialTenders }: { initialTenders: TenderT
     initialData: initialTenders,
   });
   const rows = tenders.data.filter((t) => showArchived || !t.archived);
+  const places = tenderPlaces(tenders.data);
 
   const columns: DataTableColumn<TenderType>[] = [
-    // "Order" means one thing in the list and the sheet: the stored order counted from 1, so the methods read 1, 2, 3
-    // as the POS lists them (A P19) and the sheet edits that same number.
-    { key: "sort", header: "Order", numeric: true, sortable: true, width: 80, render: (t) => t.sort + 1 },
+    // "Order" means one thing in the list and the sheet: the method's place as the POS lists them, 1, 2, 3 with no gaps
+    // (A P19), and the sheet edits that same place. An archived method has none.
+    { key: "sort", header: "Order", numeric: true, sortable: true, width: 80, sortValue: (t) => places.get(t.id) ?? Number.MAX_SAFE_INTEGER, render: (t) => places.get(t.id) ?? "—" },
     // How each is taken is in the Cash and Card terminal columns, so "Card" and "Card (terminal)" read as two different
     // things (A P19) without a second line restating them. A pill only for an archived method.
     {
@@ -98,21 +106,28 @@ export function PaymentMethodsView({ initialTenders }: { initialTenders: TenderT
         rowClassName={(t) => (t.archived ? "text-ink-2" : undefined)}
         emptyState={<EmptyState variant="centred" title="No payment methods yet" hint="Add Cash and your card terminal to start." />}
       />
-      <TenderSheet state={sheet} nextSort={tenders.data.length} onClose={() => setSheet(null)} />
+      <TenderSheet state={sheet} places={places} onClose={() => setSheet(null)} />
     </>
   );
 }
 
-function TenderSheet({ state, nextSort, onClose }: { state: SheetState; nextSort: number; onClose: () => void }) {
+function TenderSheet({ state, places, onClose }: { state: SheetState; places: Map<string, number>; onClose: () => void }) {
   const rounding = useSession().merchant.settings.cash_rounding_increment;
   const { money } = useLocale();
   const confirm = useConfirm();
   const qc = useQueryClient();
   const tender = state?.mode === "edit" ? state.tender : null;
-  const form = useForm<Values>({ resolver: zodResolver(Schema), defaultValues: defaults(tender) });
+  const place = tender ? places.get(tender.id) : undefined;
+  // A new method may also go last, one place beyond the live ones. Read through a ref: the resolver is made once.
+  const maxPlace = useRef(0);
+  maxPlace.current = places.size + (tender ? 0 : 1);
+  const [resolver] = useState(() => zodResolver(schema(() => maxPlace.current)));
+  const form = useForm<Values>({ resolver, defaultValues: defaults(tender, place) });
   const reset = form.reset;
   useEffect(() => {
-    if (state) reset(defaults(state.mode === "edit" ? state.tender : null));
+    if (state) reset(defaults(state.mode === "edit" ? state.tender : null, state.mode === "edit" ? places.get(state.tender.id) : undefined));
+    // Reset when the sheet opens on another method, not when a save renumbers the list behind it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, reset]);
   // A new method that is neither cash nor a card terminal (a house account) needs approval unless the Admin says otherwise.
   const [isCash, isTerminal] = form.watch(["is_cash", "is_terminal"]);
@@ -125,7 +140,11 @@ function TenderSheet({ state, nextSort, onClose }: { state: SheetState; nextSort
   };
   const save = useMutation<unknown, ApiError, Values>({
     mutationFn: (v) => {
-      const body = { name: v.name.trim(), is_cash: v.is_cash, opens_drawer: v.opens_drawer, is_terminal: v.is_terminal, requires_approval: v.requires_approval, requires_reference: v.requires_reference, sort: v.sort === "" ? nextSort : Number(v.sort) - 1 };
+      // The register takes the place counted from 0 and renumbers the live methods around it. A blank or unchanged place
+      // is left out, so the save moves nothing; a new method left blank goes last.
+      const wanted = v.sort === "" ? null : Number(v.sort);
+      const sort = tender ? (wanted === null || wanted === place ? undefined : wanted - 1) : (wanted ?? places.size + 1) - 1;
+      const body = { name: v.name.trim(), is_cash: v.is_cash, opens_drawer: v.opens_drawer, is_terminal: v.is_terminal, requires_approval: v.requires_approval, requires_reference: v.requires_reference, ...(sort === undefined ? {} : { sort }) };
       return tender ? req(api.PATCH("/v1/tender-types/{id}", { params: { path: { id: tender.id } }, body })) : req(api.POST("/v1/tender-types", { body }));
     },
     onSuccess: settle,
@@ -164,9 +183,10 @@ function TenderSheet({ state, nextSort, onClose }: { state: SheetState; nextSort
     >
       <form id="tender-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} className="flex flex-col gap-8">
         <SheetSection>
-          <div className="grid gap-4 sm:grid-cols-[1fr_120px]">
+          {/* An archived method has no place in the order until it is restored. */}
+          <div className={tender?.archived ? undefined : "grid gap-4 sm:grid-cols-[1fr_120px]"}>
             <RhfTextField control={form.control} name="name" label="Name" placeholder="Cash" autoFocus={!tender} />
-            <RhfTextField control={form.control} name="sort" label="Order" numeric inputMode="numeric" placeholder={String(nextSort + 1)} />
+            {tender?.archived ? null : <RhfTextField control={form.control} name="sort" label="Order" numeric inputMode="numeric" placeholder={String(place ?? places.size + 1)} />}
           </div>
         </SheetSection>
         {(tender as { provider?: string | null } | null)?.provider ? (

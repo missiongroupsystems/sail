@@ -43,6 +43,12 @@ export type CrudConfig<TTable extends PgTable, TApi extends z.ZodTypeAny, TCreat
   roles?: { read?: Role | null; write?: Role };
   principals?: { read?: PrincipalKind[]; write?: PrincipalKind[] };
   aggregateKind: string;
+  /**
+   * `sort` on a save is the row's place among the merchant's live rows (0 first), not a free number: the live rows are
+   * renumbered 0..n-1 in the same transaction, so the stored numbers are dense and unique from then on. A place beyond
+   * the last is the last; an unchanged place leaves every stored number as it was. Needs `sort` and `archivedAt`.
+   */
+  places?: boolean;
   /** Extra list filters from the query string. */
   listQuery?: z.ZodObject<z.ZodRawShape>;
   listWhere?: (q: Record<string, unknown>) => SQL[];
@@ -83,6 +89,29 @@ export function defineCrud<TTable extends PgTable, TApi extends z.ZodTypeAny, TC
   const listQuery = cfg.listQuery ? baseQuery.extend(cfg.listQuery.shape) : baseQuery;
   const patchWithArchive = cfg.columns.archivedAt ? (cfg.patch as unknown as z.ZodObject<z.ZodRawShape>).extend({ archived: z.boolean().optional() }) : cfg.patch;
 
+  /**
+   * Puts row `id` (a new row when null) at `want` among the merchant's live rows and renumbers the others 0..n-1 around
+   * it, returning the row's own number. An unchanged place returns the stored number and writes nothing.
+   */
+  const place = async (merchantId: string, id: string | null, want: number): Promise<number> => {
+    const { id: idCol, merchantId: mCol, archivedAt, sort, name } = cfg.columns;
+    const rows = (await db()
+      .select({ id: idCol, sort: sort! })
+      .from(cfg.table as PgTable)
+      .where(and(eq(mCol, merchantId), isNull(archivedAt!)))
+      .orderBy(asc(sort!), ...(name ? [asc(name)] : []), asc(idCol))
+      .for("update")) as { id: string; sort: number }[];
+    const others = rows.filter((r) => r.id !== id);
+    const at = Math.min(Math.max(0, want), others.length);
+    const self = rows.findIndex((r) => r.id === id);
+    if (self === at) return rows[self]!.sort;
+    for (const [i, r] of others.entries()) {
+      const n = i < at ? i : i + 1;
+      if (r.sort !== n) await db().update(cfg.table as PgTable).set({ sort: n } as never).where(eq(idCol, r.id));
+    }
+    return at;
+  };
+
   defineOp(app, ({ op: `${g}.list`, method: "get", path: cfg.path, tags: [cfg.tag], request: { query: listQuery }, responses: { 200: jsonResponse(listResponse(cfg.api)), ...errorResponses } }) as never, (async (c: any) => {
     const p = c.get("principal");
     const q = c.req.valid("query") as Record<string, unknown> & { include_archived?: string; outlet_id?: string };
@@ -93,7 +122,7 @@ export function defineCrud<TTable extends PgTable, TApi extends z.ZodTypeAny, TC
     if (cfg.columns.archivedAt && q.include_archived !== "true") conds.push(isNull(cfg.columns.archivedAt));
     if (cfg.columns.outletId && q.outlet_id) conds.push(eq(cfg.columns.outletId, q.outlet_id));
     if (cfg.listWhere) conds.push(...cfg.listWhere(q));
-    const order = cfg.columns.sort ? [asc(cfg.columns.sort), ...(cfg.columns.name ? [asc(cfg.columns.name)] : [])] : cfg.columns.name ? [asc(cfg.columns.name)] : [];
+    const order = cfg.columns.sort ? [asc(cfg.columns.sort), ...(cfg.columns.name ? [asc(cfg.columns.name)] : []), asc(cfg.columns.id)] : cfg.columns.name ? [asc(cfg.columns.name)] : [];
     const rows = await db()
       .select()
       .from(cfg.table as PgTable)
@@ -121,6 +150,7 @@ export function defineCrud<TTable extends PgTable, TApi extends z.ZodTypeAny, TC
     const outletId = (values["outletId"] as string | undefined) ?? null;
     if (outletId && !(await outletVisible(p, outletId))) throw AppError.notFound("outlet", outletId);
     if (cfg.prepareCreate) await cfg.prepareCreate(values, p);
+    if (cfg.places && typeof (body as { sort?: unknown }).sort === "number") values["sort"] = await place(p.merchantId, null, values["sort"] as number);
     const [row] = await db()
       .insert(cfg.table as PgTable)
       .values({ ...values, merchantId: p.merchantId } as never)
@@ -141,6 +171,10 @@ export function defineCrud<TTable extends PgTable, TApi extends z.ZodTypeAny, TC
     if (Object.keys(set).length === 0) throw AppError.validation("Nothing to update");
     // Locked, so the audit compares against the row this update replaces, not one a concurrent save has since changed.
     const [stored] = await db().select().from(cfg.table as PgTable).where(and(eq(cfg.columns.id, id), eq(cfg.columns.merchantId, p.merchantId))).limit(1).for("update");
+    if (stored && cfg.places && typeof set["sort"] === "number") {
+      // An archived row has no place: its stored number is kept until it is restored.
+      set["sort"] = (stored as Record<string, unknown>)["archivedAt"] == null ? await place(p.merchantId, id, set["sort"] as number) : (stored as Record<string, unknown>)["sort"];
+    }
     if (stored && cfg.checkUpdate) await cfg.checkUpdate({ ...(stored as TTable["$inferSelect"]), ...set } as TTable["$inferSelect"]);
     const [row] = await db()
       .update(cfg.table as PgTable)
