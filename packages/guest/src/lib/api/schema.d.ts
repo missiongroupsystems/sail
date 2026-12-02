@@ -1237,7 +1237,7 @@ export interface paths {
         };
         /**
          * Find customers
-         * @description By any 3 or more digits of the mobile (with or without "+", spaces or the country code) or by name prefix. Not available to agents: they cannot read customer contact details.
+         * @description By any 3 or more digits of the mobile (with or without "+", spaces or the country code) or by any part of the name. Archived customers only with include_archived. Not available to agents: they cannot read customer contact details.
          */
         get: operations["customers.find"];
         /**
@@ -16374,6 +16374,7 @@ export interface operations {
                 mobile?: string;
                 q?: string;
                 group_id?: string;
+                include_archived?: "true" | "false";
                 limit?: number;
             };
             header?: never;

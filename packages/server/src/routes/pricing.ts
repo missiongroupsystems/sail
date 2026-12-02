@@ -67,7 +67,7 @@ export function pricingRoutes(app: OpenAPIHono<AppEnv>) {
       const row = await createRuleVersion(p.merchantId, { rule_key: b.rule_key, body: parsed.data as PricingRuleInput, effective_from: effectiveFrom, note: b.note ?? null, created_by: p.id });
       // Validation warnings for the resulting set (advisory; the version is still created).
       const current = await activeRules(p.merchantId, new Date(Math.max(Date.now(), effectiveFrom.getTime())));
-      const warnings = validateRuleSet(current).map((w) => `${w.severity}: ${w.message}`);
+      const warnings = validateRuleSet(current, [], { money: await moneyWords(p.merchantId) }).map((w) => `${w.severity}: ${w.message}`);
       const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "pricing_rule.version_created", aggregate: { kind: "pricing_rule", id: row.id, version: row.version }, operationId: "pricing_rules.create_version", payload: { rule_key: row.ruleKey, version: row.version, effective_from: row.effectiveFrom.toISOString(), status: row.status }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
       await recordAudit(p, { action: "pricing_rules.create_version", targetKind: "pricing_rule", targetId: row.ruleKey, details: { version: row.version, effective_from: row.effectiveFrom.toISOString(), name: (row.body as { name?: string }).name } });
       return c.json({ data: { id: row.id, rule_key: row.ruleKey, version: row.version, status: row.status, effective_from: row.effectiveFrom.toISOString(), body: row.body, note: row.note, created_by: row.createdBy, created_by_name: "name" in p ? (p.name ?? null) : null, created_at: row.createdAt.toISOString(), archived: false }, events: [ev], warnings }, 201);
@@ -115,7 +115,7 @@ export function pricingRoutes(app: OpenAPIHono<AppEnv>) {
     const parent = new Map(cats.map((x) => [x.id, x.parentId]));
     const prods = await db().select({ id: products.id, categoryId: products.categoryId, tags: products.tags, hasDeposit: products.hasDeposit }).from(products).where(and(eq(products.merchantId, p.merchantId), isNull(products.archivedAt), eq(products.kind, "product")));
     const catalogue = prods.map((x) => ({ product_id: x.id, category_id: x.categoryId, parent_category_id: x.categoryId ? (parent.get(x.categoryId) ?? null) : null, tags: x.tags, has_deposit: x.hasDeposit }));
-    return c.json({ data: { warnings: validateRuleSet(rules, catalogue) } }, 200);
+    return c.json({ data: { warnings: validateRuleSet(rules, catalogue, { money: await moneyWords(p.merchantId) }) } }, 200);
   });
 }
 

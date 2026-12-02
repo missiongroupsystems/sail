@@ -96,6 +96,8 @@ describe("persisted pricing rules", () => {
     expect(v.status).toBe(200);
     expect(v.body.data.warnings.map((w) => w.code).sort()).toEqual(["cap_below_minimum", "overlapping_exclusive"]);
     expect(v.body.data.warnings.find((w) => w.code === "cap_below_minimum")!.severity).toBe("blocking");
+    // Amounts in the message are money in the merchant's currency, not minor units.
+    expect((v.body.data.warnings.find((w) => w.code === "cap_below_minimum") as { message?: string }).message).toMatch(/cap \(\S*5\.00\) below its minimum value \(\S*10\.00\)/);
 
     // Products no fee covers: archive the service charge and the deposit → every product uncovered.
     const archived = await call<{ data: { versions_archived: number } }>("POST", `/v1/pricing-rules/${SEED_RULE_IDS.serviceCharge}/archive`, { token: A.admin.token, body: { reason: "test" } });
