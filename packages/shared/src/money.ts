@@ -122,6 +122,34 @@ export function percentOfCents(amount: Cents, bps: number): Cents {
 }
 
 /**
+ * One change to many prices at once (bulk price edit): set every price to one amount, add a signed amount, or change by
+ * a signed percentage in basis points (-500 is 5% less). The register applies it to each price as it has it stored.
+ */
+export type PriceChange = { kind: "set"; price: Cents } | { kind: "add"; amount: Cents } | { kind: "percent"; bps: number };
+
+/**
+ * A price after `change`: a percentage is rounded to the nearest minor unit, halves up (1250 less 5% is 1187.5, so
+ * 1188), and a change that would go below zero stops at zero.
+ */
+export function changedPrice(price: Cents, change: PriceChange): Cents {
+  assertCents(price, "price");
+  if (change.kind === "set") {
+    assertCents(change.price, "price");
+    return Math.max(0, change.price);
+  }
+  if (change.kind === "add") {
+    assertCents(change.amount);
+    return Math.max(0, price + change.amount);
+  }
+  if (!Number.isInteger(change.bps)) throw new RangeError(`bps must be an integer, got ${change.bps}`);
+  if (price <= 0 || change.bps <= -10_000) return 0;
+  // price × (10 000 + bps) passes 2^53 for large prices, so it is taken in BigInt.
+  const num = BigInt(price) * BigInt(10_000 + change.bps);
+  const q = num / 10_000n;
+  return Number((num - q * 10_000n) * 2n >= 10_000n ? q + 1n : q);
+}
+
+/**
  * Round `amount` to the nearest `increment` minor units, halves rounded up
  * (away from zero): 5 for CHF (0.05), 100 for SEK (1 krona), 10 for JPY. Used only for cash tenders. Returns the rounded
  * amount and the difference `rounded - amount`.

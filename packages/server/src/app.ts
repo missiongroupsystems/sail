@@ -57,8 +57,10 @@ export function buildApp() {
     const pg = (cause && typeof cause.code === "string" ? cause : err) as { code?: string; constraint_name?: string; column_name?: string; detail?: string; message?: string };
     const field = pg.column_name ?? keyColumn(pg.detail);
     if (pg.code?.startsWith("23") || pg.code === "P0001" || pg.code === "SL400") logger.info({ requestId, code: pg.code, constraint: pg.constraint_name, path: c.req.path }, "database refused the statement");
-    // A PIN is how the register knows who is signing in, so two people at a merchant cannot share one.
-    if (pg.code === "23505" && pg.constraint_name === "staff_merchant_pin_uq") return c.json({ code: "state_conflict", message: "Someone at this business already uses that PIN", remedy: "Choose a different six-digit PIN.", details: { field: "pin" } }, 409);
+    // A value a person typed that another record already has: said in words, under its field. Row-level security keeps
+    // the key out of the database's detail, so the constraint says which field it was.
+    const taken = pg.code === "23505" ? UNIQUE_IN_WORDS[pg.constraint_name ?? ""] : undefined;
+    if (taken) return c.json({ code: "state_conflict", message: taken.message, remedy: taken.remedy, details: { field: taken.field } }, 409);
     if (pg.code === "23505") return c.json({ code: "state_conflict", message: "A record with the same unique value already exists", remedy: "Use a different value or update the existing record.", ...(field && { details: { field } }) }, 409);
     // An unknown id and another merchant's id fail the same way (migration 0051), so the answer says nothing about which.
     if (pg.code === "23503" && /still referenced/.test(pg.detail ?? "")) return c.json({ code: "state_conflict", message: "Other records still use this one", remedy: "Archive it instead." }, 409);
@@ -105,6 +107,15 @@ export function buildApp() {
 }
 
 /** The first column a Postgres key detail names ("Key (area_id, merchant_id)=(...)"), without its value. */
+/**
+ * Unique values people type into a form. A PIN is how the register knows who is signing in, so two people at a
+ * merchant cannot share one; a SKU names one product in exports, imports and reports.
+ */
+const UNIQUE_IN_WORDS: Record<string, { field: string; message: string; remedy: string }> = {
+  staff_merchant_pin_uq: { field: "pin", message: "Someone at this business already uses that PIN", remedy: "Choose a different six-digit PIN." },
+  products_sku_uq: { field: "sku", message: "Another product already uses this SKU", remedy: "Use a different SKU, or edit the product that has it." },
+};
+
 function keyColumn(detail: string | undefined): string | undefined {
   const cols = /^Key \(([^)]*)\)/.exec(detail ?? "")?.[1]?.split(",").map((x) => x.trim()) ?? [];
   return cols.find((x) => /^[a-z_][a-z0-9_]*$/.test(x) && x !== "merchant_id");
