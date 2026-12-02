@@ -207,7 +207,12 @@ function LinkSheet({ state, outlets, brands, menus, onClose }: { state: SheetSta
                   label="Table request labels"
                   description="Up to 5."
                   value={field.value}
-                  onChange={(v) => field.onChange(v.slice(0, 5))}
+                  // A sixth label is not added, and the field says why, instead of dropping it without a word.
+                  onChange={(v) => {
+                    if (v.length > 5) return form.setError("service_requests", { message: "Up to 5 table request labels" });
+                    form.clearErrors("service_requests");
+                    field.onChange(v);
+                  }}
                   normalise={false}
                   placeholder="Water, Cutlery, Bill"
                   isInvalid={!!fieldState.error}

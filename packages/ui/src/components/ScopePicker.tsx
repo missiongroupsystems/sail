@@ -116,7 +116,9 @@ export function ScopePicker({ merchantName, brands, outlets, value, shownOutletI
           <Select
             label="Outlet"
             items={[{ id: ALL, label: allOutlets }, ...ofBrand.filter((o) => !o.archived || o.id === value.outletId).map((o) => ({ id: o.id, label: o.name }))]}
-            selectedKey={outlet?.id ?? ALL}
+            // The scope's own outlet, not the one a page shows while the scope covers all of them: otherwise "All outlets"
+            // never reads as chosen, and choosing it looks like it did nothing.
+            selectedKey={ofBrand.some((o) => o.id === value.outletId) ? value.outletId : ALL}
             onSelectionChange={(key) => onChange({ ...value, outletId: key === ALL || key === null ? null : key })}
           />
         </AriaDialog>

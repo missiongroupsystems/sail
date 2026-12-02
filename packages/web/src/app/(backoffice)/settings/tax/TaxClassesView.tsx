@@ -83,7 +83,8 @@ export function TaxClassesView({ initialClasses, outlets }: { initialClasses: Ta
         <span className="inline-flex flex-wrap items-center gap-2">
           <TwoLine primary={c.name} />
           {c.is_default ? (
-            <Pill size="sm" tone="paid">
+            // A plain word, not a status: grey, not the paid green.
+            <Pill size="sm" tone="neutral">
               Default
             </Pill>
           ) : null}

@@ -48,14 +48,9 @@ export function PaymentMethodsView({ initialTenders }: { initialTenders: TenderT
   });
   const rows = tenders.data.filter((t) => showArchived || !t.archived);
 
-  // The order is shown as the POS lists the methods, 1, 2, 3, not the stored sort keys with their gaps (0, 1, 5) (A P19).
-  const position = new Map(
-    [...rows]
-      .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name))
-      .map((t, i) => [t.id, i + 1] as const),
-  );
   const columns: DataTableColumn<TenderType>[] = [
-    { key: "sort", header: "Order", numeric: true, sortable: true, width: 80, render: (t) => position.get(t.id) ?? "—" },
+    // The stored order, the number the sheet edits (as Void reasons shows it): one meaning for "Order" in both places.
+    { key: "sort", header: "Order", numeric: true, sortable: true, width: 80, render: (t) => t.sort },
     // How each is taken is in the Cash and Card terminal columns, so "Card" and "Card (terminal)" read as two different
     // things (A P19) without a second line restating them. A pill only for an archived method.
     {

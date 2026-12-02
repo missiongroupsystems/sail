@@ -3,7 +3,7 @@
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { Users } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Badge, Button, DataTable, EmptyState, InlineError, Panel, Pill, Sheet, StatusDot, TextField, type DataTableColumn, FieldsLocked } from "@sail/ui";
+import { Badge, Button, DataTable, EmptyState, InlineError, Panel, Pill, Sheet, StatusDot, Switch, TextField, type DataTableColumn, FieldsLocked } from "@sail/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -54,7 +54,9 @@ export function CustomersView({ initialGroups, initialCustomers }: { initialGrou
   const [groupSheet, setGroupSheet] = useState<GroupSheet>(null);
   const dq = useDebounced(q.trim());
   const looksLikeMobile = /^\+?[\d\s-]{4,}$/.test(dq);
-  const filters = { mobile: looksLikeMobile ? dq.replace(/[\s-]/g, "") : undefined, q: !looksLikeMobile && dq ? dq : undefined, group_id: groupId ?? undefined };
+  // Archived customers are listed only on asking, as on the other lists that archive: there they can be restored.
+  const [showArchived, setShowArchived] = useState(false);
+  const filters = { mobile: looksLikeMobile ? dq.replace(/[\s-]/g, "") : undefined, q: !looksLikeMobile && dq ? dq : undefined, group_id: groupId ?? undefined, include_archived: showArchived ? ("true" as const) : undefined };
 
   const groups = useQuery({
     queryKey: keys.customerGroups,
@@ -65,7 +67,7 @@ export function CustomersView({ initialGroups, initialCustomers }: { initialGrou
     queryKey: keys.customers(filters),
     queryFn: () => req(api.GET("/v1/customers", { params: { query: { ...filters, limit: 50 } } })).then((r) => r.data),
     placeholderData: keepPreviousData,
-    initialData: !dq && !groupId ? initialCustomers : undefined,
+    initialData: !dq && !groupId && !showArchived ? initialCustomers : undefined,
   });
   // What the role cannot save is left out (R new 1): customers need a Cashier, groups a Manager.
   const canCustomer = useCan("customers.upsert").ok;
@@ -101,11 +103,16 @@ export function CustomersView({ initialGroups, initialCustomers }: { initialGrou
       <section className="min-w-0">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <TextField size="sm" aria-label="Find a customer" type="search" value={q} onChange={setQ} placeholder="Mobile number or name" className="w-[280px]" />
-          {canCustomer ? (
-            <Button size="sm" variant="primary" onPress={() => setCustomerSheet({ mode: "create" })}>
-              Add customer
-            </Button>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-4">
+            <Switch isSelected={showArchived} onChange={setShowArchived} className="min-h-11 py-0">
+              Show archived
+            </Switch>
+            {canCustomer ? (
+              <Button size="sm" variant="primary" onPress={() => setCustomerSheet({ mode: "create" })}>
+                Add customer
+              </Button>
+            ) : null}
+          </div>
         </div>
         <DataTable
           aria-label="Customers"
@@ -116,6 +123,7 @@ export function CustomersView({ initialGroups, initialCustomers }: { initialGrou
           className={customers.isPlaceholderData ? "opacity-60" : undefined}
           defaultSort={{ column: "name", direction: "ascending" }}
           onRowAction={(c) => setCustomerSheet({ mode: "edit", customer: c })}
+          rowClassName={(c) => (c.archived ? "text-ink-2" : undefined)}
           emptyState={<EmptyState variant="centred" icon={Users} title={dq ? "No customers match" : "No customers yet"} hint={dq ? "Try the mobile number without spaces, or part of the name." : "Customers are created from pickup and delivery orders, by import, or here."} />}
         />
         <InlineError error={customers.error} className="mt-4" />

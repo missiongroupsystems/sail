@@ -503,7 +503,8 @@ function TablePanel({ table, areas, onSave, saving, canRotateQr, denied, refusal
         {/* The live region stays mounted (so its first words are announced); it says something once there is a save to report. */}
         {denied === null ? (
           <p role="status" className="text-[12.5px] text-ink-3">
-            {saving ? "Saving…" : error ? "Not saved yet." : saved ? "Saved" : null}
+            {/* A value on screen that cannot be sent (seats 100, no name) is not saved either, whatever went before it. */}
+            {saving ? "Saving…" : error || problem.name || problem.seats || problem.geom ? "Not saved yet." : saved ? "Saved" : null}
           </p>
         ) : null}
         {confirm.dialog}
