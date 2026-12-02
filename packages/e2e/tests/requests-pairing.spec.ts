@@ -58,6 +58,8 @@ test("a table request's Done takes its card off the Now rail, after QR rounds we
   const now = page.getByRole("complementary", { name: "Now" });
   const nav = page.getByRole("navigation", { name: "Destinations" });
   const floor = () => nav.getByRole("button", { name: "Floor", exact: true }).click();
+  // This table's cards only: an earlier spec can leave another table's QR order waiting on the same rail.
+  const qr = now.getByRole("listitem").filter({ hasText: new RegExp(`^Table ${table.name} · QR order`) });
   let orderId: string | null = null;
   try {
     const { code } = (await register<{ data: { code: string } }>("POST", `/v1/stations/${stationId}/pairing-code`, {})).data;
@@ -78,8 +80,8 @@ test("a table request's Done takes its card off the Now rail, after QR rounds we
       phones.push(phone2.context);
       await guestSends(phone2.page);
       await floor();
-      await expect(now.getByText(/· QR order$/).first()).toBeVisible();
-      await now.getByRole("button", { name: "View" }).first().click();
+      await expect(qr.first()).toBeVisible();
+      await qr.first().getByRole("button", { name: "View" }).click();
       await expect(page.getByRole("region", { name: "Order" }).getByText("QR order waiting")).toBeVisible();
       const dock = page.getByRole("toolbar", { name: "Order actions" });
       await dock.getByRole("button", { name: /^Pay |^Accept/ }).first().click();
@@ -97,8 +99,8 @@ test("a table request's Done takes its card off the Now rail, after QR rounds we
       phones.push(ph.context);
       await guestSends(ph.page);
       await floor();
-      await expect(now.getByText(/· QR order$/).first()).toBeVisible();
-      await now.getByRole("button", { name: "Reject" }).first().click();
+      await expect(qr.first()).toBeVisible();
+      await qr.first().getByRole("button", { name: "Reject" }).click();
       const rj = page.getByRole("dialog", { name: "Reject QR order" });
       await rj.getByRole("button", { name: "Other…" }).click();
       await rj.getByRole("textbox", { name: "Reason" }).fill("Kitchen closing");
@@ -109,43 +111,42 @@ test("a table request's Done takes its card off the Now rail, after QR rounds we
       const ph = await guestPhone(browser, url);
       phones.push(ph.context);
       await guestSends(ph.page);
-      await now.getByRole("button", { name: "Reject" }).first().click();
+      await qr.first().getByRole("button", { name: "Reject" }).click();
       const rj = page.getByRole("dialog", { name: "Reject QR order" });
       await rj.getByRole("button", { name: "Sold out", exact: true }).click();
       await expect(rj).toBeHidden();
-      await expect(now.getByText(/· QR order$/)).toHaveCount(0);
+      await expect(qr).toHaveCount(0);
       const ph3 = await guestPhone(browser, url);
       phones.push(ph3.context);
       await guestSends(ph3.page);
-      await expect(now.getByText(/· QR order$/).first()).toBeVisible();
-      await now.getByRole("button", { name: "Accept" }).first().click();
-      await expect(now.getByText(/· QR order$/)).toHaveCount(0);
+      await expect(qr.first()).toBeVisible();
+      await qr.first().getByRole("button", { name: "Accept" }).click();
+      await expect(qr).toHaveCount(0);
     });
     await test.step("offline and back, then a round accepted", async () => {
       const ph = await guestPhone(browser, url);
       phones.push(ph.context);
       await guestSends(ph.page);
-      await expect(now.getByRole("button", { name: "Accept" }).first()).toBeEnabled();
+      await expect(qr.first().getByRole("button", { name: "Accept" })).toBeEnabled();
       await ipad.context.setOffline(true);
-      await expect(now.getByRole("button", { name: "Accept" }).first()).toBeDisabled();
+      await expect(qr.first().getByRole("button", { name: "Accept" })).toBeDisabled();
       await ipad.context.setOffline(false);
-      await expect(now.getByRole("button", { name: "Accept" }).first()).toBeEnabled();
-      await now.getByRole("button", { name: "Accept" }).first().click();
-      await expect(now.getByText(/· QR order$/)).toHaveCount(0);
+      await expect(qr.first().getByRole("button", { name: "Accept" })).toBeEnabled();
+      await qr.first().getByRole("button", { name: "Accept" }).click();
+      await expect(qr).toHaveCount(0);
     });
     await test.step("Call staff on the first phone; Done on the Now rail takes the card off", async () => {
       await phone1.page.goto(url);
       await phone1.page.getByRole("button", { name: "Call staff", exact: true }).click();
       await phone1.page.getByRole("dialog", { name: "Call staff" }).getByRole("list", { name: "Table requests" }).getByRole("button").first().click();
-      const card = now.getByRole("listitem").filter({ hasText: `Table ${table.name} · Water` });
+      const card = now.getByRole("listitem").filter({ hasText: new RegExp(`^Table ${table.name} · Water`) });
       await expect(card).toBeVisible();
       const acked = page.waitForResponse((r) => /\/v1\/service-requests\/[^/]+\/acknowledge$/.test(r.url()));
-      await now.getByRole("button", { name: "Done" }).first().click();
+      await card.getByRole("button", { name: "Done" }).click();
       expect((await acked).status()).toBe(200);
       expect((await register<{ data: unknown[] }>("GET", `/v1/outlets/${outletId}/service-requests?status=open`)).data).toHaveLength(0);
       // Well inside the rail's 60 s poll: Done's own read and the stream take it off.
       await expect(card).toHaveCount(0, { timeout: 8_000 });
-      await expect(now.getByText("Nothing waiting")).toBeVisible();
     });
   } finally {
     orderId = (await register<{ data: { tables: { id: string; order: { id: string } | null }[] } }>("GET", `/v1/outlets/${outletId}/floor`)).data.tables.find((t) => t.id === table.id)?.order?.id ?? null;
