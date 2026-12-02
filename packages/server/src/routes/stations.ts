@@ -8,7 +8,7 @@ import type { AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, mutationResponse, z, untrusted, secret } from "../lib/openapi.js";
 import { appendEvent } from "../lib/events.js";
 import { recordAudit } from "../lib/audit.js";
-import { hashSecret, pinLookup, randomDigits, randomToken, sha256, signSailToken, verifySecret, verifySecretAsync } from "../auth/tokens.js";
+import { hashSecret, pairingTag, pinLookup, randomDigits, randomToken, sha256, signSailToken, verifySecret, verifySecretAsync } from "../auth/tokens.js";
 import { grantOverride } from "../services/overrides.js";
 import { paymentRole } from "../services/payments.js";
 import { activeRules, ruleOrLastVersion } from "../services/pricing-rules.js";
@@ -143,8 +143,9 @@ export function stationRoutes(app: OpenAPIHono<AppEnv>) {
       await clearPinFailures(p.merchantId, scope);
       const [sess] = await db().insert(staffSessions).values({ merchantId: p.merchantId, staffId: member.id, stationId: p.stationId, outletId: p.outletId }).returning();
       const idle = config().PIN_SESSION_IDLE_SECONDS;
-      const token = await signSailToken({ typ: "pin", merchant_id: p.merchantId, outlet_id: p.outletId, station_id: p.stationId, staff_id: member.id, session_id: sess!.id, role: member.role }, 14 * 3600);
+      // The station row as the station token was checked (resolve.ts holds it FOR SHARE): the session is tied to this pairing.
       const [st] = await db().select().from(stations).where(eq(stations.id, p.stationId)).limit(1);
+      const token = await signSailToken({ typ: "pin", merchant_id: p.merchantId, outlet_id: p.outletId, station_id: p.stationId, staff_id: member.id, session_id: sess!.id, role: member.role, pairing: pairingTag(st!.tokenHash!) }, 14 * 3600);
       await appendEvent({ merchantId: p.merchantId, outletId: p.outletId, type: "staff_session.started", aggregate: { kind: "staff_session", id: sess!.id }, operationId: "staff_sessions.start", payload: { staff_id: member.id, station_id: p.stationId }, actor: { principal_type: "staff", principal_id: member.id, role: member.role, name: member.name, station_id: p.stationId }, correlationId: c.get("correlationId"), businessDay: await businessDayInputs(p.merchantId, p.outletId) });
       return c.json({ data: { session_token: token, staff: { id: member.id, name: member.name, initials: member.initials, role: member.role }, station: toStation(st!), expires_in_seconds: idle } }, 201);
     },

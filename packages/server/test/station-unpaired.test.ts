@@ -39,17 +39,36 @@ describe("a PIN session after its station's pairing ended", () => {
     }
   });
 
-  it("says station_unpaired when the session started in the same millisecond as the pairing that ended it", async () => {
+  // The two times are set by hand: on a slow or coarse clock a sign-in and the next pairing share an instant, and the
+  // session belongs to whichever pairing it started under, whatever the times say.
+  const sessionOf = (pin: string) => (JSON.parse(Buffer.from(pin.split(".")[1]!, "base64url").toString("utf8")) as { session_id: string }).session_id;
+  // Microseconds after one instant, so both times keep them (a timestamp sent as a parameter is cut to milliseconds).
+  const sameInstant = async (pin: string, sessionUs: number, pairedUs: number) => {
+    await db.sql`update staff_sessions set started_at = timestamptz '2026-01-01 10:00:00+00' + ${sessionUs}::int * interval '1 microsecond' where id = ${sessionOf(pin)}`;
+    await db.sql`update stations set paired_at = timestamptz '2026-01-01 10:00:00+00' + ${pairedUs}::int * interval '1 microsecond' where id = ${station}`;
+  };
+
+  it("says station_unpaired for a session that started in the same instant as the pairing that ended it", async () => {
     const first = await pair();
     const pin = (await call<{ data: { session_token: string } }>("POST", "/v1/stations/sessions", { token: first, body: { pin: "333333" } })).body.data.session_token;
     await pair();
-    // On a slow or coarse clock the sign-in and the next pairing share a millisecond: 100 µs apart here.
-    const at = (await db.sql<{ ms: string }[]>`select date_trunc('milliseconds', now())::text as ms`)[0]!.ms;
-    await db.sql`update staff_sessions set started_at = ${at}::timestamptz + interval '100 microseconds' where station_id = ${station} and started_at = (select max(started_at) from staff_sessions where station_id = ${station})`;
-    await db.sql`update stations set paired_at = ${at}::timestamptz + interval '200 microseconds' where id = ${station}`;
-    const r = await call<{ code: string; details?: { reason?: string } }>("GET", `/v1/outlets/${A.outletId}/floor`, { token: pin });
-    expect(r.status).toBe(401);
-    expect(r.body.details?.reason).toBe("station_unpaired");
+    for (const [sessionAt, pairedAt] of [[100, 200], [100, 100]] as const) {
+      await sameInstant(pin, sessionAt, pairedAt);
+      const r = await call<{ code: string; details?: { reason?: string } }>("GET", `/v1/outlets/${A.outletId}/floor`, { token: pin });
+      expect(r.status).toBe(401);
+      expect(r.body.details?.reason).toBe("station_unpaired");
+    }
+  });
+
+  it("keeps a session of the new pairing that started in the same instant as that pairing, or a clock tick before it", async () => {
+    const token = await pair();
+    const pin = (await call<{ data: { session_token: string } }>("POST", "/v1/stations/sessions", { token, body: { pin: "333333" } })).body.data.session_token;
+    for (const [sessionAt, pairedAt] of [[100, 100], [100, 200]] as const) {
+      await sameInstant(pin, sessionAt, pairedAt);
+      expect((await call("GET", `/v1/outlets/${A.outletId}/floor`, { token: pin })).status).toBe(200);
+    }
+    const [row] = await db.sql<{ ended_at: Date | null }[]>`select ended_at from staff_sessions where id = ${sessionOf(pin)}`;
+    expect(row!.ended_at).toBeNull();
   });
 
   it("a session simply signed out still says the session ended", async () => {

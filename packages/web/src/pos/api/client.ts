@@ -10,8 +10,8 @@ export type PosApiOptions = {
   baseUrl?: string;
   /** Read on every request, so the same client follows the station token, then each PIN session. */
   getToken: () => string | null;
-  /** The register rejected the token (401), with its answer. The POS locks or re-pairs; the error still propagates. */
-  onUnauthenticated?: (response: Response) => void;
+  /** The register rejected the token (401), with its answer and the token the request was sent with. The POS locks or re-pairs; the error still propagates. */
+  onUnauthenticated?: (response: Response, sentWith: string | null) => void;
   timeoutMs?: number;
 };
 
@@ -30,8 +30,8 @@ export function createPosApi({ baseUrl = POS_API_URL, getToken, onUnauthenticate
       if (token && !request.headers.has("authorization")) request.headers.set("authorization", `Bearer ${token}`);
       return request;
     },
-    onResponse({ response }) {
-      if (response.status === 401) onUnauthenticated?.(response.clone());
+    onResponse({ request, response }) {
+      if (response.status === 401) onUnauthenticated?.(response.clone(), request.headers.get("authorization")?.replace(/^Bearer /, "") ?? null);
       return response;
     },
   });
