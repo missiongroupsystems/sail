@@ -216,3 +216,34 @@ test("with courses off a ticket renders exactly as before", () => {
   assert.equal(render(empty, false, true), render(plain, false));
   assert.doesNotMatch(render(plain, false, true), /data-course|Held:/);
 });
+
+// T9 look findings: the meta line wraps between its parts only; a voided line says so in the footer's pill; an allergy
+// note leads with the warning sign.
+const PILL = "inline-flex w-fit shrink-0 items-center gap-1.5 rounded-chip font-medium whitespace-nowrap";
+
+test("the meta line keeps each part whole: the server's name and 'round N' never split", () => {
+  const html = render(ticket({ status: "new", bumped_at: null, server_name: "Bea Manager", round_no: 4 }), false);
+  const parts = [...html.matchAll(/<span class="inline-block max-w-full">([^<]*)<\/span>/g)].map((m) => m[1]);
+  assert.deepEqual(parts, ["2 guests ·", "Bea Manager ·", "round 4"]);
+  // Beside the Bumped chip too.
+  assert.match(render(ticket({ server_name: "Bea Manager" }), true), /<span class="inline-block max-w-full">Bea Manager<\/span>/);
+});
+
+test("a voided line shows the footer's Voided pill, not bare red text, and quiet in the Done list as the footer is", () => {
+  const all = ticket({ status: "new", bumped_at: null, lines: [line({ voided_quantity: 2 }), line({ id: "l2", name: "Kopi" })] });
+  const board = render(all, false);
+  assert.match(board, new RegExp(`<span class="${PILL} h-\\[22px\\] px-2 text-\\[11\\.5px\\] bg-status-alert-tint text-status-alert mt-1 [^"]*">.*?Voided</span>`));
+  assert.doesNotMatch(board, /<span class="block text-\[13px\] font-medium text-status-alert/);
+  const part = render(ticket({ status: "new", bumped_at: null, lines: [line({ voided_quantity: 1 })] }), false);
+  assert.match(part, new RegExp(`<span class="${PILL} [^"]*bg-status-alert-tint text-status-alert mt-1 [^"]*">.*?1 voided</span>`));
+  const done = render(ticket({ lines: [line({ voided_quantity: 2 }), line({ id: "l2", name: "Kopi" })] }), true);
+  assert.match(done, new RegExp(`<span class="${PILL} [^"]*bg-surface-2 text-ink-2 mt-1 [^"]*">.*?Voided</span>`));
+});
+
+test("an allergy note keeps its emphasis and leads with the warning sign; another note has none", () => {
+  const html = render(ticket({ status: "new", bumped_at: null, lines: [line({ notes: "Nut allergy" })] }), false);
+  const note = html.match(/<span class="block text-\[14\.5px\][^"]*font-semibold text-status-alert">(.*?)<\/span>/)?.[1] ?? "";
+  assert.match(note, /^<svg[^>]*class="lucide lucide-triangle-alert[^>]*aria-hidden="true"/);
+  assert.match(note, /Nut allergy$/);
+  assert.match(render(ticket({ status: "new", bumped_at: null, lines: [line({ notes: "Extra spicy" })] }), false), /italic text-status-sent">Extra spicy<\/span>/);
+});
