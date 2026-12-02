@@ -82,7 +82,10 @@ test.describe("back office, as an Admin", () => {
       await expect.poll(async () => (await page.context().cookies()).find((c) => c.name === "sail_scope")?.value ?? "").toContain(quay.dock);
       if (!(await picker.isVisible())) await openWith(trigger, picker);
       await picker.getByRole("button", { name: /Outlet/ }).click();
+      // The choice is posted, then the page refreshes itself: a reload before that refresh answers would cut it short.
+      const refreshed = page.waitForEvent("requestfinished", (r) => r.url().includes("/settings/stations") && r.url().includes("_rsc=") && r.method() === "GET");
       await page.getByRole("option", { name: "All outlets of Quay Coffee" }).click();
+      await refreshed;
       await expect(picker.getByRole("button", { name: /Outlet/ })).toContainText("All outlets of Quay Coffee");
       // Remembered once the register has answered: a reload before that would still carry the outlet.
       await expect.poll(async () => decodeURIComponent((await page.context().cookies()).find((c) => c.name === "sail_scope")?.value ?? "")).toContain('"outletId":null');
