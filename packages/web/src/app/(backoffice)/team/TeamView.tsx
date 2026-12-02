@@ -88,6 +88,13 @@ export function TeamView({ initialStaff, outlets, brands, scope }: { initialStaf
   const rows = staff.data.filter((s) => (showInactive || s.active) && inScope(s));
   // Someone just added who works only outside the scope is not listed: say they were added, and why they are not here.
   const [added, setAdded] = useState<string | null>(null);
+  // The note is about the scope it was written in: another scope lists other people, so it goes.
+  const scopeKey = `${scope.brandId ?? ""}/${scope.outletId ?? ""}`;
+  const [noteScope, setNoteScope] = useState(scopeKey);
+  if (noteScope !== scopeKey) {
+    setNoteScope(scopeKey);
+    setAdded(null);
+  }
   const scopeName = scopedOutlet?.name ?? brands.find((b) => b.id === scope.brandId)?.name ?? null;
   const onAdded = (s: Staff) => setAdded(inScope(s) || !scopeName ? null : `Added ${s.name}. They work outside ${scopeName}, so they are not listed here.`);
 
