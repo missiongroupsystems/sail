@@ -251,7 +251,8 @@ test("D-N2, D-N3, D-N1: the review has a 44px Edit, flags a sold-out item and ke
     await register("POST", "/v1/stock/sold-out", { outlet_id: outletId, product_id: kopi.id, until: "indefinite" });
     await phone.reload();
     if (await phone.getByRole("button", { name: /^View your order/ }).isVisible().catch(() => false)) await phone.getByRole("button", { name: /^View your order/ }).click();
-    await expect(phone.getByText("Sold out. Remove it to send the rest.")).toBeVisible();
+    // The inline notice: "Sold out." with what to do under it.
+    await expect(phone.getByRole("alert").filter({ hasText: "Sold out." })).toContainText("Remove it to send the rest.");
     await expect(phone.getByRole("button", { name: /^Remove the sold-out item to send/ })).toBeDisabled();
     // After Rotate code the open page's live update can reach the register before the reload does: its refetch gets the
     // 401 (code_rotated), which clears the stored session, so the reload exchanges the old code again and is refused

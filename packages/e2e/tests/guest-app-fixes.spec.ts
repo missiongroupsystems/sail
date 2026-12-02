@@ -255,8 +255,12 @@ test("a refused staff request and a sold-out line show in the inline notice, not
       body.data.products[kopi.id].sold_out = true;
       await route.fulfill({ response: res, json: body });
     });
-    await page.goto(`${GUEST}/t/${token}`);
-    await page.getByRole("button", { name: /^View your order, 1 item/ }).click({ timeout: 60_000 });
+    // Load the page again so the menu is read with Kopi sold out. A navigation the app starts at that moment can abort
+    // this one, so it is retried.
+    await expect(async () => {
+      await page.goto(`${GUEST}/t/${token}`);
+      await page.getByRole("button", { name: /^View your order, 1 item/ }).click({ timeout: 20_000 });
+    }).toPass({ timeout: 90_000 });
     const gone = page.getByRole("alert").filter({ hasText: "Sold out." });
     await expect(gone).toContainText("Remove it to send the rest.");
     expect(await gone.evaluate((n) => getComputedStyle(n).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
