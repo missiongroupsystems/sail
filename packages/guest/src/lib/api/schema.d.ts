@@ -1832,7 +1832,7 @@ export interface paths {
         post: operations["orders.attach_customer"];
         /**
          * Detach the customer
-         * @description Removes the customer; group discounts re-evaluate.
+         * @description Removes the customer; group discounts re-evaluate. Clears the order's name, and the kitchen tickets' name, only when attach put it there (the name is still the customer's and no mobile was typed); a typed name stays, and a pickup or delivery order keeps its name. With no customer attached it changes nothing.
          */
         delete: operations["orders.detach_customer"];
         options?: never;
@@ -2527,7 +2527,7 @@ export interface paths {
         put?: never;
         /**
          * Print a pre-bill
-         * @description Prints the bill (or every bill of the order that has items or a payment) on the station's receipt printer and marks the table as bill requested. Refused for a bill with nothing on it, and for an order with nothing on any bill.
+         * @description Prints the bill (or every bill of the order that has items or a payment) on the station's receipt printer and marks the table as bill requested. With no receipt printer it makes no print job (`jobs` is empty) and still marks the bill as requested. Refused for a bill with nothing on it, and for an order with nothing on any bill.
          */
         post: operations["checks.print_prebill"];
         delete?: never;

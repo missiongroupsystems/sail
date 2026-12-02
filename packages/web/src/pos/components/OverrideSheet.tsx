@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, PinPad, Sheet } from "@sail/ui";
+import { Badge, InlineError, PinPad, Sheet } from "@sail/ui";
 import { useEffect, useState } from "react";
 import { toApiError } from "@/lib/api";
 import { grantOverride } from "../api/register";
@@ -72,7 +72,9 @@ export function OverrideSheet() {
           ) : (
             <>
               <p className="text-body text-ink-2">{request.minRole && request.minRole !== "manager" ? `${/^[AEIOU]/.test(ROLE_LABEL[request.minRole] ?? "") ? "An" : "A"} ${ROLE_LABEL[request.minRole] ?? request.minRole} or above` : "A manager"} enters their PIN. You stay signed in.</p>
-              <PinPad value={pin} onChange={setPin} onComplete={complete} error={error} isPending={pending} unlockHint={false} />
+              {/* The register's refusal as the product's inline error, across the sheet; the dots still turn red. */}
+              <InlineError error={error} className="w-full" />
+              <PinPad value={pin} onChange={setPin} onComplete={complete} error={error} showErrorText={false} isPending={pending} unlockHint={false} />
             </>
           )}
         </div>

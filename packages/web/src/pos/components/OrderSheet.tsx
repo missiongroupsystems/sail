@@ -121,7 +121,8 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
   const unpriced = live.some((l) => l.optimistic);
   // Nothing to send or pay and a QR order waits: the dock's primary accepts it (review 4 U5).
   const acceptIsPrimary = order.balance === 0 && !unpriced && sendable === 0 && live.length > 0 && pendingRounds.length > 0;
-  const seats = Math.max(order.pax ?? 0, ...live.map((l) => l.seat_no ?? 0), 1);
+  // The seat chosen with + shows (and reads as chosen) before any line is on it.
+  const seats = Math.max(order.pax ?? 0, ...live.map((l) => l.seat_no ?? 0), activeSeat ?? 0, 1);
 
   const tax = taxRows(order.totals.taxes, order.totals.tax_mode);
   const taxRow = (t: TaxRow): TotalsRow => ({ key: t.key, label: t.label, cents: t.amount, kind: "tax" });
@@ -136,7 +137,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
         cents: a.total,
         kind: "adjustment",
         note: a.frozen ? "frozen" : a.capped ? "capped" : null,
-        onRemove: manual && !a.frozen && !closed ? () => void actions.removeDiscount(manual.id, a.name, rule?.min_role ?? "server") : undefined,
+        onRemove: manual && !a.frozen && !closed ? () => void actions.removeDiscount(manual.id, { name: a.name, min_role: rule?.min_role ?? "server", override_allowed: rule?.override_allowed ?? true }) : undefined,
         removeDisabled: offline,
       };
     }),

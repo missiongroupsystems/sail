@@ -269,7 +269,7 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
     return (
       <Card
         title="Count the cash"
-        sub="Everything in the drawer, float included. The register shows what it expected after you count."
+        sub={`Everything in the drawer, float included. The register shows what it expected after you count.${varianceThreshold ? ` A difference of up to ${money(varianceThreshold)} needs no reason.` : ""}`}
         footer={
           <>
             <Button size="lg" variant="quiet" isDisabled={busy} onPress={() => setPhase({ kind: "checklist" })} className={GREY_PILL}>
@@ -335,6 +335,8 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
     );
   }
 
+  // The register lets a Cashier close only a shift they opened; another's needs a Manager, with no approval in between.
+  const canClose = roleAtLeast(staff.role, "manager") || mine.opened_by_id === undefined || mine.opened_by_id === staff.id;
   return (
     <Card
       title="Shift open"
@@ -347,8 +349,8 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
       }
       footer={
         <>
-          {!canOpen ? <p className="text-body text-ink-2">Closing a shift needs a Cashier or above.</p> : null}
-          <Button size="lg" variant="primary" isDisabled={offline || !canOpen} onPress={startClose}>
+          {!canOpen ? <p className="text-body text-ink-2">Closing a shift needs a Cashier or above.</p> : !canClose ? <p className="text-body text-ink-2">{`${mine.opened_by ?? "Someone else"} opened this shift. Closing someone else's shift needs a Manager or above.`}</p> : null}
+          <Button size="lg" variant="primary" isDisabled={offline || !canOpen || !canClose} onPress={startClose}>
             {offline ? "Offline" : "Close shift"}
           </Button>
         </>
