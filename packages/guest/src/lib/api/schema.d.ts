@@ -683,7 +683,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk price edit
-         * @description Changes base prices for many products at once. Send either `changes` (each product's new price) or `product_ids` with one `change` that the register applies to each product's stored price: `set` one price, `add` a signed amount, or `percent` a signed change in basis points (-500 lowers each price by 5%, rounded to the nearest minor unit, never below zero). Prices are integers in the currency's minor units.
+         * @description Changes base prices for many products at once. Send either `changes` (each product's new price) or `product_ids` with one `change` that the register applies to each product's stored price: `set` one price, `add` a signed amount, or `percent` a signed change in basis points (-500 lowers each price by 5%, rounded to the nearest minor unit; a percentage that would make a price zero is refused with 400, set the price instead). Send `expected`, the prices the change was worked out from: a stored price that differs refuses the whole edit with 409 `state_conflict`, `details.reason` `prices_changed` and `details.current`, so a change sent twice is not applied twice. Prices are integers in the currency's minor units.
          */
         post: operations["products.bulk_price"];
         delete?: never;
@@ -9847,6 +9847,18 @@ export interface operations {
                      * @default true
                      */
                     order_type_prices?: boolean;
+                    /** @description The prices the change was worked out from, as the client showed them. When any stored price differs (the per-order-type ones too, when the change touches them; none given means none), the whole edit is refused with 409 and `details.current`, the prices stored now. A change sent again under a new key is then refused instead of applied twice. */
+                    expected?: {
+                        /** Format: uuid */
+                        product_id: string;
+                        price: number;
+                        prices_by_order_type?: {
+                            dine_in?: number;
+                            takeaway?: number;
+                            pickup?: number;
+                            delivery?: number;
+                        };
+                    }[];
                 };
             };
         };

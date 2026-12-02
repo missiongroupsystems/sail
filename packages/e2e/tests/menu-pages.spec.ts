@@ -25,13 +25,16 @@ async function chooseMenu(page: Page, name: string) {
 /** Section headings in the order the editor shows them. */
 const sectionOrder = (page: Page) => page.getByRole("heading", { level: 3 }).allInnerTexts();
 
-/** A keyboard drag: focus the handle, Space to pick up, the arrow, Space to drop. Each key waits for the page to answer. */
+/**
+ * A keyboard drag: focus the handle, Space to pick up, the arrow straight after with no wait (a quick hand: the drag
+ * library's own sensor lost that key, T2 bug 7), then Space to drop once the move is announced.
+ */
 async function keyboardMove(page: Page, handle: Locator, key: "ArrowUp" | "ArrowDown") {
   await handle.focus();
   await page.keyboard.press("Space");
-  await expect(page.locator("[aria-pressed='true']")).toHaveCount(1);
   await page.keyboard.press(key);
-  await page.waitForTimeout(250);
+  // The library announces each row the dragged one is over; on pick-up that is its own place.
+  await expect(page.getByRole("status").filter({ hasText: /Draggable item (\S+) was moved over droppable area (?!\1\.)\S+\.$/ })).toHaveCount(1);
   await page.keyboard.press("Space");
   await expect(page.locator("[aria-pressed='true']")).toHaveCount(0);
 }
@@ -80,6 +83,62 @@ test.describe("Menu pages as an Admin", () => {
     const after = (await register<{ data: Product[] }>("GET", `/v1/products?q=BD-${id}&limit=10`)).data;
     expect(after.find((p) => p.id === a.id)?.price).toBe(456);
     expect(after.find((p) => p.id === b.id)?.price).toBe(1188);
+  });
+
+  test("Bulk price edit: a price changed by someone else while the sheet is open is said, and the fresh preview is saved", async ({ page, watch }) => {
+    watch.allow({ status: 409, url: /\/api\/v1\/products\/bulk-price$/, why: "the register refuses the save made from a stale price" });
+    const id = run();
+    const a = await product(`zz Bulk stale ${id}`, 480, `BS-${id}`);
+    await signIn(page, "/menu/products");
+    await expect(async () => {
+      await page.getByRole("searchbox", { name: "Search products" }).fill(`BS-${id}`);
+      await expect(page.getByRole("row")).toHaveCount(2, { timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Bulk price edit" }).click();
+    await page.getByRole("row", { name: new RegExp(a.name) }).click();
+    await page.getByRole("button", { name: "Set prices for 1" }).click();
+    const sheet = page.getByRole("dialog", { name: "Set prices for 1 product" });
+    await sheet.getByRole("button", { name: /Set base price to/ }).click();
+    await page.getByRole("option", { name: /Change by a percentage/ }).click();
+    await sheet.getByRole("textbox", { name: "Percentage" }).fill("-5");
+    const row = sheet.getByRole("row").filter({ hasText: a.name });
+    await expect(row).toContainText(/4[.,]56/);
+    // Another session changes the price while the sheet is open.
+    await register("PATCH", `/v1/products/${a.id}`, { price: 500 });
+    await sheet.getByRole("button", { name: "Save 1 price" }).click();
+    await expect(sheet.getByRole("alert")).toContainText("Prices changed since this sheet was opened");
+    // The preview is now worked out from 5.00: 4.75, and nothing was saved.
+    await expect(row).toContainText(/5[.,]00/);
+    await expect(row).toContainText(/4[.,]75/);
+    expect((await register<{ data: Product }>("GET", `/v1/products/${a.id}`)).data.price).toBe(500);
+    await shot(sheet, shotPath("bulk-price-stale"));
+    await sheet.getByRole("button", { name: "Save 1 price" }).click();
+    await expect(sheet).toBeHidden();
+    expect((await register<{ data: Product }>("GET", `/v1/products/${a.id}`)).data.price).toBe(475);
+  });
+
+  test("Bulk price edit: a percentage that would make a price zero is refused in the sheet", async ({ page }) => {
+    const id = run();
+    await product(`zz Bulk free ${id}`, 480, `BF-${id}`);
+    await signIn(page, "/menu/products");
+    await expect(async () => {
+      await page.getByRole("searchbox", { name: "Search products" }).fill(`BF-${id}`);
+      await expect(page.getByRole("row")).toHaveCount(2, { timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Bulk price edit" }).click();
+    await page.getByRole("row", { name: new RegExp(`zz Bulk free ${id}`) }).click();
+    await page.getByRole("button", { name: "Set prices for 1" }).click();
+    const sheet = page.getByRole("dialog", { name: "Set prices for 1 product" });
+    await sheet.getByRole("button", { name: /Set base price to/ }).click();
+    await page.getByRole("option", { name: /Change by a percentage/ }).click();
+    await expect(page.getByRole("listbox")).toBeHidden();
+    await sheet.getByRole("textbox", { name: "Percentage" }).fill("-100");
+    await expect(sheet.getByRole("textbox", { name: "Percentage" })).toHaveAttribute("aria-invalid", "true");
+    await expect(sheet.getByText("This would make a price zero. To make something free, set its price directly.")).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Save 1 price" })).toBeDisabled();
+    await shot(sheet, shotPath("bulk-price-zero"));
+    await sheet.getByRole("textbox", { name: "Percentage" }).fill("-50");
+    await expect(sheet.getByRole("button", { name: "Save 1 price" })).toBeEnabled();
   });
 
   test("Bulk price edit: a percentage that is not a number is refused, and nothing can be saved", async ({ page }) => {
@@ -271,14 +330,25 @@ test.describe("Menu pages as an Admin", () => {
       const tile = page.getByRole("button", { name: new RegExp(`^M${id},`) });
       await tile.focus();
       const xNow = async () => (await register<{ data: { id: string; x: number }[] }>("GET", `/v1/tables?outlet_id=${outletId}`)).data.find((t) => t.id === table.id)?.x;
-      for (const key of ["ArrowRight", "ArrowLeft", "ArrowRight"]) {
-        await page.keyboard.press(key);
-        await page.waitForTimeout(150);
-      }
+      const left = () => tile.evaluate((e) => (e as HTMLElement).style.left);
+      // Each change the browser sends, answered; the guard's shared answer sends none.
+      let patched = 0;
+      page.on("response", (r) => {
+        if (r.request().method() === "PATCH" && r.url().includes(`/v1/tables/${table.id}`)) patched++;
+      });
+      const at2 = await left();
+      // Each key waits only for the tile to move, so all three are sent within the guard's second.
+      await page.keyboard.press("ArrowRight");
+      await expect.poll(left).not.toBe(at2);
+      const at3 = await left();
+      await page.keyboard.press("ArrowLeft");
+      await expect.poll(left).toBe(at2);
+      await page.keyboard.press("ArrowRight");
+      await expect.poll(left).toBe(at3);
+      // Still there once every change has been answered and the plan read again.
+      await expect.poll(() => patched).toBe(3);
       await expect.poll(xNow).toBe(3);
-      // Still there once every change has settled.
-      await page.waitForTimeout(1500);
-      expect(await xNow()).toBe(3);
+      await expect.poll(left).toBe(at3);
     } finally {
       await register("PATCH", `/v1/tables/${table.id}`, { archived: true });
     }

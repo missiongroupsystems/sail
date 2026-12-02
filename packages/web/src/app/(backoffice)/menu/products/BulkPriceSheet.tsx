@@ -2,10 +2,10 @@
 
 import { Button, InlineError, Money, MoneyField, PercentField, Select, Sheet, useLocale, FieldsLocked } from "@sail/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { greyPill, Group, SheetSection } from "@/components/office/parts";
 import { Warnings } from "@/components/backoffice/Warnings";
-import { req, type ApiError } from "@/lib/api";
+import { idempotencyKey, req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Product } from "@/lib/api/types";
 import { useFreshErrors } from "@/lib/fresh-errors";
@@ -21,10 +21,21 @@ function toChange(mode: Mode, amount: number | null, bps: number | null): PriceC
   return bps === null ? null : { kind: "percent", bps };
 }
 
+type Prices = { price: number; prices_by_order_type: Partial<Record<string, number>> };
+const otherPrices = (p: Prices) => Object.values(p.prices_by_order_type).filter((v): v is number => typeof v === "number");
+
+/** A percentage that takes a price above zero to zero or less: refused here and by the register. */
+function makesFree(products: Prices[], change: PriceChange | null, alsoByOrderType: boolean): boolean {
+  if (change?.kind !== "percent") return false;
+  return products.some((p) => [p.price, ...(alsoByOrderType ? otherPrices(p) : [])].some((v) => v > 0 && changedPrice(v, change) <= 0));
+}
+
 /**
- * Select rows, choose one change, one call to /v1/products/bulk-price. The change itself is sent and the register works
- * out each new price from the price it has stored; the preview works it out with the same rule (@sail/shared), so what
- * is shown is what is saved. Per-order-type prices move with the base price.
+ * Select rows, choose one change, one call to /v1/products/bulk-price. The change itself is sent with the prices the
+ * preview worked from (the same rule as the register's, @sail/shared). When a stored price differs from one shown
+ * (someone changed it since the rows were selected, or an earlier Save went through unanswered), the register refuses
+ * the whole edit, and the sheet shows the current prices and their preview for the person to confirm, so a saved
+ * change is always the one previewed. Per-order-type prices move with the base price.
  */
 export function BulkPriceSheet({ isOpen, products, onClose, onSaved }: { isOpen: boolean; products: Product[]; onClose: () => void; onSaved: () => void }) {
   const { moneyText } = useLocale();
@@ -34,12 +45,38 @@ export function BulkPriceSheet({ isOpen, products, onClose, onSaved }: { isOpen:
   const [bps, setBps] = useState<number | null>(null);
   const [alsoByOrderType, setAlsoByOrderType] = useState(true);
   const [warnings, setWarnings] = useState<string[]>([]);
+  /** The register's prices, when it refused a save because they had changed since the rows were selected. */
+  const [current, setCurrent] = useState<Map<string, Prices> | null>(null);
+  /** One key for one opening and one request: the same Save sent again is answered from the first one's result. */
+  const sent = useRef<{ body: string; key: string } | null>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    setCurrent(null);
+    sent.current = null;
+  }, [isOpen]);
 
+  const shown = useMemo(() => products.map((p) => ({ ...p, ...current?.get(p.id) })), [products, current]);
   const change = useMemo(() => toChange(mode, amount, bps), [mode, amount, bps]);
-  const changes = useMemo(() => products.map((p) => ({ product: p, price: change ? changedPrice(p.price, change) : p.price })), [products, change]);
+  const changes = useMemo(() => shown.map((p) => ({ product: p, price: change ? changedPrice(p.price, change) : p.price })), [shown, change]);
+  const free = makesFree(shown, change, alsoByOrderType);
 
   const save = useMutation<{ data: { updated: number }; warnings: string[] }, ApiError>({
-    mutationFn: () => req(api.POST("/v1/products/bulk-price", { body: { product_ids: products.map((p) => p.id), change: change!, order_type_prices: alsoByOrderType } })),
+    mutationFn: () => {
+      const body = {
+        product_ids: shown.map((p) => p.id),
+        change: change!,
+        order_type_prices: alsoByOrderType,
+        expected: shown.map((p) => ({ product_id: p.id, price: p.price, prices_by_order_type: p.prices_by_order_type })),
+      };
+      const text = JSON.stringify(body);
+      if (sent.current?.body !== text) sent.current = { body: text, key: idempotencyKey() };
+      return req(api.POST("/v1/products/bulk-price", { body, headers: { "Idempotency-Key": sent.current.key } }));
+    },
+    onError: (e) => {
+      if (e.details?.reason !== "prices_changed" || !Array.isArray(e.details.current)) return;
+      setCurrent(new Map((e.details.current as ({ product_id: string } & Prices)[]).map((x) => [x.product_id, { price: x.price, prices_by_order_type: x.prices_by_order_type }])));
+      void qc.invalidateQueries({ queryKey: ["products"] });
+    },
     onSuccess: async (res) => {
       await qc.invalidateQueries({ queryKey: ["products"] });
       if (res.warnings.length) setWarnings(res.warnings);
@@ -47,7 +84,8 @@ export function BulkPriceSheet({ isOpen, products, onClose, onSaved }: { isOpen:
     },
   });
 
-  const ready = change !== null && (change.kind === "set" || (change.kind === "add" ? change.amount !== 0 : change.bps !== 0));
+  const ready = change !== null && !free && (change.kind === "set" || (change.kind === "add" ? change.amount !== 0 : change.bps !== 0));
+  const stale = save.error?.details?.reason === "prices_changed";
 
   const mayEdit = useCan("products.bulk_price");
   useFreshErrors(isOpen, { mode, amount, bps, alsoByOrderType }, save);
@@ -85,7 +123,16 @@ export function BulkPriceSheet({ isOpen, products, onClose, onSaved }: { isOpen:
             ]}
           />
           {mode === "percent" ? (
-            <PercentField signed label="Percentage" value={bps} onChange={setBps} placeholder="10" description="Use a minus sign to reduce." />
+            <PercentField
+              signed
+              label="Percentage"
+              value={bps}
+              onChange={setBps}
+              placeholder="10"
+              description="Use a minus sign to reduce."
+              isInvalid={free}
+              errorMessage={free ? "This would make a price zero. To make something free, set its price directly." : undefined}
+            />
           ) : (
             <MoneyField label={mode === "set" ? "New base price" : "Amount"} value={amount} onChange={setAmount} placeholder={mode === "set" ? undefined : moneyText(50)} />
           )}
@@ -135,7 +182,7 @@ export function BulkPriceSheet({ isOpen, products, onClose, onSaved }: { isOpen:
 
         <Warnings warnings={warnings} />
         {mayEdit.reason ? <p className="text-body text-ink-2">{mayEdit.reason}</p> : null}
-        <InlineError error={save.error} />
+        <InlineError error={stale ? { message: "Prices changed since this sheet was opened", remedy: "The preview now shows the current prices. Check it, then save again." } : save.error} />
       </div>
     </Sheet>
     </FieldsLocked>
