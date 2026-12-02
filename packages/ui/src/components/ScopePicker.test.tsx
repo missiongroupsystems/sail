@@ -8,7 +8,9 @@ function trigger(brands: ScopeOption[], outlets: ScopeOption[], value: { brandId
   const name = /aria-label="([^"]+)"/.exec(html)![1]!.replaceAll("&#x27;", "'");
   // The visible text: the trigger's own text, not the hidden copy it measures "Brand · Outlet" with.
   const text = /<span class="[^"]*truncate[^"]*">([^<]*)/.exec(html)![1]!;
-  return { name, text };
+  // The quiet second line, only on a page that shows one outlet while the scope covers all of them.
+  const note = /<span data-shown-note="" class="[^"]*">([^<]*)/.exec(html)?.[1];
+  return note === undefined ? { name, text } : { name, text, note };
 }
 
 const harbour = { id: "a", name: "Harbour Noodles" };
@@ -30,11 +32,13 @@ describe("ScopePicker trigger", () => {
     expect(trigger([harbour, quay], [pier, market, dock], { brandId: "b", outletId: "b1" })).toEqual({ text: "Quay Coffee · Dock", name: "Scope: Twin Group ▸ Quay Coffee ▸ Quay Coffee · Dock" });
     expect(trigger([harbour, quay], [pier, market, dock], { brandId: "a", outletId: null })).toEqual({ text: "Harbour Noodles", name: "Scope: Twin Group ▸ Harbour Noodles ▸ All outlets" });
   });
-  it("all outlets in scope on a page that shows one: names the outlet the page shows", () => {
-    expect(trigger([harbour, quay], [pier, market, dock], { brandId: "a", outletId: null }, "a2")).toEqual({ text: "Harbour Noodles · Market", name: "Scope: Twin Group ▸ Harbour Noodles ▸ Harbour Noodles · Market" });
-    expect(trigger([harbour], [pier, market], { brandId: "a", outletId: null }, "a1")).toEqual({ text: "Pier", name: "Scope: Twin Group ▸ Harbour Noodles ▸ Harbour Noodles · Pier" });
+  it("all outlets in scope on a page that shows one: names the scope, and the outlet the page shows on a second line", () => {
+    expect(trigger([harbour, quay], [pier, market, dock], { brandId: "a", outletId: null }, "a2")).toEqual({ text: "Harbour Noodles", note: "showing Market on this page", name: "Scope: Twin Group ▸ Harbour Noodles ▸ All outlets, showing Harbour Noodles · Market on this page" });
+    expect(trigger([harbour], [pier, market], { brandId: "a", outletId: null }, "a1")).toEqual({ text: "All outlets", note: "showing Pier on this page", name: "Scope: Twin Group ▸ Harbour Noodles ▸ All outlets, showing Harbour Noodles · Pier on this page" });
+    // With one outlet, all of them is that one: there is nothing to explain.
+    expect(trigger([harbour], [pier], { brandId: "a", outletId: null }, "a1")).toEqual({ text: "Harbour Noodles", name: "Scope: Twin Group ▸ Harbour Noodles ▸ All outlets" });
     // A chosen outlet wins, and a shown outlet of another brand is not the scope's.
-    expect(trigger([harbour], [pier, market], { brandId: "a", outletId: "a2" }, "a1").text).toBe("Market");
+    expect(trigger([harbour], [pier, market], { brandId: "a", outletId: "a2" }, "a1")).toEqual({ text: "Market", name: "Scope: Twin Group ▸ Harbour Noodles ▸ Harbour Noodles · Market" });
     expect(trigger([harbour, quay], [pier, market, dock], { brandId: "a", outletId: null }, "b1")).toEqual({ text: "Harbour Noodles", name: "Scope: Twin Group ▸ Harbour Noodles ▸ All outlets" });
   });
 });
