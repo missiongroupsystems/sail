@@ -560,3 +560,97 @@ test("a refused count of bills with nothing after it: the chips go back to the r
     assert.deepEqual(pressed(), ["2 bills"]);
     assert.deepEqual(told(), ["Bill 1 has tax invoice INV-1"]);
   }));
+
+test("'3 bills' refused while '4 bills' is on its way: the chips say 4 until the register answers it, never the register's 2", LIMIT, () =>
+  withClock(async () => {
+    const register = stubRegister();
+    register.server.refuseNextSplit = "Bill 1 has tax invoice INV-1";
+    await render(order(1, 2));
+    // The register answers 4 only when the test lets it.
+    const reply = globalThis.fetch;
+    let answer4 = () => {};
+    const four = new Promise<void>((r) => (answer4 = r));
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      if (req.method === "POST" && (JSON.parse(await req.clone().text()) as { n?: number }).n === 4) await four;
+      return reply(req);
+    }) as typeof fetch;
+    await tap(button("3 bills"));
+    await clock(300);
+    await until("3 sent", () => register.calls.some((c) => c.method === "POST"));
+    await tap(button("4 bills"));
+    await clock(300);
+    register.release();
+    await until("3 refused", () => register.calls.some((c) => c.status === 409));
+    for (let i = 0; i < 10; i++) await turn();
+    assert.deepEqual(pressed(), ["4 bills"], "4 is still on its way");
+    answer4();
+    await quiet(register);
+    assert.deepEqual(pressed(), ["4 bills"]);
+  }));
+
+/** By item: Dish 1 whole on Bill 1, Dish 2 whole on Bill 2. */
+const byItem = (o: OrderSnapshot, bill1: Partial<CheckSnapshot> = {}): OrderSnapshot => ({ ...o, checks: o.checks.map((c, i) => ({ ...c, ...(i === 0 ? bill1 : {}), allocations: [{ line_id: LINES[i]!.id, share: "1", base: 1200 }] }) as CheckSnapshot) });
+const lineButton = (name: string) => [...document.querySelectorAll<HTMLElement>('[aria-label="Lines"] button')].find((b) => b.textContent?.includes(name))!;
+/** The order's card payment on the terminal, as the register lists it; the page hears of it on its next turn. */
+const terminal = async (qc: QueryClient, state: string) => {
+  await act(async () => qc.setQueryData(posKeys.paymentIntents(ORDER), [{ id: "intent-1", order_id: ORDER, check_id: "check-1", state }]));
+  await turn();
+};
+const saysPaid = () => document.body.textContent!.includes("is paid") || [...document.querySelectorAll("[aria-description]")].some((e) => e.getAttribute("aria-description")!.includes("is paid"));
+
+test("an unpaid bill with a tax invoice is never called paid: its lines move as before; making the bills again says the invoice holds them", LIMIT, () =>
+  withClock(async () => {
+    const register = stubRegister();
+    register.release();
+    await render(byItem(order(1, 2), { invoice_no: "INV-1" }));
+    assert.equal(saysPaid(), false);
+    await tap(button("Even"));
+    assert.deepEqual(told(), ["Bill 1 has tax invoice INV-1. Keep the bills as they are: the invoice records this split."]);
+    assert.ok(!lineButton("Dish 1").hasAttribute("data-disabled"), "its lines can be picked");
+    await tap(lineButton("Dish 1"));
+    await tap(button("Bill 2, move the selected line here"));
+    await quiet(register);
+    assert.deepEqual(register.writes().map((w) => [w.path, w.status]), [["/checks/allocate", 200]]);
+  }));
+
+test("a card payment waiting on the terminal locks every split control: nothing is sent; once it has finished they work again", LIMIT, () =>
+  withClock(async () => {
+    const register = stubRegister();
+    register.release();
+    const { qc } = await render(byItem(order(1, 2)));
+    await quiet(register);
+    await tap(lineButton("Dish 1"));
+    await terminal(qc, "pending");
+    assert.ok(lineButton("Dish 2").hasAttribute("data-disabled"), "lines cannot be picked");
+    assert.ok(button("Share between bills…").hasAttribute("data-disabled"));
+    assert.throws(() => button("Bill 2, move the selected line here"), "no bill takes the picked line");
+    assert.equal(document.querySelector('[aria-label="Bill 2"] button[aria-pressed]'), null, "a bill's own lines cannot be picked");
+    await tap(lineButton("Dish 2"));
+    await tap(button("Share between bills…"));
+    await quiet(register);
+    assert.deepEqual(register.writes(), []);
+    await terminal(qc, "approved");
+    await tap(button("Bill 2, move the selected line here"));
+    await quiet(register);
+    assert.deepEqual(register.writes().map((w) => [w.path, w.status]), [["/checks/allocate", 200]]);
+  }));
+
+test("a card payment waiting on the terminal locks the count of bills: a tap on a chip sends nothing; once it has finished it goes", LIMIT, () =>
+  withClock(async () => {
+    const register = stubRegister();
+    register.release();
+    const { qc } = await render(order(1, 2));
+    await quiet(register);
+    await terminal(qc, "pending");
+    assert.ok(button("3 bills").hasAttribute("data-disabled"));
+    await tap(button("3 bills"));
+    await clock(300);
+    await quiet(register);
+    assert.deepEqual(register.writes(), []);
+    await terminal(qc, "approved");
+    await tap(button("3 bills"));
+    await clock(300);
+    await quiet(register);
+    assert.deepEqual(register.writes().map((w) => [w.path, w.status]), [["/checks/split-even", 200]]);
+  }));
