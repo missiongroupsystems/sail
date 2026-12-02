@@ -65,7 +65,8 @@ test.describe("walk fixes", () => {
       await third.goto(`${WEB}/settings/outlets`);
       await expect(scopeButton(third)).toHaveAccessibleName(`Scope: Twin Group ▸ ${brand.name} ▸ All outlets`);
       await third.goto(`${WEB}/settings/stations`);
-      await expect(scopeButton(third)).toHaveAccessibleName(`Scope: Twin Group ▸ ${brand.name} ▸ All outlets, showing ${early.name} on this page`);
+      // Stations shows the brand's one live outlet: with one outlet, all of them is that one, so the trigger says All outlets.
+      await expect(scopeButton(third)).toHaveAccessibleName(`Scope: Twin Group ▸ ${brand.name} ▸ All outlets`);
       await third.context().close();
     } finally {
       for (const o of [early, chosen]) await twin("PATCH", `/v1/outlets/${o.id}`, { archived: true }).catch(() => null);
