@@ -32,10 +32,10 @@ for (const [name, origin, path, rels] of [
       // A held segment, if any, has been through Next's script that moves it into place.
       await page.waitForTimeout(500);
       const rel = (links: string[]) => links.map((l) => l.split(" ")[0]);
-      // What the proxy did with the page: its metadata was in the head, before any of the body, so there was no streamed
-      // segment to arrive late. Without htmlLimitedBots the proxy holds that segment back here and this fails.
-      expect(proxy.held.find((h) => h.path.split("?")[0] === path)).toMatchObject({ headRels: rels, segment: null });
       expect({ head: rel(await linksIn(page, "head")), body: rel(await linksIn(page, "body")) }).toEqual({ head: rels, body: [] });
+      // What the proxy did with the page: its metadata was in the head, before any of the body, so there was no streamed
+      // segment to arrive late. Without htmlLimitedBots the proxy holds that segment back here, and the links double.
+      expect(proxy.held.find((h) => h.path.split("?")[0] === path)).toMatchObject({ headRels: rels, segment: null });
     } finally {
       proxy.release();
       await proxy.close();

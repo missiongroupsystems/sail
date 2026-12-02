@@ -4,19 +4,20 @@ import type { AddressInfo } from "node:net";
 const LINK_RELS = /<link rel="(icon|apple-touch-icon|manifest)"/g;
 
 /**
- * A streamed Suspense segment that carries icon or manifest links: Next 15.5 streams a page's metadata this way for
- * browsers (the hidden div with the title, metas and links, then the script that moves it into place). Matched as whole
- * elements, so the page around it stays well-formed HTML when it is taken out.
+ * A streamed Suspense segment: whole elements only, so the page around it stays well-formed HTML when it is taken out.
+ * Next 15.5 streams a page's metadata this way for browsers: the title, metas and links as elements of their own (with
+ * its script that moves icon links into the head), then the boundary's empty hidden div and the $RC script that
+ * completes it; an older form carries them inside the hidden div. The one that carries icon or manifest links is held.
  */
-const STREAMED_METADATA = /<div hidden id="S:(\d+)">(?:(?!<\/div>)[\s\S])*?<link rel="(?:icon|apple-touch-icon|manifest)"(?:(?!<\/div>)[\s\S])*?<\/div><script>(?:(?!<\/script>)[\s\S])*?\$RC\("B:\d+","S:\1"\)(?:(?!<\/script>)[\s\S])*?<\/script>/;
+const STREAMED_SEGMENT = /(?:<title>[^<]*<\/title>|<meta [^>]*\/>|<link [^>]*\/>|<script>document\.querySelectorAll\([^<]*<\/script>)*<div hidden id="S:(\d+)">(?:(?!<\/div>)[\s\S])*<\/div><script>(?:(?!<\/script>)[\s\S])*?\$RC\("B:\d+","S:\1"\)[^<]*<\/script>/g;
 
 /** What the proxy did with one HTML page: the links its head carried, and the metadata segment it held back, if any. */
 export type Held = { path: string; headRels: string[]; segment: string | null };
 
 /**
- * A proxy to `origin` that holds back each HTML page's streamed metadata segment (STREAMED_METADATA) until release(),
+ * A proxy to `origin` that holds back each HTML page's streamed metadata segment (STREAMED_SEGMENT) until release(),
  * sending the rest of the page at once and that segment last, so it arrives after React has rendered the page. A page
- * whose metadata is in its head has no such segment, and passes through whole. `held` says which it was, for each page.
+ * whose metadata is in its head has none, and passes through whole. `held` says which it was, for each page.
  */
 export async function holdingMetadata(origin: string) {
   let release = () => {};
@@ -31,7 +32,7 @@ export async function holdingMetadata(origin: string) {
     if (!headers["content-type"]?.includes("text/html")) return res.end(body);
     const html = body.toString();
     const head = html.slice(0, Math.max(0, html.indexOf("</head>")));
-    const segment = STREAMED_METADATA.exec(html);
+    const segment = [...html.matchAll(STREAMED_SEGMENT)].find((m) => /<link rel="(?:icon|apple-touch-icon|manifest)"/.test(m[0]));
     const close = html.lastIndexOf("</body>");
     held.push({ path: req.url ?? "", headRels: [...head.matchAll(LINK_RELS)].map((m) => m[1]!).sort(), segment: segment && close > segment.index ? segment[0] : null });
     if (!segment || close < segment.index) return res.end(html);
