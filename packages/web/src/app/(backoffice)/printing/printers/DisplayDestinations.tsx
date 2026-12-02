@@ -2,7 +2,7 @@
 
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Badge, Button, DataTable, EmptyState, InlineError, SectionHead, Sheet, TagsField, type DataTableColumn, FieldsLocked } from "@sail/ui";
+import { Badge, Button, DataTable, EmptyState, InlineError, SectionHead, Sheet, Switch, TagsField, type DataTableColumn, FieldsLocked } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -15,6 +15,8 @@ import { api } from "@/lib/api.browser";
 import type { paths } from "@/lib/api/schema";
 import type { Station } from "@/lib/api/types";
 import { useFreshErrors } from "@/lib/fresh-errors";
+import { keys } from "@/lib/query";
+import { greyPill, greyPillAlert } from "@/components/office/parts";
 
 type Destination = paths["/v1/display-destinations"]["get"]["responses"][200]["content"]["application/json"]["data"][number];
 type SheetState = { mode: "create" } | { mode: "edit"; destination: Destination } | null;
@@ -39,10 +41,13 @@ const defaults = (d: Destination | null): Values => ({ name: d?.name ?? "", incl
  */
 export function DisplayDestinations({ outletId, stations, canEdit }: { outletId: string; stations: Station[]; canEdit: boolean }) {
   const [sheet, setSheet] = useState<SheetState>(null);
+  // Archived ones come too, so one can be found and restored, as on the printers above.
+  const [showArchived, setShowArchived] = useState(false);
   const destinations = useQuery({
-    queryKey: ["display-destinations", outletId],
-    queryFn: () => req(api.GET("/v1/display-destinations", { params: { query: { outlet_id: outletId } } })).then((r) => r.data),
+    queryKey: [...keys.displayDestinations(outletId), { includeArchived: true }],
+    queryFn: () => req(api.GET("/v1/display-destinations", { params: { query: { outlet_id: outletId, include_archived: "true" } } })).then((r) => r.data),
   });
+  const rows = (destinations.data ?? []).filter((d) => showArchived || !d.archived);
   const shownOn = useMemo(() => {
     const m = new Map<string, string[]>();
     for (const s of stations) if (s.kind === "display" && !s.archived) for (const id of s.display_destination_ids) m.set(id, [...(m.get(id) ?? []), s.name]);
@@ -50,7 +55,18 @@ export function DisplayDestinations({ outletId, stations, canEdit }: { outletId:
   }, [stations]);
 
   const columns: DataTableColumn<Destination>[] = [
-    { key: "name", header: "Name", sortable: true, isRowHeader: true, render: (d) => <span className="text-ink">{d.name}</span> },
+    {
+      key: "name",
+      header: "Name",
+      sortable: true,
+      isRowHeader: true,
+      render: (d) => (
+        <span className="inline-flex items-center gap-2">
+          <span className={d.archived ? "text-ink-2" : "text-ink"}>{d.name}</span>
+          {d.archived ? <Badge>Archived</Badge> : null}
+        </span>
+      ),
+    },
     {
       key: "tags",
       header: "Tags",
@@ -72,7 +88,7 @@ export function DisplayDestinations({ outletId, stations, canEdit }: { outletId:
     },
     { key: "is_default", header: "Default", sortable: true, render: (d) =>
       // A default with no tags already reads "Everything else" in Tags; the pill marks a default that has tags.
-      d.is_default && (d.include_tags.length > 0 || d.exclude_tags.length > 0) ? <Badge tone="seated">Default display</Badge> : <span className="text-ink-2">—</span> },
+      d.is_default && (d.include_tags.length > 0 || d.exclude_tags.length > 0) ? <Badge>Default display</Badge> : <span className="text-ink-2">—</span> },
     { key: "shown", header: "Shown on", render: (d) => <span className="text-ink-2">{shownOn.get(d.id)?.join(", ") ?? "No display station yet"}</span> },
   ];
 
@@ -82,16 +98,22 @@ export function DisplayDestinations({ outletId, stations, canEdit }: { outletId:
         title="Kitchen displays"
         className="mb-2"
         actions={
-          <Button size="sm" variant="secondary" onPress={() => setSheet({ mode: "create" })} isDisabled={!canEdit}>
-            Add display destination
-          </Button>
+          <div className="flex items-center gap-4">
+            <Switch isSelected={showArchived} onChange={setShowArchived} className="min-h-11 py-0">
+              Show archived
+            </Switch>
+            <Button size="sm" variant="secondary" onPress={() => setSheet({ mode: "create" })} isDisabled={!canEdit}>
+              Add display destination
+            </Button>
+          </div>
         }
       />
       <DataTable
         aria-label="Kitchen display destinations"
         columns={columns}
-        rows={destinations.data ?? []}
+        rows={rows}
         rowKey={(d) => d.id}
+        rowClassName={(d) => (d.archived ? "text-ink-2" : undefined)}
         isLoading={destinations.isPending}
         defaultSort={{ column: "name", direction: "ascending" }}
         onRowAction={(d) => setSheet({ mode: "edit", destination: d })}
@@ -113,7 +135,7 @@ function DestinationSheet({ state, outletId, canEdit, onClose }: { state: SheetS
     if (state) reset(defaults(state.mode === "edit" ? state.destination : null));
   }, [state, reset]);
   const settle = async () => {
-    await qc.invalidateQueries({ queryKey: ["display-destinations", outletId] });
+    await qc.invalidateQueries({ queryKey: keys.displayDestinations(outletId) });
     onClose();
   };
   const save = useMutation<unknown, ApiError, Values>({
@@ -140,11 +162,11 @@ function DestinationSheet({ state, outletId, canEdit, onClose }: { state: SheetS
       footer={
         <>
           {destination && canEdit ? (
-            <Button variant={destination.archived ? "secondary" : "destructive"} onPress={() => (destination.archived ? archive.mutate(false) : confirm.ask({ title: `Archive ${destination.name}?`, body: "Tickets stop going to it. You can restore it later.", confirmLabel: "Archive destination", cancelLabel: "Keep the destination", onConfirm: () => archive.mutate(true) }))} isPending={archive.isPending} isDisabled={save.isPending} className="mr-auto">
-              {destination.archived ? "Restore destination" : "Archive destination"}
+            <Button variant="secondary" onPress={() => (destination.archived ? archive.mutate(false) : confirm.ask({ title: `Archive ${destination.name}?`, body: "Tickets stop going to it. You can restore it later.", confirmLabel: "Archive destination", cancelLabel: "Keep the destination", onConfirm: () => archive.mutate(true) }))} isPending={archive.isPending} isDisabled={save.isPending} className={`mr-auto ${destination.archived ? greyPill : greyPillAlert}`}>
+              {destination.archived ? "Restore destination" : "Archive destination…"}
             </Button>
           ) : null}
-          <Button variant="quiet" onPress={onClose} isDisabled={busy}>
+          <Button variant="secondary" className={greyPill} onPress={onClose} isDisabled={busy}>
             {canEdit ? "Cancel" : "Close"}
           </Button>
           {canEdit ? (

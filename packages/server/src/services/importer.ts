@@ -25,7 +25,7 @@ export function rowRefusal(e: unknown): string {
   // A syntax error is a fault in the importer, not in the row: it fails the job loudly instead of rejecting the row.
   if (pg.code === "42601") throw e;
   if (pg.code === "SL400") return pg.message ?? "This row is not allowed";
-  if (pg.code === "23505") return pg.constraint_name === "staff_merchant_pin_uq" ? "Someone at this business already uses that PIN" : "A record with the same unique value already exists";
+  if (pg.code === "23505") return pg.constraint_name === "staff_merchant_pin_uq" ? "Someone at this business already uses that PIN" : pg.constraint_name === "products_sku_uq" ? "Another product already uses this SKU" : "A record with the same unique value already exists";
   if (pg.code === "23503") return "A referenced record does not exist";
   if (pg.code === "23502") return "A required value is missing";
   if (pg.code.startsWith("22")) return "A value is not valid or is too large";

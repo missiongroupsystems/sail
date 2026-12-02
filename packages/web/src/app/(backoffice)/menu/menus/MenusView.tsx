@@ -1,6 +1,6 @@
 "use client";
 
-import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type DraggableAttributes } from "@dnd-kit/core";
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type KeyboardSensorProps, type DragEndEvent, type DraggableAttributes } from "@dnd-kit/core";
 import { unsavedChanges } from "@/lib/unsaved";
 import type { SyntheticListenerMap } from "@dnd-kit/core/dist/hooks/utilities";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -21,6 +21,7 @@ import type { Scope } from "@/lib/cookies";
 import { keys } from "@/lib/query";
 import { greyPill } from "@/components/office/parts";
 import { useCan } from "@/lib/can";
+import { useFreshErrors } from "@/lib/fresh-errors";
 import { SectionCourseSelect } from "@/components/backoffice/CourseList";
 import { coursePick, defaultCoursePatch, inheritedCourseName } from "@/components/backoffice/courses";
 import { useCourseNames } from "@/components/backoffice/use-course-names";
@@ -95,6 +96,14 @@ export function MenusView({ initialMenus, brands, scope }: { initialMenus: MenuS
       setNewName("");
     },
   });
+  // Cancel leaves nothing behind: the next New menu opens empty, with no earlier refusal (T2 bug 4).
+  const closeAdding = () => {
+    setAdding(false);
+    setNewName("");
+  };
+  useFreshErrors(adding, newName, create);
+  // A second menu of one name is allowed but said, as on the product sheet.
+  const sameName = newName.trim() ? (menus.data.find((m) => m.brand_id === brandId && m.name.trim().toLowerCase() === newName.trim().toLowerCase())?.name ?? null) : null;
 
   return (
     <>
@@ -113,7 +122,7 @@ export function MenusView({ initialMenus, brands, scope }: { initialMenus: MenuS
           Show archived
         </Switch>
         {canCreate.ok ? (
-          <Button size="sm" className="ml-auto" variant="primary" onPress={() => setAdding(true)} isDisabled={!brandId}>
+          <Button size="sm" className="ml-auto" variant={current ? undefined : "primary"} onPress={() => setAdding(true)} isDisabled={!brandId}>
             Add menu
           </Button>
         ) : null}
@@ -129,11 +138,11 @@ export function MenusView({ initialMenus, brands, scope }: { initialMenus: MenuS
 
       <Dialog
         isOpen={adding}
-        onOpenChange={(open) => !open && setAdding(false)}
+        onOpenChange={(open) => !open && closeAdding()}
         title="New menu"
         footer={
           <>
-            <Button variant="secondary" className={greyPill} onPress={() => setAdding(false)}>
+            <Button variant="secondary" className={greyPill} onPress={closeAdding}>
               Cancel
             </Button>
             <Button variant="primary" isDisabled={!newName.trim()} isPending={create.isPending} onPress={() => create.mutate(newName.trim())}>
@@ -143,13 +152,28 @@ export function MenusView({ initialMenus, brands, scope }: { initialMenus: MenuS
         }
       >
         <div className="flex flex-col gap-3 pt-2">
-          <TextField label="Name" value={newName} onChange={setNewName} placeholder="All day" autoFocus onKeyDown={(e) => e.key === "Enter" && newName.trim() && !create.isPending && create.mutate(newName.trim())} />
+          <TextField label="Name" value={newName} onChange={setNewName} placeholder="All day" autoFocus description={sameName ? `This brand already has a menu called ${sameName}. Two of one name look the same in the list above.` : undefined} onKeyDown={(e) => e.key === "Enter" && newName.trim() && !create.isPending && create.mutate(newName.trim())} />
           <InlineError error={create.error} />
         </div>
       </Dialog>
     </>
   );
 }
+
+/**
+ * The menu's Archive or Restore item. The two are keyed apart: the menu's collection refuses an item whose id changes
+ * under it, and Restore changed it while the menu was still closing, which took the whole page down (T2 bug 2).
+ */
+export const archiveItem = (archived: boolean) =>
+  archived ? (
+    <MenuItem key="restore" id="restore">
+      Restore menu
+    </MenuItem>
+  ) : (
+    <MenuItem key="archive" id="archive" tone="destructive">
+      Archive menu
+    </MenuItem>
+  );
 
 function MenuEditor({ summary }: { summary: MenuSummary }) {
   // A role below Admin reads the menu; what it cannot save is turned off with the reason (R new 1).
@@ -215,8 +239,6 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
     setDraft((prev) => fn(prev ?? []));
     setDirty(true);
   };
-
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
@@ -302,7 +324,7 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
               <Button type="submit" variant="primary" isPending={patchMenu.isPending}>
                 Rename
               </Button>
-              <Button variant="secondary" className={greyPill} onPress={() => setRenaming(false)}>
+              <Button variant="secondary" className={greyPill} onPress={() => { setRenaming(false); patchMenu.reset(); }}>
                 Cancel
               </Button>
             </form>
@@ -349,7 +371,7 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
                   });
               }}
             >
-              {summary.archived ? <MenuItem id="restore">Restore menu</MenuItem> : <MenuItem id="archive" tone="destructive">Archive menu</MenuItem>}
+              {archiveItem(summary.archived)}
             </ActionMenu>
           </MenuTrigger>
         </div>
@@ -365,8 +387,8 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
       {tops.length === 0 ? (
         <EmptyState variant="quiet" title="No sections yet" hint="Select Add section, then search products to add them. The POS and the guest app show only products in a section. Drag the handle to reorder, then Save menu order." />
       ) : (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-          <SortableContext items={tops.map((s) => `sec:${s.id}`)} strategy={verticalListSortingStrategy}>
+        <DragEnd.Provider value={onDragEnd}>
+          <SortList ids={tops.map((s) => `sec:${s.id}`)}>
             <ol className="flex flex-col gap-4">
               {tops.map((s) => (
                 <SortableRow key={s.id} id={`sec:${s.id}`} className="rounded-panel border border-rule bg-surface">
@@ -385,7 +407,7 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
                       onAddSub={() => addSection(s.id)}
                     >
                       {childrenOf(s.id).length ? (
-                        <SortableContext items={childrenOf(s.id).map((c) => `sec:${c.id}`)} strategy={verticalListSortingStrategy}>
+                        <SortList ids={childrenOf(s.id).map((c) => `sec:${c.id}`)}>
                           <ol className="flex flex-col gap-3 sm:pl-6">
                             {childrenOf(s.id).map((c) => (
                               <SortableRow key={c.id} id={`sec:${c.id}`} className="rounded-panel border border-rule-subtle bg-surface-2/50">
@@ -408,15 +430,15 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
                               </SortableRow>
                             ))}
                           </ol>
-                        </SortableContext>
+                        </SortList>
                       ) : null}
                     </SectionBlock>
                   )}
                 </SortableRow>
               ))}
             </ol>
-          </SortableContext>
-        </DndContext>
+          </SortList>
+        </DragEnd.Provider>
       )}
       </ReadOnly.Provider>
     </div>
@@ -427,6 +449,50 @@ type Handle = { attributes: DraggableAttributes; listeners: SyntheticListenerMap
 
 /** A role that cannot save the menu reads it: no handles, no rename and no add or remove buttons (R new 1). */
 const ReadOnly = createContext(false);
+
+const DragEnd = createContext<(e: DragEndEvent) => void>(() => undefined);
+
+/**
+ * The drag library's keyboard sensor starts listening for the arrow keys on a timer after Space picks the row up. A key
+ * pressed before that timer ran (a quick hand, or a page still drawing the drag) was lost, and the row stayed put (T2
+ * bug 7).
+ * This one holds such a key and hands it on, in order, once the sensor listens: its own timer runs after the sensor's.
+ */
+class KeyboardSensorKeepingKeys extends KeyboardSensor {
+  constructor(props: KeyboardSensorProps) {
+    super(props);
+    const doc = props.event.target instanceof Node ? (props.event.target.ownerDocument ?? document) : document;
+    const early: KeyboardEvent[] = [];
+    const hold = (e: KeyboardEvent) => {
+      if (e === props.event) return;
+      e.preventDefault();
+      e.stopPropagation();
+      early.push(e);
+    };
+    doc.addEventListener("keydown", hold, true);
+    setTimeout(() => {
+      doc.removeEventListener("keydown", hold, true);
+      for (const e of early) doc.dispatchEvent(new KeyboardEvent("keydown", { code: e.code, key: e.key, bubbles: true, cancelable: true }));
+    });
+  }
+}
+
+/**
+ * One list that reorders: the top-level sections, one section's sub-sections, or one section's products. Each has a
+ * drag context of its own, so a row dragged by pointer or moved with the arrow keys lands only among its own list; in
+ * one context for the whole menu a section landed on a product row and stayed where it was (T2 bug 3).
+ */
+function SortList({ ids, children }: { ids: string[]; children: ReactNode }) {
+  const onDragEnd = useContext(DragEnd);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensorKeepingKeys, { coordinateGetter: sortableKeyboardCoordinates }));
+  return (
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+        {children}
+      </SortableContext>
+    </DndContext>
+  );
+}
 
 function SortableRow({ id, className, children }: { id: string; className?: string; children: (handle: Handle) => ReactNode }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
@@ -547,7 +613,7 @@ function SectionBlock({
       </div>
 
       {section.items.length ? (
-        <SortableContext items={section.items.map((p) => `item:${section.id}:${p}`)} strategy={verticalListSortingStrategy}>
+        <SortList ids={section.items.map((p) => `item:${section.id}:${p}`)}>
           <ol className="flex flex-col">
             {section.items.map((pid) => {
               const p = byId.get(pid);
@@ -572,7 +638,7 @@ function SectionBlock({
               );
             })}
           </ol>
-        </SortableContext>
+        </SortList>
       ) : null}
 
       {adding ? <ProductSearch autoFocus exclude={section.items} elsewhere={placedIn} onPick={(p) => onAddItem(p.id)} className="w-full max-w-[520px]" /> : null}

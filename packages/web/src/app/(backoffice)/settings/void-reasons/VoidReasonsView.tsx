@@ -29,7 +29,7 @@ export function VoidReasonsView({ initialReasons }: { initialReasons: VoidReason
   const [showArchived, setShowArchived] = useState(false);
   const [sheet, setSheet] = useState<SheetState>(null);
   const reasons = useQuery({
-    queryKey: keys.voidReasons,
+    queryKey: [...keys.voidReasons, { includeArchived: true }],
     queryFn: () => req(api.GET("/v1/void-reasons", { params: { query: { include_archived: "true" } } })).then((r) => r.data),
     initialData: initialReasons,
   });

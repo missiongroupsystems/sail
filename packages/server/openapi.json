@@ -12208,7 +12208,8 @@
           },
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^\\d{1,16}_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
             },
             "required": false,
             "name": "cursor",
@@ -17295,7 +17296,7 @@
           "catalogue"
         ],
         "operationId": "products.bulk_price",
-        "description": "Sets base prices for many products at once. Prices are integers in the currency's minor units.",
+        "description": "Changes base prices for many products at once. Send either `changes` (each product's new price) or `product_ids` with one `change` that the register applies to each product's stored price: `set` one price, `add` a signed amount, or `percent` a signed change in basis points (-500 lowers each price by 5%, rounded to the nearest minor unit; a percentage that would make a price zero is refused with 400, set the price instead). Send `expected`, the prices the change was worked out from: a stored price that differs refuses the whole edit with 409 `state_conflict`, `details.reason` `prices_changed` and `details.current`, so a change sent twice is not applied twice. Prices are integers in the currency's minor units.",
         "summary": "Bulk price edit",
         "x-sail": {
           "op": "products.bulk_price",
@@ -17321,59 +17322,200 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "changes": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "product_id": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "changes": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "product_id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "price": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1000000000000
+                            },
+                            "prices_by_order_type": {
+                              "type": "object",
+                              "properties": {
+                                "dine_in": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                },
+                                "takeaway": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                },
+                                "pickup": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                },
+                                "delivery": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                }
+                              }
+                            }
+                          },
+                          "required": [
+                            "product_id",
+                            "price"
+                          ]
+                        },
+                        "minItems": 1,
+                        "maxItems": 5000
+                      }
+                    },
+                    "required": [
+                      "changes"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "product_ids": {
+                        "type": "array",
+                        "items": {
                           "type": "string",
                           "format": "uuid"
                         },
-                        "price": {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 1000000000000
-                        },
-                        "prices_by_order_type": {
+                        "minItems": 1,
+                        "maxItems": 5000
+                      },
+                      "change": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "set"
+                                ]
+                              },
+                              "price": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 1000000000000
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "price"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "add"
+                                ]
+                              },
+                              "amount": {
+                                "type": "integer",
+                                "minimum": -1000000000000,
+                                "maximum": 1000000000000,
+                                "description": "Signed, in minor units: -50 lowers each price by 0.50."
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "amount"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "percent"
+                                ]
+                              },
+                              "bps": {
+                                "type": "integer",
+                                "minimum": -10000,
+                                "maximum": 100000,
+                                "description": "Signed basis points: -500 lowers each price by 5%, 1000 raises it by 10%."
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "bps"
+                            ]
+                          }
+                        ]
+                      },
+                      "order_type_prices": {
+                        "type": "boolean",
+                        "default": true,
+                        "description": "For add and percent: change each per-order-type price the same way. A set price leaves them as they are."
+                      },
+                      "expected": {
+                        "type": "array",
+                        "items": {
                           "type": "object",
                           "properties": {
-                            "dine_in": {
+                            "product_id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "price": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 1000000000000
                             },
-                            "takeaway": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 1000000000000
-                            },
-                            "pickup": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 1000000000000
-                            },
-                            "delivery": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 1000000000000
+                            "prices_by_order_type": {
+                              "type": "object",
+                              "properties": {
+                                "dine_in": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                },
+                                "takeaway": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                },
+                                "pickup": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                },
+                                "delivery": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                }
+                              }
                             }
-                          }
-                        }
-                      },
-                      "required": [
-                        "product_id",
-                        "price"
-                      ]
+                          },
+                          "required": [
+                            "product_id",
+                            "price"
+                          ]
+                        },
+                        "maxItems": 5000,
+                        "description": "The prices the change was worked out from, as the client showed them. When any stored price differs (the per-order-type ones too, when the change touches them; none given means none), the whole edit is refused with 409 and `details.current`, the prices stored now. A change sent again under a new key is then refused instead of applied twice."
+                      }
                     },
-                    "minItems": 1,
-                    "maxItems": 5000
+                    "required": [
+                      "product_ids",
+                      "change"
+                    ]
                   }
-                },
-                "required": [
-                  "changes"
                 ]
               }
             }

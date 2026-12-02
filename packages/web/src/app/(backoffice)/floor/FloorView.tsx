@@ -11,7 +11,7 @@ import { serverFieldErrors } from "@/components/office/server-errors";
 import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
 import { QrSheetButton, RotateQrButton } from "@/components/backoffice/QrTools";
 import { roleIs } from "@/components/backoffice/register";
-import { req, type ApiError } from "@/lib/api";
+import { idempotencyKey, req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Area, Outlet, Table, TablePatch } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
@@ -138,7 +138,9 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
     // One change at a time, in the order made: typing and dragging send several, and a later one must not land first.
     // (A scope is set per hook, not per call, so this queues every table's changes, which are small.)
     scope: { id: "floor-table-patch" },
-    mutationFn: ({ id, body }) => req(api.PATCH("/v1/tables/{id}", { params: { path: { id } }, body })),
+    // Each change its own key: an arrow key back and forth sends a change word for word like one a second earlier, which
+    // the client's double-click guard would answer with that earlier answer instead of sending (as on Categories, T2 bug 8).
+    mutationFn: ({ id, body }) => req(api.PATCH("/v1/tables/{id}", { params: { path: { id } }, body, headers: { "Idempotency-Key": idempotencyKey() } })),
     // A read still on its way would put the old table back over the change for a moment.
     onMutate: () => qc.cancelQueries({ queryKey: keys.tables(outletId ?? "") }),
     onError: (error, { id, body }) => {
@@ -269,8 +271,9 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
           <div className="flex min-w-0 flex-col gap-3">
             <nav aria-label="Areas" className="flex flex-wrap items-center gap-2">
-              {/* The same tabs as every other back-office switcher (36px, small rounded tiles), not a 44px pill. */}
-              <span className="inline-flex h-9 max-sm:h-auto max-w-full flex-wrap items-center gap-0.5 rounded-[10px] bg-surface-2 p-0.5">
+              {/* The same tabs as every other back-office switcher (36px, small rounded tiles), not a 44px pill. Many areas
+                  wrap onto more rows and the tile grows with them: at a fixed height they spilled over Rename below. */}
+              <span className="inline-flex min-h-9 max-w-full flex-wrap items-center gap-0.5 rounded-[10px] bg-surface-2 p-0.5">
                 {sortedAreas.map((a) => (
                   <Button
                     key={a.id}
