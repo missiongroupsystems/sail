@@ -307,6 +307,16 @@ test.describe("the pairing error at the narrowest supported sizes", () => {
         const box = await live.locator("> div").boundingBox();
         const region = await live.boundingBox();
         expect(box!.y + box!.height, `${e.name}: its box fits in the room kept for it`).toBeLessThanOrEqual(region!.y + region!.height + 0.5);
+        // Room to spare in its two lines, as fonts render a little wider on another machine: the column narrowed by 16 px
+        // still holds it in two.
+        const spare = await live.locator("p").evaluate((el) => {
+          const lh = parseFloat(getComputedStyle(el).lineHeight);
+          el.style.width = `${el.getBoundingClientRect().width - 16}px`;
+          const lines = Math.round(el.getBoundingClientRect().height / lh);
+          el.style.width = "";
+          return lines;
+        });
+        expect(spare, `${e.name}: two lines with 16 px to spare`).toBeLessThanOrEqual(2);
         expect(await where(), `${e.name}: the heading, the name field and the button stay where they were`).toEqual(before);
       }
       await page.unroute(pairUrl);
