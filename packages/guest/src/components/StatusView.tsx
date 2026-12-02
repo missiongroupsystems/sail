@@ -5,7 +5,7 @@ import { Ban, Check, CheckCheck, ChefHat, ChevronRight, CircleAlert, ReceiptText
 import type { ReactNode } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import type { ApiError } from "@/lib/api";
-import { roundStage, showsPayPrompt } from "@/lib/status";
+import { roundRemoved, roundStage, showsPayPrompt } from "@/lib/status";
 import type { GuestStreamStatus } from "@/lib/stream";
 import type { GuestLine, GuestRound, GuestSession, OrderView } from "@/lib/types";
 import { Dock, PageHeader } from "./Shell";
@@ -71,8 +71,7 @@ export function StatusView({ session, orderView, loading, error, lastRoundId, st
   const highlighted = mine.find((r) => r.id === lastRoundId) ?? mine[0] ?? null;
   const others = mine.filter((r) => r.id !== highlighted?.id);
   const linesOf = (r: GuestRound) => (orderView?.lines ?? []).filter((l) => r.line_ids.includes(l.id));
-  // Staff removed every item of an accepted round: the register leaves its voided lines out, so the round has none to show.
-  const removed = (r: GuestRound) => !!orderView && r.status !== "pending" && r.status !== "rejected" && linesOf(r).length === 0;
+  const removed = (r: GuestRound) => roundRemoved(r, orderView);
 
   return (
     <>
@@ -195,13 +194,16 @@ export function RoundHead({ title, at, pill, extra }: { title: string; at: strin
   );
 }
 
-const removedPill = { label: "Removed", tone: "neutral" as const, icon: Ban };
+export const removedPill = { label: "Removed", tone: "neutral" as const, icon: Ban };
+
+/** In place of the lines of a round with none to show: what staff removed, or how many items a round not read yet holds. */
+export function NoLines({ round }: { round: GuestRound }) {
+  const n = round.line_ids.length === 1 ? "this item" : "these items";
+  return <p className="py-3 text-[13.5px] text-ink-2">{round.status === "pending" || round.status === "rejected" ? `${round.line_ids.length} ${round.line_ids.length === 1 ? "item" : "items"}` : `Staff removed ${n}.`}</p>;
+}
 
 function RoundLines({ round, lines }: { round: GuestRound; lines: GuestLine[] }) {
-  if (!lines.length) {
-    const n = round.line_ids.length === 1 ? "this item" : "these items";
-    return <p className="py-3 text-[13.5px] text-ink-2">{round.status === "pending" || round.status === "rejected" ? `${round.line_ids.length} ${round.line_ids.length === 1 ? "item" : "items"}` : `Staff removed ${n}.`}</p>;
-  }
+  if (!lines.length) return <NoLines round={round} />;
   return (
     <>
       <ul className="flex flex-col divide-y divide-rule-subtle" aria-label="Items in this order">

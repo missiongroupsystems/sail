@@ -31,7 +31,7 @@ test("a QR round rejected on the order it opened: the phone asks for no payment,
     const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
     await phone.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
     await phone.getByRole("button", { name: /^Kopi,/ }).click();
-    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
     await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
     await phone.getByRole("button", { name: /^Send/ }).first().click();
     await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();

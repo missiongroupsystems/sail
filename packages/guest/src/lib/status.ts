@@ -19,6 +19,16 @@ export function roundStage(round: Pick<GuestRound, "status"> & { kitchen_done?: 
 }
 
 /**
+ * Staff removed every item of a round they had taken: the register leaves a voided line out of the order view (only a
+ * turned-down round keeps its lines, struck), so the round is there with none of its lines. The status screen and Our
+ * table both show it with its head and a Removed pill rather than leave it out (user test T10 B1).
+ */
+export function roundRemoved(round: Pick<GuestRound, "status" | "line_ids">, view: Pick<OrderView, "lines"> | null | undefined): boolean {
+  if (!view || round.status === "pending" || round.status === "rejected") return false;
+  return !view.lines.some((l) => round.line_ids.includes(l.id));
+}
+
+/**
  * Whether to tell the guest how to pay. Not once the table's order is cancelled or completed, nor when this phone's
  * rounds are on no order any more (its only round was rejected and the order closed): nothing is owed. Before the phone
  * has sent anything, the line says how paying works.
@@ -26,6 +36,18 @@ export function roundStage(round: Pick<GuestRound, "status"> & { kitchen_done?: 
 export function showsPayPrompt(view: Pick<OrderView, "order" | "rounds"> | null | undefined): boolean {
   if (view?.order) return view.order.status !== "cancelled" && view.order.status !== "completed";
   return (view?.rounds.length ?? 0) === 0;
+}
+
+/**
+ * Staff removed every item and the order is still open: no line is left on it, none waits for staff, and the register's
+ * totals say nothing is due. Our table then says there is nothing to pay instead of how to pay. Only the register's total
+ * decides; with no totals the pay prompt stays.
+ */
+export function nothingToPay(view: Pick<OrderView, "order" | "rounds" | "lines" | "totals"> | null | undefined): boolean {
+  if (!view?.order || view.order.status === "cancelled" || view.order.status === "completed") return false;
+  if (view.totals?.total !== 0) return false;
+  if (view.lines.some((l) => l.status !== "voided")) return false;
+  return view.rounds.length > 0 && view.rounds.every((r) => r.status !== "pending");
 }
 
 /**

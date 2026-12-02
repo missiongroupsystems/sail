@@ -23,10 +23,16 @@ export type ScrollTabsProps = {
  */
 export function ScrollTabs({ tabs, selectedId, onSelect, label = "Menu sections", className }: ScrollTabsProps) {
   const ref = useRef<HTMLElement>(null);
+  // Centre the selected chip by scrolling the row alone. scrollIntoView scrolls every scrolling ancestor, the page too,
+  // and in WebKit that cancelled the page's own smooth scroll to the section a tap had just started (user test T10 B2).
   useEffect(() => {
-    if (!selectedId || !ref.current) return;
-    const el = ref.current.querySelector<HTMLElement>(`[data-tab-id="${selectedId}"]`);
-    el?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+    const row = ref.current;
+    if (!selectedId || !row) return;
+    const el = row.querySelector<HTMLElement>(`[data-tab-id="${selectedId}"]`);
+    if (!el) return;
+    const chip = el.getBoundingClientRect();
+    const left = row.scrollLeft + chip.left - row.getBoundingClientRect().left - (row.clientWidth - chip.width) / 2;
+    row.scrollTo({ left: Math.max(0, Math.min(left, row.scrollWidth - row.clientWidth)), behavior: "smooth" });
   }, [selectedId]);
   return (
     <nav ref={ref} aria-label={label} className={cx("no-scrollbar flex gap-2 overflow-x-auto py-1.5", className ?? "px-4")}>

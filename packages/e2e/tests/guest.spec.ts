@@ -30,10 +30,10 @@ test("guest: a QR order from the table arrives on the POS, is accepted, and show
       await phone.getByRole("button", { name: /^Laksa,/ }).click();
       const sheet = phone.getByRole("dialog", { name: "Laksa" });
       await expect(sheet.getByRole("radio", { name: /^Prawn/ })).toBeChecked();
-      await sheet.getByRole("button", { name: /^Add to order/ }).click();
+      await sheet.getByRole("button", { name: /^Add (to order|·)/ }).click();
       await expect(sheet).toBeHidden();
       await phone.getByRole("button", { name: /^Kopi,/ }).click();
-      await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+      await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
       await phone.getByRole("button", { name: /^View your order, 2 items/ }).click();
       await phone.getByRole("button", { name: /^Send/ }).first().click();
       await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();
