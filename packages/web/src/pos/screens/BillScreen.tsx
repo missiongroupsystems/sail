@@ -2,6 +2,7 @@
 
 import { Button, Checkbox, Icon, Money, SegmentedControl, Sheet, Skeleton, taxRows, type BillCardLine, type BillCardRow, useLocale, modifierLabel } from "@sail/ui";
 import { KeyRound } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import type { CheckSnapshot, OrderSnapshot, SnapshotLine } from "../api/types";
@@ -10,8 +11,8 @@ import { usePos } from "../components/PosContext";
 import { GREY_PILL, PANEL, PANEL_LABEL } from "../components/styles";
 import { CheckBillCard } from "../components/TipLeft";
 import { RefundSheet } from "../components/RefundSheet";
-import { useOrder } from "../hooks/queries";
-import { dropHeldWrite, flushHeldWrite, holdWrite, roleAtLeast, useOrderActions } from "../hooks/useOrderActions";
+import { posKeys, useOrder } from "../hooks/queries";
+import { dropHeldWrite, flushHeldWrite, holdWrite, landHeldWrite, roleAtLeast, useOrderActions } from "../hooks/useOrderActions";
 import { ORDER_TYPE_LABEL } from "../lib/format";
 import { useNavStore } from "../state/nav";
 import { useUiStore } from "../state/ui";
@@ -61,6 +62,9 @@ export function billRows(check: CheckSnapshot, taxMode: string): BillCardRow[] {
   return rows;
 }
 
+/** The register still takes a new split: the order is open and no bill is paid. */
+const splittable = (o: OrderSnapshot) => o.status !== "completed" && o.status !== "cancelled" && !o.checks.some((c) => c.locked);
+
 /**
  * The Bill screen: One / Even / By seat / By item, bills as
  * cards with the register's figures, "Order total … across N bills", Pre-bill and Pay
@@ -85,10 +89,19 @@ export function BillScreen({ orderId }: { orderId: string }) {
   const [evenN, setEvenN] = useState<number | null>(null);
   /**
    * A count of bills chosen on Even is held back 250 ms, so a run of taps sends only the last; a mode chosen in between
-   * drops it. Any other write to the order (Pre-bill, a payment) sends it first, and leaving the screen sends it.
+   * drops it. Any other write to the order (Pre-bill, a payment) sends it first, and leaving the screen sends it, unless
+   * the order can no longer be split (paid, closed or cancelled meanwhile): then it is dropped.
    */
+  const qc = useQueryClient();
   const dropPendingEven = () => dropHeldWrite(orderId);
-  useEffect(() => () => flushHeldWrite(orderId), [orderId]);
+  useEffect(
+    () => () => {
+      const now = qc.getQueryData<OrderSnapshot>(posKeys.order(orderId));
+      if (now && !splittable(now)) dropHeldWrite(orderId);
+      else flushHeldWrite(orderId);
+    },
+    [orderId, qc],
+  );
 
   useEffect(() => {
     if (snap && mode === null) setMode(detectMode(snap));
@@ -161,7 +174,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
 
   const changeEven = (n: number) => {
     setEvenN(n);
-    holdWrite(orderId, 250, () => void actions.splitEven(n));
+    holdWrite(orderId, 250, () => actions.splitEven(n));
   };
 
   const changeShared = async (s: "even" | "manual") => {
@@ -223,8 +236,11 @@ export function BillScreen({ orderId }: { orderId: string }) {
         onPress: !canPick || check.locked ? undefined : isMoveTarget(check) ? () => void moveTo(check) : () => setSelectedLine(selectedLine === a.line_id ? null : a.line_id),
       }));
 
-  const payFor = (check: CheckSnapshot) => {
+  /** Pay opens once a count of bills just chosen has landed, so the amount it offers is the bill's after it; not when it failed. */
+  const payFor = async (check: CheckSnapshot) => {
     if (offline) return;
+    if (!(await landHeldWrite(orderId))) return;
+    if (!qc.getQueryData<OrderSnapshot>(posKeys.order(orderId))?.checks.some((c) => c.id === check.id)) return;
     openPay(orderId, check.id, "bill");
   };
 
@@ -345,7 +361,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
                           Pre-bill
                         </Button>
                         {/* One primary on the screen: the next bill to pay; the other bills' Pay is secondary (review 3, S7). */}
-                        <Button size="lg" variant={check.id === nextToPay ? "primary" : "secondary"} isDisabled={offline || check.balance <= 0 || live.length === 0} onPress={() => payFor(check)} className="flex-1">
+                        <Button size="lg" variant={check.id === nextToPay ? "primary" : "secondary"} isDisabled={offline || check.balance <= 0 || live.length === 0} onPress={() => void payFor(check)} className="flex-1">
                           Pay {money(check.balance)}
                           {/* The approval as the dock shows it, a key and the role, so the pill fits a narrow bill (T7 B3). */}
                           {!canPay ? (

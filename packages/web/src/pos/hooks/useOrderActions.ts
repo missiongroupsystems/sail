@@ -1,10 +1,11 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { formatBpsText, useLocale } from "@sail/ui";
 import { useCallback, useMemo } from "react";
 import { ApiError, idempotencyKey, toApiError } from "@/lib/api";
 import { OP_MIN_ROLE } from "@/lib/op-roles";
+import type { PosApi } from "../api/client";
 import * as reg from "../api/register";
 import { reportUnreachable } from "../events/stream";
 import type { CheckPayment, CheckSnapshot, CompiledProduct, ManualRule, MutationResult, OrderSnapshot, OrderType, OverrideAction, OverrideSubject, PaymentIntent, PaymentResult, ReceiptChannel, RefundRequest, RefundResult, Role, SnapshotLine } from "../api/types";
@@ -33,22 +34,28 @@ const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const writes = new Map<string, Promise<unknown>>();
 
 /**
- * The versions this station's own writes left on each order (the queue's known results, the last few): a version
- * conflict whose newer version is one of them was this station's own write, not another station's.
+ * The versions this station's own writes left on each order (the last few), taken only from the order a successful
+ * write of this station returned, never from a read: a version conflict whose newer version is one of them was this
+ * station's own write, not another station's.
  */
 const ownVersions = new Map<string, number[]>();
 const OWN_VERSIONS_KEPT = 20;
-function noteOwnVersion(orderId: string, result: unknown) {
+/** Keeps the version of the order a write of this station's own returned (`result.data`). */
+export function noteOwnVersion(orderId: string, result: unknown) {
   const version = (result as { data?: { version?: unknown } } | null)?.data?.version;
   if (typeof version !== "number") return;
   const kept = [...(ownVersions.get(orderId) ?? []), version].slice(-OWN_VERSIONS_KEPT);
   ownVersions.set(orderId, kept);
 }
-/** The register refused a version, and the version it has now is one this station's own write left. */
-function ownConflict(orderId: string, e: unknown): boolean {
-  if (!(e instanceof ApiError) || e.code !== "version_conflict") return false;
+/** The order has left this station's cache: its versions go with it. */
+export function forgetOwnVersions(orderId: string) {
+  ownVersions.delete(orderId);
+}
+/** The register refused a version, and the version it has now is one this station's own write left: that version, else null. */
+function ownConflictVersion(orderId: string, e: unknown): number | null {
+  if (!(e instanceof ApiError) || e.code !== "version_conflict") return null;
   const current = e.details?.current_version;
-  return typeof current === "number" && (ownVersions.get(orderId) ?? []).includes(current);
+  return typeof current === "number" && (ownVersions.get(orderId) ?? []).includes(current) ? current : null;
 }
 
 /**
@@ -56,16 +63,37 @@ function ownConflict(orderId: string, e: unknown): boolean {
  * taps sends only the last). Any other write this station makes to the order sends it first, so the writes go in the
  * order of the taps: none is lost and none is sent twice.
  */
-const heldWrites = new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => void }>();
+const heldWrites = new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => Promise<unknown> }>();
+/**
+ * A held write that has gone and not landed yet. The writes behind it wait for it, and are not sent when it failed
+ * (it resolved to nothing): a Pre-bill or a payment never goes on bills other than the ones on screen.
+ */
+const landing = new Map<string, Promise<boolean>>();
 
-/** Holds `send` back `ms`, in place of the write already held on the order. */
-export function holdWrite(orderId: string, ms: number, send: () => void) {
+/** Thrown in place of a write that waited behind a held write which failed; that failure was said already. */
+export class HeldWriteFailed extends Error {
+  constructor() {
+    super("An earlier change to the order did not go through");
+  }
+}
+
+function sendHeld(orderId: string, send: () => Promise<unknown>) {
+  const landed = send().then(Boolean, () => false);
+  landing.set(orderId, landed);
+  void landed.then(() => {
+    if (landing.get(orderId) === landed) landing.delete(orderId);
+  });
+}
+
+/** Holds `send` back `ms`, in place of the write already held on the order. `send` resolves to nothing when it fails. */
+export function holdWrite(orderId: string, ms: number, send: () => Promise<unknown>) {
   dropHeldWrite(orderId);
   const held = {
     send,
     timer: setTimeout(() => {
-      if (heldWrites.get(orderId) === held) heldWrites.delete(orderId);
-      send();
+      if (heldWrites.get(orderId) !== held) return;
+      heldWrites.delete(orderId);
+      sendHeld(orderId, send);
     }, ms),
   };
   heldWrites.set(orderId, held);
@@ -85,17 +113,28 @@ export function flushHeldWrite(orderId: string) {
   if (!held) return;
   clearTimeout(held.timer);
   heldWrites.delete(orderId);
-  held.send();
+  sendHeld(orderId, held.send);
+}
+
+/** Sends the held write now and waits for it to land: true when it did, or when none was held. */
+export function landHeldWrite(orderId: string): Promise<boolean> {
+  flushHeldWrite(orderId);
+  return landing.get(orderId) ?? Promise.resolve(true);
 }
 
 /**
  * Every write this station makes to an order goes through here: the write held on the order first, then the writes
- * already queued, then this one, which reads the order's version only when its turn comes.
+ * already queued, then this one, which reads the order's version only when its turn comes. When the held write failed,
+ * this one is not sent (`HeldWriteFailed`).
  */
 export function inTurn<T>(orderId: string, write: () => Promise<T>): Promise<T> {
   flushHeldWrite(orderId);
+  const held = landing.get(orderId);
   const previous = writes.get(orderId) ?? Promise.resolve();
-  const result = previous.then(write);
+  const result = previous.then(async () => {
+    if (held && !(await held)) throw new HeldWriteFailed();
+    return write();
+  });
   const settled = result.then(
     () => undefined,
     () => undefined,
@@ -105,6 +144,15 @@ export function inTurn<T>(orderId: string, write: () => Promise<T>): Promise<T> 
     if (writes.get(orderId) === settled) writes.delete(orderId);
   });
   return result;
+}
+
+/** Ready from a list of orders: in this station's turn on the order, with the newer of the list's version and the open order's, read then. */
+export function markReadyInTurn(api: PosApi, qc: QueryClient, order: { id: string; version: number }): Promise<MutationResult> {
+  return inTurn(order.id, async () => {
+    const res = await reg.markReady(api, order.id, { expectedVersion: Math.max(order.version, qc.getQueryData<OrderSnapshot>(posKeys.order(order.id))?.version ?? 0) });
+    noteOwnVersion(order.id, res);
+    return res;
+  });
 }
 
 const RANK: Record<Role, number> = { server: 10, cashier: 20, manager: 30, finance: 40, admin: 50 };
@@ -165,7 +213,8 @@ export function useOrderActions(orderId: string) {
 
   /**
    * One write, sent with the version it is given; refused because this station's own earlier write moved the order
-   * on, it reads the order again and goes once more with the version it read, still in its turn. A conflict with
+   * on, it goes once more, still in its turn, with the version the conflict named, the one that write left. Never with
+   * a version read again: another station's change made since then conflicts again and says so. A conflict with
    * another station's change is thrown as it came.
    */
   const sendOwn = useCallback(
@@ -174,14 +223,16 @@ export function useOrderActions(orderId: string) {
       try {
         res = await exec(version());
       } catch (e) {
-        if (!ownConflict(orderId, e)) throw e;
-        applySnapshot(qc, await reg.getOrder(api, orderId));
-        res = await exec(version());
+        const proved = ownConflictVersion(orderId, e);
+        if (proved === null) throw e;
+        // The screen catches up with this station's own write; the retry does not wait for that read.
+        void qc.invalidateQueries({ queryKey: key });
+        res = await exec(proved);
       }
       noteOwnVersion(orderId, res);
       return res;
     },
-    [api, orderId, qc],
+    [key, orderId, qc],
   );
 
   /** A write outside `run` (pre-bill, payments, refunds), in this station's turn on the order, with the version read then. */
@@ -190,6 +241,8 @@ export function useOrderActions(orderId: string) {
   const fail = useCallback(
     (e: unknown) => {
       const err = toApiError(e);
+      // A write that waited behind a change that failed: that failure has been said.
+      if (e instanceof HeldWriteFailed) return;
       if (unreachable(e)) reportUnreachable();
       notify({ text: err.message, remedy: err.remedy ?? null, tone: "alert", orderId }, 8000);
     },
@@ -220,6 +273,7 @@ export function useOrderActions(orderId: string) {
               if (opts.onConflict === "rethrow") throw e;
               if (opts.onConflict === "retry-unversioned") {
                 const res = await exec(null);
+                noteOwnVersion(orderId, res);
                 applySnapshot(qc, res.data);
                 opts.onRetried?.();
                 return res.data;
@@ -590,9 +644,13 @@ export function useOrderActions(orderId: string) {
       // The version the request first went with: a replay of it keeps it, so it is the identical request.
       let sent: { version: number | null } | null = null;
       for (;;) {
+        // The turn's first call sends the request as it first went; a second is the retry with the version a conflict
+        // proved this station's own (`sendOwn`), and from then on that is the request.
+        let calls = 0;
         try {
           return await run(
             (expected) => {
+              if (calls++ > 0 && expected !== null) sent = { version: expected };
               sent ??= { version: unversioned ? null : expected };
               return exec(sent.version, idem);
             },
@@ -1071,13 +1129,12 @@ export function useOrderActions(orderId: string) {
     async (checkId: string) => {
       try {
         // Issuing moves the order's version on without returning the order: in turn, and read again before the next write.
+        // The version read is not taken for this station's own: another station may have written since.
         const inv = await inTurn(orderId, async () => {
           const issued = await reg.issueInvoice(api, checkId);
           const fresh = await reg.getOrder(api, orderId).catch(() => null);
-          if (fresh) {
-            applySnapshot(qc, fresh);
-            noteOwnVersion(orderId, { data: fresh });
-          } else void qc.invalidateQueries({ queryKey: key });
+          if (fresh) applySnapshot(qc, fresh);
+          else void qc.invalidateQueries({ queryKey: key });
           return issued;
         });
         // A role that may read the PDF opens it from the receipt screen; only one that may not is sent to the back office (M5).

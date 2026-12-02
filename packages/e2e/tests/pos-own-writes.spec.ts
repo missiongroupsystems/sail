@@ -5,8 +5,8 @@ import { devLocal, expect, floorTables, freeTable, pairAndSignIn, register, sett
  * This station's own writes to one order never race each other (a capture run found '3 bills' then Pre-bill refused
  * with 409 and "The order changed on another station"). A count of bills chosen on Even is sent 250 ms after the tap;
  * Pre-bill, or leaving for Pay, inside that moment sends it first, and the next write waits for it and goes with the
- * version it left. The first write is held on its way to the register and the page's clock is the test's, so the
- * order of the requests never depends on the runner's speed. Runs in Chromium and WebKit.
+ * version it left; Pay opens only once it has landed, on the new bills. The first write is held on its way to the
+ * register and the page's clock is the test's, so the order of the requests never depends on the runner's speed. Runs in Chromium and WebKit.
  */
 const MANAGER_PIN = "222222";
 
@@ -101,7 +101,7 @@ test("'3 bills' then Pre-bill at once: the split goes first and the pre-bill aft
   }
 });
 
-test("'3 bills' then Pay at once: the split is sent on the way to Pay, and the payment after it lands with no 409", async ({ page }) => {
+test("'3 bills' then Pay at once: Pay opens on the bills the split left, and offers and charges exactly the third", async ({ page }) => {
   test.setTimeout(300_000);
   const { order, table } = await seatedTable();
   try {
@@ -110,27 +110,32 @@ test("'3 bills' then Pay at once: the split is sent on the way to Pay, and the p
     const { writes, release } = await holdFirstWrite(page);
     await page.getByRole("group", { name: "Number of bills" }).getByRole("button", { name: "3 bills" }).click();
     await page.getByRole("region", { name: "Bill 1" }).getByRole("button", { name: /^Pay / }).click();
-    // The tap on 3 bills was not lost on leaving the bill: it is on its way.
+    // The tap on 3 bills was not lost on the way to Pay: it is on its way.
     await expect.poll(() => writes.map((w) => w.name)).toEqual(["split"]);
     await page.clock.runFor(1000);
-    release();
     await page.clock.resume();
+    // The split lands a moment later: a Pay screen opened before it would show, and charge, the half.
+    const landed = new Promise<void>((r) => setTimeout(() => r(release()), 1500));
     await expect(page.getByRole("group", { name: "Payment method" })).toBeVisible();
-    await expect.poll(async () => (await getOrder(order.id)).checks.length).toBe(3);
-    const third = (await getOrder(order.id)).checks[0]!.balance;
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Card", exact: true }).click();
-    await page.getByRole("button", { name: /^Take .+ by Card$/ }).click();
+    const take = page.getByRole("button", { name: /^Take .+ by Card$/ });
+    const shown = Number(((await take.textContent()) ?? "").replace(/[^\d]/g, ""));
+    await landed;
+    await expect.poll(async () => (await getOrder(order.id)).checks.length).toBe(3);
+    const third = (await getOrder(order.id)).checks.find((c) => c.label === "Bill 1")!.balance;
+    expect(shown, "the amount Pay offers is the bill's after the split").toBe(third);
+    await take.click();
     await expect(page.getByText(/^Paid · Bill 1 · /)).toBeVisible();
     await expect.poll(() => writes.length === 2 && writes.every((w) => w.status !== undefined)).toBe(true);
     expect(writes.map((w) => ({ name: w.name, expected: w.expected, status: w.status }))).toEqual([
       { name: "split", expected: before, status: 200 },
       { name: "payment", expected: before + 1, status: 200 },
     ]);
+    expect((writes[1]!.request.postDataJSON() as { amount: number }).amount, "the amount charged is the third").toBe(third);
     await expect(page.getByText("The order changed on another station")).toHaveCount(0);
     const after = await getOrder(order.id);
     expect(after.checks.find((c) => c.label === "Bill 1")!.balance).toBe(0);
     expect(after.checks.filter((c) => c.balance > 0)).toHaveLength(2);
-    expect(third).toBeGreaterThan(0);
   } finally {
     await settleOrder(order.id);
   }
