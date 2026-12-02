@@ -222,7 +222,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
                     <span className="min-w-0">
                       <span className="font-mono text-[12.5px] text-ink">{f.name}</span>
                       {f.required ? <span className="ml-1 text-[12px] text-status-alert">required</span> : null}
-                      {f.hint ? <span className="block truncate text-[12px] text-ink-3">{f.hint}</span> : null}
+                      {f.hint ? <span className="block text-[12px] text-ink-3">{f.hint}</span> : null}
                     </span>
                     <Select
                       aria-label={`Column for ${f.name}`}
@@ -252,7 +252,8 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
             <Warnings warnings={problems} tone="blocking" />
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-[13px] text-ink-2">A dry run changes nothing. You read the report, then apply.</span>
-              <Button variant="primary" isDisabled={problems.length > 0 || !canImport.ok} isPending={dryRun.isPending} onPress={() => dryRun.mutate()}>
+              {/* Once a report offers Apply, that is the page's one primary action and a new dry run steps back. */}
+              <Button variant={job.data?.dry_run && job.data.status === "dry_run_complete" ? undefined : "primary"} isDisabled={problems.length > 0 || !canImport.ok} isPending={dryRun.isPending} onPress={() => dryRun.mutate()}>
                 Run a dry run on {uploads.length} {uploads.length === 1 ? "file" : "files"}
               </Button>
             </div>

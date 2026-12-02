@@ -105,8 +105,10 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
       key: "name",
       header: "Rule",
       isRowHeader: true,
-      // The Fees and Discounts tables share one set of column widths, so their columns line up.
+      // The Fees and Discounts tables share one set of column widths, so their columns line up; a long name wraps
+      // inside its own column rather than running over the next.
       width: "30%",
+      className: "whitespace-normal!",
       // The rows run in priority order, so the priority itself is left to the sheet; a status pill shows only when the
       // rule is not simply active, and a version waiting to take over is said under the name (E-N11).
       render: (r) => {
