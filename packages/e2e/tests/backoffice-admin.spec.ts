@@ -22,17 +22,18 @@ async function signIn(page: Page, email = SG_ADMIN, path = "/today") {
 }
 
 /**
- * WebKit on a production build drops the Secure scope cookie /api/prefs sets on http://localhost (keepsAppCookies), so
- * a scope chosen there would not stick. There the answer is passed on with the cookie made non-Secure: the request, the
- * register's write and the page's refresh are the app's own.
+ * WebKit on a production build drops the Secure scope cookie /api/prefs sets on http://localhost (keepsAppCookies), and
+ * does not take a Set-Cookie from a fulfilled route either, so a scope chosen there would not stick. There the request
+ * still goes to the app (which writes it to the register), and the scope it sent is remembered as a non-Secure cookie
+ * before the page has its answer, so the page's refresh reads it as it would the app's own.
  */
 async function keepScopeCookie(page: Page) {
   if (keepsAppCookies(page)) return;
   await page.route("**/api/prefs", async (route) => {
     const answer = await route.fetch();
-    const headers = { ...answer.headers() };
-    if (headers["set-cookie"]) headers["set-cookie"] = headers["set-cookie"].replace(/;\s*Secure/gi, "");
-    await route.fulfill({ response: answer, headers });
+    const scope = (route.request().postDataJSON() as { scope?: { brandId: string; outletId: string | null } }).scope;
+    if (answer.ok() && scope) await rememberScope(page, scope);
+    await route.fulfill({ response: answer });
   });
 }
 
@@ -177,13 +178,11 @@ test.describe("back office, as an Admin", () => {
     const name = `Out Of Scope ${stamp()}`;
     // The scope on one outlet; the new person works only at the brand's other one.
     await twin("PUT", "/v1/me/scope", { brand_id: quay.brandId, outlet_id: quay.dock });
+    // The form's sign-in brings the register's scope; a sign-in by token (WebKit on a build) does not, so the browser
+    // is given the same one first.
+    await rememberScope(page, { brandId: quay.brandId, outletId: quay.dock });
     try {
       await signIn(page, TWIN_ADMIN, "/team");
-      // The form's sign-in brings the register's scope; a sign-in by token (WebKit on a build) does not.
-      if (!keepsAppCookies(page)) {
-        await rememberScope(page, { brandId: quay.brandId, outletId: quay.dock });
-        await page.reload();
-      }
       await expect(page.getByText(/who can work at Quay Coffee · Dock/)).toBeVisible();
       const sheet = page.getByRole("dialog", { name: "New staff member" });
       await openWith(page.getByRole("button", { name: "Add staff member" }), sheet);
