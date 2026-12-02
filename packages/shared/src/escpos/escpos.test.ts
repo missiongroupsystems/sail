@@ -529,10 +529,9 @@ describe("templates (golden text at both widths)", () => {
       expect(lines.slice(at + 1, at + 3)).toEqual(["UEN 201234567A", "GST Reg No M90312345X"]);
       // The brand and outlet lines are still first.
       expect(lines.slice(0, at).join(" ")).toContain("Kopitiam");
-      const without = renderBill(registered, profile).text;
-      expect(without).not.toContain("Harbour Quay Pte. Ltd.");
-      // Without a legal name the receipt is exactly as before: the template adds nothing.
-      expect(without).toBe(renderBill({ ...registered, legal_name: undefined }, profile).text);
+      // Without a legal name the receipt is exactly as before: the golden snapshots above ("templates (golden text at
+      // both widths)", receiptInclusiveCash with its UEN) are unchanged.
+      expect(renderBill(registered, profile).text).not.toContain("Harbour Quay Pte. Ltd.");
     }
     expect(BillDocumentSchema.safeParse({ ...registered, legal_name: "" }).success).toBe(false);
   });

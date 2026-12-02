@@ -5,8 +5,16 @@ import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStre
  * `Tf` before it. The documents embed a subset font (Identity-H, two-byte glyph codes), so the bytes alone say nothing.
  */
 export async function pdfStrings(bytes: Uint8Array): Promise<string[]> {
+  return (await pdfTextRuns(bytes)).map((r) => r.text);
+}
+
+/** A string a PDF draws, with where it is drawn: its font (bold or regular), its size and its baseline origin. */
+export type PdfTextRun = { text: string; bold: boolean; size: number; x: number; y: number };
+
+/** Each string a PDF draws, in order, with its font, size and position (from the `Tf` and `Tm` before its `Tj`). */
+export async function pdfTextRuns(bytes: Uint8Array): Promise<PdfTextRun[]> {
   const pdf = await PDFDocument.load(bytes);
-  const out: string[] = [];
+  const out: PdfTextRun[] = [];
   const raw = (s: unknown) => Buffer.from(decodePDFRawStream(s as PDFRawStream).decode()).toString("latin1");
   for (const page of pdf.getPages()) {
     const fonts = page.node.Resources()?.lookup(PDFName.of("Font"), PDFDict);
@@ -30,10 +38,15 @@ export async function pdfStrings(bytes: Uint8Array): Promise<string[]> {
     const contents = page.node.Contents();
     const streams = contents instanceof PDFArray ? contents.asArray().map((r) => pdf.context.lookup(r)) : [contents];
     let current = new Map<number, string>();
+    let font = { bold: false, size: 0 };
+    let at = { x: 0, y: 0 };
     for (const s of streams) {
-      for (const m of raw(s).matchAll(/(\/[\w.+-]+) [\d.]+ Tf|<([0-9A-Fa-f]*)> Tj/g)) {
-        if (m[1]) current = maps.get(m[1]) ?? new Map();
-        else out.push((m[2]!.match(/.{4}/g) ?? []).map((g) => current.get(parseInt(g, 16)) ?? "�").join(""));
+      for (const m of raw(s).matchAll(/(\/[\w.+-]+) ([\d.]+) Tf|[-\d.]+ [-\d.]+ [-\d.]+ [-\d.]+ ([-\d.]+) ([-\d.]+) Tm|<([0-9A-Fa-f]*)> Tj/g)) {
+        if (m[1]) {
+          current = maps.get(m[1]) ?? new Map();
+          font = { bold: /semibold|bold/i.test(m[1]), size: Number(m[2]) };
+        } else if (m[3]) at = { x: Number(m[3]), y: Number(m[4]) };
+        else out.push({ text: (m[5]!.match(/.{4}/g) ?? []).map((g) => current.get(parseInt(g, 16)) ?? "�").join(""), ...font, ...at });
       }
     }
   }

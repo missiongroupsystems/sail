@@ -48,6 +48,12 @@ async function invoicedBill() {
   const prebill = await withTransaction(() => billDocumentFor(checkId, "prebill", { jobId: "j2" }));
   return { checkId, invoice, pdf: await pdfStrings(await renderInvoicePdf(invoice)), receipt, prebill };
 }
+const NEW_LEGAL = "Harbour Quay Holdings Pte. Ltd.";
+/** The outlet is sold to another company: a new legal name and new registration numbers. */
+const changeCompany = async () => expect((await patch({ legal_name: NEW_LEGAL, business_registration_no: "202299999Z", tax_registration_no: "M99999999Q" })).status).toBe(200);
+const restoreCompany = async () => expect((await patch({ legal_name: LEGAL, business_registration_no: "201912345K", tax_registration_no: "M90312345X" })).status).toBe(200);
+/** Who a tax document says sold: its name, the outlet's legal name, both registration numbers with their labels, and the address. */
+const seller = (d: InvoiceDocument) => ({ merchant_name: d.invoice.merchant_name, outlet_address: d.invoice.outlet_address, legal_name: d.legal_name, business_registration: d.business_registration, tax_registration: d.tax_registration });
 const thermal = (d: BillDocument) => documentToText(buildBillDocument(d, 48), 48).split("\n").map((l) => l.trim());
 
 describe("an outlet's legal name: create, update, clear", () => {
@@ -157,16 +163,42 @@ describe("documents of an outlet with and without a legal name", () => {
       expect(lines.slice(name + 1, name + 3)).toEqual(["UEN 201912345K", "GST Reg No M90312345X"]);
     }
 
-    // A refund receipt is the bill's receipt as given back: the same seller.
+    // The outlet changes hands between the invoice and the refund: a new company name and new registration numbers.
+    await changeCompany();
+    // A refund receipt prints the outlet as it is now.
     const refundId = randomUUID();
     const refund = await call("POST", `/v1/checks/${checkId}/refunds`, { token: w.pins.manager, body: { refund_id: refundId, request: { kind: "full" }, reason: "returned", print: false } });
     expect(refund.status, JSON.stringify(refund.body)).toBe(201);
     const [row] = await db.sql<{ receipt_document: BillDocument; credit_note_document: InvoiceDocument | null }[]>`select receipt_document, credit_note_document from refunds where id = ${refundId}`;
+    expect(row!.receipt_document.legal_name).toBe(NEW_LEGAL);
+    expect(thermal(row!.receipt_document)).toContain(NEW_LEGAL);
+    // The credit note against the invoice is under the invoice's seller, whole: name, registration numbers and address.
+    expect(seller(row!.credit_note_document!)).toEqual(seller(invoice));
+    expect(seller(invoice)).toMatchObject({ merchant_name: LEGAL, legal_name: LEGAL, business_registration: { value: "201912345K" }, tax_registration: { value: "M90312345X" } });
+    const cnPdf = await pdfStrings(await renderInvoicePdf(row!.credit_note_document!, "CREDIT NOTE"));
+    expect(cnPdf[0]).toBe(LEGAL);
+    expect(cnPdf).toEqual(expect.arrayContaining(["UEN 201912345K", "GST Reg No M90312345X"]));
+    expect(cnPdf.join("\n")).not.toMatch(/Quay Holdings|202299999Z|M99999999Q/);
+    await restoreCompany();
+  });
+
+  it("a credit note issued with an invoice for a refund made before it carries the invoice's seller, not the refund receipt's", async () => {
+    await patch({ legal_name: LEGAL });
+    const s = await h.paidOrder(w.pins.manager, [{ product_id: w.ids.laksa }]);
+    const checkId = s.checks[0]!.id;
+    const refundId = randomUUID();
+    const refund = await call("POST", `/v1/checks/${checkId}/refunds`, { token: w.pins.manager, body: { refund_id: refundId, request: { kind: "full" }, reason: "returned", print: false } });
+    expect(refund.status, JSON.stringify(refund.body)).toBe(201);
+    await changeCompany();
+    const inv = await call("POST", `/v1/checks/${checkId}/invoice`, { token: w.pins.manager, body: {} });
+    expect(inv.status, JSON.stringify(inv.body)).toBe(200);
+    const [c] = await db.sql<{ invoice_document: InvoiceDocument }[]>`select invoice_document from checks where id = ${checkId}`;
+    const [row] = await db.sql<{ receipt_document: BillDocument; credit_note_document: InvoiceDocument | null }[]>`select receipt_document, credit_note_document from refunds where id = ${refundId}`;
+    // The refund receipt was printed under the company of its day; the invoice, issued now, under the new one.
     expect(row!.receipt_document.legal_name).toBe(LEGAL);
-    expect(thermal(row!.receipt_document)).toContain(LEGAL);
-    // The credit note against the invoice is under the invoice's seller.
-    expect(row!.credit_note_document!.invoice.merchant_name).toBe(LEGAL);
-    expect((await pdfStrings(await renderInvoicePdf(row!.credit_note_document!, "CREDIT NOTE")))[0]).toBe(LEGAL);
+    expect(seller(c!.invoice_document)).toMatchObject({ merchant_name: NEW_LEGAL, legal_name: NEW_LEGAL, business_registration: { value: "202299999Z" }, tax_registration: { value: "M99999999Q" } });
+    expect(seller(row!.credit_note_document!)).toEqual(seller(c!.invoice_document));
+    await restoreCompany();
   });
 
   it("an invoice issued before the name was set keeps the seller it was issued under", async () => {

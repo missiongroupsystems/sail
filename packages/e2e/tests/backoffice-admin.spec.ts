@@ -375,7 +375,7 @@ test.describe("back office, as an Admin", () => {
       await openWith(row.getByRole("rowheader"), sheet);
       // Empty, with its hint, just above the registration numbers.
       await expect(field).toHaveValue("");
-      await expect(sheet.getByText("Empty uses the merchant's name.", { exact: false })).toBeVisible();
+      await expect(sheet.getByText("If empty, invoices use the merchant's name and receipts print none.", { exact: true })).toBeVisible();
       const { business_registration_label } = (await register<{ data: { settings: { business_registration_label: string } } }>("GET", "/v1/merchant")).data.settings;
       const registration = sheet.getByRole("textbox", { name: business_registration_label, exact: true });
       await expect(registration).toBeVisible();

@@ -32,6 +32,15 @@ export type InvoiceDocument = BillDocument & {
   credit_notes?: { number: string; total: number }[];
 };
 
+/**
+ * Who an invoice says sold: its seller's name and address, the outlet's legal name, and both registration numbers with
+ * their labels. A credit note takes all of it from the invoice it credits, never the outlet's current values, so a
+ * credit note never pairs one company's name with another's numbers.
+ */
+export function sellerOf(invoice: InvoiceDocument): Pick<InvoiceDocument, "legal_name" | "business_registration" | "tax_registration"> & { invoice: Pick<InvoiceDocument["invoice"], "merchant_name" | "outlet_address"> } {
+  return { legal_name: invoice.legal_name, business_registration: invoice.business_registration, tax_registration: invoice.tax_registration, invoice: { merchant_name: invoice.invoice.merchant_name, outlet_address: invoice.invoice.outlet_address } };
+}
+
 /** Issue (or return the existing) tax invoice for a paid check. Issued once; reprints reuse the number. */
 export async function issueInvoice(checkId: string, bill: BillDocument): Promise<{ check: typeof checks.$inferSelect; document: InvoiceDocument; reused: boolean; creditNotes: { refund_id: string; credit_note_no: string }[] }> {
   const [c] = await tx()<(typeof checks.$inferSelect & Record<string, unknown>)[]>`select * from checks where id = ${checkId} for update`;
@@ -54,7 +63,8 @@ export async function issueInvoice(checkId: string, bill: BillDocument): Promise
     if (r.total <= 0) continue;
     const creditNoteNo = await nextDocumentNo(check.merchantId, "credit_note");
     const receipt = r.receiptDocument as BillDocument;
-    const creditNote: InvoiceDocument = { ...receipt, kind: "refund_receipt", invoice_no: number, credit_note_no: creditNoteNo, invoice: { ...document.invoice, number: creditNoteNo, issued_at: issuedAt.toISOString() } };
+    const seller = sellerOf(document);
+    const creditNote: InvoiceDocument = { ...receipt, ...seller, kind: "refund_receipt", invoice_no: number, credit_note_no: creditNoteNo, invoice: { ...document.invoice, ...seller.invoice, number: creditNoteNo, issued_at: issuedAt.toISOString() } };
     await db().update(refunds).set({ creditNoteNo, creditNoteDocument: creditNote }).where(eq(refunds.id, r.id));
     notes.push({ number: creditNoteNo, total: -r.total });
     issued.push({ refund_id: r.id, credit_note_no: creditNoteNo });
@@ -145,7 +155,19 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
   const rule = () => {
     page.drawLine({ start: { x: 48, y: y + 4 }, end: { x: 547, y: y + 4 }, thickness: 0.5, color: rgb(0.85, 0.83, 0.8) });
   };
-  text(doc.invoice.merchant_name || doc.header.brand_name, 48, 16, bold);
+  // The title column: the title, the document's number and date, and the invoice it is against or cancelled by.
+  const titleColumn: [string, number, typeof font][] = [[kind, 16, bold], [extra.credit_note_no ?? doc.invoice.number, 11, font], [pdfDateTime(doc.invoice.issued_at, doc.header.locale, doc.header.time_zone), 9, font]];
+  if (extra.original_invoice_no) titleColumn.push([`Against invoice ${extra.original_invoice_no}`, 9, font]);
+  if (extra.cancelled_by) titleColumn.push([`Cancelled by credit note ${extra.cancelled_by}`, 9, bold]);
+  // The seller's name wraps in the left column, a clear gap before the title column's widest line: a registered company
+  // name can be long. Each line it takes after the first moves everything below it down by one line.
+  const nameWidth = Math.min(...titleColumn.map(([s, size, f]) => 547 - f.widthOfTextAtSize(safe(s), size))) - 24 - 48;
+  const nameLines = wrapToWidth(safe(doc.invoice.merchant_name || doc.header.brand_name), (s) => bold.widthOfTextAtSize(s, 16), nameWidth);
+  for (const [i, line] of nameLines.entries()) {
+    if (i) y -= 20;
+    page.drawText(line, { x: 48, y, size: 16, font: bold, color: ink });
+  }
+  const nameExtra = 790 - y;
   y -= 18;
   text(doc.header.outlet_name, 48, 10, font, grey);
   if (doc.invoice.outlet_address) {
@@ -171,7 +193,7 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
     y -= 14;
     right(`Cancelled by credit note ${extra.cancelled_by}`, 547, 9, bold);
   }
-  y -= 36;
+  y -= 36 + nameExtra;
   text(`Order ${doc.header.order_no} · ${doc.check_label}${doc.header.table_name ? ` · Table ${doc.header.table_name}` : ""}${doc.header.customer_ref?.name ? ` · ${doc.header.customer_ref.name}` : ""}`, 48, 10, font, grey);
   y -= 24;
   text("Qty", 48, 9, bold);
@@ -273,6 +295,32 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
     y -= 12;
   }
   return savePdf(pdf);
+}
+
+/** Lines of `s` no wider than `width`, broken at spaces; a word wider than the line on its own is broken between characters. */
+export function wrapToWidth(s: string, measure: (s: string) => number, width: number): string[] {
+  // A name that fits is drawn as given, spacing and all.
+  if (measure(s) <= width) return [s];
+  const lines: string[] = [];
+  let line = "";
+  for (const word of s.split(/ +/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (measure(next) <= width) {
+      line = next;
+      continue;
+    }
+    if (line) lines.push(line);
+    line = "";
+    for (const ch of word) {
+      if (line && measure(line + ch) > width) {
+        lines.push(line);
+        line = "";
+      }
+      line += ch;
+    }
+  }
+  if (line || !lines.length) lines.push(line);
+  return lines;
 }
 
 /** Create a public digital receipt link for a check (or refund). */

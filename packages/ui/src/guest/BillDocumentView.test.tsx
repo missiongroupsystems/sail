@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LocaleProvider } from "../lib/locale";
@@ -28,8 +29,7 @@ describe("BillDocumentView: the seller's legal name", () => {
     expect(html.indexOf("Harbour Quay Pte. Ltd.")).toBeLessThan(html.indexOf("UEN"));
   });
 
-  it("adds nothing when it has none", () => {
-    expect(render(doc)).not.toContain("Pte. Ltd.");
-    expect(render(doc)).toBe(render({ ...doc, legal_name: undefined }));
+  it("adds nothing when it has none: the receipt is the stored golden markup, rendered before the name existed", () => {
+    expect(render(doc) + "\n").toBe(readFileSync(new URL("./golden/BillDocumentView.receipt.html", import.meta.url), "utf8"));
   });
 });

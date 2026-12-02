@@ -6788,7 +6788,7 @@ export interface operations {
                     brand_id: string;
                     address?: string | null;
                     phone?: string | null;
-                    /** @description The registered company name, when the outlet is a legal company of its own. Its tax invoice, receipts and refund receipts print it as the seller instead of the merchant's name. Null or empty: the merchant's name. */
+                    /** @description The registered company name, when the outlet is a legal company of its own. Its tax invoices and credit notes are issued under it instead of the merchant's name, and its receipts, pre-bills and refund receipts print it above the registration numbers. Null or empty: invoices use the merchant's name and receipts print no name. */
                     legal_name?: string | null;
                     business_registration_no?: string | null;
                     tax_registration_no?: string | null;
@@ -6968,7 +6968,7 @@ export interface operations {
                     brand_id?: string;
                     address?: string | null;
                     phone?: string | null;
-                    /** @description The registered company name, when the outlet is a legal company of its own. Its tax invoice, receipts and refund receipts print it as the seller instead of the merchant's name. Null or empty: the merchant's name. */
+                    /** @description The registered company name, when the outlet is a legal company of its own. Its tax invoices and credit notes are issued under it instead of the merchant's name, and its receipts, pre-bills and refund receipts print it above the registration numbers. Null or empty: invoices use the merchant's name and receipts print no name. */
                     legal_name?: string | null;
                     business_registration_no?: string | null;
                     tax_registration_no?: string | null;

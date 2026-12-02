@@ -8117,7 +8117,7 @@
                       "null"
                     ],
                     "maxLength": 200,
-                    "description": "The registered company name, when the outlet is a legal company of its own. Its tax invoice, receipts and refund receipts print it as the seller instead of the merchant's name. Null or empty: the merchant's name."
+                    "description": "The registered company name, when the outlet is a legal company of its own. Its tax invoices and credit notes are issued under it instead of the merchant's name, and its receipts, pre-bills and refund receipts print it above the registration numbers. Null or empty: invoices use the merchant's name and receipts print no name."
                   },
                   "business_registration_no": {
                     "type": [
@@ -8673,7 +8673,7 @@
                       "null"
                     ],
                     "maxLength": 200,
-                    "description": "The registered company name, when the outlet is a legal company of its own. Its tax invoice, receipts and refund receipts print it as the seller instead of the merchant's name. Null or empty: the merchant's name."
+                    "description": "The registered company name, when the outlet is a legal company of its own. Its tax invoices and credit notes are issued under it instead of the merchant's name, and its receipts, pre-bills and refund receipts print it above the registration numbers. Null or empty: invoices use the merchant's name and receipts print no name."
                   },
                   "business_registration_no": {
                     "type": [

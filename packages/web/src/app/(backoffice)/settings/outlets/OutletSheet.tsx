@@ -209,7 +209,7 @@ export function OutletSheet({ state, onClose }: { state: OutletSheetState; onClo
           <div className="grid gap-4 sm:grid-cols-2">
             <RhfTextField control={form.control} name="phone" label="Phone" type="tel" inputMode="tel" numeric />
           </div>
-          <RhfTextField control={form.control} name="legal_name" label="Legal name" description="For an outlet that is its own company. Printed as the seller on tax invoices and receipts. Empty uses the merchant's name." />
+          <RhfTextField control={form.control} name="legal_name" label="Legal name" description="If empty, invoices use the merchant's name and receipts print none." />
           <div className="grid gap-4 sm:grid-cols-2">
             <RhfTextField control={form.control} name="business_registration_no" label={business_registration_label} />
             <RhfTextField control={form.control} name="tax_registration_no" label={tax_registration_label} />
