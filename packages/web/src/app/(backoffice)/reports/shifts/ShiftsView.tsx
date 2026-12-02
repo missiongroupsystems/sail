@@ -7,6 +7,7 @@ import { ReportExport } from "@/components/backoffice/ReportExport";
 import { ReportPrintHead } from "@/components/backoffice/ReportPrintHead";
 import { useUrlState } from "@/lib/url-state";
 import { localIso } from "@/lib/local-iso";
+import { formatFloatCounts } from "@/lib/format";
 import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
 import { boKeys, type Shift } from "@/components/backoffice/register";
 import { ZReportBody } from "@/components/backoffice/ZReportBody";
@@ -18,7 +19,7 @@ import type { Scope } from "@/lib/cookies";
 const ANY = "__any__";
 
 export function ShiftsView({ outlets, scope, initialOutletId, initialStatus, initialDate }: { outlets: Outlet[]; scope: Scope; initialOutletId: string | null; initialStatus?: "open" | "closed" | null; initialDate?: string | null }) {
-  const { clock, dayClock, timeZone } = useLocale();
+  const { clock, dayClock, timeZone, money, businessDay } = useLocale();
   const { outletId, setOutletId, scoped } = useOutletChoice(outlets, scope, initialOutletId);
   const [status, setStatus] = useState<"open" | "closed" | null>(initialStatus ?? null);
   const [date, setDate] = useState(initialDate ?? "");
@@ -113,7 +114,7 @@ export function ShiftsView({ outlets, scope, initialOutletId, initialStatus, ini
       {/* The register sends up to 200 shifts, newest first: said only when the list reaches that. */}
       {(shifts.data ?? []).length >= 200 ? <p className="mt-3 text-caption text-ink-2 print:hidden">Up to 200 shifts, newest first.</p> : null}
 
-      <Sheet isOpen={open !== null} onOpenChange={(o) => !o && setOpenId(null)} width="lg" title={open ? open.name ?? stationName(open.station_id) : "Shift"} description={open ? `${open.status === "open" ? "Open" : "Closed"} · business day ${open.business_date} · opened ${dayClock(open.opened_at)}${open.opened_by ? ` by ${open.opened_by}` : ""}` : undefined}>
+      <Sheet isOpen={open !== null} onOpenChange={(o) => !o && setOpenId(null)} width="lg" title={open ? open.name ?? stationName(open.station_id) : "Shift"} description={open ? `${open.status === "open" ? "Open" : "Closed"} · ${businessDay(open.business_date)} · opened ${dayClock(open.opened_at)}${open.opened_by ? ` by ${open.opened_by}` : ""}` : undefined}>
         {open ? (
           <div className="flex flex-col gap-6">
             <Group>
@@ -132,10 +133,7 @@ export function ShiftsView({ outlets, scope, initialOutletId, initialStatus, ini
             </Group>
             {open.float_counts && Object.keys(open.float_counts).length ? (
               <p className="text-caption text-ink-2">
-                Float counted by denomination:{" "}
-                {Object.entries(open.float_counts)
-                  .map(([d, n]) => `${n}× ${d}`)
-                  .join(", ")}
+                Float counted by denomination: {formatFloatCounts(open.float_counts, money)}
               </p>
             ) : null}
             {open.summary ? <ZReportBody report={open.summary} stationName={(id) => stationName(id)} /> : <p className="text-ink-2">The Z figures are stored when the shift closes.</p>}
