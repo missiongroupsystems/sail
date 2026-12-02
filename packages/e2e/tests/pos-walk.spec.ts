@@ -312,7 +312,7 @@ test("4: a box of four on the guest's phone: a flavour taken three times counts 
       // Four in the box: the last flavour cannot be added, and Pandan cannot go up.
       await expect(sheet.getByRole("checkbox", { name: /^Kueh lapis/ })).toBeDisabled();
       await expect(sheet.getByRole("button", { name: "Increase pandan" })).toBeDisabled();
-      await sheet.getByRole("button", { name: /^Add to order/ }).click();
+      await sheet.getByRole("button", { name: /^Add (to order|·)/ }).click();
       await expect(sheet).toBeHidden();
       await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
       await expect(phone.getByText("3× Ondeh ondeh")).toBeVisible();

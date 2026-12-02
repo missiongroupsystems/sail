@@ -3,7 +3,7 @@
 import { BrandButton, Icon, InlineError, Pill, useLocale, type RoundStage } from "@sail/ui";
 import { ReceiptText, Utensils } from "lucide-react";
 import type { ApiError } from "@/lib/api";
-import { lineStatusLabel, lineStatusTone, roundRemoved, roundStage, shownStatus, showsPayPrompt } from "@/lib/status";
+import { lineStatusLabel, lineStatusTone, nothingToPay, roundRemoved, roundStage, shownStatus, showsPayPrompt } from "@/lib/status";
 import type { GuestLine, GuestOrder, GuestSession, OrderView } from "@/lib/types";
 import { Dock, PageHeader } from "./Shell";
 import { TotalsPanel } from "./TotalsPanel";
@@ -128,7 +128,12 @@ export function OurTableView({ session, orderView, loading, error, onBack, onCal
         ) : null}
 
         {orderView?.totals && hasBilledLines(orderView) ? <TotalsPanel totals={orderView.totals} soFar={hasWaitingRound(orderView)} /> : null}
-        {showsPayPrompt(orderView) ? <p className="px-1 pt-1 text-[14px] leading-snug text-ink-2">Pay at the counter or ask your server for the bill.</p> : null}
+        {/* Staff removed every item and the register's total is zero: nothing to pay, in the same quiet line. */}
+        {nothingToPay(orderView) ? (
+          <p className="px-1 pt-1 text-[14px] leading-snug text-ink-2">Nothing to pay.</p>
+        ) : showsPayPrompt(orderView) ? (
+          <p className="px-1 pt-1 text-[14px] leading-snug text-ink-2">Pay at the counter or ask your server for the bill.</p>
+        ) : null}
       </main>
 
       <Dock>

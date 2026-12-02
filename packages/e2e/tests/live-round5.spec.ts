@@ -95,7 +95,7 @@ test("M2: rejecting the guest's only QR round on an order it opened frees the ta
     watch.attach(phone);
     await phone.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
     await phone.getByRole("button", { name: /^Kopi,/ }).click();
-    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
     await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
     await phone.getByRole("button", { name: /^Send/ }).first().click();
     await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();

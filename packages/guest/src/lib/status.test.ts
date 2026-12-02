@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lineStatusLabel, lineStatusTone, roundRemoved, roundStage, shownStatus } from "./status";
+import { lineStatusLabel, lineStatusTone, nothingToPay, roundRemoved, roundStage, shownStatus } from "./status";
 
 describe("roundStage", () => {
   it("keeps round 2 Preparing while the order is ready from round 1's bump (final2 C-1)", () => {
@@ -80,5 +80,29 @@ describe("roundRemoved", () => {
     expect(roundRemoved({ status: "pending", line_ids: ["x"] }, view)).toBe(false);
     expect(roundRemoved({ status: "rejected", line_ids: ["x"] }, view)).toBe(false);
     expect(roundRemoved({ status: "accepted", line_ids: ["x"] }, null)).toBe(false);
+  });
+});
+
+describe("nothingToPay", () => {
+  const order = { id: "o", order_no: "12", status: "open" as const, opened_at: "2026-01-01T00:00:00Z", bill_requested: false };
+  const totals = (total: number) => ({ tax_mode: "inclusive", subtotal: total, adjustments: [], taxes: [], total });
+  const accepted = { id: "r", status: "accepted", line_ids: ["l"] } as never;
+  const view = (over: object) => ({ order, lines: [], rounds: [accepted], totals: totals(0), ...over }) as never;
+
+  it("is true when staff removed every item, the order is open and the register says nothing is due", () => {
+    expect(nothingToPay(view({}))).toBe(true);
+  });
+  it("leaves the pay prompt when the register's total is not zero, or there are no totals", () => {
+    expect(nothingToPay(view({ totals: totals(450) }))).toBe(false);
+    expect(nothingToPay(view({ totals: null }))).toBe(false);
+  });
+  it("leaves the pay prompt before anything is ordered, while a round waits, or while a line is on the order", () => {
+    expect(nothingToPay(view({ rounds: [] }))).toBe(false);
+    expect(nothingToPay(view({ rounds: [{ id: "r", status: "pending", line_ids: [] }] }))).toBe(false);
+    expect(nothingToPay(view({ lines: [{ id: "l", status: "fired" }] }))).toBe(false);
+  });
+  it("says nothing once the order is closed", () => {
+    expect(nothingToPay(view({ order: { ...order, status: "completed" } }))).toBe(false);
+    expect(nothingToPay(view({ order: null }))).toBe(false);
   });
 });

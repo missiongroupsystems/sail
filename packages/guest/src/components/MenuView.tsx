@@ -33,10 +33,24 @@ export type MenuViewProps = {
 
 type Group = { section: CompiledSection; children: CompiledSection[] };
 
+/**
+ * A chip tap's hold on the selection: kept until the page has not moved for a moment, then `release` runs once. `moved`
+ * says whether the page scrolled at all while it held; `aim` is where the tap sent the page.
+ */
+type Hold = { timer: ReturnType<typeof setTimeout> | null; aim: number; moved: boolean };
+
 /** Keep a tapped chip until the page has not moved for a moment; the guest's next scroll follows the page again. */
-function holdUntilStill(timer: { current: ReturnType<typeof setTimeout> | null }) {
-  if (timer.current) clearTimeout(timer.current);
-  timer.current = setTimeout(() => (timer.current = null), 200);
+function holdUntilStill(hold: Hold, release: () => void) {
+  if (hold.timer) clearTimeout(hold.timer);
+  hold.timer = setTimeout(() => {
+    hold.timer = null;
+    release();
+  }, 200);
+}
+
+/** Scroll the page now, not smoothly, when the person prefers reduced motion. */
+function pageScrollBehaviour(): ScrollBehavior {
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
 }
 
 function itemState(product: CompiledProduct, section: CompiledSection, canOrder: boolean): { state: MenuItemState; reason: string | null } {
@@ -87,12 +101,16 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
     return () => ro.disconnect();
   }, []);
   /** A tapped chip holds while the scroll it started runs: on the way, and at the end of a short section, another one fills more of the screen. */
-  const jumping = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hold = useRef<Hold>({ timer: null, aim: 0, moved: false });
+  /** The scroll listener's selection update, for the end of a hold. */
+  const follow = useRef<() => void>(() => undefined);
   useEffect(() => {
     let raf = 0;
+    const held = hold.current;
+    const bar = headerRef.current;
     const update = () => {
       raf = 0;
-      if (jumping.current) return;
+      if (held.timer) return;
       // The section that fills most of the screen under the bar is the current one, so a short last section ("Drinks")
       // that can never scroll up to the bar is still selected once it is what the guest sees (final review C Low).
       const top = headerRef.current?.getBoundingClientRect().bottom ?? 0;
@@ -111,9 +129,11 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
       }
       setSelected(current);
     };
+    follow.current = update;
     const onScroll = () => {
-      if (jumping.current) {
-        holdUntilStill(jumping);
+      if (held.timer) {
+        held.moved = true;
+        holdUntilStill(held, release);
         return;
       }
       if (!raf) raf = requestAnimationFrame(update);
@@ -123,19 +143,36 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
     return () => {
       window.removeEventListener("scroll", onScroll);
       if (raf) cancelAnimationFrame(raf);
-      if (jumping.current) clearTimeout(jumping.current);
-      jumping.current = null;
+      if (held.timer) clearTimeout(held.timer);
+      held.timer = null;
+      bar?.removeAttribute("data-holding");
     };
   }, [groups]);
+  /**
+   * The hold ends: the page follows the section in view again. A guest who flicked away while the page was on its way
+   * gets the section they stopped on. The tapped chip stays when the page did not move or ended where the tap sent it,
+   * so the short last section, which never reaches the bar, keeps its chip after its own tap.
+   */
+  function release() {
+    headerRef.current?.removeAttribute("data-holding");
+    const { moved, aim } = hold.current;
+    if (!moved || Math.abs(window.scrollY - aim) <= 2) return;
+    follow.current();
+  }
   const jumpTo = (id: string) => {
     const el = document.getElementById(`section-${id}`);
     setSelected(id);
     if (!el) return;
-    holdUntilStill(jumping);
     // The page's own scroll to the section's top under the sticky bar, not scrollIntoView with scroll-margin, which WebKit
     // did not follow under a sticky bar (T10 B2). A section near the end goes as far as the page goes.
     const top = el.getBoundingClientRect().top + window.scrollY - (headerRef.current?.getBoundingClientRect().height ?? headerHeight);
-    window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    const end = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const aim = Math.min(Math.max(0, top), end);
+    hold.current.aim = aim;
+    hold.current.moved = false;
+    headerRef.current?.setAttribute("data-holding", "");
+    holdUntilStill(hold.current, release);
+    window.scrollTo({ top: aim, behavior: pageScrollBehaviour() });
   };
 
   // Search the loaded menu by name, on the phone (a round search button); the register is not asked.

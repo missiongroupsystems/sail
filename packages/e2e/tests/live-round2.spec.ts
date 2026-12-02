@@ -246,7 +246,7 @@ test("D-N2, D-N3, D-N1: the review has a 44px Edit, flags a sold-out item and ke
   try {
     await phone.goto(`${GUEST}/t/${token}`);
     await phone.getByRole("button", { name: /^Kopi,/ }).click();
-    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
+    await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
     await phone.getByRole("button", { name: /^View your order/ }).click();
     const edit = phone.getByRole("button", { name: "Edit Kopi" });
     await expect(edit).toBeVisible();

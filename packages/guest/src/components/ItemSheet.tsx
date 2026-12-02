@@ -1,10 +1,11 @@
 "use client";
 
 import { BottomSheet, BrandButton, ChoiceGroup, cx, GuestStepper, Money, type ChoiceValue, useLocale } from "@sail/ui";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { uuid, type GuestApi } from "@/lib/api";
 import { Label, TextArea, TextField as AriaTextField } from "react-aria-components";
 import type { BasketItem } from "@/lib/basket";
+import { itemButtonText } from "@/lib/item-button";
 import { childGroup, defaultSelection, ruleText, selectionFromModifiers, setGroupValue, toModifiers, topGroups, unitsIn, unmetRequirement, type Selection } from "@/lib/modifiers";
 import type { CompiledGroup, CompiledMenu, CompiledProduct } from "@/lib/types";
 import { roundLines, useQuote } from "./useQuote";
@@ -113,16 +114,13 @@ export function ItemSheet({ isOpen, onOpenChange, menu, product, editing, groupE
   // The same rule as the POS picker: while a minimum is unmet the button says what is missing ("Choose 1 more: Protein").
   // It stays pressable so a VoiceOver user can reach it; pressing takes them to that group.
   // The price is the register's total for the line as chosen (quantity and every option); the phone adds nothing.
-  // Until the register has answered, the button carries the verb alone.
-  const verb = editing ? "Update item" : quantity > 1 ? `Add ${quantity} to order` : "Add to order";
-  // While the register prices a change, the old amount is not shown at all: a greyed €8.50 for a line that is now €19.00
-  // read as the price (final2 C Low). The verb stands alone for that moment.
+  // Until the register has answered, the button carries the sentence alone. While the register prices a change, the old
+  // amount is not shown at all: a greyed €8.50 for a line that is now €19.00 read as the price (final2 C Low).
   const priceLine = lineTotal != null && !quote.updating ? money(lineTotal) : null;
-  const addLabel = priceLine ? `${verb} · ${priceLine}` : verb;
-  const label = unmet ? unmet.message : addLabel;
-  // On the button itself "Add · €19.00", "Add 2 · €19.00", "Update · €19.00": the sentence wrapped onto two lines at
-  // 390 wide (review 4 U7, T10 B4). Its accessible name keeps the whole sentence.
-  const shown = !priceLine ? verb : editing ? "Update" : quantity > 1 ? `Add ${quantity}` : "Add";
+  // On the button itself "Add · €19.00", "Add 2 · €19.00", "Update · €19.00", "Choose 1": the sentence wrapped onto two
+  // lines at 390 wide (review 4 U7, T10 B4). The accessible name starts with exactly that; the sentence is its description.
+  const button = itemButtonText({ unmet, editing: Boolean(editing), quantity, price: priceLine });
+  const buttonDescription = useId();
 
   return (
     <BottomSheet
@@ -134,20 +132,26 @@ export function ItemSheet({ isOpen, onOpenChange, menu, product, editing, groupE
       footer={
         <div className="flex items-center gap-3">
           <GuestStepper value={quantity} onChange={setQuantity} min={1} max={maxQty} label="Quantity" />
-          {/* The accessible name is the whole sentence. While a choice is missing the button looks disabled but stays pressable,
+          {/* The accessible name starts with the visible label; the sentence follows. While a choice is missing the button looks disabled but stays pressable,
               so a VoiceOver user can reach it; pressing takes them to the group. */}
-          <BrandButton variant={unmet ? "secondary" : "accent"} onPress={commit} aria-label={label} className={cx("min-h-14 min-w-0 flex-1 px-4 py-1.5 text-[16px] leading-tight", unmet && "text-ink-3")}>
+          <BrandButton variant={unmet ? "secondary" : "accent"} onPress={commit} aria-label={button.name} aria-describedby={button.description ? buttonDescription : undefined} className={cx("min-h-14 min-w-0 flex-1 px-4 py-1.5 text-[16px] leading-tight", unmet && "text-ink-3")}>
             {/* Each part keeps to one line; a wrap only ever falls between the verb and the price, the dot staying with the verb. */}
             {unmet ? (
               // The rule alone ("Choose 1"): the group's name did not fit at 390 wide (T10 B4); pressing goes to the group.
-              <span className="max-w-full truncate whitespace-nowrap">{unmet.short}</span>
+              <span className="max-w-full truncate whitespace-nowrap">{button.shown}</span>
             ) : (
               <span className="flex max-w-full flex-wrap items-baseline justify-center gap-x-1.5 text-center">
-                <span className="whitespace-nowrap">{priceLine ? `${shown} ·` : shown}</span>
+                <span className="whitespace-nowrap">{priceLine ? button.shown.slice(0, -priceLine.length - 1) : button.shown}</span>
+                {priceLine ? " " : null}
                 {priceLine ? <span className="whitespace-nowrap tabular">{priceLine}</span> : null}
               </span>
             )}
           </BrandButton>
+          {button.description ? (
+            <span id={buttonDescription} hidden>
+              {button.description}
+            </span>
+          ) : null}
         </div>
       }
     >

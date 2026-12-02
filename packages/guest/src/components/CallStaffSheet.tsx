@@ -68,8 +68,9 @@ export function CallStaffSheet({ isOpen, onOpenChange, api, requests, guestName,
                 <span className="min-w-0 flex-1 wrap-anywhere">{requestLabel(type)}</span>
                 {sent ? <Icon icon={Check} size={18} className="text-status-paid" /> : null}
               </AriaButton>
-              {/* A refusal in the inline notice, as on the review page; what went, or was asked already, in a quiet line. */}
-              {o?.kind === "error" ? <InlineError error={{ message: o.message, remedy: o.remedy }} /> : null}
+              {/* A refusal in the inline notice, inside a live region that is always in the sheet (one added with the error is
+                  announced less reliably), as the pairing screen does; what went, or was asked already, in a quiet line. */}
+              <div role="alert">{o?.kind === "error" ? <InlineError error={{ message: o.message, remedy: o.remedy }} announce={false} /> : null}</div>
               <p role="status" aria-live="polite" className={o && o.kind !== "error" ? "min-h-5 px-1 text-caption " + (o.kind === "sent" ? "text-status-paid" : "text-ink-2") : "min-h-0"}>
                 {o?.kind === "sent" ? SENT : o?.kind === "too_soon" ? tooSoon(o.remedy) : ""}
               </p>

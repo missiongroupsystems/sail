@@ -39,6 +39,18 @@ export function showsPayPrompt(view: Pick<OrderView, "order" | "rounds"> | null 
 }
 
 /**
+ * Staff removed every item and the order is still open: no line is left on it, none waits for staff, and the register's
+ * totals say nothing is due. Our table then says there is nothing to pay instead of how to pay. Only the register's total
+ * decides; with no totals the pay prompt stays.
+ */
+export function nothingToPay(view: Pick<OrderView, "order" | "rounds" | "lines" | "totals"> | null | undefined): boolean {
+  if (!view?.order || view.order.status === "cancelled" || view.order.status === "completed") return false;
+  if (view.totals?.total !== 0) return false;
+  if (view.lines.some((l) => l.status !== "voided")) return false;
+  return view.rounds.length > 0 && view.rounds.every((r) => r.status !== "pending");
+}
+
+/**
  * The status a line reads as on the phone. The register stores a guest's lines held while their round waits for staff,
  * and also holds lines staff keep back for a later course. Only the first is "Waiting for staff": once staff accept the
  * round (a send-and-hold keeps its Main held, say), or when staff held a line of their own, the line is accepted and not
