@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { devLocal, expect, freeTable, GUEST, keyIn, pairAndSignIn, register, settleOrder, test } from "./fixtures";
+import { devLocal, expect, freeTable, GUEST, keyIn, pairAndSignIn, register, registerAsPage, settleOrder, test } from "./fixtures";
 
 /**
  * Round two of the live-test and comparison findings: each test holds a fix to the behaviour it gives. The finding's
@@ -18,10 +18,14 @@ async function takeaway(page: Page, item = /^Mee Goreng,/) {
   await expect(page.getByRole("button", { name: "Send 1 to kitchen" })).toBeVisible();
 }
 
-/** Cash needs an open drawer: an outlet-wide shift for the test, closed again after it so later specs open their own. */
-async function withShift<T>(fn: () => Promise<T>): Promise<T> {
+/**
+ * Cash needs an open drawer: an outlet-wide shift for the test, closed again after it so later specs open their own.
+ * The Admin opens it, or whoever is signed in on the page given (below Manager, only the opener may close it).
+ */
+async function withShift<T>(fn: () => Promise<T>, openedBy?: Page): Promise<T> {
   const { outletId } = devLocal();
-  const shift = await register<{ data: { id: string } }>("POST", "/v1/shifts", { outlet_id: outletId, station_id: null, float_cents: 0 });
+  const body = { outlet_id: outletId, station_id: null, float_cents: 0 };
+  const shift = openedBy ? await registerAsPage<{ data: { id: string } }>(openedBy, "POST", "/v1/shifts", body) : await register<{ data: { id: string } }>("POST", "/v1/shifts", body);
   try {
     return await fn();
   } finally {
@@ -132,6 +136,7 @@ test("C-4: the close checklist says where the open orders are and View opens the
   test.setTimeout(300_000);
   await pairAndSignIn(page, CASHIER_PIN);
   await takeaway(page);
+  // The Cashier's own shift: below Manager the register closes only a shift its closer opened.
   await withShift(async () => {
     await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Shift", exact: true }).click();
     await page.getByRole("button", { name: "Close shift", exact: true }).click();
@@ -140,7 +145,7 @@ test("C-4: the close checklist says where the open orders are and View opens the
     await item.getByRole("button", { name: /View/ }).click();
     await expect(page.getByRole("group", { name: "Which orders" })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Takeaway / }).first()).toBeVisible();
-  });
+  }, page);
 });
 
 test("guest 3–5, D-1: steppers in the cart, the sent banner and the table's totals; a long note never widens the page", async ({ browser }) => {

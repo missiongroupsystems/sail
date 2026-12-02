@@ -124,7 +124,18 @@ export function LockScreen() {
         </section>
         <div className="flex flex-col items-center gap-2 rounded-[20px] bg-surface px-10 pt-9 pb-10 shadow-e2">
           <p className="text-[14.5px] text-ink-2">Enter your PIN</p>
-          <PinPad value={pin} onChange={setPin} onComplete={complete} error={error} lockedForSeconds={lockedFor || null} isPending={pending} />
+          <PinPad
+            value={pin}
+            onChange={(next) => {
+              // A new PIN started: the last one's error goes (a lockout's stays with its countdown).
+              if (pin === "" && next !== "" && !lockedFor) setError(null);
+              setPin(next);
+            }}
+            onComplete={complete}
+            error={error}
+            lockedForSeconds={lockedFor || null}
+            isPending={pending}
+          />
         </div>
       </div>
     </main>

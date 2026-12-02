@@ -1,6 +1,6 @@
 "use client";
 
-import { AmountPad, Button, FolderTile, QuantityStepper, Sheet, SearchField, SectionRail, Skeleton, Tile, useLocale } from "@sail/ui";
+import { AmountPad, Button, FolderTile, fromPrice, QuantityStepper, Sheet, SearchField, SectionRail, Skeleton, Tile, useLocale } from "@sail/ui";
 import { useMemo, useState } from "react";
 import type { CompiledProduct, FolderTile as FolderTileData, OrderSnapshot, ProductTile } from "../api/types";
 import type { useOrderActions } from "../hooks/useOrderActions";
@@ -89,12 +89,16 @@ export function Catalogue({ order, actions, activeSeat, waitingLineIds }: Catalo
                 {shown.map((tile) => {
                   if (tile.kind === "folder") return <FolderTile key={tile.id} label={tile.label} colour={tile.color} count={tile.tiles.length} onPress={() => setFolder(tile)} />;
                   const product = menu.products[tile.product_id];
+                  const own = product && !product.open_price ? priceFor(product, order.order_type) : null;
+                  // No price of its own, priced by a required choice: the lowest it can be ordered at, "from $9.00".
+                  const from = product && own != null ? fromPrice(own, product.modifier_groups, menu.modifier_groups) : null;
                   return (
                     <Tile
                       key={tile.id}
                       label={tile.label}
                       colour={tile.color}
-                      priceCents={product ? (product.open_price ? null : priceFor(product, order.order_type)) : null}
+                      priceCents={from ?? own}
+                      priceFrom={from != null}
                       soldOut={product?.sold_out}
                       unavailableReason={product ? (product.available_now ? null : product.unavailable_reason) : "Not on menu"}
                       capRemaining={product?.cap_remaining}

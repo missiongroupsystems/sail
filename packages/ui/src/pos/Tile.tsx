@@ -12,6 +12,8 @@ export type TileProps = {
   label: string;
   /** Register price for the current order type, in cents. Omitted on folders. */
   priceCents?: number | null;
+  /** The price is the lowest the item can be ordered at (its price comes from a required choice): "from $9.00". */
+  priceFrom?: boolean;
   colour: string;
   onPress: () => void;
   /** "Sold out" in place of the price (the tile stays in place so the layout never shifts). */
@@ -103,7 +105,7 @@ export function Tile(props: TileProps) {
   const choice = !unavailable && Boolean(props.needsChoice);
   // First "3 left" moves up (the mark then comes back beside the price), then the mark gives way.
   const steps = (lowStock ? 1 : 0) + (choice ? 1 : 0);
-  const { rowRef, step } = usePriceRowFit(`${props.priceCents != null ? money(props.priceCents) : ""}|${props.capRemaining ?? ""}|${choice}`, steps);
+  const { rowRef, step } = usePriceRowFit(`${props.priceFrom ? "from " : ""}${props.priceCents != null ? money(props.priceCents) : ""}|${props.capRemaining ?? ""}|${choice}`, steps);
   return <TileView {...props} stockAbove={lowStock && step >= 1} choiceGivesWay={choice && step === steps} rowRef={rowRef} />;
 }
 
@@ -112,7 +114,7 @@ export function Tile(props: TileProps) {
  * a price too long to share its row: the price is never cut, and the name then takes one line, as with an approval.
  * `choiceGivesWay` leaves the needs-a-choice mark out of a row too narrow for it (the accessible name still says it).
  */
-export function TileView({ label, priceCents, colour, onPress, soldOut, unavailableReason, capRemaining, restrictedTo, isDisabled, onOrder, needsChoice, className, stockAbove = false, choiceGivesWay = false, rowRef }: TileProps & { stockAbove?: boolean; choiceGivesWay?: boolean; rowRef?: RefObject<HTMLSpanElement | null> }) {
+export function TileView({ label, priceCents, priceFrom, colour, onPress, soldOut, unavailableReason, capRemaining, restrictedTo, isDisabled, onOrder, needsChoice, className, stockAbove = false, choiceGivesWay = false, rowRef }: TileProps & { stockAbove?: boolean; choiceGivesWay?: boolean; rowRef?: RefObject<HTMLSpanElement | null> }) {
   const { money } = useLocale();
   const unavailable = soldOut || Boolean(unavailableReason);
   const lowStock = !unavailable && capRemaining != null && capRemaining <= 5;
@@ -126,7 +128,7 @@ export function TileView({ label, priceCents, colour, onPress, soldOut, unavaila
       onPress={onPress}
       isDisabled={isDisabled}
       className={cx(base, className)}
-      aria-label={[label, priceCents != null && !unavailable ? money(priceCents) : null, needsChoice && !unavailable ? "needs a choice" : null, onOrder ? `${onOrder} on the order` : null, soldOut ? "sold out" : unavailableReason, lowStock ? `${capRemaining} left` : null, restrictedTo ? `needs ${restrictedTo} approval` : null]
+      aria-label={[label, priceCents != null && !unavailable ? `${priceFrom ? "from " : ""}${money(priceCents)}` : null, needsChoice && !unavailable ? "needs a choice" : null, onOrder ? `${onOrder} on the order` : null, soldOut ? "sold out" : unavailableReason, lowStock ? `${capRemaining} left` : null, restrictedTo ? `needs ${restrictedTo} approval` : null]
         .filter(Boolean)
         .join(", ")}
     >
@@ -162,7 +164,7 @@ export function TileView({ label, priceCents, colour, onPress, soldOut, unavaila
           ) : (
             <span ref={rowRef} className="flex w-full min-w-0 items-center gap-1.5 overflow-hidden">
               <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: tileBand(colour) }} />
-              {priceCents != null ? <span className="shrink-0 tabular text-[14px] whitespace-nowrap text-ink-2">{money(priceCents)}</span> : null}
+              {priceCents != null ? <span className="shrink-0 tabular text-[14px] whitespace-nowrap text-ink-2">{priceFrom ? "from " : ""}{money(priceCents)}</span> : null}
               {/* The sheet opens first: the same three dots as a button that opens more ("Share between bills…"), in the quietest ink. */}
               {choiceMark ? <Icon icon={Ellipsis} size={16} className="text-ink-3" /> : null}
               {lowStock && !above ? <span className="shrink-0 text-caption font-medium whitespace-nowrap text-status-sent tabular">· {capRemaining} left</span> : null}

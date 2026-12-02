@@ -15,7 +15,7 @@ import { billDocumentFor, syncAllocations } from "../services/checks.js";
 import { maybeComplete, paymentRole, recordPayment, reopenOrder, assertReopenable } from "../services/payments.js";
 import { createDigitalReceipt, issueInvoice, readDigitalReceipt, renderInvoicePdf, type InvoiceDocument } from "../services/documents.js";
 import { closeBusinessDay, closeShift, openShift, zReport } from "../services/shifts.js";
-import { insertJob } from "../services/printing.js";
+import { insertJob, type CreatedJob } from "../services/printing.js";
 import { businessDayInputs, currentBusinessDate } from "../services/business-day.js";
 import { businessDateFor } from "../lib/time.js";
 import { LocaleSettingsSchema, localeSettingsFor } from "./org.js";
@@ -26,7 +26,7 @@ registerOperations({
   "payments.record": op({ op: "payments.record", summary: "Record a payment on a bill", description: "Applies a tender to the bill's balance. Non-cash amounts cannot exceed the balance. Cash rounding applies only to a cash tender that settles the balance and is returned as rounding_cents; the register computes change due. A tip is `tip_cents`, or, on a dry run only, `tip_bps` (a percentage of the bill's items after discounts, without fees and, where tax is added on top of prices, without tax, in proportion to the amount applied; the dry run turns it into `tip_cents`; in cash it is rounded to the cash rounding step); the reply's `payment.due_cents` is what the guest hands over (amount, cash rounding and tip). The first payment freezes order-level pricing and locks the bill's allocations. When every bill is paid and every item is sent, the order completes. Idempotent by payment_id.", ...PERMISSIONS["payments.record"], emits: ["payment.recorded", "check.paid", "order.completed"] }),
   "orders.complete": op({ op: "orders.complete", summary: "Complete an order", description: "Every bill paid (balance 0) and every item sent or removed.", minRole: "server", tier: "T2", emits: ["order.completed"], mcp: { expose: true, toolsets: ["pos.order"] } }),
   "orders.reopen": op({ op: "orders.reopen", summary: "Reopen a completed order", description: "Same business day, Manager+ (or override). Reverses the order's payments as events and unlocks the bills; the order is then recharged.", tier: "T3", ...PERMISSIONS["orders.reopen"], reasonRequired: true, emits: ["order.reopened", "payment.reversed"], mcp: { expose: true, toolsets: ["pos.order"] } }),
-  "checks.print_prebill": op({ op: "checks.print_prebill", summary: "Print a pre-bill", description: "Prints the bill (or every bill of the order that has items or a payment) on the station's receipt printer and marks the table as bill requested. Refused for a bill with nothing on it, and for an order with nothing on any bill.", tier: "T1", minRole: "server", emits: ["print_job.created", "order.bill_requested"], mcp: { expose: true, toolsets: ["pos.order"] } }),
+  "checks.print_prebill": op({ op: "checks.print_prebill", summary: "Print a pre-bill", description: "Prints the bill (or every bill of the order that has items or a payment) on the station's receipt printer and marks the table as bill requested. With no receipt printer it makes no print job (`jobs` is empty) and still marks the bill as requested. Refused for a bill with nothing on it, and for an order with nothing on any bill.", tier: "T1", minRole: "server", emits: ["print_job.created", "order.bill_requested"], mcp: { expose: true, toolsets: ["pos.order"] } }),
   "receipts.print": op({ op: "receipts.print", summary: "Print a receipt", description: "Prints the receipt for a paid bill on the station's receipt printer. Refused for a bill with nothing on it.", tier: "T1", minRole: "server", emits: ["print_job.created"] }),
   "receipts.send": op({ op: "receipts.send", summary: "Send a digital receipt", description: "Creates a receipt link (for a QR code on screen) or queues an email/SMS. Email and SMS need a provider, which is not configured yet; the link always works. Refused for a bill with nothing on it.", tier: "T2", minRole: "cashier", emits: ["receipt.sent"] }),
   "receipts.read": op({ op: "receipts.read", summary: "Read a digital receipt", description: "Public, by token: the receipt document for the guest's phone.", tier: "T0", minRole: null, principals: [], dryRun: false, mcp: { expose: false, toolsets: [] } }),
@@ -180,10 +180,17 @@ export function paymentRoutes(app: OpenAPIHono<AppEnv>) {
     return c.json({ data: { ...snapshot, version }, events, warnings: [] }, 200);
   });
 
-  const printBill = async (c: Parameters<Parameters<typeof defineOp>[2]>[0], kind: "prebill" | "receipt", checkIds: string[], p: Principal, orderId: string) => {
+  const printBill = async (c: Parameters<Parameters<typeof defineOp>[2]>[0], kind: "prebill" | "receipt", checkIds: string[], p: Principal, orderId: string, opts: { printerOptional?: boolean } = {}) => {
     const order = await lockOrder(orderId);
-    const { printer, station } = await receiptPrinterFor(p, order.outletId);
-    const jobs = [];
+    // A pre-bill asks for the bill whether or not it can be printed: with no receipt printer it makes no job, and the
+    // table still reads "Bill asked" (the POS says no printer is set up).
+    const target = await receiptPrinterFor(p, order.outletId).catch((e: unknown) => {
+      if (opts.printerOptional && e instanceof AppError && e.details?.invariant === "no_receipt_printer") return null;
+      throw e;
+    });
+    const jobs: CreatedJob[] = [];
+    if (!target) return { order, jobs };
+    const { printer, station } = target;
     for (const checkId of checkIds) {
       const doc = await billDocumentFor(checkId, kind, { stationName: station?.name ?? null, serverName: "name" in p ? p.name : null });
       jobs.push(await insertJob({ merchantId: order.merchantId, outletId: order.outletId, printer, kind, payload: { template: "bill", data: doc }, orderId, checkId, principal: p, correlationId: c.get("correlationId") }));
@@ -210,7 +217,7 @@ export function paymentRoutes(app: OpenAPIHono<AppEnv>) {
     const checkIds = asked ? [asked.id] : bills.filter(filled).map((ch) => ch.id);
     if (checkIds.length === 0) throw AppError.state("There is nothing on the bill to print", [], "Add items to the order first.");
     await settleInvariants();
-    const { order, jobs } = await printBill(c, "prebill", checkIds, p, id);
+    const { order, jobs } = await printBill(c, "prebill", checkIds, p, id, { printerOptional: true });
     if (!order.billRequestedAt) await db().update(orders).set({ billRequestedAt: new Date() }).where(eq(orders.id, id));
     const ev = await appendEvent({ merchantId: order.merchantId, outletId: order.outletId, type: "order.bill_requested", aggregate: { kind: "order", id, version: order.version }, operationId: "checks.print_prebill", payload: { check_ids: checkIds, jobs: jobs.map((j) => j.id) }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: await businessDayInputs(order.merchantId, order.outletId) }, p);
     const version = await bumpVersion(id);
@@ -293,7 +300,7 @@ export function paymentRoutes(app: OpenAPIHono<AppEnv>) {
 
   /* Shifts and business days */
   const ShiftSchema = z.record(z.string(), z.unknown());
-  const toShift = (s: typeof shifts.$inferSelect) => ({ id: s.id, outlet_id: s.outletId, station_id: s.stationId, name: s.name, status: s.status, business_date: s.businessDate, opened_by: s.openedByName, opened_at: s.openedAt.toISOString(), float_cents: s.floatCents, float_counts: s.floatCounts, closed_by: s.closedByName, closed_at: s.closedAt?.toISOString() ?? null, counted_cash_cents: s.countedCashCents, expected_cash_cents: s.expectedCashCents, variance_cents: s.varianceCents, variance_reason: s.varianceReason, summary: s.summary });
+  const toShift = (s: typeof shifts.$inferSelect) => ({ id: s.id, outlet_id: s.outletId, station_id: s.stationId, name: s.name, status: s.status, business_date: s.businessDate, opened_by: s.openedByName, opened_by_id: s.openedBy, opened_at: s.openedAt.toISOString(), float_cents: s.floatCents, float_counts: s.floatCounts, closed_by: s.closedByName, closed_at: s.closedAt?.toISOString() ?? null, counted_cash_cents: s.countedCashCents, expected_cash_cents: s.expectedCashCents, variance_cents: s.varianceCents, variance_reason: s.varianceReason, summary: s.summary });
 
   defineOp(app, { op: "shifts.list", method: "get", path: "/v1/outlets/{id}/shifts", tags: ["shifts"], request: { params: z.object({ id: z.uuid() }), query: z.object({ status: z.enum(["open", "closed"]).optional(), station_id: z.uuid().optional(), business_date: z.string().optional() }) }, responses: { 200: jsonResponse(listResponse(ShiftSchema)), ...errorResponses } }, async (c) => {
     const p = c.get("principal");

@@ -1,6 +1,7 @@
 "use client";
 
-import { Badge, Button, Checkbox, Money, SegmentedControl, Sheet, Skeleton, taxRows, type BillCardLine, type BillCardRow, useLocale, modifierLabel } from "@sail/ui";
+import { Button, Checkbox, Icon, Money, SegmentedControl, Sheet, Skeleton, taxRows, type BillCardLine, type BillCardRow, useLocale, modifierLabel } from "@sail/ui";
+import { KeyRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import type { CheckSnapshot, OrderSnapshot, SnapshotLine } from "../api/types";
@@ -356,7 +357,13 @@ export function BillScreen({ orderId }: { orderId: string }) {
                         {/* One primary on the screen: the next bill to pay; the other bills' Pay is secondary (review 3, S7). */}
                         <Button size="lg" variant={check.id === nextToPay ? "primary" : "secondary"} isDisabled={offline || check.balance <= 0 || live.length === 0} onPress={() => payFor(check)} className="flex-1">
                           Pay {money(check.balance)}
-                          {!canPay ? check.id === nextToPay ? <span className="ml-1 rounded-chip bg-on-primary/15 px-2 text-caption text-on-primary">Cashier approval</span> : <Badge tone="bill">Cashier approval</Badge> : null}
+                          {/* The approval as the dock shows it, a key and the role, so the pill fits a narrow bill (T7 B3). */}
+                          {!canPay ? (
+                            <span className={check.id === nextToPay ? "ml-1 inline-flex items-center gap-1 rounded-chip bg-on-primary/15 px-1.5 text-[12px] leading-[20px] font-medium whitespace-nowrap text-on-primary" : "ml-1 inline-flex items-center gap-1 rounded-chip bg-status-bill-tint px-1.5 text-[12px] leading-[20px] font-medium whitespace-nowrap text-status-bill"}>
+                              <Icon icon={KeyRound} size={12} />
+                              Cashier<span className="sr-only"> approval</span>
+                            </span>
+                          ) : null}
                         </Button>
                       </>
                     )

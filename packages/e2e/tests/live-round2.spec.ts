@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, devLocal, expect, freeTable, GUEST, keyIn, pairAndSignIn, register, settleOrder, SG_ADMIN, signInToken, test, WEB } from "./fixtures";
+import { API, devLocal, expect, freeTable, GUEST, keyIn, pairAndSignIn, register, registerAsPage, settleOrder, SG_ADMIN, signInToken, test, WEB } from "./fixtures";
 
 /**
  * The second live test's findings that show on screen: each test holds a fix to the behaviour it gives. The finding's
@@ -8,9 +8,11 @@ import { API, devLocal, expect, freeTable, GUEST, keyIn, pairAndSignIn, register
 const CASHIER_PIN = "333333";
 const SERVER_PIN = "444444";
 
-async function withShift<T>(fn: () => Promise<T>): Promise<T> {
+/** An outlet-wide shift for the test: the Admin opens it, or whoever is signed in on the page given (below Manager, only the opener may close it). */
+async function withShift<T>(fn: () => Promise<T>, openedBy?: Page): Promise<T> {
   const { outletId } = devLocal();
-  const shift = await register<{ data: { id: string } }>("POST", "/v1/shifts", { outlet_id: outletId, station_id: null, float_cents: 0 });
+  const body = { outlet_id: outletId, station_id: null, float_cents: 0 };
+  const shift = openedBy ? await registerAsPage<{ data: { id: string } }>(openedBy, "POST", "/v1/shifts", body) : await register<{ data: { id: string } }>("POST", "/v1/shifts", body);
   try {
     return await fn();
   } finally {
@@ -119,15 +121,16 @@ test("B-N5, B-N1: a Server's payment asks for a Cashier by name, lists what is c
 
 test("A-N3, C-3: the close is a blind count, with no figures beside it", async ({ page }) => {
   test.setTimeout(300_000);
+  // The Cashier's own shift: below Manager the register closes only a shift its closer opened.
+  await pairAndSignIn(page, CASHIER_PIN);
   await withShift(async () => {
-    await pairAndSignIn(page, CASHIER_PIN);
     await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Shift", exact: true }).click();
     await expect(page.getByText(/Z-report · figures so far/)).toBeVisible();
     await page.getByRole("button", { name: "Close shift", exact: true }).click();
     await expect(page.getByText("The figures are hidden while the drawer is counted.")).toBeVisible();
     await expect(page.getByText(/^Expected$/)).toHaveCount(0);
     await page.getByRole("button", { name: "Not now" }).click();
-  });
+  }, page);
 });
 
 test("E-M7: a Manager is not offered what needs an Admin, and a Server's refused pages are the higher-role page", async ({ page, watch }) => {
