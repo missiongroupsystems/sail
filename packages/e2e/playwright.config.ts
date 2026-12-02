@@ -72,10 +72,10 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  // The usability-review, role-control, kitchen-board, printing, reports and Changes, Menu pages, register, Admin back-office, guest-app, and requests and pairing checks also run in WebKit, the engine of the iPad and of the guests' iPhones.
+  // The usability-review, role-control, kitchen-board, printing, reports and Changes, Menu pages, register, own-writes, Admin back-office, guest-app, and requests and pairing checks also run in WebKit, the engine of the iPad and of the guests' iPhones.
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"], timezoneId, locale } },
-    { name: "webkit", use: { ...devices["Desktop Safari"], timezoneId, locale }, testMatch: /(ux-panel|role-controls|kds-board|printing-reports-changes|menu-pages|pos-register|backoffice-admin|guest-app-fixes|requests-pairing)\.spec\.ts$/ },
+    { name: "webkit", use: { ...devices["Desktop Safari"], timezoneId, locale }, testMatch: /(ux-panel|role-controls|kds-board|printing-reports-changes|menu-pages|pos-register|pos-own-writes|backoffice-admin|guest-app-fixes|requests-pairing)\.spec\.ts$/ },
   ],
   webServer: [
     { command: `node scripts/with-log.mjs api pnpm --filter @sail/server dev:local`, env: { TZ, LOG_LEVEL: "debug", SLOW_REQUEST_LOG_MS: "5000", PORT: new URL(api).port, GUEST_APP_URL: guest, WEB_APP_URL: web }, url: `${api}/health`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },

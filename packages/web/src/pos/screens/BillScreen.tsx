@@ -2,16 +2,17 @@
 
 import { Button, Checkbox, Icon, Money, SegmentedControl, Sheet, Skeleton, taxRows, type BillCardLine, type BillCardRow, useLocale, modifierLabel } from "@sail/ui";
 import { KeyRound } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
-import type { CheckSnapshot, OrderSnapshot, SnapshotLine } from "../api/types";
+import type { CheckSnapshot, OrderSnapshot, PaymentIntent, SnapshotLine } from "../api/types";
 import { Frame } from "../components/Frame";
 import { usePos } from "../components/PosContext";
 import { GREY_PILL, PANEL, PANEL_LABEL } from "../components/styles";
 import { CheckBillCard } from "../components/TipLeft";
 import { RefundSheet } from "../components/RefundSheet";
-import { useOrder } from "../hooks/queries";
-import { roleAtLeast, useOrderActions } from "../hooks/useOrderActions";
+import { posKeys, useOrder, usePaymentIntents } from "../hooks/queries";
+import { dropHeldWrite, flushHeldWrite, holdWrite, landHeldWrite, roleAtLeast, useOrderActions } from "../hooks/useOrderActions";
 import { ORDER_TYPE_LABEL } from "../lib/format";
 import { useNavStore } from "../state/nav";
 import { useUiStore } from "../state/ui";
@@ -61,6 +62,24 @@ export function billRows(check: CheckSnapshot, taxMode: string): BillCardRow[] {
   return rows;
 }
 
+/** A paid bill: paid or part paid, or closed. */
+const holdsSplit = (c: CheckSnapshot) => c.locked || c.payments.some((p) => p.status === "recorded") || c.status !== "open";
+
+/**
+ * Why the register would refuse a new split now, else null: the one rule for every split control and for a count of
+ * bills still held when the screen is left. `lines`: moving lines between bills, which a paid bill does not stop (its
+ * own lines stay put). `bills`: making the bills again (One, Even, By seat), which a tax invoice also stops.
+ */
+function splitLock(o: OrderSnapshot, intents: readonly PaymentIntent[] | undefined, scope: "lines" | "split" | "bills" = "split"): string | null {
+  if (o.status === "completed" || o.status === "cancelled") return "The order is closed.";
+  const held = scope !== "lines" && o.checks.find(holdsSplit);
+  if (held) return `${held.label} is paid. Refund it to change the split.`;
+  if (intents?.some((i) => i.state === "pending")) return "A card payment is waiting on the terminal. Cancel it or wait for it to finish, then split the bill.";
+  const invoiced = scope === "bills" && o.checks.find((c) => c.invoice_no);
+  if (invoiced) return `${invoiced.label} has tax invoice ${invoiced.invoice_no}. Keep the bills as they are: the invoice records this split.`;
+  return null;
+}
+
 /**
  * The Bill screen: One / Even / By seat / By item, bills as
  * cards with the register's figures, "Order total … across N bills", Pre-bill and Pay
@@ -74,6 +93,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
   const notify = useUiStore((s) => s.notify);
   const inFlight = useUiStore((s) => (s.inFlight[orderId] ?? 0) > 0);
   const order = useOrder(orderId);
+  const intents = usePaymentIntents(orderId);
   const actions = useOrderActions(orderId);
   const snap = order.data;
 
@@ -83,16 +103,32 @@ export function BillScreen({ orderId }: { orderId: string }) {
   const [sharing, setSharing] = useState<SnapshotLine | null>(null);
   const [refundCheck, setRefundCheck] = useState<CheckSnapshot | null>(null);
   const [evenN, setEvenN] = useState<number | null>(null);
-  const evenTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** A count of bills chosen on Even is sent 250 ms later; a mode chosen in between, or leaving the screen, drops it. */
-  const dropPendingEven = () => {
-    if (evenTimer.current) clearTimeout(evenTimer.current);
-    evenTimer.current = null;
-  };
+  /**
+   * A count of bills chosen on Even is held back 250 ms, so a run of taps sends only the last; a mode chosen in between
+   * drops it. Any other write to the order (Pre-bill, a payment) sends it first, and leaving the screen sends it, unless
+   * the register would refuse the split by then (`splitLock`): then it is dropped.
+   */
+  const qc = useQueryClient();
+  const dropPendingEven = () => dropHeldWrite(orderId);
+  useEffect(
+    () => () => {
+      const now = qc.getQueryData<OrderSnapshot>(posKeys.order(orderId));
+      if (now && splitLock(now, qc.getQueryData<PaymentIntent[]>(posKeys.paymentIntents(orderId)), "bills")) dropHeldWrite(orderId);
+      else flushHeldWrite(orderId);
+    },
+    [orderId, qc],
+  );
+  /** Counts of bills sent and not landed yet: Pay and Pre-bill are busy meanwhile. */
+  const [countsSending, setCountsSending] = useState(0);
+  /** The bill whose Pay waits for a count of bills to land. */
+  const [payWaiting, setPayWaiting] = useState<string | null>(null);
+  /** The last count of bills chosen; an earlier one that fails leaves the chips alone. */
+  const lastCount = useRef(0);
+  const mounted = useRef(true);
   useEffect(() => {
-    const timer = evenTimer;
+    mounted.current = true;
     return () => {
-      if (timer.current) clearTimeout(timer.current);
+      mounted.current = false;
     };
   }, []);
 
@@ -105,8 +141,10 @@ export function BillScreen({ orderId }: { orderId: string }) {
 
   const live = useMemo(() => (snap?.lines ?? []).filter((l) => l.status !== "voided" && !l.optimistic), [snap]);
   const linesById = useMemo(() => new Map(live.map((l) => [l.id, l])), [live]);
-  const paidChecks = useMemo(() => (snap?.checks ?? []).filter((c) => c.locked || c.payments.some((p) => p.status === "recorded") || c.status !== "open"), [snap]);
-  const lockReason = paidChecks.length ? `${paidChecks[0]!.label} is paid. Refund it to change the split.` : null;
+  const paidChecks = useMemo(() => (snap?.checks ?? []).filter(holdsSplit), [snap]);
+  const lockReason = snap ? splitLock(snap, intents.data) : null;
+  const billsLock = snap ? splitLock(snap, intents.data, "bills") : null;
+  const linesLock = snap ? splitLock(snap, intents.data, "lines") : null;
   // A bill whose invoice was cancelled by a credit note stays on the order through any re-split (review 5 W2): with more
   // than one, the order cannot go back to fewer bills than that.
   const keepAtLeast = (snap?.checks ?? []).filter((c) => c.cancelled_invoices?.length).length;
@@ -167,11 +205,18 @@ export function BillScreen({ orderId }: { orderId: string }) {
 
   const changeEven = (n: number) => {
     setEvenN(n);
-    dropPendingEven();
-    evenTimer.current = setTimeout(() => {
-      evenTimer.current = null;
-      void actions.splitEven(n);
-    }, 250);
+    const mine = ++lastCount.current;
+    holdWrite(orderId, 250, async () => {
+      setCountsSending((k) => k + 1);
+      try {
+        const ok = await actions.splitEven(n, { held: true });
+        // The last count chosen did not go through: the chips show the register's count again.
+        if (!ok && lastCount.current === mine) setEvenN(null);
+        return ok;
+      } finally {
+        setCountsSending((k) => k - 1);
+      }
+    });
   };
 
   const changeShared = async (s: "even" | "manual") => {
@@ -200,12 +245,12 @@ export function BillScreen({ orderId }: { orderId: string }) {
     return `Shared · ${on.map((c) => { const sh = c.allocations.find((a) => a.line_id === lineId)?.share ?? ""; return `${shareText(sh) || sh} on ${c.label}`; }).join(", ")}`;
   };
 
-  const canPick = (mode === "item" || (mode === "seat" && shared === "manual")) && !offline;
+  const canPick = (mode === "item" || (mode === "seat" && shared === "manual")) && !offline && !linesLock;
   const modeOptions = (["one", "even", "seat", "item"] as Mode[]).map((m) => ({
     id: m,
     label: MODE_LABEL[m],
-    isDisabled: (Boolean(lockReason) || ((m === "one" || (m === "seat" && seatBills < keepAtLeast)) && Boolean(keepReason))) && m !== mode,
-    reason: lockReason ?? (m === "one" || m === "seat" ? keepReason : null),
+    isDisabled: (Boolean(m === "item" ? lockReason : billsLock) || ((m === "one" || (m === "seat" && seatBills < keepAtLeast)) && Boolean(keepReason))) && m !== mode,
+    reason: (m === "item" ? lockReason : billsLock) ?? (m === "one" || m === "seat" ? keepReason : null),
   }));
 
   /**
@@ -215,7 +260,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
    */
   // A bill that holds any share of the picked line is its own bill (a shared line has several).
   const holdsPicked = (check: CheckSnapshot) => Boolean(selectedLine) && check.allocations.some((a) => a.line_id === selectedLine);
-  const isMoveTarget = (check: CheckSnapshot) => Boolean(selectedLine) && !check.locked && !holdsPicked(check);
+  const isMoveTarget = (check: CheckSnapshot) => Boolean(selectedLine) && !linesLock && !check.locked && !holdsPicked(check);
   const cardLines = (check: CheckSnapshot): BillCardLine[] =>
     [...check.allocations]
       .sort((a, b) => lineOrder(snap, a.line_id) - lineOrder(snap, b.line_id))
@@ -233,10 +278,29 @@ export function BillScreen({ orderId }: { orderId: string }) {
         onPress: !canPick || check.locked ? undefined : isMoveTarget(check) ? () => void moveTo(check) : () => setSelectedLine(selectedLine === a.line_id ? null : a.line_id),
       }));
 
-  const payFor = (check: CheckSnapshot) => {
+  /**
+   * Pay opens once a count of bills just chosen has landed, so the amount it offers is the bill's after it; not when it
+   * failed, and not when the cashier has left this bill meanwhile. While it waits Pay is busy, so a second tap does nothing.
+   */
+  const payFor = async (check: CheckSnapshot) => {
     if (offline) return;
+    setPayWaiting(check.id);
+    let landed: boolean;
+    try {
+      landed = await landHeldWrite(orderId);
+    } finally {
+      setPayWaiting(null);
+    }
+    const screen = useNavStore.getState().screen;
+    if (!mounted.current || screen.kind !== "bill" || screen.orderId !== orderId) return;
+    if (!landed) return;
+    if (!qc.getQueryData<OrderSnapshot>(posKeys.order(orderId))?.checks.some((c) => c.id === check.id)) {
+      notify({ text: `${check.label} is no longer on the order`, tone: "info", orderId }, 5000);
+      return;
+    }
     openPay(orderId, check.id, "bill");
   };
+  const busy = countsSending > 0 || payWaiting !== null;
 
   return (
     <Frame
@@ -262,9 +326,9 @@ export function BillScreen({ orderId }: { orderId: string }) {
                   <li key={l.id}>
                     <AriaButton
                       onPress={() => setSelectedLine(selected ? null : l.id)}
-                      isDisabled={locked || offline}
+                      isDisabled={locked || offline || Boolean(linesLock)}
                       aria-pressed={selected}
-                      aria-description={locked ? lockReason ?? undefined : undefined}
+                      aria-description={(locked ? lockReason : linesLock) ?? undefined}
                       className={
                         "press pos-touch flex min-h-14 w-full items-center gap-2 rounded-tile px-3 py-2 text-left outline-none data-[pressed]:bg-surface-2 data-[hovered]:bg-surface-2 data-[disabled]:opacity-45 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-[-2px] data-[focus-visible]:outline-status-seated " +
                         (selected ? "bg-[color-mix(in_srgb,var(--status-seated)_14%,transparent)] shadow-[inset_0_0_0_1.5px_var(--status-seated)]" : "")
@@ -285,7 +349,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
               })}
             </ul>
             <footer className="flex flex-col gap-2 border-t border-rule p-3">
-              <Button size="lg" variant="quiet" className={GREY_PILL} isDisabled={!selectedLine || offline || snap.checks.length < 2} onPress={() => setSharing(selectedLine ? (linesById.get(selectedLine) ?? null) : null)}>
+              <Button size="lg" variant="quiet" className={GREY_PILL} isDisabled={!selectedLine || offline || snap.checks.length < 2 || Boolean(linesLock)} onPress={() => setSharing(selectedLine ? (linesById.get(selectedLine) ?? null) : null)}>
                 Share between bills…
               </Button>
               <Button size="lg" variant="quiet" isDisabled={offline || snap.checks.length >= 20 || Boolean(lockReason)} onPress={() => void addBill()}>
@@ -299,13 +363,13 @@ export function BillScreen({ orderId }: { orderId: string }) {
           {mode === "even" ? (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-1">
               {/* Each bill's Pay names its share; the footer says when the register is still working it out. */}
-              <EvenChips value={evenN ?? snap.checks.length} min={Math.max(2, keepAtLeast)} onChange={changeEven} />
+              <EvenChips value={evenN ?? snap.checks.length} min={Math.max(2, keepAtLeast)} isDisabled={Boolean(billsLock)} onChange={changeEven} />
             </div>
           ) : null}
           {mode === "seat" ? (
             <div className="flex items-center gap-4 px-4 pt-1">
               <span className="text-line text-ink">Shared lines</span>
-              <SegmentedControl aria-label="Shared lines" options={[{ id: "even", label: "Split evenly", isDisabled: Boolean(lockReason), reason: lockReason }, { id: "manual", label: "Assign by hand", isDisabled: Boolean(lockReason), reason: lockReason }]} selectedId={shared} onSelect={(id) => void changeShared(id as "even" | "manual")} onDisabledPress={() => notify({ text: lockReason ?? "", tone: "info", orderId }, 5000)} />
+              <SegmentedControl aria-label="Shared lines" options={[{ id: "even", label: "Split evenly", isDisabled: Boolean(billsLock), reason: billsLock }, { id: "manual", label: "Assign by hand", isDisabled: Boolean(billsLock), reason: billsLock }]} selectedId={shared} onSelect={(id) => void changeShared(id as "even" | "manual")} onDisabledPress={() => notify({ text: billsLock ?? "", tone: "info", orderId }, 5000)} />
             </div>
           ) : null}
           {/* Landscape: bills side by side, scrolling sideways. Portrait: they wrap and scroll down, so no Pay is hidden off the edge. */}
@@ -351,11 +415,11 @@ export function BillScreen({ orderId }: { orderId: string }) {
                       </>
                     ) : (
                       <>
-                        <Button size="lg" variant="quiet" isDisabled={offline} onPress={() => void actions.prebill(check.id)} className={GREY_PILL}>
+                        <Button size="lg" variant="quiet" isDisabled={offline || busy} onPress={() => void actions.prebill(check.id)} className={GREY_PILL}>
                           Pre-bill
                         </Button>
                         {/* One primary on the screen: the next bill to pay; the other bills' Pay is secondary (review 3, S7). */}
-                        <Button size="lg" variant={check.id === nextToPay ? "primary" : "secondary"} isDisabled={offline || check.balance <= 0 || live.length === 0} onPress={() => payFor(check)} className="flex-1">
+                        <Button size="lg" variant={check.id === nextToPay ? "primary" : "secondary"} isDisabled={offline || busy || check.balance <= 0 || live.length === 0} isPending={payWaiting === check.id} onPress={() => void payFor(check)} className="flex-1">
                           Pay {money(check.balance)}
                           {/* The approval as the dock shows it, a key and the role, so the pill fits a narrow bill (T7 B3). */}
                           {!canPay ? (
@@ -388,7 +452,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
               </span>
             )}
             <div className="flex-1" />
-            <Button size="lg" variant="quiet" isDisabled={offline || !snap.checks.some((c) => c.status === "open" && !isEmptyBill(c))} onPress={() => void actions.prebill(null)} className={GREY_PILL}>
+            <Button size="lg" variant="quiet" isDisabled={offline || busy || !snap.checks.some((c) => c.status === "open" && !isEmptyBill(c))} onPress={() => void actions.prebill(null)} className={GREY_PILL}>
               {snap.checks.filter((c) => c.status === "open" && !isEmptyBill(c)).length > 1 ? "Print all pre-bills" : "Print pre-bill"}
             </Button>
             <Button size="lg" variant="quiet" onPress={back} className={GREY_PILL + " min-w-[120px] max-[960px]:min-w-0"}>
@@ -405,7 +469,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
 }
 
 /** "Even 2 3 4 5 6": the number of bills as chips; past six the next count is one more chip, up to the register's 20. */
-function EvenChips({ value, min, onChange }: { value: number; min: number; onChange: (n: number) => void }) {
+function EvenChips({ value, min, isDisabled, onChange }: { value: number; min: number; isDisabled: boolean; onChange: (n: number) => void }) {
   const top = Math.min(20, Math.max(6, value + 1));
   const counts = Array.from({ length: top - 1 }, (_, i) => i + 2).filter((n) => n >= min);
   return (
@@ -416,9 +480,10 @@ function EvenChips({ value, min, onChange }: { value: number; min: number; onCha
           key={n}
           aria-pressed={n === value}
           aria-label={`${n} bills`}
+          isDisabled={isDisabled}
           onPress={() => onChange(n)}
           className={
-            "press pos-touch flex size-12 items-center justify-center rounded-full text-line font-medium tabular outline-none transition-colors duration-[120ms] data-[pressed]:scale-[0.97] data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus " +
+            "press pos-touch flex size-12 items-center justify-center rounded-full text-line font-medium tabular outline-none transition-colors duration-[120ms] data-[pressed]:scale-[0.97] data-[disabled]:opacity-45 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus " +
             (n === value ? "bg-primary text-on-primary" : "bg-surface-2 text-ink data-[hovered]:bg-surface-3")
           }
         >

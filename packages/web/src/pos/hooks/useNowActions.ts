@@ -8,6 +8,7 @@ import type { FloorSnapshot } from "../api/types";
 import { useUiStore } from "../state/ui";
 import { applySnapshot, posKeys, refreshStock } from "./queries";
 import { useApi } from "./useApi";
+import { inTurn, noteOwnVersion } from "./useOrderActions";
 
 /**
  * Actions on the Now rail: accept or reject a QR order,
@@ -112,9 +113,15 @@ export function useNowActions(outletId: string) {
     async (order: FloorSnapshot["other_orders"][number]) => {
       setBusy(order.id);
       try {
-        const snap = await reg.getOrder(api, order.id);
-        if (snap.balance > 0) return { paid: false as const, order: snap };
-        const res = await reg.completeOrder(api, order.id, { expectedVersion: snap.version });
+        // In this station's turn on the order, with the version read when its turn comes.
+        const res = await inTurn(order.id, async () => {
+          const snap = await reg.getOrder(api, order.id);
+          if (snap.balance > 0) return { unpaid: snap };
+          const done = await reg.completeOrder(api, order.id, { expectedVersion: snap.version });
+          noteOwnVersion(order.id, done);
+          return done;
+        });
+        if ("unpaid" in res) return { paid: false as const, order: res.unpaid };
         applySnapshot(qc, res.data);
         notify({ text: `${res.data.order_no} collected`, tone: "success" }, 3000);
         return { paid: true as const, order: res.data };

@@ -7,6 +7,7 @@ import { ApiError, onOutcomeUnknown } from "@/lib/api";
 import { merchantLocale } from "@/lib/locale";
 import { PosShell } from "./components/PosShell";
 import { useMerchant } from "./hooks/queries";
+import { forgetOwnVersions } from "./hooks/useOrderActions";
 import { LockScreen } from "./screens/LockScreen";
 import { PairingScreen } from "./screens/PairingScreen";
 import { useNavStore } from "./state/nav";
@@ -39,6 +40,15 @@ export default function PosApp() {
   useStayOnPos();
   // A change the register may or may not have made (its answer was lost twice): show the register's state again.
   useEffect(() => onOutcomeUnknown(() => void client.invalidateQueries()), [client]);
+  // An order gone from this station's cache takes the versions its own writes left with it.
+  useEffect(
+    () =>
+      client.getQueryCache().subscribe((e) => {
+        const [scope, kind, id] = e.query.queryKey;
+        if (e.type === "removed" && scope === "pos" && kind === "order" && typeof id === "string") forgetOwnVersions(id);
+      }),
+    [client],
+  );
   return (
     <QueryClientProvider client={client}>
       {/* An unpaired iPad cannot read the merchant's settings, so pairing uses the iPad's own locale and zone. */}
