@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { and, asc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { operation, PERMISSIONS, phoneSearchDigits, registerOperations, roleAtLeast, toE164 } from "@sail/shared";
 import { aboveCeiling } from "../services/agents.js";
 import { principalRole } from "../auth/principal.js";
@@ -13,7 +13,7 @@ import { recordAudit } from "../lib/audit.js";
 import { compact, defineCrud } from "../lib/crud.js";
 
 registerOperations({
-  "customers.find": { op: "customers.find", summary: "Find customers", description: "By any 3 or more digits of the mobile (with or without \"+\", spaces or the country code) or by any part of the name. Archived customers only with include_archived. Not available to agents: they cannot read customer contact details.", tier: "T0", minRole: "server", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff"], emits: [], mcp: { expose: false, toolsets: [] } },
+  "customers.find": { op: "customers.find", summary: "Find customers", description: "By any 3 or more digits of the mobile (with or without \"+\", spaces or the country code) or by any part of the name. Archived customers only with include_archived, which needs the role that may archive and restore one (customers.upsert). Names that start with the query come first. Not available to agents: they cannot read customer contact details.", tier: "T0", minRole: "server", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff"], emits: [], mcp: { expose: false, toolsets: [] } },
   "customers.get": { op: "customers.get", summary: "Get a customer with their groups", description: "Not available to agents: they cannot read customer contact details.", tier: "T0", minRole: "server", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff"], emits: [], mcp: { expose: false, toolsets: [] } },
   "customers.upsert": { op: "customers.upsert", summary: "Create or update a customer", description: "Mobile is unique per merchant. Consent changes are evented. Not available to agents.", tier: "T1", minRole: "cashier", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff"], emits: ["customer.upserted"], mcp: { expose: false, toolsets: [] } },
   "customer_groups.set_members": { op: "customer_groups.set_members", summary: "Add or remove customers from a group", description: "Changes pricing eligibility, so it is a configuration change and is evented.", tier: "T3", minRole: "manager", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff", "agent"], emits: ["customer_group.members_changed"], mcp: { expose: false, toolsets: [] } },
@@ -49,13 +49,21 @@ export async function adoptLegacyMobile(merchantId: string, e164: string, locale
   if (legacy) await db().update(customers).set({ mobile: e164, updatedAt: new Date() }).where(eq(customers.id, legacy.id));
 }
 
+/** `typed` as letters in a LIKE pattern: "%" and "_" are not wildcards. */
+const escapeLike = (typed: string) => typed.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+
 export function customerRoutes(app: OpenAPIHono<AppEnv>) {
   defineOp(app, { op: "customers.find", method: "get", path: "/v1/customers", tags: ["customers"], request: { query: z.object({ mobile: z.string().optional(), q: z.string().optional(), group_id: z.uuid().optional(), include_archived: z.enum(["true", "false"]).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }) }, responses: { 200: jsonResponse(listResponse(CustomerSchema)), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
     const q = c.req.valid("query");
     const conds: SQL[] = [eq(customers.merchantId, p.merchantId)];
-    // An archived customer is found only when asked for (the back office's Show archived), so it can be restored.
-    if (q.include_archived !== "true") conds.push(isNull(customers.archivedAt));
+    // An archived customer is found only when asked for (the back office's Show archived), so it can be restored, and
+    // only by a role that may archive and restore one (customers.upsert): their contact details stay out of other lists.
+    if (q.include_archived === "true") {
+      const archiveRole = PERMISSIONS["customers.upsert"].minRole;
+      const role = principalRole(p);
+      if (!(role && roleAtLeast(role, archiveRole))) throw AppError.permission(archiveRole, false, "customers.upsert");
+    } else conds.push(isNull(customers.archivedAt));
     // A mobile matches on any 3 or more of its digits, typed with or without "+", spaces or the country code.
     const locale = q.mobile || q.q ? await merchantLocale(p.merchantId) : null;
     const byDigits = (typed: string) => {
@@ -66,7 +74,7 @@ export function customerRoutes(app: OpenAPIHono<AppEnv>) {
     if (q.q) {
       const digits = byDigits(q.q);
       // Any part of the name ("Another" finds "T3 Another"); "%" and "_" typed are letters, not wildcards.
-      const byName = ilike(customers.name, `%${q.q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`);
+      const byName = ilike(customers.name, `%${escapeLike(q.q)}%`);
       conds.push((digits ? or(byName, digits) : byName)!);
     }
     if (q.group_id) {
@@ -78,7 +86,8 @@ export function customerRoutes(app: OpenAPIHono<AppEnv>) {
       .select()
       .from(customers)
       .where(and(...conds))
-      .orderBy(asc(customers.name))
+      // A name that starts with the query comes first, so a short query keeps the obvious match on the first page.
+      .orderBy(...(q.q ? [desc(sql`${customers.name} ilike ${`${escapeLike(q.q)}%`}`)] : []), asc(customers.name), asc(customers.id))
       .limit(q.limit);
     return c.json({ data: await toCustomer(rows), next_cursor: null }, 200);
   });

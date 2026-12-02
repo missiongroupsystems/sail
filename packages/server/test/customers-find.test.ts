@@ -9,7 +9,7 @@ let db: TestDb;
 let app: App;
 let A: SeededMerchant;
 let call: ReturnType<typeof api>["call"];
-const ids = { another: randomUUID(), archived: randomUUID(), percent: randomUUID() };
+const ids = { another: randomUUID(), archived: randomUUID(), percent: randomUUID(), zara: randomUUID(), abe: randomUUID(), bo: randomUUID() };
 type Found = { data: { id: string; name: string; archived: boolean }[] };
 
 beforeAll(async () => {
@@ -22,6 +22,7 @@ beforeAll(async () => {
   await call("PUT", "/v1/customers", { token: t, body: { id: ids.archived, name: "Old Regular", mobile: "+6598765432" } });
   await call("PUT", "/v1/customers", { token: t, body: { id: ids.archived, name: "Old Regular", archived: true } });
   await call("PUT", "/v1/customers", { token: t, body: { id: ids.percent, name: "Fifty%Off" } });
+  for (const [id, name] of [[ids.abe, "Abe Zarb"], [ids.bo, "Bo Zara"], [ids.zara, "Zara Quill"]] as const) await call("PUT", "/v1/customers", { token: t, body: { id, name } });
 });
 afterAll(async () => db.drop());
 
@@ -36,6 +37,22 @@ describe("customers.find", () => {
     expect(await find("q=Another")).toEqual([ids.another]);
     expect(await find("q=ess%20ano")).toEqual([ids.another]);
     expect(await find("q=Tess")).toEqual([ids.another]);
+  });
+
+  it("lists names that start with the query first, then the rest by name, so a short page keeps the obvious match", async () => {
+    expect(await find("q=zar")).toEqual([ids.zara, ids.abe, ids.bo]);
+    expect(await find("q=zar&limit=1")).toEqual([ids.zara]);
+  });
+
+  it("lists archived customers only for a role that may archive and restore them; the live list stays open", async () => {
+    const asServer = (query: string) => call<Found>("GET", `/v1/customers?${query}`, { token: A.server.token });
+    expect((await asServer("q=Another")).status).toBe(200);
+    expect((await asServer("q=Regular&include_archived=false")).status).toBe(200);
+    const refused = await asServer("q=Regular&include_archived=true");
+    expect(refused.status).toBe(403);
+    const asCashier = await call<Found>("GET", "/v1/customers?q=Regular&include_archived=true", { token: A.cashier.token });
+    expect(asCashier.status).toBe(200);
+    expect(asCashier.body.data.map((c) => c.id)).toEqual([ids.archived]);
   });
 
   it("keeps the mobile rule: three or more digits match the number", async () => {

@@ -104,9 +104,12 @@ export function CustomersView({ initialGroups, initialCustomers }: { initialGrou
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <TextField size="sm" aria-label="Find a customer" type="search" value={q} onChange={setQ} placeholder="Mobile number or name" className="w-[280px]" />
           <div className="flex flex-wrap items-center gap-4">
-            <Switch isSelected={showArchived} onChange={setShowArchived} className="min-h-11 py-0">
-              Show archived
-            </Switch>
+            {/* Archived customers are listed only to a role that may restore them (customers.find refuses the rest). */}
+            {canCustomer ? (
+              <Switch isSelected={showArchived} onChange={setShowArchived} className="min-h-11 py-0">
+                Show archived
+              </Switch>
+            ) : null}
             {canCustomer ? (
               <Button size="sm" variant="primary" onPress={() => setCustomerSheet({ mode: "create" })}>
                 Add customer

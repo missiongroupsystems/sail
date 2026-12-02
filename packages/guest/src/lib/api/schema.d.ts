@@ -1237,7 +1237,7 @@ export interface paths {
         };
         /**
          * Find customers
-         * @description By any 3 or more digits of the mobile (with or without "+", spaces or the country code) or by any part of the name. Archived customers only with include_archived. Not available to agents: they cannot read customer contact details.
+         * @description By any 3 or more digits of the mobile (with or without "+", spaces or the country code) or by any part of the name. Archived customers only with include_archived, which needs the role that may archive and restore one (customers.upsert). Names that start with the query come first. Not available to agents: they cannot read customer contact details.
          */
         get: operations["customers.find"];
         /**
@@ -13996,6 +13996,7 @@ export interface operations {
                     requires_reference?: boolean;
                     provider?: string | null;
                     terminal_id?: string | null;
+                    /** @description The method's place among the live methods, 0 first. A save renumbers the live methods 0..n-1; a place beyond the last is the last. */
                     sort?: number;
                     legacy_id?: string | null;
                 };
@@ -14298,6 +14299,7 @@ export interface operations {
                     requires_reference?: boolean;
                     provider?: string | null;
                     terminal_id?: string | null;
+                    /** @description The method's place among the live methods, 0 first. A save renumbers the live methods 0..n-1; a place beyond the last is the last. */
                     sort?: number;
                     legacy_id?: string | null;
                     archived?: boolean;
