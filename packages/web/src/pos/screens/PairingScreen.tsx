@@ -166,7 +166,7 @@ export function PairingScreen({ device = "iPad", hint = "In the back office, ope
   return (
     <main className="flex h-dvh w-full items-center justify-center bg-bg px-8">
       <div className="grid w-full max-w-[880px] grid-cols-[1fr_auto] items-center gap-16">
-        <section className="flex max-w-[420px] flex-col gap-6">
+        <section className="flex max-w-[440px] flex-col gap-6">
           {intro}
           {name}
           {alert}
