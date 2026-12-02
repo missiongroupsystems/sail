@@ -9,6 +9,7 @@ import * as reg from "../api/register";
 import { reportUnreachable } from "../events/stream";
 import type { CheckPayment, CheckSnapshot, CompiledProduct, ManualRule, MutationResult, OrderSnapshot, OrderType, OverrideAction, OverrideSubject, PaymentIntent, PaymentResult, ReceiptChannel, RefundRequest, RefundResult, Role, SnapshotLine } from "../api/types";
 import { acceptHoldLaterBody, courseRefusal, courseWriteStep, fireCourseBody, fireHoldLaterBody, joinsHeldCourse, SENT_LINE } from "../lib/courses";
+import { needsSignedIn } from "../lib/format";
 import { releasableHeldIds } from "../lib/waiting-lines";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
@@ -662,6 +663,16 @@ export function useOrderActions(orderId: string) {
     }
   }, [api, fail, orderId, run]);
 
+  /** A rule no override can stand in for, above this role: say so now, rather than ask for a PIN the register then refuses. */
+  const signedInOnly = useCallback(
+    (rule: Pick<ManualRule, "name" | "min_role" | "override_allowed">, verb: "apply" | "remove") => {
+      if (roleAtLeast(role, rule.min_role) || rule.override_allowed) return false;
+      notify({ text: `${rule.name} ${needsSignedIn(rule.min_role).replace(/^Needs/, "needs")}`, remedy: `Switch user to ${verb} it.`, tone: "alert", orderId }, 8000);
+      return true;
+    },
+    [notify, orderId, role],
+  );
+
   /** Apply a manual rule. The rule's own minimum role decides whether to ask a manager first. */
   const applyDiscount = useCallback(
     async (rule: ManualRule, enteredValue: number | null, reason: string | null, lineIds: string[] | null) => {
@@ -669,6 +680,7 @@ export function useOrderActions(orderId: string) {
       const input: reg.AdjustmentInput = { application_id: applicationId, rule_key: rule.rule_key, entered_value: enteredValue, reason, line_ids: lineIds };
       const valueText = rule.value.type === "open" && enteredValue != null ? (rule.calc === "percent" ? formatBpsText(enteredValue) : money(enteredValue)) : null;
       try {
+        if (signedInOnly(rule, "apply")) return null;
         // Above this role, the approver is shown what it does in money first: the register's dry run of it, never a
         // figure worked out here (final review B-P15). Without one the sheet still names the action.
         let effect: string | null = null;
@@ -693,25 +705,27 @@ export function useOrderActions(orderId: string) {
         return null;
       }
     },
-    [api, fail, money, orderId, role, run, withApproval],
+    [api, fail, money, orderId, role, run, signedInOnly, withApproval],
   );
 
+  /** Remove a manual rule: the same role rule as applying it. */
   const removeDiscount = useCallback(
-    async (applicationId: string, ruleName: string, minRole: Role) => {
+    async (applicationId: string, rule: Pick<ManualRule, "name" | "min_role" | "override_allowed">) => {
       try {
+        if (signedInOnly(rule, "remove")) return null;
         return await withApproval(
           { action: "adjustments.remove", target_kind: "order", target_id: orderId, args: { application_id: applicationId } },
-          `Remove ${ruleName}`,
+          `Remove ${rule.name}`,
           null,
           (overrideId) => run((expected) => reg.removeAdjustment(api, orderId, applicationId, { expectedVersion: expected, overrideId })),
-          minRole,
+          rule.min_role,
         );
       } catch (e) {
         fail(e);
         return null;
       }
     },
-    [api, fail, orderId, run, withApproval],
+    [api, fail, orderId, run, signedInOnly, withApproval],
   );
 
   /* ---- Bills: the register recomputes every split; the response is the only source of amounts. ---- */

@@ -27,7 +27,8 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
   const [closed, setClosed] = useState<{ at: string; day: string } | null>(null);
   // The register says when the clock's day was closed early (however this page was opened); the next day can be closed
   // once it has started.
-  const closedAt = dayPanelClosed(closed, floor)?.at ?? null;
+  const closedDay = dayPanelClosed(closed, floor);
+  const closedAt = closedDay?.at ?? null;
   const [confirming, setConfirming] = useState(false);
   const openOrders = useOpenOrders(station.outlet_id);
   // The register refuses a day close while any shift is open: the button says so instead of offering it (review 4 U7).
@@ -58,7 +59,8 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
   };
 
   const line = closedAt
-    ? `Business day closed at ${clock(closedAt)}.`
+    ? // The day closed is named: once it closes the register is on the next one, which the panel lists above (T8 bug 4).
+      `Business day ${businessDay(closedDay!.day)} closed at ${clock(closedAt)}.`
     : !canCloseDay
       ? "Closing the business day needs a Manager."
       : shiftsOpen > 0
@@ -109,7 +111,8 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
             <Button size="lg" variant="quiet" isDisabled={busy} onPress={() => setConfirming(false)} className="mr-auto">
               Keep the day open
             </Button>
-            <Button size="lg" variant="primary" isDisabled={offline || busy || openOrders.isPending} isPending={busy} onPress={closeDay}>
+            {/* The register refuses a close with today's orders open: the close is offered once none is (T8 bug 3). */}
+            <Button size="lg" variant="primary" isDisabled={offline || busy || openOrders.isPending || stillOpen.length > 0} isPending={busy} onPress={closeDay}>
               Close business day
             </Button>
           </>
@@ -130,7 +133,7 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
               ))}
             </ul>
             {stillOpen.length > 8 ? <p className="text-body text-ink-2">and {stillOpen.length - 8} more, in Orders.</p> : null}
-            <p className="text-body text-ink-2">Pay or cancel {stillOpen.length === 1 ? "it" : "them"} first, unless {stillOpen.length === 1 ? "it carries" : "they carry"} over to the next day.</p>
+            <p className="text-body text-ink-2">Pay or cancel {stillOpen.length === 1 ? "it" : "them"} first. The register closes the day once no order of it is open.</p>
           </div>
         ) : (
           <p className="text-body text-ink-2">{openOrders.isPending ? "Checking for open orders…" : "No orders are open."}</p>

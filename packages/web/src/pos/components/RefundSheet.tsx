@@ -1,6 +1,6 @@
 "use client";
 
-import { AmountPad, Button, Icon, Money, QuantityStepper, ReasonPicker, Sheet, taxRows, TextField, type PickedReason, useLocale } from "@sail/ui";
+import { AmountPad, Button, Icon, InlineError, Money, QuantityStepper, ReasonPicker, Sheet, taxRows, TextField, type PickedReason, useLocale } from "@sail/ui";
 import { Check, ChevronRight, KeyRound } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
@@ -114,20 +114,25 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
     if (!isOpen || !check || !request || step === "bill" || step === "done") return;
     if (timer.current) clearTimeout(timer.current);
     setQuoting(true);
+    // Only this run's answer is shown: a quote still on the wire when the choice changes lands on nothing (T8 bug 6).
+    let current = true;
     timer.current = setTimeout(async () => {
       try {
         const q = await actions.quoteRefund(check.id, request, tenderSplit);
+        if (!current) return;
         setQuote(q);
         setQuoteError(null);
       } catch (e) {
+        if (!current) return;
         const err = toApiError(e);
         setQuote(null);
         setQuoteError(err.remedy ? `${err.message}. ${err.remedy}` : err.message);
       } finally {
-        setQuoting(false);
+        if (current) setQuoting(false);
       }
     }, 250);
     return () => {
+      current = false;
       if (timer.current) clearTimeout(timer.current);
     };
   }, [isOpen, check, request, tenderSplit, step, actions]);
@@ -340,11 +345,13 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
             {step === "backto" && check ? (
               <div className="flex flex-col gap-3">
                 <p className="text-body text-ink-2">Prefilled from the register's quote: the refund goes back to the original payments, within what each one took. Tap an amount to change it.</p>
-                {quoteError ? <p className="text-body text-status-alert">{quoteError}</p> : null}
+                <InlineError error={quoteError} />
                 <ul className="flex flex-col gap-2">
                   {(quote?.payments ?? check.payments.filter((p) => p.status === "recorded").map((p) => ({ payment_id: p.id, tender: p.tender, is_cash: p.is_cash, amount: p.amount, refunded: 0 }))).map((p) => {
                     const suggested = quote?.tenders.find((t) => t.payment_id === p.payment_id);
                     const amount = split?.[p.payment_id] ?? suggested?.amount ?? 0;
+                    // No quote to prefill from (it failed): no amount, rather than one the register never gave (T8 bug 5).
+                    const unquoted = split?.[p.payment_id] == null && suggested == null;
                     const editing = editingTender === p.payment_id;
                     return (
                       <li key={p.payment_id} className="rounded-tile bg-surface-2 px-4 py-3">
@@ -362,10 +369,10 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
                               setEditingTender(editing ? null : p.payment_id);
                               setTenderDigits(String(amount));
                             }}
-                            aria-label={`Refund ${money(amount)} to ${p.tender}, tap to change`}
+                            aria-label={`Refund ${unquoted ? "—" : money(amount)} to ${p.tender}, tap to change`}
                             className="press pos-touch min-h-12 rounded-tile bg-surface px-4 text-title tabular text-ink outline-none hairline data-[pressed]:scale-[0.98]"
                           >
-                            {money(amount)}
+                            {unquoted ? "—" : money(amount)}
                           </AriaButton>
                         </div>
                         {editing ? (
@@ -451,7 +458,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
             <div className="mt-4 flex items-center justify-between border-t border-rule pt-3">
               <span className="font-heading text-[17px] font-semibold text-ink">Refund</span>
               {/* Nothing picked yet: no figure, rather than the last quote's (live-test B-F13). */}
-              {nothingPicked ? <span className="text-title text-ink-3">—</span> : quoting ? <span className="text-caption text-ink-2">Checking…</span> : <Money cents={total} size="title" className="font-heading text-ink" />}
+              {nothingPicked || (!quote && !quoting) ? <span className="text-title text-ink-3">—</span> : quoting ? <span className="text-caption text-ink-2">Checking…</span> : <Money cents={total} size="title" className="font-heading text-ink" />}
             </div>
             {quote && !quoting && quote.given_back != null && quote.given_back !== total ? (
               <div className="mt-1 flex items-center justify-between text-[14.5px]">

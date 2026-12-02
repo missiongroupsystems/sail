@@ -21,6 +21,8 @@ export type MenuItemRowProps = {
   description?: string | null;
   /** Menu price in cents from the register. */
   price: number;
+  /** The price is the lowest the item can be ordered at (its price comes from a required choice): "from $9.00". */
+  priceFrom?: boolean;
   state: MenuItemState;
   /** The register's reason when unavailable ("Lunch only, 11:30 am to 2:30 pm"). */
   reason?: string | null;
@@ -40,7 +42,7 @@ const shell = "flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-left";
  * the order). Sold-out items stay listed, greyed, with "Sold out" in place of the
  * price. The parent draws the hairline between rows.
  */
-export function MenuItemRow({ name, description, price, state, reason, note, inBasket, onPress, className }: MenuItemRowProps) {
+export function MenuItemRow({ name, description, price, priceFrom, state, reason, note, inBasket, onPress, className }: MenuItemRowProps) {
   const { money } = useLocale();
   const dim = state === "sold_out" || state === "unavailable";
   const body = (
@@ -50,7 +52,13 @@ export function MenuItemRow({ name, description, price, state, reason, note, inB
         {description ? <span className="line-clamp-2 text-[13.5px] leading-snug text-ink-3">{description}</span> : null}
         {state === "unavailable" && reason ? <span className="text-caption text-ink-3">{reason}</span> : null}
         {note && !dim ? <span className="text-caption font-medium text-status-sent">{note}</span> : null}
-        {state === "sold_out" ? null : <Money cents={price} size="body" className={cx("mt-0.5 text-[15px]", dim ? "text-ink-3" : "text-ink-2")} />}
+        {state === "sold_out" ? null : priceFrom ? (
+          <span className={cx("mt-0.5 text-[15px]", dim ? "text-ink-3" : "text-ink-2")}>
+            from <Money cents={price} size="body" className="text-[15px]" />
+          </span>
+        ) : (
+          <Money cents={price} size="body" className={cx("mt-0.5 text-[15px]", dim ? "text-ink-3" : "text-ink-2")} />
+        )}
       </span>
       {state === "sold_out" ? <span className="shrink-0 rounded-chip bg-surface-2 px-3 py-1.5 text-[12.5px] font-medium text-ink-2">Sold out</span> : null}
       {state === "orderable" ? (
@@ -72,7 +80,7 @@ export function MenuItemRow({ name, description, price, state, reason, note, inB
     return (
       <AriaButton
         onPress={onPress}
-        aria-label={`${name}, ${money(price)}${inBasket ? `, ${inBasket} in your order` : ""}`}
+        aria-label={`${name}, ${priceFrom ? "from " : ""}${money(price)}${inBasket ? `, ${inBasket} in your order` : ""}`}
         aria-description={description ?? undefined}
         className={cx("group cursor-default rounded-none outline-none touch-manipulation transition-colors duration-[120ms] data-[pressed]:bg-surface-2 data-[focus-visible]:outline-2 data-[focus-visible]:-outline-offset-2 data-[focus-visible]:outline-focus", shell, className)}
       >

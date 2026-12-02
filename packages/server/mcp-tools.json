@@ -1154,7 +1154,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Print a pre-bill\n\nPrints the bill (or every bill of the order that has items or a payment) on the station's receipt printer and marks the table as bill requested. Refused for a bill with nothing on it, and for an order with nothing on any bill.\n\nRisk tier T1. Needs role server or above. Emits print_job.created, order.bill_requested.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Print a pre-bill\n\nPrints the bill (or every bill of the order that has items or a payment) on the station's receipt printer and marks the table as bill requested. With no receipt printer it makes no print job (`jobs` is empty) and still marks the bill as requested. Refused for a bill with nothing on it, and for an order with nothing on any bill.\n\nRisk tier T1. Needs role server or above. Emits print_job.created, order.bill_requested.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3450,7 +3450,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Detach the customer\n\nRemoves the customer; group discounts re-evaluate.\n\nRisk tier T1. Needs role server or above. Emits order.customer_detached, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
+      "description": "Detach the customer\n\nRemoves the customer; group discounts re-evaluate. Clears the order's name, and the kitchen tickets' name, only when attach put it there (the name is still the customer's and no mobile was typed); a typed name stays, and a pickup or delivery order keeps its name. With no customer attached it changes nothing.\n\nRisk tier T1. Needs role server or above. Emits order.customer_detached, order.repriced.\nAbove your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.",
       "inputSchema": {
         "type": "object",
         "properties": {
