@@ -121,8 +121,12 @@ test.describe("back office, as an Admin", () => {
     await signIn(page, SG_ADMIN, "/pricing/customers");
     const find = page.getByRole("searchbox", { name: "Find a customer" });
     const rows = page.getByRole("grid", { name: "Customers" }).or(page.getByRole("table", { name: "Customers" }));
-    await find.fill(`Another${tag}`);
-    await expect(rows.getByRole("rowheader")).toHaveCount(1);
+    // Typed again until the list answers: text typed before the page has hydrated never reaches the search.
+    await expect(async () => {
+      await find.fill("");
+      await find.fill(`Another${tag}`);
+      await expect(rows.getByRole("rowheader")).toHaveCount(1, { timeout: 5_000 });
+    }).toPass({ timeout: 60_000 });
     await snap(page, "customers-part-of-name");
     await expect(rows.getByRole("rowheader", { name: new RegExp(name) })).toBeVisible();
     // The mobile number rule stands: its digits find the customer.
@@ -346,8 +350,8 @@ test.describe("back office, as an Admin", () => {
       await expect(page.getByText("FAKE-UEN-0712345", { exact: true })).toBeVisible();
       await snap(page, "outlets");
       for (const text of ["FAKE-UEN-0712345", "FAKE-GST-0712345"]) {
-        const lines = await page.getByText(text, { exact: true }).evaluate((el) => el.getClientRects().length);
-        expect(lines, `${text} on one line`).toBe(1);
+        // Read until the table holds still: a body replaced after hydration has no boxes for a moment.
+        await expect.poll(() => page.getByText(text, { exact: true }).evaluate((el) => el.getClientRects().length), { message: `${text} on one line` }).toBe(1);
       }
     } finally {
       await register("PATCH", `/v1/outlets/${outletId}`, { business_registration_no: before.business_registration_no, tax_registration_no: before.tax_registration_no });
