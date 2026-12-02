@@ -23,7 +23,7 @@ const builds = [
 for (const b of builds) {
   const started = Date.now();
   console.log(`\n--- building ${b.name} (NEXT_PUBLIC_API_URL=${b.api}, TZ=${TZ}, ${b.distDir})`);
-  const env = { ...process.env, TZ, NEXT_PUBLIC_API_URL: b.api, ...(b.app === "web" ? { SAIL_WEB_DIST_DIR: b.distDir } : {}) };
+  const env = { ...process.env, TZ, NEXT_PUBLIC_API_URL: b.api, ...(b.app === "web" ? { SAIL_WEB_DIST_DIR: b.distDir } : { SAIL_GUEST_DIST_DIR: b.distDir }) };
   const run = spawnSync("pnpm", ["--filter", `@sail/${b.app}`, "exec", "next", "build"], { env, stdio: "inherit" });
   if (run.status !== 0) {
     console.error(`--- ${b.name}: next build failed (${run.signal ?? `exit ${run.status}`})`);

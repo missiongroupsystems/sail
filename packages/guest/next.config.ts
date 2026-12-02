@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 import { existsSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const sailPackages = resolve(here, "..");
 // A downstream build points SAIL_EXTENSIONS at its own folder (docs/extensions.md). A relative path is read from the web
 // app's folder (packages/web), as the web app reads it, so one value builds both apps; an absolute path is kept. The
 // guest app reads only the folder's `guest` module (src/extensions/types.ts). Stock Sail adds nothing.
@@ -11,8 +12,24 @@ const extensions = process.env.SAIL_EXTENSIONS ? resolve(here, "../web", process
 // The module is swapped by a webpack plugin (below), which Turbopack does not run: it would build stock Sail.
 if (process.env.SAIL_EXTENSIONS && process.env.TURBOPACK) throw new Error("SAIL_EXTENSIONS needs the webpack build: run next without --turbopack");
 // Without its own module a downstream brand would be shown as Sail's sail on customers' phones: stop the build instead.
-if (process.env.SAIL_EXTENSIONS && ![".ts", ".tsx", ".js", ".jsx", ".mjs"].some((ext) => existsSync(`${extensions}/guest${ext}`))) {
-  throw new Error(`SAIL_EXTENSIONS: ${extensions} has no guest module (guest.ts) with the brand for the guest app; see docs/extensions.md`);
+// guest.ts and guest/index.ts both resolve, as the bundler resolves them.
+const moduleFiles = [".ts", ".tsx", ".js", ".jsx", ".mjs"].flatMap((ext) => [`guest${ext}`, `guest/index${ext}`]);
+if (process.env.SAIL_EXTENSIONS && !moduleFiles.some((file) => existsSync(join(extensions, file)))) {
+  throw new Error(
+    `SAIL_EXTENSIONS: ${extensions} has no guest module for the guest app. Add ${join(extensions, "guest.ts")}: ` +
+      `"export default {}" keeps Sail's own icon (see "Guest app" in docs/extensions.md)`,
+  );
+}
+
+/** Whether a file is the downstream's own: inside the extension folder, but not Sail's packages or a dependency there. */
+export function downstreamFile(folder: string, file: string): boolean {
+  const inside = (parent: string, child: string) => {
+    const from = relative(parent, child);
+    return !from.startsWith("..") && !isAbsolute(from);
+  };
+  if (!inside(folder, file) || relative(folder, file).split(sep).includes("node_modules")) return false;
+  // A folder that holds the Sail checkout holds Sail's own packages too; a folder inside them (test/extension) does not.
+  return !(inside(sailPackages, file) && !inside(sailPackages, folder));
 }
 
 const config: NextConfig = {
@@ -41,8 +58,7 @@ const config: NextConfig = {
     webpackConfig.plugins.push(new webpack.NormalModuleReplacementPlugin(/^@sail\/extensions\/guest$/, `${extensions}/guest`));
     // "@/" is the guest app's own src, not the web app's: a downstream module that imports through it stops the build.
     webpackConfig.plugins.push(new webpack.NormalModuleReplacementPlugin(/^@\//, (resource: { request: string; context: string }) => {
-      const from = relative(extensions, resource.context);
-      if (process.env.SAIL_EXTENSIONS && !from.startsWith("..") && !isAbsolute(from)) {
+      if (process.env.SAIL_EXTENSIONS && downstreamFile(extensions, resource.context)) {
         throw new Error(`${resource.context}: a downstream module cannot import "${resource.request}" in the guest app ("@/" is the guest app's own src); import by relative path or from a package (docs/extensions.md)`);
       }
     }));

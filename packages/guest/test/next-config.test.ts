@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { downstreamFile } from "../next.config";
 
 const guest = join(dirname(fileURLToPath(import.meta.url)), "..");
 const web = join(guest, "../web");
@@ -42,7 +44,21 @@ describe("the guest app's next.config.ts", { timeout: 60_000 }, () => {
   });
 
   it("stops the build when the folder has no guest module, instead of showing Sail's sail for a downstream brand", () => {
-    expect(() => loaded({ SAIL_EXTENSIONS: "src/extensions/none" })).toThrow(/has no guest module/);
+    expect(() => loaded({ SAIL_EXTENSIONS: "src/extensions/none" })).toThrow(
+      `${join(web, "src/extensions/none")} has no guest module for the guest app. Add ${join(web, "src/extensions/none/guest.ts")}: ` +
+        `"export default {}" keeps Sail's own icon (see "Guest app" in docs/extensions.md)`,
+    );
+  });
+
+  it("takes guest/index as the guest module, as the bundler resolves it", () => {
+    const folder = mkdtempSync(join(tmpdir(), "sail-ext-"));
+    mkdirSync(join(folder, "guest"));
+    writeFileSync(join(folder, "guest/index.ts"), "export default {};\n");
+    try {
+      expect(loaded({ SAIL_EXTENSIONS: folder }).guest).toBe(join(folder, "guest"));
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
   });
 
   it("builds into SAIL_GUEST_DIST_DIR when it is set, so a second build leaves .next alone", () => {
@@ -52,6 +68,16 @@ describe("the guest app's next.config.ts", { timeout: 60_000 }, () => {
   it("refuses an '@/' import inside a downstream module with a clear message, and leaves the guest app's own alone", () => {
     expect(loaded({ SAIL_EXTENSIONS: "test/extension" }, join(web, "test/extension")).alias).toMatch(/cannot import "@\/lib\/x" in the guest app/);
     expect(loaded({ SAIL_EXTENSIONS: "test/extension" }).alias).toBe("resolved");
+  });
+
+  it("refuses '@/' only in the downstream's own files, not in Sail's packages or dependencies inside its folder", () => {
+    const packages = join(guest, "..");
+    const around = join(packages, "../..");
+    expect(downstreamFile(around, join(around, "shop/guest.ts"))).toBe(true);
+    expect(downstreamFile(around, join(guest, "src/app"))).toBe(false);
+    expect(downstreamFile(around, join(around, "shop/node_modules/icons"))).toBe(false);
+    expect(downstreamFile(join(web, "test/extension"), join(web, "test/extension"))).toBe(true);
+    expect(downstreamFile(join(web, "test/extension"), join(guest, "src/app"))).toBe(false);
   });
 
   it("stops a Turbopack build with SAIL_EXTENSIONS instead of building stock Sail", () => {

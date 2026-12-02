@@ -100,11 +100,16 @@ To brand the guest app:
 3. The browser-tab and home-screen icon is then `icon`, or without one the name's initial (`/brand-icon.svg`, the same
    generated icon as the web app's), never Sail's sail. Only a stock build (no `SAIL_EXTENSIONS`) keeps the sail.
 
-- **A folder without `guest`** stops the guest app's build with a message naming the folder, so a downstream brand is
-  never shown as Sail's sail.
+- **A folder without `guest`** (`guest.ts`, or `guest/index.ts`; `.tsx`, `.js`, `.jsx` and `.mjs` too) stops the guest
+  app's build, dev server and start with a message naming the folder, so a downstream brand is never shown as Sail's
+  sail.
+- **Not branding the guest app?** Add a `guest.ts` that exports an empty object (`export default {}`): the guest app
+  keeps Sail's own icon. A downstream that does not deploy the guest app can instead leave it out of its build (build
+  only the web app: `pnpm --filter @sail/web build`).
 - **`@/` imports.** In the web app, `@/` inside the folder resolves to `packages/web/src`, as in Sail's own files (not a
   stable part of the contract). In the guest app, a `guest` module (or anything it imports from the folder) that imports
-  `@/…` stops the build with a message naming the file: use relative paths or packages.
+  `@/…` stops the build with a message naming the file: use relative paths or packages. Sail's own packages and
+  `node_modules` are never checked, even in a folder that holds the Sail checkout.
 - **Webpack only**, as for the web app.
 - **Turbo's cache never sees the folder** for the guest app: it lies outside `packages/guest` (the default, under
   `packages/web`, too), so an edit to `guest` reuses the last guest build. Build it with
