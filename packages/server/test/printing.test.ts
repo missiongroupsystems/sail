@@ -9,6 +9,7 @@ import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
 import { requeueStaleClaims } from "../src/services/printing.js";
 import { startListener, stopListener } from "../src/sse/listener.js";
 import { api, freshDb, readSse, seedMerchant, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
+import { renderPrintJob, type PrintJobPayload } from "@sail/shared";
 
 let db: TestDb;
 let app: App;
@@ -209,6 +210,20 @@ describe("kitchen printing through the relay", () => {
     const [hello] = await readSse(stream, 1, 3000);
     expect(hello!.event).toBe("hello");
     expect((hello!.data as { queued: number }).queued).toBeGreaterThan(0);
+  });
+
+  it("a test ticket is headed with the outlet's brand, names the printer as a printer, and prints the order type once (user test T4 #5)", async () => {
+    const test = await call<{ data: { id: string }[] }>("POST", `/v1/printers/${ids.kitchen}/test`, { token: A.admin.token, body: {} });
+    expect(test.status).toBe(201);
+    const [job] = await db.sql<{ document: PrintJobPayload }[]>`select document from print_jobs where id = ${test.body.data[0]!.id}`;
+    const header = job!.document.data.header;
+    const [brand] = await db.sql<{ name: string }[]>`select b.name from brands b join outlets o on o.brand_id = b.id where o.id = ${A.outletId}`;
+    expect(header.brand_name).toBe(brand!.name);
+    expect(header.station_name).toBeUndefined();
+    const text = renderPrintJob(job!.document, { width: "80mm", code_page_cjk: false, cut: true, beep: false }).text;
+    expect(text).not.toContain("Station:");
+    expect(text).toContain("Printer: ");
+    expect(text.split("Dine-in").length - 1).toBe(1);
   });
 
   it("the relay package's loop drives the API end to end (pair, catch up, claim, send to a fake printer, ack)", async () => {

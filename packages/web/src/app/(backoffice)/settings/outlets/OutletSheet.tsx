@@ -185,6 +185,8 @@ export function OutletSheet({ state, onClose }: { state: OutletSheetState; onClo
       }
     >
       <form id="outlet-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} className="flex flex-col gap-8">
+        {/* First, not below the fold: the sheet is long, and every field under it is locked for this reason. */}
+        {mayEdit.reason ? <p className="text-body text-ink-2">{mayEdit.reason}</p> : null}
         <SheetSection>
           <RhfTextField control={form.control} name="name" label="Name" isRequired placeholder="Brand · Location" autoFocus={!outlet} />
           {brandShown ? (

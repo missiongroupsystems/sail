@@ -125,7 +125,7 @@ export function PrintJobsView({ outlets, scope, initialOutletId, initialPrinters
 
       {outlets.length === 0 ? (
         <EmptyState title="No outlets yet" hint="Print jobs belong to an outlet." />
-      ) : (
+      ) : jobs.isError && !jobs.data ? null : (
         <DataTable
           aria-label="Print jobs"
           columns={columns}

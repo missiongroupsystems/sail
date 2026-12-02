@@ -66,11 +66,14 @@ export function RelayCard({ relay, detail, className }: { relay: Relay; detail?:
         <span className="min-w-0 truncate text-[14.5px] font-medium text-ink">{relay.name}</span>
         <RelayStatus relay={relay} />
       </span>
-      <span className="text-[13px] leading-5 text-ink-2 tabular">
-        {relay.last_seen_at ? `Last heard ${dayClock(relay.last_seen_at)}` : "Never heard from"}
-        {reports.length ? ` · ${ok} of ${plural(reports.length, "printer")} reachable` : ""}
-        {relay.version ? ` · version ${relay.version}` : ""}
-      </span>
+      {/* An unpaired relay has nothing to report: the pill says so once, not three lines for one state. */}
+      {relay.paired || relay.last_seen_at ? (
+        <span className="text-[13px] leading-5 text-ink-2 tabular">
+          {relay.last_seen_at ? `Last heard ${dayClock(relay.last_seen_at)}` : "Never heard from"}
+          {reports.length ? ` · ${ok} of ${plural(reports.length, "printer")} reachable` : ""}
+          {relay.version ? ` · version ${relay.version}` : ""}
+        </span>
+      ) : null}
       {detail}
     </span>
   );
@@ -88,16 +91,20 @@ export function RelayPairingPanel({ relay, canPair }: { relay: Relay; canPair: b
   });
   const { text: left, expired } = useCountdown(code.data?.expires_at ?? null);
   const [copied, setCopied] = useState(false);
+  const [copyRefused, setCopyRefused] = useState(false);
   const live = code.data && !expired;
 
   const copy = async () => {
     if (!code.data) return;
     try {
       await navigator.clipboard.writeText(relayDockerCommand(code.data.code));
+      setCopyRefused(false);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
+      // The browser may refuse the clipboard (a permission, an insecure address): say so, never fail in silence.
       setCopied(false);
+      setCopyRefused(true);
     }
   };
 
@@ -128,6 +135,7 @@ export function RelayPairingPanel({ relay, canPair }: { relay: Relay; canPair: b
                 {copied ? "Copied" : "Copy command"}
               </Button>
             </div>
+            {copyRefused ? <InlineError error={{ message: "The browser did not allow copying.", remedy: "Select the command below and copy it yourself." }} /> : null}
             <pre className="overflow-x-auto rounded-[12px] bg-surface-2 px-4 py-3 font-mono text-caption leading-[20px] text-ink whitespace-pre">{relayDockerCommand(code.data!.code)}</pre>
           </div>
         </div>

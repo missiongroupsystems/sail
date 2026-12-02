@@ -35,7 +35,10 @@ export function QueryProvider({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
-/** Query keys, by resource. Invalidate by prefix after a mutation. */
+/**
+ * Query keys, by resource. Invalidate by prefix after a mutation. Two reads that send different parameters (with or
+ * without the archived rows, say) need different keys under the prefix, or one gets the other's answer.
+ */
 export const keys = {
   merchant: ["merchant"] as const,
   brands: (includeArchived: boolean) => ["brands", { includeArchived }] as const,
@@ -67,4 +70,6 @@ export const keys = {
   orders: (outletId: string, filters: Record<string, string | undefined>) => ["orders", outletId, filters] as const,
   order: (id: string) => ["order", id] as const,
   outletEvents: (outletId: string) => ["outlet-events", outletId] as const,
+  /** The prefix to invalidate. Each read adds `{ includeArchived }`, so a list with archived rows and one without never share an answer. */
+  displayDestinations: (outletId: string) => ["display-destinations", outletId] as const,
 };
