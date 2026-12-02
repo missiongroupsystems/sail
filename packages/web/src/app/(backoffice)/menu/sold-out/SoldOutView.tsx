@@ -111,7 +111,7 @@ export function SoldOutView({ outlets, scope, initialOutletId, initialStock }: {
               </Button>
             ) : (
               <Button variant="secondary" className={greyPill} onPress={() => { setCap(""); setMode({ kind: "cap", product: byId.get(e.product_id) ?? null }); }}>
-                Set daily cap
+                Set a daily cap
               </Button>
             )}
           </span>

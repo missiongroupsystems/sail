@@ -3,7 +3,7 @@
 import { Button, Checkbox, CheckboxGroup, DataTable, EmptyState, InlineError, Select, Sheet, TextField, Pill, type DataTableColumn, FieldsLocked } from "@sail/ui";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { greyPill, Quiet, SheetSection, TwoLine } from "@/components/office/parts";
+import { greyPill, greyPillAlert, Quiet, SheetSection, TwoLine } from "@/components/office/parts";
 import { CHANNELS, CHANNEL_LABEL, WEEKDAYS } from "@/components/backoffice/labels";
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { ProductSearch } from "@/components/backoffice/ProductSearch";
@@ -194,8 +194,8 @@ function RuleSheet({ state, outlets, sections, byId, onClose }: { state: SheetSt
         <>
           {rule ? (
             <Button
-              variant="destructive"
-              className="mr-auto"
+              variant="secondary"
+              className={`mr-auto ${greyPillAlert}`}
               isPending={remove.isPending}
               onPress={() => confirm.ask({ title: "Delete this rule?", body: "The item is then available whenever its menu is live, unless another rule limits it.", confirmLabel: "Delete rule", cancelLabel: "Keep rule", onConfirm: () => remove.mutate() })}
               isDisabled={save.isPending || !mayEdit.ok}
