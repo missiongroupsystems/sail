@@ -15,8 +15,9 @@ type ScopeState = {
   /**
    * Choose a scope: shown at once, saved behind it. `refresh` renders the page again on the server once it is saved;
    * `revert` puts back what the page holds itself if it is not saved (the first of quick choices' is the one kept).
+   * `rendered`: the page is already rendered for it (a link's scope), so it stays on screen even if it is not saved.
    */
-  choose: (next: Scope, options?: { refresh?: boolean; revert?: () => void }) => void;
+  choose: (next: Scope, options?: { refresh?: boolean; revert?: () => void; rendered?: boolean }) => void;
   /** A page that follows the scope's outlet on its own says so while it is shown (`useFollowsScope`). */
   follow: () => () => void;
   /** Whether the page shown follows the scope's outlet on its own, so an outlet change needs no server render. */
@@ -85,9 +86,10 @@ export function ScopeStateProvider({ scope: rendered, chosenAt: renderedAt, foll
 
   useEffect(() => setError(null), [pathname]);
 
-  const choose = useCallback((next: Scope, options?: { refresh?: boolean; revert?: () => void }) => {
+  const choose = useCallback((next: Scope, options?: { refresh?: boolean; revert?: () => void; rendered?: boolean }) => {
     setError(null);
     setScope(next);
+    if (options?.rendered) saved.current = next;
     if (options?.refresh) refresh.current = true;
     // Quick choices are put back to what was there before the first of them.
     if (!saver.current?.busy) revert.current = options?.revert ?? null;

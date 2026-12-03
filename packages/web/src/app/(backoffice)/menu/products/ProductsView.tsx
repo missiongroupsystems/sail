@@ -1,7 +1,7 @@
 "use client";
 
 import { Badge, Button, DataTable, EmptyState, InlineError, Money, Pill, Select, Switch, TextField, type DataTableColumn } from "@sail/ui";
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@sail/ui";
@@ -12,6 +12,7 @@ import type { Brand, Category, Product, ProductPage } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
 import { useFollowsScope, useScope } from "@/components/ScopeState";
 import { keys } from "@/lib/query";
+import { keepWithinBrand } from "@/lib/outlet-placeholder";
 import { BulkPriceSheet } from "./BulkPriceSheet";
 import { ProductSheet, type ProductSheetState } from "./ProductSheet";
 import { useCan } from "@/lib/can";
@@ -48,7 +49,8 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const canCreate = useCan("products.create");
   const [q, setQ] = useState("");
   const [tag, setTag] = useState("");
-  const [brandId, setBrandId] = useState<string | null>(scope.brandId);
+  // The brand in scope, on the press: a copy kept in state would still ask for the previous brand's list for a render.
+  const brandId = scope.brandId;
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [kind, setKind] = useState<"product" | "component" | null>(null);
   const [showArchived, setShowArchived] = useState(false);
@@ -56,7 +58,6 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Map<string, Product>>(new Map());
   const [bulkOpen, setBulkOpen] = useState(false);
-  useEffect(() => setBrandId(scope.brandId), [scope.brandId]);
 
   const dq = useDebounced(q.trim());
   const dtag = useDebounced(tag.trim());
@@ -78,7 +79,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
     queryFn: ({ pageParam }) => req(api.GET("/v1/products", { params: { query: { ...filters, limit: PAGE, cursor: pageParam } } })),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
-    placeholderData: keepPreviousData,
+    placeholderData: keepWithinBrand(brandId),
     initialData: isInitial ? { pages: [initialPage], pageParams: [undefined] } : undefined,
   });
 

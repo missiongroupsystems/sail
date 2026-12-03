@@ -13,13 +13,16 @@ export function ScopeControl({ merchantName, brands, outlets, scope: rendered, f
   const value = state?.scope ?? rendered;
   const shownOutletId = useShownOutlet();
   // A link took the page to another brand's outlet: remember it, so the next page stays with that brand. Once per brand
-  // and outlet: a refresh hands the page a new copy of the same scope, which is not posted again.
+  // and outlet: a refresh hands the page a new copy of the same scope, which is not posted again. It is saved as a
+  // choice is, one save at a time with the newest winning: a choice made before it lands is the one that stays.
   const remembered = useRef<Scope | null>(null);
+  const choose = state?.choose;
   useEffect(() => {
     if (!followed || !scopeChanged(remembered.current, rendered)) return;
     remembered.current = rendered;
-    postScope(rendered).catch(() => undefined);
-  }, [followed, rendered]);
+    if (choose) choose(rendered, { rendered: true });
+    else postScope(rendered).catch(() => undefined);
+  }, [followed, rendered, choose]);
 
   // Shown at once and saved behind it. Another brand brings other outlets, and a page that does not follow the outlet on
   // the client reads the scope on the server: those are rendered again once the choice is saved. A page that follows

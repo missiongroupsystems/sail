@@ -67,7 +67,7 @@ export function ItemsView({ outlets, scope, initialOutletId, today, initialRange
       >
         <Select aria-label="Group by" variant="toolbar" size="sm" selectedKey={groupBy} onSelectionChange={(k) => setGroupBy(k as GroupBy)} items={GROUPS} />
       </ReportRange>
-      {report.isPending && range.outletId && range.valid ? <Skeleton lines={6} /> : null}
+      {report.isPending && range.outletId && (range.valid || range.waiting) ? <Skeleton lines={6} /> : null}
       <InlineError error={report.error} />
       {report.data ? (
         <div ref={figures}>

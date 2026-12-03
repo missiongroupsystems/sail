@@ -73,7 +73,7 @@ export function SalesView({ outlets, scope, initialOutletId, today, initialRange
   return (
     <>
       <ReportRange outlets={outlets} scope={scope} range={range} actions={<ReportExport title="Sales" scope={rangeScope(outlets, range)} fileName={`sales-${range.from}-${range.to}`} target={figures} isDisabled={!report.data || report.isPlaceholderData} />} />
-      {report.isPending && range.outletId && range.valid ? <Skeleton lines={6} /> : null}
+      {report.isPending && range.outletId && (range.valid || range.waiting) ? <Skeleton lines={6} /> : null}
       <InlineError error={report.error} />
       {report.data && t ? (
         <div ref={figures} className={report.isPlaceholderData ? "grid items-start gap-6 opacity-60 lg:grid-cols-2" : "grid items-start gap-6 lg:grid-cols-2"}>

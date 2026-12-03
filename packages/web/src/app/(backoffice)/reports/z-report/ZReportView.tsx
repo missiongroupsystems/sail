@@ -27,9 +27,12 @@ export function ZReportView({ outlets, scope, initialOutletId, today, initialDat
   const qc = useQueryClient();
   const canClose = can(me, "business_days.close");
   const { outletId, setOutletId, scoped } = useOutletChoice(outlets, scope, initialOutletId);
-  // The register's business day, read by the page: not the clock, so the server render and the browser agree.
-  const [date, setDate] = useState(initialDate ?? today ?? "");
+  // The register's business day, read by the page: not the clock, so the server render and the browser agree. The
+  // server read today for the outlet it rendered; another outlet shown since has its own (its cutoff may differ). A day
+  // from the address or picked by hand stays.
   const current = useBusinessDate(outletId);
+  const [picked, setDate] = useState<string | null>(initialDate ?? null);
+  const date = picked ?? (outletId === initialOutletId ? today : current) ?? "";
   const [stationId, setStationId] = useState<string | null>(initialStationId ?? null);
   const figures = useRef<HTMLDivElement>(null);
   const [closed, setClosed] = useState<BusinessDayClose | null>(null);

@@ -50,7 +50,7 @@ export function PrintHealthView({ outlets, scope, initialOutletId, today, initia
   return (
     <>
       <ReportRange outlets={outlets} scope={scope} range={range} actions={<ReportExport title="Print health" scope={rangeScope(outlets, range)} fileName={`print-health-${range.from}-${range.to}`} target={figures} isDisabled={!report.data || report.isPlaceholderData} />} />
-      {report.isPending && range.outletId && range.valid ? <Skeleton lines={4} /> : null}
+      {report.isPending && range.outletId && (range.valid || range.waiting) ? <Skeleton lines={4} /> : null}
       <InlineError error={report.error} />
       {report.data ? (
         <div ref={figures}>

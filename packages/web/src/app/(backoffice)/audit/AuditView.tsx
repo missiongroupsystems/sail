@@ -2,7 +2,7 @@
 
 import { ScrollText } from "lucide-react";
 import { AttributionChip, Button, DataTable, EmptyState, InlineError, initialsOf, outletOwnName, Select, type DataTableColumn, useLocale, DateField } from "@sail/ui";
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { createContext, useContext, useMemo, useState } from "react";
 import { req } from "@/lib/api";
 import { api } from "@/lib/api.browser";
@@ -11,6 +11,7 @@ import { AUDIT_FILTER_ACTIONS } from "@/lib/audit-filter";
 import { auditActionLabel, auditTargetLabel } from "@/lib/format";
 import { useUrlState } from "@/lib/url-state";
 import { keys } from "@/lib/query";
+import { keepWithinBrand } from "@/lib/outlet-placeholder";
 import { useSession } from "@/lib/session-context";
 import type { Scope } from "@/lib/cookies";
 import { useFollowsScope } from "@/components/ScopeState";
@@ -215,7 +216,7 @@ export function AuditView({ initialPage, staff, outlets, scope: rendered, initia
     queryFn: ({ pageParam }) => req(api.GET("/v1/audit", { params: { query: { ...query, limit: PAGE, cursor: pageParam } } })),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
-    placeholderData: keepPreviousData,
+    placeholderData: keepWithinBrand(scope.brandId),
     initialData: unfiltered && scope.brandId === rendered.brandId ? { pages: [initialPage], pageParams: [undefined] } : undefined,
   });
 
