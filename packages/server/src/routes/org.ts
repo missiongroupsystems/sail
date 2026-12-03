@@ -10,7 +10,8 @@ import type { AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutationResponse, z, untrusted } from "../lib/openapi.js";
 import { appendEvent } from "../lib/events.js";
 import { recordAudit } from "../lib/audit.js";
-import { brandScopeFor, outletScopeFor, outletVisible } from "../auth/principal.js";
+import { brandScopeFor, outletScopeFor, outletVisible, type Principal } from "../auth/principal.js";
+import { logoFor } from "../lib/agent-logo.js";
 import { assertCanShorten, validCourseNames } from "../services/courses.js";
 import { isCashRoundingIncrement, isValidLocale, isValidTimeZone, validDenominations } from "../lib/locale.js";
 
@@ -170,8 +171,8 @@ const StationPatch = StationInput.omit({ id: true, outlet_id: true, kind: true }
 /* ---- Mappers ------------------------------------------------------------ */
 
 export const toBrand = (b: typeof brands.$inferSelect) => ({ id: b.id, name: b.name, accent_color: b.accentColor, display_font: b.displayFont, logo_url: b.logoUrl, has_logo: b.logoUrl != null, legacy_id: b.legacyId, archived: b.archivedAt != null });
-/** A brand as an agent reads it: a logo's bytes would fill its context, so only an https address is given. */
-const toAgentBrand = (b: typeof brands.$inferSelect) => ({ ...toBrand(b), logo_url: b.logoUrl?.startsWith("https://") ? b.logoUrl : null });
+/** A brand as the caller reads it: an agent is given a logo's https address only, never a data URL's bytes (lib/agent-logo.ts). */
+const brandFor = (p: Pick<Principal, "type">) => (b: typeof brands.$inferSelect) => ({ ...toBrand(b), logo_url: logoFor(p, b.logoUrl) });
 export const toOutlet = (o: typeof outlets.$inferSelect) => ({
   id: o.id,
   name: o.name,
@@ -372,7 +373,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     const scope = brandScopeFor(p);
     const where = and(eq(brands.merchantId, p.merchantId), q.include_archived === "true" ? undefined : isNull(brands.archivedAt), scope === "*" ? undefined : inArray(brands.id, scope.split(",")));
     const rows = await db().select().from(brands).where(where).orderBy(asc(brands.name));
-    return c.json({ data: rows.map(p.type === "agent" ? toAgentBrand : toBrand), next_cursor: null }, 200);
+    return c.json({ data: rows.map(brandFor(p)), next_cursor: null }, 200);
   });
 
   defineOp(app, { op: "brands.create", method: "post", path: "/v1/brands", tags: ["organisation"], request: { body: jsonBody(BrandInput) }, responses: { 201: jsonResponse(mutationResponse(BrandSchema)), ...errorResponses } }, async (c) => {
@@ -384,7 +385,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     const [row] = await db().insert(brands).values({ id: body.id, merchantId: p.merchantId, name: body.name, accentColor: body.accent_color ?? null, displayFont: body.display_font ?? null, logoUrl: body.logo_url ?? null, legacyId: body.legacy_id ?? null }).returning();
     const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "brand.created", aggregate: { kind: "brand", id: row!.id }, operationId: "brands.create", payload: withoutLogoBytes(toBrand(row!)), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
     await recordAudit(p, { action: "brands.create", targetKind: "brand", targetId: row!.id, details: { name: row!.name, ...(row!.logoUrl && logoMarker(row!.logoUrl)) } });
-    return c.json({ data: toBrand(row!), events: [ev], warnings: [] }, 201);
+    return c.json({ data: brandFor(p)(row!), events: [ev], warnings: [] }, 201);
   });
 
   defineOp(app, { op: "brands.update", method: "patch", path: "/v1/brands/{id}", tags: ["organisation"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(BrandPatch) }, responses: { 200: jsonResponse(mutationResponse(BrandSchema)), ...errorResponses } }, async (c) => {
@@ -395,10 +396,10 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     // A brand outside the caller's scope is not theirs to change, and is not listed to them: it answers as a missing one.
     const scope = brandScopeFor(p);
     if (scope !== "*" && !scope.split(",").includes(id)) throw AppError.notFound("brand", id);
-    if (body.logo_url) {
-      const [was] = await db().select({ logoUrl: brands.logoUrl }).from(brands).where(and(eq(brands.id, id), eq(brands.merchantId, p.merchantId))).limit(1);
-      assertLogo(body.logo_url, was?.logoUrl);
-    }
+    const [was] = body.logo_url !== undefined ? await db().select({ logoUrl: brands.logoUrl }).from(brands).where(and(eq(brands.id, id), eq(brands.merchantId, p.merchantId))).limit(1) : [];
+    if (body.logo_url) assertLogo(body.logo_url, was?.logoUrl);
+    // The audit entry and the event mark the logo only when it changes: a form that sends back the stored logo with a rename did not set one.
+    const change = body.logo_url !== undefined && body.logo_url === (was?.logoUrl ?? null) ? { ...body, logo_url: undefined } : body;
     // An archived brand leaves the back office's scope, so its outlets would trade on with nobody able to see them.
     if (body.archived === true) {
       const live = await withEveryOutlet(() => db().select({ id: outlets.id }).from(outlets).where(and(eq(outlets.merchantId, p.merchantId), eq(outlets.brandId, id), isNull(outlets.archivedAt))).limit(1));
@@ -417,9 +418,9 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
       .where(and(eq(brands.id, id), eq(brands.merchantId, p.merchantId)))
       .returning();
     if (!row) throw AppError.notFound("brand", id);
-    const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "brand.updated", aggregate: { kind: "brand", id }, operationId: "brands.update", payload: withoutLogoBytes(body), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
-    await recordAudit(p, { action: "brands.update", targetKind: "brand", targetId: id, details: withoutLogoBytes(body) });
-    return c.json({ data: toBrand(row), events: [ev], warnings: [] }, 200);
+    const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "brand.updated", aggregate: { kind: "brand", id }, operationId: "brands.update", payload: withoutLogoBytes(change), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
+    await recordAudit(p, { action: "brands.update", targetKind: "brand", targetId: id, details: withoutLogoBytes(change) });
+    return c.json({ data: brandFor(p)(row), events: [ev], warnings: [] }, 200);
   });
 
   /* Outlets */

@@ -77,6 +77,22 @@ describe("a brand's logo", () => {
     }
   });
 
+  it("is marked only when it changes: a rename that sends back the stored logo records no logo", async () => {
+    const t = A.admin.token;
+    const made = await call<{ data: Brand }>("POST", "/v1/brands", { token: t, body: { name: "Copper Pot", logo_url: png(1024) } });
+    const id = made.body.data.id;
+    await call("PATCH", `/v1/brands/${id}`, { token: t, body: { name: "Copper Pot Cafe", logo_url: png(1024) } });
+    await call("PATCH", `/v1/brands/${id}`, { token: t, body: { logo_url: png(2048) } });
+    await call("PATCH", `/v1/brands/${id}`, { token: t, body: { name: "Copper Pot Bistro", logo_url: png(2048) } });
+    await call("PATCH", `/v1/brands/${id}`, { token: t, body: { logo_url: null } });
+    await call("PATCH", `/v1/brands/${id}`, { token: t, body: { name: "Copper Pot Diner", logo_url: null } });
+    const audit = await db.sql<{ details: Record<string, unknown> }[]>`select details from audit_log where target_id = ${id} order by occurred_at`;
+    const events = await db.sql<{ payload: Record<string, unknown> }[]>`select payload from events where aggregate_id = ${id} order by seq`;
+    expect(audit.map((a) => a.details.logo ?? null)).toEqual(["set", null, "set", null, "removed", null]);
+    expect(events.map((e) => e.payload.logo ?? null)).toEqual(["set", null, "set", null, "removed", null]);
+    expect(audit[1]!.details).toMatchObject({ name: "Copper Pot Cafe" });
+  });
+
   it("an agent is told whether a brand has a logo, and given an https address but never a data URL's bytes", async () => {
     const t = A.admin.token;
     const data = await call<{ data: Brand }>("POST", "/v1/brands", { token: t, body: { name: "Agent Data Logo", logo_url: png(4096) } });

@@ -849,7 +849,7 @@ export interface paths {
         };
         /**
          * Compiled menu for a channel link
-         * @description Everything a station or guest needs to order from one channel link: sections, products with resolved prices and modifier groups, availability and sold-out status. Cache it by `version`. Never computes order totals.
+         * @description Everything a station or guest needs to order from one channel link: sections, products with resolved prices and modifier groups, availability and sold-out status. Cache it by `version`. Never computes order totals. An agent is given the brand's logo as an https address only, never a data URL's bytes; `brand.has_logo` says whether there is one.
          */
         get: operations["menu.get"];
         put?: never;
