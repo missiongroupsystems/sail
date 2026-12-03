@@ -1,4 +1,4 @@
-import { button, mount, press, settle } from "../../../../test/dom";
+import { button, mount, press, settle, type } from "../../../../test/dom";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LocaleProvider } from "@sail/ui";
@@ -25,10 +25,20 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 /** The page with one table, and every table save held until `answer` is called (or answered by itself after `delay` ms). */
 async function open(opts: { delay?: number; fail?: boolean } = {}) {
   const saves: Save[] = [];
-  let rows: Table[] = [existing];
+  // Every call to the register but the plan's reads, in order: "PATCH /v1/tables/<id> {...}".
+  const sent: string[] = [];
+  let rows: Table[] = [{ ...existing }];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(String(input), init);
     const path = new URL(request.url, "http://localhost:3000").pathname.replace(/^\/api/, "");
+    if (request.method === "PATCH" && path.startsWith("/v1/tables/")) {
+      const body = JSON.parse(await request.text()) as Partial<Table>;
+      sent.push(`PATCH ${path} ${JSON.stringify(body)}`);
+      const row = rows.find((r) => r.id === path.slice("/v1/tables/".length));
+      if (!row) return json(404, { code: "not_found", message: "No such table" });
+      Object.assign(row, body);
+      return json(200, { data: row, warnings: [] });
+    }
     if (request.method === "POST" && path === "/v1/tables") {
       const body = JSON.parse(await request.text()) as Table;
       return new Promise<Response>((resolve) => {
@@ -69,7 +79,7 @@ async function open(opts: { delay?: number; fail?: boolean } = {}) {
   const tile = (id: string) => document.querySelector<HTMLElement>(`[data-table-id="${id}"]`);
   const place = (el: HTMLElement) => ({ x: Number(el.dataset.x), y: Number(el.dataset.y), w: Number(el.dataset.w), h: Number(el.dataset.h) });
   const alerts = () => [...document.querySelectorAll('[role="alert"]')].map((a) => a.textContent ?? "");
-  return { view, saves, tray, item, tiles, tile, place, alerts };
+  return { view, saves, sent, rows: () => rows, tray, item, tiles, tile, place, alerts };
 }
 
 /** Add a preset as a click does, without waiting for anything after it. */
@@ -169,5 +179,80 @@ test("the arrow keys move between the items, and Escape closes the tray and give
   await key("Escape");
   assert.equal(p.tray(), null);
   assert.equal(document.activeElement, button("Add table"));
+  await p.view.unmount();
+});
+
+const pointer = (type: string, target: EventTarget, clientX: number, clientY: number) =>
+  act(() => void target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX, clientY, pointerId: 1, button: 0, isPrimary: true })));
+const plan = () => document.querySelector<HTMLElement>('[role="application"]')!;
+/** Where a table's middle is on screen: the test DOM has no layout, so the plan is at 0,0 and the drawing where its styles put it. */
+function middle(el: HTMLElement) {
+  const drawing = el.parentElement!;
+  return { x: parseFloat(drawing.style.left) + parseFloat(el.style.left) + parseFloat(el.style.width) / 2, y: parseFloat(drawing.style.top) + parseFloat(el.style.top) + parseFloat(el.style.height) / 2 };
+}
+/** Take a table by its middle and move it this many cells; let go on the plan unless told otherwise. */
+async function drag(el: HTMLElement, dx: number, dy: number, release: "plan" | "held" = "plan") {
+  const cell = Number(plan().dataset.cell);
+  const from = middle(el);
+  await pointer("pointerdown", el, from.x, from.y);
+  await pointer("pointermove", plan(), from.x + dx * cell, from.y + dy * cell);
+  if (release === "plan") await pointer("pointerup", plan(), from.x + dx * cell, from.y + dy * cell);
+  return { x: from.x + dx * cell, y: from.y + dy * cell };
+}
+
+test("a refused add drops the changes queued behind it: no request for a table that is not there, and one refusal on show", async () => {
+  const p = await open();
+  await add(p.item("Square for 2"));
+  const id = p.saves[0]!.body.id;
+  await drag(p.tile(id)!, 0, 1);
+  await settle(20);
+  await drag(p.tile(id)!, 1, 0);
+  await settle(20);
+  await act(async () => p.saves[0]!.answer(false));
+  await settle(100);
+  assert.deepEqual(p.sent, [], "nothing is sent for the refused table");
+  assert.equal(p.tile(id), null, "the table is off the plan");
+  const shown = p.alerts().filter((a) => a.trim());
+  assert.deepEqual(shown, ["The table was refused"], shown.join(" | "));
+  await p.view.unmount();
+});
+
+test("a table refused while in hand ends its drag: the background deselects and the next drag of another table saves", async () => {
+  const p = await open();
+  await add(p.item("Square for 2"));
+  const id = p.saves[0]!.body.id;
+  const at = await drag(p.tile(id)!, 0, 1, "held");
+  await act(async () => p.saves[0]!.answer(false));
+  await settle(50);
+  assert.equal(p.tile(id), null);
+  // Let go away from the plan, where it never hears of it.
+  await pointer("pointerup", document.body, at.x, at.y + 400);
+  await settle(20);
+  const t1 = p.tile(existing.id)!;
+  await drag(t1, 0, 3);
+  await settle(100);
+  assert.deepEqual(p.sent, [`PATCH /v1/tables/${existing.id} {"x":0,"y":3,"w":2,"h":2}`]);
+  assert.equal(p.tile(existing.id)!.getAttribute("aria-pressed"), "true");
+  await pointer("pointerdown", plan(), 2, 2);
+  await settle(20);
+  assert.equal(p.tile(existing.id)!.getAttribute("aria-pressed"), "false", "a tap on the background deselects");
+  await p.view.unmount();
+});
+
+test("a new table moved and renamed before its save answers gets both changes, once each, once the save lands", async () => {
+  const p = await open();
+  await add(p.item("Square for 2"));
+  const id = p.saves[0]!.body.id;
+  const first = p.saves[0]!.body;
+  await drag(p.tile(id)!, 0, 3);
+  await settle(20);
+  await type("Name", "Window");
+  await settle(500);
+  assert.deepEqual(p.sent, [], "both wait for the save");
+  await act(async () => p.saves[0]!.answer(true));
+  await settle(100);
+  assert.deepEqual(p.sent, [`PATCH /v1/tables/${id} ${JSON.stringify({ x: first.x, y: first.y + 3, w: 2, h: 2 })}`, `PATCH /v1/tables/${id} {"name":"Window"}`]);
+  assert.deepEqual(p.rows().find((r) => r.id === id), { ...first, x: first.x, y: first.y + 3, name: "Window", legacy_id: null, archived: false });
+  assert.deepEqual(p.alerts().filter((a) => a.trim()), []);
   await p.view.unmount();
 });

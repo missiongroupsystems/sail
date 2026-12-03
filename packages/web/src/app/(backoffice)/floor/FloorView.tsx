@@ -126,7 +126,8 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
   useEffect(() => {
     if (qc.isMutating({ mutationKey: PATCH_TABLE }) === 0) for (const t of tables.data ?? []) accepted.current.set(t.id, t);
   }, [tables.data, qc]);
-  // The save of each table just added, by id: a change to it waits for its save, and is dropped if the save fails.
+  // The save of each table just added, by id: a change to it waits for its save, and is dropped if the save fails. A
+  // failed save keeps its entry, so a change still queued behind it is dropped too, not sent to a table that is not there.
   const creating = useRef(new Map<string, Promise<boolean>>());
   const patchTable = useMutation<{ data: Table } | null, ApiError, { id: string; body: TablePatch }>({
     mutationKey: PATCH_TABLE,
@@ -212,7 +213,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
       },
     );
     creating.current.set(table.id, saved);
-    void saved.then(() => creating.current.delete(table.id));
+    void saved.then((ok) => ok && creating.current.delete(table.id));
   };
   // The table just added takes the focus as soon as it is on the plan, before the next paint, so the arrow keys move it straight away.
   useLayoutEffect(() => {

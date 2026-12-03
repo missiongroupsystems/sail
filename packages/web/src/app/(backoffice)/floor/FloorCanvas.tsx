@@ -4,7 +4,7 @@ import { Icon, cx } from "@sail/ui";
 import { Users } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { Table } from "@/lib/api/types";
-import { PAD, cellSize, clampTable, clampTravel, growToward, inView, inset, joinViews, liveSize, nearestFree, planNeeds, planView, sameView, snapMove, snapResize, tableRect, type Box, type Preset, type View } from "./plan";
+import { PAD, cellSize, clampTable, clampTravel, growToward, holds, inset, joinViews, liveSize, nearestFree, planNeeds, planView, sameView, snapMove, snapResize, tableRect, type Box, type Preset, type View } from "./plan";
 
 /** How long a table takes to ease into its cell after a drop or a nudge. */
 const SETTLE_MS = 150;
@@ -87,17 +87,57 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
   // the table's own settle, so the two ease together.
   const [reach, setReach] = useState<View | null>(null);
   const busy = drag !== null || incoming !== null;
-  const view = reach && busy ? joinViews(rest, reach) : rest;
-  const cell = cellSize(view, width || 800);
+  const shownView = reach && busy ? joinViews(rest, reach) : rest;
+  /** How a window is drawn: its cell size, and where the drawing starts across the frame. */
+  const layout = (v: View) => {
+    const c = cellSize(v, width || 800);
+    // The drawing sits in the middle of the frame; a plan wider than the frame at the smallest cell scrolls inside it.
+    return { cell: c, left: Math.max(PAD, Math.floor(((width || v.cols * c + 2 * PAD) - v.cols * c) / 2)) };
+  };
+  /** A point on screen in grid units, as window `v` is drawn (the window and the cell size may change during a drag). */
+  const gridAt = (v: View, clientX: number, clientY: number) => {
+    const r = planRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    const l = layout(v);
+    return { x: v.x0 + (clientX - r.left - l.left) / l.cell, y: v.y0 + (clientY - r.top - PAD) / l.cell };
+  };
+  const liveIn = (v: View, d: Drag, clientX = d.clientX, clientY = d.clientY): Live => {
+    const at = gridAt(v, clientX, clientY);
+    return { ...d, clientX, clientY, dx: at.x - d.from.x, dy: at.y - d.from.y };
+  };
+  const landing = (d: Live) => (d.kind === "move" ? snapMove(d.origin, d.dx, d.dy) : snapResize(d.origin, d.dx, d.dy));
+  /** The cell a preset let go at this point lands on in window `v`: the nearest free place, or null off the plan. */
+  const dropIn = (v: View, clientX: number, clientY: number, preset: Preset) => {
+    const r = planRef.current?.getBoundingClientRect();
+    if (!r || clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom) return null;
+    // The preset is held by its middle; on a table, it goes to the nearest free place instead.
+    const g = gridAt(v, clientX, clientY);
+    return nearestFree(tables, { x: Math.round(g.x - preset.w / 2), y: Math.round(g.y - preset.h / 2) }, preset.w, preset.h);
+  };
+  const aimDrag = (d: Drag, clientX?: number, clientY?: number) => (v: View) => landing(liveIn(v, d, clientX, clientY));
+  const aimDrop = (clientX: number, clientY: number, preset: Preset) => (v: View) => {
+    const c = dropIn(v, clientX, clientY, preset);
+    return c && { ...c, w: preset.w, h: preset.h };
+  };
+  /**
+   * The window that holds where the table in hand lands. A place outside the window (a fast fling, a drop far out)
+   * opens it at once, not a step at a time, so the outline always shows the very cell a release saves.
+   */
+  const reachFor = (v: View, aim: (v: View) => Box | null): View => {
+    for (;;) {
+      const b = aim(v);
+      if (!b || holds(v, b)) return v;
+      const next = joinViews(v, planNeeds([b], v));
+      if (sameView(next, v)) return v;
+      v = next;
+    }
+  };
+  const view = drag && !drag.landing ? reachFor(shownView, aimDrag(drag)) : incoming ? reachFor(shownView, aimDrop(incoming.clientX, incoming.clientY, incoming.preset)) : shownView;
+  if (!sameView(view, shownView)) setReach(view);
+  const { cell, left } = layout(view);
   const gridW = view.cols * cell;
   const gridH = view.rows * cell;
-  // The drawing sits in the middle of the frame; a plan wider than the frame at the smallest cell scrolls inside it.
-  const left = Math.max(PAD, Math.floor(((width || gridW + 2 * PAD) - gridW) / 2));
-  /** A point on screen in grid units, as the plan is drawn now (the window and the cell size may have changed since the drag began). */
-  const toGrid = (clientX: number, clientY: number) => {
-    const r = planRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
-    return { x: view.x0 + (clientX - r.left - left) / cell, y: view.y0 + (clientY - r.top - PAD) / cell };
-  };
+  /** A point on screen in grid units, as the plan is drawn now. */
+  const toGrid = (clientX: number, clientY: number) => gridAt(view, clientX, clientY);
 
   const start = (e: ReactPointerEvent, t: Table, kind: Drag["kind"]) => {
     e.stopPropagation();
@@ -114,21 +154,20 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
     holder.current = e.pointerId;
     setDrag({ id: t.id, kind, origin: { x: t.x, y: t.y, w: t.w, h: t.h }, from: toGrid(e.clientX, e.clientY), startX: e.clientX, startY: e.clientY, clientX: e.clientX, clientY: e.clientY });
   };
-  const live = (d: Drag, clientX = d.clientX, clientY = d.clientY): Live => {
-    const at = toGrid(clientX, clientY);
-    return { ...d, clientX, clientY, dx: at.x - d.from.x, dy: at.y - d.from.y };
-  };
+  const live = (d: Drag) => liveIn(view, d);
   const move = (e: ReactPointerEvent) => {
     if (drag && !drag.landing && e.pointerId === holder.current) setDrag({ ...drag, clientX: e.clientX, clientY: e.clientY });
   };
-  const landing = (d: Live) => (d.kind === "move" ? snapMove(d.origin, d.dx, d.dy) : snapResize(d.origin, d.dx, d.dy));
   const end = (e: ReactPointerEvent) => {
     if (e.pointerId !== holder.current) return;
     holder.current = null;
     if (!drag || drag.landing) return;
-    const d = live(drag, e.clientX, e.clientY);
+    // Let go before the window has caught up: it opens to the place now, so what is saved is what the outline shows.
+    const v = reachFor(view, aimDrag(drag, e.clientX, e.clientY));
+    const d = liveIn(v, drag, e.clientX, e.clientY);
     const next = landing(d);
     if (next.x === d.origin.x && next.y === d.origin.y && next.w === d.origin.w && next.h === d.origin.h) return setDrag(null);
+    if (!sameView(v, view)) setReach(v);
     // The table stays where it was let go until the plan has the new cell, then eases into it in one go (the change and
     // the end of the drag reach the plan in two renders, and the table would flash back to where it started between them).
     setDrag({ ...d, landing: next });
@@ -140,6 +179,20 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
     holder.current = null;
     setDrag(null);
   };
+  // A table that leaves the plan while in hand (its save refused, a read, an archive elsewhere) ends the drag: its element
+  // went with it, so the browser's lost capture never reaches the plan, and the drag would hold the pointer for good.
+  const gone = drag !== null && !tables.some((t) => t.id === drag.id);
+  useLayoutEffect(() => {
+    if (!gone) return;
+    holder.current = null;
+    setDrag(null);
+  }, [gone]);
+  useEffect(
+    () => () => {
+      holder.current = null;
+    },
+    [],
+  );
   const landed = drag?.landing ? tables.find((t) => t.id === drag.id) : undefined;
   const arrived = landed !== undefined && drag?.landing !== undefined && landed.x === drag.landing.x && landed.y === drag.landing.y && landed.w === drag.landing.w && landed.h === drag.landing.h;
   // Before the next paint, so the table starts its ease in the frame the plan takes the new cell.
@@ -152,20 +205,13 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
   }, [drag, arrived]);
 
   handle.current = {
-    cellAt: (clientX, clientY, preset) => {
-      const r = planRef.current?.getBoundingClientRect();
-      if (!r || clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom) return null;
-      // The preset is held by its middle; on a table, it goes to the nearest free place instead.
-      const g = toGrid(clientX, clientY);
-      return nearestFree(tables, { x: Math.round(g.x - preset.w / 2), y: Math.round(g.y - preset.h / 2) }, preset.w, preset.h);
-    },
+    // In the window the drop opens, as the outline showed it.
+    cellAt: (clientX, clientY, preset) => dropIn(reachFor(view, aimDrop(clientX, clientY, preset)), clientX, clientY, preset),
   };
   const now = drag && !drag.landing ? live(drag) : null;
-  const incomingCell = incoming ? handle.current.cellAt(incoming.clientX, incoming.clientY, incoming.preset) : null;
-  // Where the table in hand lands if it is let go now: anywhere on the grid.
-  const target = now ? landing(now) : incoming && incomingCell ? { ...incomingCell, w: incoming.preset.w, h: incoming.preset.h } : null;
-  // Drawn inside the window, which grows towards it.
-  const ghost = !target || (now && !now.dx && !now.dy) ? null : now?.kind === "resize" ? { ...target, w: Math.min(target.w, Math.max(now.origin.w, view.x0 + view.cols - target.x)), h: Math.min(target.h, Math.max(now.origin.h, view.y0 + view.rows - target.y)) } : inView(target, view);
+  // Where the table in hand lands if it is let go now: anywhere on the grid, always inside the window (see reachFor).
+  const target = now ? landing(now) : incoming ? aimDrop(incoming.clientX, incoming.clientY, incoming.preset)(view) : null;
+  const ghost = !target || (now && !now.dx && !now.dy) ? null : target;
   const viewKey = `${view.x0},${view.y0},${view.cols},${view.rows}`;
 
   // The window grows a step at a time towards what the table in hand needs, so the plan opens out calmly (in one go with
@@ -241,7 +287,7 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
           }}
         />
         <div className="absolute" style={{ left, top: PAD, width: gridW, height: gridH }}>
-          {ghost ? <span aria-hidden data-ghost className={cx("pointer-events-none absolute border border-dashed border-ink-3/50", (drag ? tables.find((t) => t.id === drag.id)?.shape : incoming?.preset.shape) === "round" ? "rounded-full" : "rounded-[12px]")} style={tableRect(ghost, view, cell)} /> : null}
+          {ghost ? <span aria-hidden data-ghost data-x={ghost.x} data-y={ghost.y} className={cx("pointer-events-none absolute border border-dashed border-ink-3/50", (drag ? tables.find((t) => t.id === drag.id)?.shape : incoming?.preset.shape) === "round" ? "rounded-full" : "rounded-[12px]")} style={tableRect(ghost, view, cell)} /> : null}
           {tables.map((t) => (
             <Tile key={t.id} t={t} view={view} viewKey={viewKey} cell={cell} drag={drag?.id === t.id ? (now ?? { dx: 0, dy: 0, ...drag }) : null} selected={t.id === selected} canEdit={canEdit} onStart={start} onSelect={onSelect} onNudge={(box) => onChange(t.id, box)} />
           ))}

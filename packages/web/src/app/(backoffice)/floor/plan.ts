@@ -139,6 +139,9 @@ export function clampTravel(origin: Box, dx: number, dy: number, view: View) {
   return { dx: keep(dx, origin.x, origin.w, view.x0, view.x0 + view.cols), dy: keep(dy, origin.y, origin.h, view.y0, view.y0 + view.rows) };
 }
 
+/** Whether the window shows all of the box. */
+export const holds = (view: View, b: Box) => b.x >= view.x0 && b.y >= view.y0 && b.x + b.w <= view.x0 + view.cols && b.y + b.h <= view.y0 + view.rows;
+
 /** A box drawn inside the window, if it fits there (a table bigger than the window stays where it is). */
 export function inView(t: Box, view: View): Box {
   const x = t.w <= view.cols ? Math.max(view.x0, Math.min(view.x0 + view.cols - t.w, t.x)) : t.x;

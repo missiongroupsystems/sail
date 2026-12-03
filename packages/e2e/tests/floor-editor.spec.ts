@@ -437,6 +437,8 @@ test.describe("floor editor: the whole grid in one drag", () => {
           // Past the plan's far corner: the plan grows ahead of the table, to the whole grid, while the pointer is held there.
           await page.mouse.move(...inside(page, p.x + p.width - 4, p.y + p.height - 4), { steps: 12 });
           await expect.poll(() => viewOf(plan), { timeout: 10_000 }).toBe("0,0,24,14");
+          // The tables ease to the grown window's cells: measure them once they are there.
+          await settled(page);
           if (to === "cell") {
             // The pointer goes to the middle of cells 18..20 × 10..12 as the grown plan draws them; the table, held by its middle, follows.
             const o = await origin(plan, anchor, { x: 0, y: 3 });
@@ -455,6 +457,40 @@ test.describe("floor editor: the whole grid in one drag", () => {
           await expect(plan).toHaveAttribute("data-view", `0,0,${Math.min(24, want.x + 4)},14`);
         });
       }
+    } finally {
+      await a.archive();
+    }
+  });
+
+  test("a fast fling let go at once is saved on the cell its outline shows, and the table does not jump after", async ({ page }) => {
+    test.setTimeout(240_000);
+    const k = run();
+    const a = await area([{ name: `${k}-A`, seats: 2, x: 0, y: 0, w: 2, h: 2 }]);
+    try {
+      await signIn(page);
+      await page.setViewportSize({ width: 1360, height: 900 });
+      const plan = await openArea(page, a.name);
+      await expect(plan).toHaveAttribute("data-view", "0,0,10,6");
+      await centre(plan);
+      const tile = plan.getByRole("button", { name: new RegExp(`^${k}-A,`) });
+      const o = await origin(plan, tile, { x: 0, y: 0 });
+      await page.mouse.move(o.x + o.cell, o.y + o.cell);
+      await page.mouse.down();
+      // In one move to where column 18 is drawn while the window is 10 columns wide, and let go straight away: the
+      // window has had no time to step towards it.
+      await page.mouse.move(...inside(page, o.x + 19 * o.cell, o.y + o.cell));
+      const ghost = await plan.locator("[data-ghost]").evaluate((el) => ({ x: Number((el as HTMLElement).dataset.x), y: Number((el as HTMLElement).dataset.y), box: el.getBoundingClientRect().toJSON() as DOMRect }));
+      await page.mouse.up();
+      await expect.poll(async () => (await a.read())[0]).toMatchObject({ x: ghost.x, y: ghost.y, w: 2, h: 2 });
+      await settled(page);
+      await page.waitForTimeout(500);
+      await settled(page);
+      await expect(tile).toHaveAttribute("data-x", String(ghost.x));
+      await expect(tile).toHaveAttribute("data-y", String(ghost.y));
+      // Where the outline was when it was let go, give or take the table's inset inside its cells.
+      const t = await box(tile);
+      expect(Math.abs(t.x + t.width / 2 - (ghost.box.x + ghost.box.width / 2)), "no jump across").toBeLessThan(1.5);
+      expect(Math.abs(t.y + t.height / 2 - (ghost.box.y + ghost.box.height / 2)), "no jump down").toBeLessThan(1.5);
     } finally {
       await a.archive();
     }
@@ -503,6 +539,7 @@ test.describe("floor editor: the whole grid in one drag", () => {
         await page.mouse.down();
         await page.mouse.move(...inside(page, p.x + p.width - 30, p.y + p.height - 30), { steps: 12 });
         await expect.poll(() => viewOf(plan), { timeout: 10_000 }).toBe("0,0,24,14");
+        await settled(page);
         const o = await origin(plan, anchor, { x: 0, y: 3 });
         await page.mouse.move(o.x + 19 * o.cell, o.y + 11 * o.cell, { steps: 6 });
         await page.mouse.up();
