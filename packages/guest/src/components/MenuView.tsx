@@ -1,6 +1,6 @@
 "use client";
 
-import { fromPrice, Icon, MenuItemRow, ScrollTabs, type MenuItemState } from "@sail/ui";
+import { BrandLogo, fromPrice, Icon, MenuItemRow, ScrollTabs, type MenuItemState } from "@sail/ui";
 import { ChevronRight, CircleX, ConciergeBell, ReceiptText, Search, X } from "lucide-react";
 import { Button as AriaButton, Input, SearchField } from "react-aria-components";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -212,7 +212,7 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
   const brandRow = (
     <header className="flex items-start justify-between gap-3 px-4 pt-[max(20px,env(safe-area-inset-top))] pb-3">
       <div className="flex min-w-0 items-center gap-3">
-        {menu.brand.logo_url ? <img src={menu.brand.logo_url} alt="" className="size-11 shrink-0 rounded-tile object-contain" /> : null}
+        <BrandLogo src={menu.brand.logo_url} size={44} />
         <div className="min-w-0">
           <h1 tabIndex={-1} className="truncate font-display text-[26px] leading-tight font-semibold tracking-tight text-ink outline-none">
             {menu.brand.name}

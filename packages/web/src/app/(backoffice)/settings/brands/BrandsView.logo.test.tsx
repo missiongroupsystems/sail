@@ -1,0 +1,131 @@
+import { button, mount, press, settle, stubRegister, type } from "../../../../../test/dom";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { act } from "react";
+import { LOGO_MAX_BYTES } from "@sail/shared";
+import { LocaleProvider } from "@sail/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import type { Brand } from "@/lib/api/types";
+import { merchantLocale } from "@/lib/locale";
+import { SessionProvider, type Session } from "@/lib/session-context";
+import { BrandsView } from "./BrandsView";
+
+/**
+ * Settings › Brands: a brand's logo shows beside its name in the list, and the brand's sheet sets it from a file
+ * (refused over 100 KB or of another type, before anything is sent) and removes it. A brand without one lists as it
+ * always did.
+ */
+
+const settings = { currency: "SGD", currency_exponent: 2, locale: "en-GB", timezone: "UTC" };
+const LOGO = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=";
+const brand = (id: string, name: string, logo_url: string | null) => ({ id, name, accent_color: null, display_font: null, logo_url, legacy_id: null, archived: false }) as Brand;
+const withLogo = brand("b-1", "Juniper Kitchen", LOGO);
+const plain = brand("b-2", "Pebble Coffee", null);
+
+async function open(listed: Brand[] = [withLogo, plain]) {
+  const sent = stubRegister((method, path, body) => {
+    if (method === "PATCH") return { data: { ...withLogo, ...(body as object) }, events: [], warnings: [] };
+    if (method === "GET" && path.startsWith("/v1/brands")) return { data: listed, next_cursor: null };
+    if (method === "GET") return { data: [], next_cursor: null };
+    return undefined;
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const session = { me: { role: "admin" }, merchant: { settings }, scope: {}, brands: [] } as unknown as Session;
+  const router = { refresh: () => {}, push: () => {}, replace: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} };
+  const view = await mount(
+    <AppRouterContext.Provider value={router as never}>
+      <QueryClientProvider client={qc}>
+        <SessionProvider value={session}>
+          <LocaleProvider settings={merchantLocale(settings)}>
+            <BrandsView initialBrands={listed} />
+          </LocaleProvider>
+        </SessionProvider>
+      </QueryClientProvider>
+    </AppRouterContext.Provider>,
+  );
+  await settle(50);
+  return { view, sent };
+}
+
+const row = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="row"]')].find((r) => r.textContent?.includes(name))!;
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+const fileInput = () => dialog().querySelector<HTMLInputElement>('input[type="file"]')!;
+async function chooseFile(file: File) {
+  const input = fileInput();
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  await act(async () => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle(50);
+}
+
+test("the list shows a brand's logo beside its name, and nothing in its place for a brand without one", async () => {
+  const { view } = await open();
+  const logos = row("Juniper Kitchen").querySelectorAll<HTMLImageElement>("img[data-brand-logo]");
+  assert.equal(logos.length, 1);
+  assert.equal(logos[0]!.getAttribute("src"), LOGO);
+  assert.equal(logos[0]!.getAttribute("alt"), "", "decoration: the name says which brand it is");
+  assert.equal(row("Pebble Coffee").querySelectorAll("img").length, 0);
+  await view.unmount();
+});
+
+test("the sheet refuses a logo over 100 KB, or not an image, and keeps the one the brand has", async () => {
+  const { view, sent } = await open();
+  await press(row("Juniper Kitchen"));
+  assert.equal(dialog().querySelector("img[data-brand-logo]")?.getAttribute("src"), LOGO);
+  await chooseFile(new File([new Uint8Array(LOGO_MAX_BYTES + 1)], "big.png", { type: "image/png" }));
+  assert.equal(dialog().querySelector('[role="alert"]')?.textContent, "Use an image of 100 KB or less");
+  assert.equal(dialog().querySelector("img[data-brand-logo]")?.getAttribute("src"), LOGO);
+  await chooseFile(new File(["GIF89a"], "moving.gif", { type: "image/gif" }));
+  assert.equal(dialog().querySelector('[role="alert"]')?.textContent, "Use a PNG, JPEG, WebP or SVG image");
+  // Saved now, the brand's own logo is not sent again.
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  const patch = sent.filter((s) => s.method === "PATCH").at(-1);
+  assert.ok(patch, "the sheet saved");
+  assert.equal("logo_url" in (patch.body as object), false);
+  await view.unmount();
+});
+
+test("a logo is chosen from a file and saved as a data URL, and Remove logo saves none", async () => {
+  const { view, sent } = await open();
+  await press(row("Juniper Kitchen"));
+  await chooseFile(new File([new Uint8Array(LOGO_MAX_BYTES)], "logo.png", { type: "image/png" }));
+  assert.equal(dialog().querySelector('[role="alert"]'), null);
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  const saved = sent.filter((s) => s.method === "PATCH").at(-1)!.body as { logo_url: string };
+  assert.match(saved.logo_url, /^data:image\/png;base64,/);
+
+  await press(row("Juniper Kitchen"));
+  await press(button("Remove logo", dialog()));
+  assert.equal(dialog().querySelector("img[data-brand-logo]"), null);
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  assert.deepEqual((sent.filter((s) => s.method === "PATCH").at(-1)!.body as { logo_url: unknown }).logo_url, null);
+  await view.unmount();
+});
+
+test("a brand whose old logo no longer passes the check is renamed as is, its logo left as it was", async () => {
+  const legacy = brand("b-3", "Old Mill", "http://images.example.com/logo.png");
+  const { view, sent } = await open([legacy]);
+  await press(row("Old Mill"));
+  await type("Name", "Old Mill Bakery", dialog());
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  assert.equal(dialog()?.querySelector('[role="alert"]') ?? null, null);
+  const patch = sent.filter((s) => s.method === "PATCH").at(-1);
+  assert.ok(patch, "the sheet saved");
+  assert.equal((patch.body as { name: string }).name, "Old Mill Bakery");
+  assert.equal("logo_url" in (patch.body as object), false);
+  await view.unmount();
+});
+
+test("the accent colour's empty field reads Default, never a product's name", async () => {
+  const { view } = await open();
+  await press(button("Add brand"));
+  const accent = [...dialog().querySelectorAll<HTMLInputElement>("input")].find((i) => i.getAttribute("placeholder") !== null && i.className.includes("font-mono"));
+  assert.equal(accent?.getAttribute("placeholder"), "Default");
+  await view.unmount();
+});

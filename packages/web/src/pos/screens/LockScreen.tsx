@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, PinPad, useLocale } from "@sail/ui";
+import { BrandLogo, Button, PinPad, useLocale } from "@sail/ui";
 import { ProductLogo } from "@/components/ProductLogo";
 import { useCallback, useEffect, useState } from "react";
 import { toApiError } from "@/lib/api";
@@ -88,13 +88,22 @@ export function LockScreen() {
   );
 
   const outletName = menu.data?.outlet.name ?? "";
+  const logo = menu.data?.brand.logo_url ?? null;
 
   return (
     <main className="flex h-dvh w-full items-center justify-center bg-bg px-8">
       <div className="grid w-full max-w-[880px] grid-cols-[1fr_auto] items-center gap-16">
         <section className="flex flex-col">
           <ProductLogo size="card" />
-          <h1 className="mt-5 font-heading text-[30px] leading-tight font-semibold tracking-[-0.02em] text-ink">{outletName || "Station locked"}</h1>
+          {/* The brand's logo, when it has one, sits before the outlet's name; without one the name is placed as it always was. */}
+          {logo && outletName ? (
+            <div className="mt-5 flex items-center gap-3">
+              <BrandLogo src={logo} size={36} />
+              <h1 className="min-w-0 font-heading text-[30px] leading-tight font-semibold tracking-[-0.02em] text-ink">{outletName}</h1>
+            </div>
+          ) : (
+            <h1 className="mt-5 font-heading text-[30px] leading-tight font-semibold tracking-[-0.02em] text-ink">{outletName || "Station locked"}</h1>
+          )}
           <p className="mt-1 text-[16px] text-ink-2">{station.name}</p>
           <p className="mt-7 font-heading text-[56px] leading-none font-semibold tracking-[-0.02em] tabular text-ink">{clock(new Date(now))}</p>
           <p className="mt-2 text-[14.5px] text-ink-2">{/* Today in the outlet's zone, written as every other date on the till ("Fri, 13 Nov 2026"). */}

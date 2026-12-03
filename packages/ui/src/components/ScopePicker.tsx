@@ -6,10 +6,11 @@ import { Dialog as AriaDialog, DialogTrigger, Popover, Button as AriaButton } fr
 import { cx } from "../lib/cx";
 import { outletOwnName } from "../lib/outlet-name";
 import { useHydrated } from "../lib/use-hydrated";
+import { BrandLogo } from "./BrandLogo";
 import { Icon } from "./Icon";
 import { Select } from "./Select";
 
-export type ScopeOption = { id: string; name: string; archived?: boolean; /** On an outlet: the one brand it belongs to. */ brandId?: string };
+export type ScopeOption = { id: string; name: string; archived?: boolean; /** On an outlet: the one brand it belongs to. */ brandId?: string; /** On a brand: its logo, beside its name in the list. */ logoUrl?: string | null };
 export type ScopeValue = { brandId: string | null; outletId: string | null };
 
 export type ScopePickerProps = {
@@ -116,7 +117,7 @@ export function ScopePicker({ merchantName, brands, outlets, value, shownOutletI
           </div>
           <Select
             label="Brand"
-            items={brands.filter((b) => !b.archived || b.id === value.brandId).map((b) => ({ id: b.id, label: b.name }))}
+            items={brands.filter((b) => !b.archived || b.id === value.brandId).map((b) => ({ id: b.id, label: b.name, leading: b.logoUrl ? <BrandLogo src={b.logoUrl} size={20} /> : undefined }))}
             selectedKey={value.brandId}
             placeholder="No brand yet"
             // Another brand has other outlets: the outlet goes back to all of the new brand's.

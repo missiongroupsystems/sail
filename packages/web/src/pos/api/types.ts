@@ -99,7 +99,7 @@ export type CompiledGroup = { id: string; name: string; min_select: number; max_
 
 export type CompiledMenu = {
   channel_link: { id: string; channel: string; outlet_id: string; brand_id: string; menu_id: string };
-  brand: { id: string; name: string; accent_color: string | null };
+  brand: { id: string; name: string; accent_color: string | null; logo_url: string | null };
   outlet: { id: string; name: string; phone: string | null };
   menu: { id: string; name: string; sections: { id: string; name: string; parent_id: string | null; sort: number; available_now: boolean; items: { product_id: string; sort: number }[] }[] };
   products: Record<string, CompiledProduct>;

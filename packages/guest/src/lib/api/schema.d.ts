@@ -363,7 +363,7 @@ export interface paths {
         head?: never;
         /**
          * Update a brand
-         * @description Renames a brand or changes its accent colour; archive by setting archived (refused while the brand has outlets that are not archived).
+         * @description Renames a brand or changes its accent colour or logo; archive by setting archived (refused while the brand has outlets that are not archived).
          */
         patch: operations["brands.update"];
         trace?: never;
@@ -849,7 +849,7 @@ export interface paths {
         };
         /**
          * Compiled menu for a channel link
-         * @description Everything a station or guest needs to order from one channel link: sections, products with resolved prices and modifier groups, availability and sold-out status. Cache it by `version`. Never computes order totals.
+         * @description Everything a station or guest needs to order from one channel link: sections, products with resolved prices and modifier groups, availability and sold-out status. Cache it by `version`. Never computes order totals. An agent is given the brand's logo as an https address only, never a data URL's bytes; `brand.has_logo` says whether there is one.
          */
         get: operations["menu.get"];
         put?: never;
@@ -6200,7 +6200,9 @@ export interface operations {
                             name: string;
                             accent_color: string | null;
                             display_font: string | null;
+                            /** @description The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one. */
                             logo_url: string | null;
+                            has_logo: boolean;
                             legacy_id: string | null;
                             archived: boolean;
                         }[];
@@ -6328,6 +6330,7 @@ export interface operations {
                     name: string;
                     accent_color?: string | null;
                     display_font?: string | null;
+                    /** @description The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it. */
                     logo_url?: string | null;
                     legacy_id?: string | null;
                 };
@@ -6346,7 +6349,9 @@ export interface operations {
                             name: string;
                             accent_color: string | null;
                             display_font: string | null;
+                            /** @description The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one. */
                             logo_url: string | null;
+                            has_logo: boolean;
                             legacy_id: string | null;
                             archived: boolean;
                         };
@@ -6481,6 +6486,7 @@ export interface operations {
                     name?: string;
                     accent_color?: string | null;
                     display_font?: string | null;
+                    /** @description The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it. */
                     logo_url?: string | null;
                     legacy_id?: string | null;
                     archived?: boolean;
@@ -6500,7 +6506,9 @@ export interface operations {
                             name: string;
                             accent_color: string | null;
                             display_font: string | null;
+                            /** @description The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one. */
                             logo_url: string | null;
+                            has_logo: boolean;
                             legacy_id: string | null;
                             archived: boolean;
                         };
