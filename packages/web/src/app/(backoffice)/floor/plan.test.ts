@@ -63,7 +63,7 @@ test("a drop lands on whole cells and stays in the drawing", () => {
   const t = snapMove({ x: 0, y: 0, w: 2, h: 2 }, 1000, 1000, 40, v);
   assert.deepEqual(t, { x: v.x0 + v.cols - 2, y: v.y0 + v.rows - 2, w: 2, h: 2 });
   assert.deepEqual(snapMove({ x: 0, y: 0, w: 2, h: 2 }, -500, -500, 40, v), { x: 0, y: 0, w: 2, h: 2 });
-  for (const [dx, dy] of [[13, 7], [57, 90], [-3, 22]]) {
+  for (const [dx, dy] of [[13, 7], [57, 90], [-3, 22]] as const) {
     const r = snapMove({ x: 3, y: 3, w: 2, h: 2 }, dx, dy, 40, v);
     assert.ok(Number.isInteger(r.x) && Number.isInteger(r.y));
   }

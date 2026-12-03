@@ -207,7 +207,9 @@ test.describe("back office and POS together", () => {
 
       let added: T;
       await test.step("Add table: the third table is on the visible grid, clear of the others, and selected", async () => {
+        // Add table opens the palette of ready-made tables; selecting one puts it on a free place.
         await page.getByRole("button", { name: "Add table" }).click();
+        await page.getByRole("group", { name: "Tables to add" }).getByRole("button", { name: "Square for 4" }).click();
         await expect.poll(async () => (await inArea()).length).toBe(3);
         const all = await inArea();
         added = all.find((t) => t.name !== "Long" && t.name !== "Next")!;
@@ -217,7 +219,7 @@ test.describe("back office and POS together", () => {
           const apart = added.x >= o.x + o.w || o.x >= added.x + added.w || added.y >= o.y + o.h || o.y >= added.y + added.h;
           expect(apart, `${added.name} at ${added.x},${added.y} is clear of ${o.name}`).toBe(true);
         }
-        await expect(plan.getByRole("button", { name: new RegExp(`^${added.name}, 4 seats, rect`) })).toHaveAttribute("aria-pressed", "true");
+        await expect(plan.getByRole("button", { name: new RegExp(`^${added.name}, 4 seats, square`) })).toHaveAttribute("aria-pressed", "true");
         await expect(panel.getByRole("textbox", { name: "Name" })).toHaveValue(added.name);
         await expect(panel.getByRole("button", { name: "Save table" })).toHaveCount(0);
         // Just selected, nothing saved yet: no status line until the first change.

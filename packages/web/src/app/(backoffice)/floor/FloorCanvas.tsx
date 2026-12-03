@@ -12,7 +12,8 @@ const EASE_OUT = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-type Drag = { id: string; kind: "move" | "resize"; startX: number; startY: number; origin: Box; dx: number; dy: number };
+/** A drag in progress; `landing` once it is let go, until the plan holds the cell it landed on. */
+type Drag = { id: string; kind: "move" | "resize"; startX: number; startY: number; origin: Box; dx: number; dy: number; landing?: Box };
 /** A ready-made table on its way from the palette: where the pointer is now. */
 export type Incoming = { preset: Preset; clientX: number; clientY: number };
 /** What the palette asks of the plan: the cell a preset dropped at this point lands on, or null off the plan. */
@@ -59,17 +60,29 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
     setDrag({ id: t.id, kind, startX: e.clientX, startY: e.clientY, origin: { x: t.x, y: t.y, w: t.w, h: t.h }, dx: 0, dy: 0 });
   };
   const move = (e: ReactPointerEvent) => {
-    if (drag) setDrag({ ...drag, dx: e.clientX - drag.startX, dy: e.clientY - drag.startY });
+    if (drag && !drag.landing) setDrag({ ...drag, dx: e.clientX - drag.startX, dy: e.clientY - drag.startY });
   };
   const landing = (d: Drag) => (d.kind === "move" ? snapMove(d.origin, d.dx, d.dy, cell, view) : snapResize(d.origin, d.dx, d.dy, cell, view));
   const end = (e: ReactPointerEvent) => {
-    if (!drag) return;
+    if (!drag || drag.landing) return;
     const d = { ...drag, dx: e.clientX - drag.startX, dy: e.clientY - drag.startY };
     const next = landing(d);
-    if (next.x !== d.origin.x || next.y !== d.origin.y || next.w !== d.origin.w || next.h !== d.origin.h) onChange(d.id, next);
-    setDrag(null);
+    if (next.x === d.origin.x && next.y === d.origin.y && next.w === d.origin.w && next.h === d.origin.h) return setDrag(null);
+    // The table stays where it was let go until the plan has the new cell, then eases into it in one go (the change and
+    // the end of the drag reach the plan in two renders, and the table would flash back to where it started between them).
+    setDrag({ ...d, landing: next });
+    onChange(d.id, next);
   };
   const cancel = () => setDrag(null);
+  const landed = drag?.landing ? tables.find((t) => t.id === drag.id) : undefined;
+  const arrived = landed !== undefined && drag?.landing !== undefined && landed.x === drag.landing.x && landed.y === drag.landing.y && landed.w === drag.landing.w && landed.h === drag.landing.h;
+  useEffect(() => {
+    if (!drag?.landing) return;
+    if (arrived) return setDrag(null);
+    // A change the plan never shows (refused at once) still ends the drag.
+    const t = setTimeout(() => setDrag(null), 400);
+    return () => clearTimeout(t);
+  }, [drag, arrived]);
 
   handle.current = {
     cellAt: (clientX, clientY, preset) => {
@@ -83,7 +96,7 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
     },
   };
   const incomingCell = incoming ? handle.current.cellAt(incoming.clientX, incoming.clientY, incoming.preset) : null;
-  const ghost = drag && (drag.dx || drag.dy) ? landing(drag) : incoming && incomingCell ? { ...incomingCell, w: incoming.preset.w, h: incoming.preset.h } : null;
+  const ghost = drag && !drag.landing && (drag.dx || drag.dy) ? landing(drag) : incoming && incomingCell ? { ...incomingCell, w: incoming.preset.w, h: incoming.preset.h } : null;
   const viewKey = `${view.x0},${view.y0},${view.cols},${view.rows}`;
 
   return (
@@ -275,8 +288,9 @@ export function TablePalette({ presets, handle, onIncoming, onAdd, disabled }: {
             held.current = null;
             onIncoming(null);
           }}
-          onClick={() => {
-            if (dropped.current) {
+          onClick={(e) => {
+            // A click from the keyboard (Enter, Space: detail 0) always adds; a pointer's click right after a drag does not.
+            if (e.detail !== 0 && dropped.current) {
               dropped.current = false;
               return;
             }

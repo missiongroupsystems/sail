@@ -219,10 +219,12 @@ test.describe("back office", () => {
         await route.continue();
       });
       const tile = plan.getByRole("button", { name: /^D1,/ });
-      const cell = (await plan.boundingBox())!.width / 24;
-      // The tile's column, read from its inline left ("calc(25% + 3px)").
-      const left = () => tile.evaluate((el) => Math.round((parseFloat(/([\d.]+)%/.exec((el as HTMLElement).style.left)?.[1] ?? "NaN") * 24) / 100));
+      // The plan's cell in px, and the column the plan shows the tile in.
+      const cell = Number(await plan.getAttribute("data-cell"));
+      const left = () => tile.evaluate((el) => Number((el as HTMLElement).dataset.x));
       const drag = async (dx: number, dy: number) => {
+        // The pointer does not scroll the page: the table is brought into view first.
+        await tile.scrollIntoViewIfNeeded();
         const b = (await tile.boundingBox())!;
         await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
         await page.mouse.down();
@@ -258,6 +260,8 @@ test.describe("back office", () => {
       await test.step("a drag, then a typed X", async () => {
         const panel = page.locator("aside");
         await drag(-2, 0);
+        // X, Y, W and H are under Advanced.
+        await panel.getByText("Advanced", { exact: true }).click();
         await panel.getByRole("textbox", { name: "X", exact: true }).fill("12");
         await panel.getByRole("textbox", { name: "X", exact: true }).blur();
         await watchLeft(12, [8, 7, 6, 5]);
