@@ -1,0 +1,51 @@
+import { mount, settle } from "../../../test/dom";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { LocaleProvider } from "@sail/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { CompiledMenu, Station } from "../api/types";
+import { posKeys } from "../hooks/queries";
+import { useStationStore } from "../state/station";
+import { LockScreen } from "./LockScreen";
+
+/** The lock screen sets the brand's logo before the outlet's name; without one, the name is placed as it always was. */
+
+const LOGO = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=";
+const station = { id: "s-1", outlet_id: "o-1", brand_id: "b-1", name: "Front till", layout_id: null } as unknown as Station;
+
+async function lockScreen(logo_url: string | null) {
+  // No fetch leaves the test: the channel and the menu are already cached, as after the station's first start.
+  globalThis.fetch = (async () => new Response("{}", { status: 404 })) as typeof fetch;
+  useStationStore.setState({ station, token: "station-token" });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(posKeys.channelLink("o-1", "b-1"), { id: "l-1" });
+  qc.setQueryData(posKeys.menu("l-1"), { brand: { id: "b-1", name: "Juniper Kitchen", accent_color: null, logo_url }, outlet: { id: "o-1", name: "Juniper Kitchen · Quay", phone: null } } as unknown as CompiledMenu);
+  const view = await mount(
+    <QueryClientProvider client={qc}>
+      <LocaleProvider settings={{ currency: "SGD", currencyExponent: 2, locale: "en-GB", timeZone: "UTC" }}>
+        <LockScreen />
+      </LocaleProvider>
+    </QueryClientProvider>,
+  );
+  await settle(20);
+  const heading = document.querySelector("h1")!;
+  return { view, heading };
+}
+
+test("with a logo, it sits beside the outlet's name", async () => {
+  const { view, heading } = await lockScreen(LOGO);
+  assert.equal(heading.textContent, "Juniper Kitchen · Quay");
+  const logo = heading.parentElement!.querySelector("img[data-brand-logo]");
+  assert.equal(logo?.getAttribute("src"), LOGO);
+  assert.equal(heading.previousElementSibling, logo);
+  await view.unmount();
+});
+
+test("without one, the outlet's name is placed as before, with nothing beside it", async () => {
+  const { view, heading } = await lockScreen(null);
+  assert.equal(heading.textContent, "Juniper Kitchen · Quay");
+  assert.equal(document.querySelectorAll("img[data-brand-logo]").length, 0);
+  assert.match(heading.className, /\bmt-5\b/, "the heading keeps its own top margin");
+  assert.equal(heading.parentElement!.tagName, "SECTION");
+  await view.unmount();
+});

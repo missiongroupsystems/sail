@@ -363,7 +363,7 @@ export interface paths {
         head?: never;
         /**
          * Update a brand
-         * @description Renames a brand or changes its accent colour; archive by setting archived (refused while the brand has outlets that are not archived).
+         * @description Renames a brand or changes its accent colour or logo; archive by setting archived (refused while the brand has outlets that are not archived).
          */
         patch: operations["brands.update"];
         trace?: never;
@@ -6328,6 +6328,7 @@ export interface operations {
                     name: string;
                     accent_color?: string | null;
                     display_font?: string | null;
+                    /** @description The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it. */
                     logo_url?: string | null;
                     legacy_id?: string | null;
                 };
@@ -6481,6 +6482,7 @@ export interface operations {
                     name?: string;
                     accent_color?: string | null;
                     display_font?: string | null;
+                    /** @description The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it. */
                     logo_url?: string | null;
                     legacy_id?: string | null;
                     archived?: boolean;

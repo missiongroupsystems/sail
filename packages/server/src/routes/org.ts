@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { AmountSchema, currencyExponent, MAX_COURSES, TaxModeSchema, TaxRoundingSchema } from "@sail/shared";
+import { AmountSchema, currencyExponent, LOGO_HINT, LOGO_MAX_BYTES, logoUrlProblem, MAX_COURSES, TaxModeSchema, TaxRoundingSchema } from "@sail/shared";
 import { db, tx } from "../db/client.js";
 import { withEveryOutlet } from "../db/every-outlet.js";
 import { brands, channelLinks, displayDestinations, merchantSettings, merchants, orders, outlets, staffSessions, stationPairingCodes, stations } from "../db/schema/index.js";
@@ -66,8 +66,13 @@ export const BrandSchema = z.object({
   legacy_id: z.string().nullable(),
   archived: z.boolean(),
 });
-const BrandInput = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1), accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(), display_font: z.string().nullable().optional(), logo_url: z.string().nullable().optional(), legacy_id: z.string().nullable().optional() });
+const BrandInput = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1), accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(), display_font: z.string().nullable().optional(), logo_url: z.string().nullable().optional().describe("The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it."), legacy_id: z.string().nullable().optional() });
 const BrandPatch = BrandInput.omit({ id: true }).partial().extend({ archived: z.boolean().optional() });
+/** A logo the register can keep in the brand's row (shared/logo.ts): refused under the field otherwise. */
+function assertLogo(url: string | null | undefined) {
+  const problem = url ? logoUrlProblem(url) : null;
+  if (problem) throw AppError.validation(problem, { remedy: LOGO_HINT, details: { field: "logo_url", max_bytes: LOGO_MAX_BYTES } });
+}
 
 const HoursSchema = z.record(z.string(), z.array(z.tuple([z.string(), z.string()])));
 export const OutletSchema = z.object({
@@ -357,6 +362,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     const body = c.req.valid("json");
     // Someone limited to some brands could not see or use a brand they add (it is outside their scope): refused.
     if (brandScopeFor(p) !== "*") throw new AppError("permission_denied", "You work for some brands only, so you cannot add one", { remedy: "Ask someone who works for every brand to add it, and to give you that brand too." });
+    assertLogo(body.logo_url);
     const [row] = await db().insert(brands).values({ id: body.id, merchantId: p.merchantId, name: body.name, accentColor: body.accent_color ?? null, displayFont: body.display_font ?? null, logoUrl: body.logo_url ?? null, legacyId: body.legacy_id ?? null }).returning();
     const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "brand.created", aggregate: { kind: "brand", id: row!.id }, operationId: "brands.create", payload: toBrand(row!), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
     await recordAudit(p, { action: "brands.create", targetKind: "brand", targetId: row!.id, details: { name: row!.name } });
@@ -368,6 +374,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     const body = c.req.valid("json");
     if (Object.keys(body).length === 0) throw AppError.validation("Nothing to update");
+    assertLogo(body.logo_url);
     // A brand outside the caller's scope is not theirs to change, and is not listed to them: it answers as a missing one.
     const scope = brandScopeFor(p);
     if (scope !== "*" && !scope.split(",").includes(id)) throw AppError.notFound("brand", id);
