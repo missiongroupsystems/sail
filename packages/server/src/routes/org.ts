@@ -62,16 +62,32 @@ export const BrandSchema = z.object({
   name: z.string(),
   accent_color: z.string().nullable(),
   display_font: z.string().nullable(),
-  logo_url: z.string().nullable(),
+  logo_url: z.string().nullable().describe("The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one."),
+  has_logo: z.boolean(),
   legacy_id: z.string().nullable(),
   archived: z.boolean(),
 });
 const BrandInput = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1), accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(), display_font: z.string().nullable().optional(), logo_url: z.string().nullable().optional().describe("The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it."), legacy_id: z.string().nullable().optional() });
 const BrandPatch = BrandInput.omit({ id: true }).partial().extend({ archived: z.boolean().optional() });
 /** A logo the register can keep in the brand's row (shared/logo.ts): refused under the field otherwise. */
-function assertLogo(url: string | null | undefined) {
+function assertLogo(url: string | null | undefined, was?: string | null) {
+  // A stored value sent back unchanged is not a change: an old one that would no longer pass stays as it was.
+  if (url === was) return;
   const problem = url ? logoUrlProblem(url) : null;
   if (problem) throw AppError.validation(problem, { remedy: LOGO_HINT, details: { field: "logo_url", max_bytes: LOGO_MAX_BYTES } });
+}
+
+/** What an audit entry and an event say of a logo change: the fact and its size, never the image. */
+function logoMarker(url: string | null): { logo: "set" | "removed"; logo_bytes?: number } {
+  if (!url) return { logo: "removed" };
+  const comma = url.indexOf(",");
+  if (!url.startsWith("data:") || comma < 0) return { logo: "set" };
+  return { logo: "set", logo_bytes: Math.floor(((url.length - comma - 1) * 3) / 4) - (url.endsWith("==") ? 2 : url.endsWith("=") ? 1 : 0) };
+}
+/** A brand change as audit details and event payload: the logo by its marker. */
+function withoutLogoBytes<T extends { logo_url?: string | null }>(b: T): Omit<T, "logo_url"> & Partial<ReturnType<typeof logoMarker>> {
+  const { logo_url, ...rest } = b;
+  return logo_url === undefined ? rest : { ...rest, ...logoMarker(logo_url) };
 }
 
 const HoursSchema = z.record(z.string(), z.array(z.tuple([z.string(), z.string()])));
@@ -153,7 +169,9 @@ const StationPatch = StationInput.omit({ id: true, outlet_id: true, kind: true }
 
 /* ---- Mappers ------------------------------------------------------------ */
 
-export const toBrand = (b: typeof brands.$inferSelect) => ({ id: b.id, name: b.name, accent_color: b.accentColor, display_font: b.displayFont, logo_url: b.logoUrl, legacy_id: b.legacyId, archived: b.archivedAt != null });
+export const toBrand = (b: typeof brands.$inferSelect) => ({ id: b.id, name: b.name, accent_color: b.accentColor, display_font: b.displayFont, logo_url: b.logoUrl, has_logo: b.logoUrl != null, legacy_id: b.legacyId, archived: b.archivedAt != null });
+/** A brand as an agent reads it: a logo's bytes would fill its context, so only an https address is given. */
+const toAgentBrand = (b: typeof brands.$inferSelect) => ({ ...toBrand(b), logo_url: b.logoUrl?.startsWith("https://") ? b.logoUrl : null });
 export const toOutlet = (o: typeof outlets.$inferSelect) => ({
   id: o.id,
   name: o.name,
@@ -354,7 +372,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     const scope = brandScopeFor(p);
     const where = and(eq(brands.merchantId, p.merchantId), q.include_archived === "true" ? undefined : isNull(brands.archivedAt), scope === "*" ? undefined : inArray(brands.id, scope.split(",")));
     const rows = await db().select().from(brands).where(where).orderBy(asc(brands.name));
-    return c.json({ data: rows.map(toBrand), next_cursor: null }, 200);
+    return c.json({ data: rows.map(p.type === "agent" ? toAgentBrand : toBrand), next_cursor: null }, 200);
   });
 
   defineOp(app, { op: "brands.create", method: "post", path: "/v1/brands", tags: ["organisation"], request: { body: jsonBody(BrandInput) }, responses: { 201: jsonResponse(mutationResponse(BrandSchema)), ...errorResponses } }, async (c) => {
@@ -364,8 +382,8 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     if (brandScopeFor(p) !== "*") throw new AppError("permission_denied", "You work for some brands only, so you cannot add one", { remedy: "Ask someone who works for every brand to add it, and to give you that brand too." });
     assertLogo(body.logo_url);
     const [row] = await db().insert(brands).values({ id: body.id, merchantId: p.merchantId, name: body.name, accentColor: body.accent_color ?? null, displayFont: body.display_font ?? null, logoUrl: body.logo_url ?? null, legacyId: body.legacy_id ?? null }).returning();
-    const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "brand.created", aggregate: { kind: "brand", id: row!.id }, operationId: "brands.create", payload: toBrand(row!), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
-    await recordAudit(p, { action: "brands.create", targetKind: "brand", targetId: row!.id, details: { name: row!.name } });
+    const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "brand.created", aggregate: { kind: "brand", id: row!.id }, operationId: "brands.create", payload: withoutLogoBytes(toBrand(row!)), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
+    await recordAudit(p, { action: "brands.create", targetKind: "brand", targetId: row!.id, details: { name: row!.name, ...(row!.logoUrl && logoMarker(row!.logoUrl)) } });
     return c.json({ data: toBrand(row!), events: [ev], warnings: [] }, 201);
   });
 
@@ -374,10 +392,13 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     const body = c.req.valid("json");
     if (Object.keys(body).length === 0) throw AppError.validation("Nothing to update");
-    assertLogo(body.logo_url);
     // A brand outside the caller's scope is not theirs to change, and is not listed to them: it answers as a missing one.
     const scope = brandScopeFor(p);
     if (scope !== "*" && !scope.split(",").includes(id)) throw AppError.notFound("brand", id);
+    if (body.logo_url) {
+      const [was] = await db().select({ logoUrl: brands.logoUrl }).from(brands).where(and(eq(brands.id, id), eq(brands.merchantId, p.merchantId))).limit(1);
+      assertLogo(body.logo_url, was?.logoUrl);
+    }
     // An archived brand leaves the back office's scope, so its outlets would trade on with nobody able to see them.
     if (body.archived === true) {
       const live = await withEveryOutlet(() => db().select({ id: outlets.id }).from(outlets).where(and(eq(outlets.merchantId, p.merchantId), eq(outlets.brandId, id), isNull(outlets.archivedAt))).limit(1));
@@ -396,8 +417,8 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
       .where(and(eq(brands.id, id), eq(brands.merchantId, p.merchantId)))
       .returning();
     if (!row) throw AppError.notFound("brand", id);
-    const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "brand.updated", aggregate: { kind: "brand", id }, operationId: "brands.update", payload: body, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
-    await recordAudit(p, { action: "brands.update", targetKind: "brand", targetId: id, details: body });
+    const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "brand.updated", aggregate: { kind: "brand", id }, operationId: "brands.update", payload: withoutLogoBytes(body), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
+    await recordAudit(p, { action: "brands.update", targetKind: "brand", targetId: id, details: withoutLogoBytes(body) });
     return c.json({ data: toBrand(row), events: [ev], warnings: [] }, 200);
   });
 

@@ -6200,7 +6200,9 @@ export interface operations {
                             name: string;
                             accent_color: string | null;
                             display_font: string | null;
+                            /** @description The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one. */
                             logo_url: string | null;
+                            has_logo: boolean;
                             legacy_id: string | null;
                             archived: boolean;
                         }[];
@@ -6347,7 +6349,9 @@ export interface operations {
                             name: string;
                             accent_color: string | null;
                             display_font: string | null;
+                            /** @description The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one. */
                             logo_url: string | null;
+                            has_logo: boolean;
                             legacy_id: string | null;
                             archived: boolean;
                         };
@@ -6502,7 +6506,9 @@ export interface operations {
                             name: string;
                             accent_color: string | null;
                             display_font: string | null;
+                            /** @description The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one. */
                             logo_url: string | null;
+                            has_logo: boolean;
                             legacy_id: string | null;
                             archived: boolean;
                         };

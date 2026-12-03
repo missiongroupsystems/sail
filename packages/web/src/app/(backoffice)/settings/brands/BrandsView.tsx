@@ -22,16 +22,18 @@ import { useCan } from "@/lib/can";
 
 type SheetState = { mode: "create" } | { mode: "edit"; brand: Brand } | null;
 
-const Schema = z.object({
-  name: z.string().trim().min(1, "Enter a name"),
-  accent_color: z.string().refine((v) => v === "" || HEX_RE.test(v), "Use a 6-digit hex colour, like #B4235E"),
-  /** A data URL (or an https address) of the logo; empty for none. */
-  logo_url: z.string().superRefine((v, ctx) => {
-    const problem = v ? logoUrlProblem(v) : null;
-    if (problem) ctx.addIssue({ code: "custom", message: problem });
-  }),
-});
-type Values = z.infer<typeof Schema>;
+/** The form's rules; the logo is checked only once it differs from the brand's own, so an old one never blocks a save. */
+const schemaFor = (savedLogo: string) =>
+  z.object({
+    name: z.string().trim().min(1, "Enter a name"),
+    accent_color: z.string().refine((v) => v === "" || HEX_RE.test(v), "Use a 6-digit hex colour, like #B4235E"),
+    /** A data URL (or an https address) of the logo; empty for none. */
+    logo_url: z.string().superRefine((v, ctx) => {
+      const problem = v && v !== savedLogo ? logoUrlProblem(v) : null;
+      if (problem) ctx.addIssue({ code: "custom", message: problem });
+    }),
+  });
+type Values = z.infer<ReturnType<typeof schemaFor>>;
 
 function Swatch({ hex }: { hex: string | null }) {
   return (
@@ -187,7 +189,9 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
   const qc = useQueryClient();
   const router = useRouter();
   const brand = state?.mode === "edit" ? state.brand : null;
-  const form = useForm<Values>({ resolver: zodResolver(Schema), defaultValues: { name: brand?.name ?? "", accent_color: brand?.accent_color ?? "", logo_url: brand?.logo_url ?? "" } });
+  const savedLogo = useRef("");
+  savedLogo.current = brand?.logo_url ?? "";
+  const form = useForm<Values>({ resolver: (values, context, options) => zodResolver(schemaFor(savedLogo.current))(values, context, options), defaultValues: { name: brand?.name ?? "", accent_color: brand?.accent_color ?? "", logo_url: brand?.logo_url ?? "" } });
   const reset = form.reset;
   useEffect(() => {
     if (state) {

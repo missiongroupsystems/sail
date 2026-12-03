@@ -1,4 +1,4 @@
-import { button, mount, press, settle, stubRegister } from "../../../../../test/dom";
+import { button, mount, press, settle, stubRegister, type } from "../../../../../test/dom";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { act } from "react";
@@ -23,10 +23,10 @@ const brand = (id: string, name: string, logo_url: string | null) => ({ id, name
 const withLogo = brand("b-1", "Juniper Kitchen", LOGO);
 const plain = brand("b-2", "Pebble Coffee", null);
 
-async function open() {
+async function open(listed: Brand[] = [withLogo, plain]) {
   const sent = stubRegister((method, path, body) => {
     if (method === "PATCH") return { data: { ...withLogo, ...(body as object) }, events: [], warnings: [] };
-    if (method === "GET" && path.startsWith("/v1/brands")) return { data: [withLogo, plain], next_cursor: null };
+    if (method === "GET" && path.startsWith("/v1/brands")) return { data: listed, next_cursor: null };
     if (method === "GET") return { data: [], next_cursor: null };
     return undefined;
   });
@@ -38,7 +38,7 @@ async function open() {
       <QueryClientProvider client={qc}>
         <SessionProvider value={session}>
           <LocaleProvider settings={merchantLocale(settings)}>
-            <BrandsView initialBrands={[withLogo, plain]} />
+            <BrandsView initialBrands={listed} />
           </LocaleProvider>
         </SessionProvider>
       </QueryClientProvider>
@@ -104,6 +104,21 @@ test("a logo is chosen from a file and saved as a data URL, and Remove logo save
   await press(button("Save changes", dialog()));
   await settle(50);
   assert.deepEqual((sent.filter((s) => s.method === "PATCH").at(-1)!.body as { logo_url: unknown }).logo_url, null);
+  await view.unmount();
+});
+
+test("a brand whose old logo no longer passes the check is renamed as is, its logo left as it was", async () => {
+  const legacy = brand("b-3", "Old Mill", "http://images.example.com/logo.png");
+  const { view, sent } = await open([legacy]);
+  await press(row("Old Mill"));
+  await type("Name", "Old Mill Bakery", dialog());
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  assert.equal(dialog()?.querySelector('[role="alert"]') ?? null, null);
+  const patch = sent.filter((s) => s.method === "PATCH").at(-1);
+  assert.ok(patch, "the sheet saved");
+  assert.equal((patch.body as { name: string }).name, "Old Mill Bakery");
+  assert.equal("logo_url" in (patch.body as object), false);
   await view.unmount();
 });
 

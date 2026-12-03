@@ -6389,7 +6389,11 @@
                             "type": [
                               "string",
                               "null"
-                            ]
+                            ],
+                            "description": "The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one."
+                          },
+                          "has_logo": {
+                            "type": "boolean"
                           },
                           "legacy_id": {
                             "type": [
@@ -6407,6 +6411,7 @@
                           "accent_color",
                           "display_font",
                           "logo_url",
+                          "has_logo",
                           "legacy_id",
                           "archived"
                         ]
@@ -6807,7 +6812,11 @@
                           "type": [
                             "string",
                             "null"
-                          ]
+                          ],
+                          "description": "The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one."
+                        },
+                        "has_logo": {
+                          "type": "boolean"
                         },
                         "legacy_id": {
                           "type": [
@@ -6825,6 +6834,7 @@
                         "accent_color",
                         "display_font",
                         "logo_url",
+                        "has_logo",
                         "legacy_id",
                         "archived"
                       ]
@@ -7264,7 +7274,11 @@
                           "type": [
                             "string",
                             "null"
-                          ]
+                          ],
+                          "description": "The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one."
+                        },
+                        "has_logo": {
+                          "type": "boolean"
                         },
                         "legacy_id": {
                           "type": [
@@ -7282,6 +7296,7 @@
                         "accent_color",
                         "display_font",
                         "logo_url",
+                        "has_logo",
                         "legacy_id",
                         "archived"
                       ]

@@ -1,6 +1,7 @@
 import { mount, settle } from "../../../test/dom";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { act } from "react";
 import { LocaleProvider } from "@sail/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { CompiledMenu, Station } from "../api/types";
@@ -47,5 +48,15 @@ test("without one, the outlet's name is placed as before, with nothing beside it
   assert.equal(document.querySelectorAll("img[data-brand-logo]").length, 0);
   assert.match(heading.className, /\bmt-5\b/, "the heading keeps its own top margin");
   assert.equal(heading.parentElement!.tagName, "SECTION");
+  await view.unmount();
+});
+
+test("a logo that fails to load leaves nothing behind, never a broken image", async () => {
+  const { view, heading } = await lockScreen("https://images.example.com/gone.png");
+  const logo = document.querySelector("img[data-brand-logo]");
+  assert.ok(logo);
+  await act(async () => void logo.dispatchEvent(new Event("error")));
+  assert.equal(document.querySelectorAll("img[data-brand-logo]").length, 0);
+  assert.equal(heading.textContent, "Juniper Kitchen · Quay");
   await view.unmount();
 });
