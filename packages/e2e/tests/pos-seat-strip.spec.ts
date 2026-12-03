@@ -181,15 +181,16 @@ test("a table of 8: a seat added on another device leaves the row where the wait
 });
 
 /**
- * Tables that already fit look as on main, measured there: Shared 71.83px wide on a table of 2 and 67.17px on a table
- * of 4 at 1180×820 (where it gives up some of its padding), every chip and + 44×44, and no sideways scroll. A table of
- * 4 on the narrower panels did not fit on main (Shared was squeezed to 44px), so it is the big-table case above.
+ * Tables that already fit look as on main: every chip and + 44×44, no sideways scroll, and Shared as wide as main made
+ * it, its word and 12px a side, or, where the row is tighter than that (a table of 4 at 1180×820), the room the row
+ * leaves it. Worked out on the page, as the font's widths differ between machines. A table of 4 on the narrower panels
+ * did not fit on main (Shared was squeezed to 44px), so it is the big-table case above.
  */
 const FITS = [
-  { pax: 2, sizes: SIZES, shared: 71.83 },
-  { pax: 4, sizes: [SIZES[0]!], shared: 67.17 },
+  { pax: 2, sizes: SIZES },
+  { pax: 4, sizes: [SIZES[0]!] },
 ];
-for (const { pax, sizes, shared } of FITS) {
+for (const { pax, sizes } of FITS) {
   test(`a table of ${pax} that fits: the seat strip is as it was, with nothing to scroll`, async ({ page }) => {
     test.setTimeout(240_000);
     const { table, orderId } = await tableWithSeats(pax);
@@ -203,6 +204,16 @@ for (const { pax, sizes, shared } of FITS) {
         await expect.poll(() => strip.evaluate((el) => el.scrollWidth - el.clientWidth), `${label}: nothing to scroll`).toBe(0);
         const boxes = await strip.getByRole("button").evaluateAll((bs) => bs.map((b) => ({ name: b.getAttribute("aria-label") ?? b.textContent, ...(b.getBoundingClientRect().toJSON() as DOMRect) })));
         expect(boxes.map((b) => b.name)).toEqual(["Shared", ...Array.from({ length: pax }, (_, i) => String(i + 1)), "Add a seat"]);
+        // Main's Shared: its word and 12px a side, at most the row's inner width less the label, the other chips and the gaps.
+        const shared = await strip.evaluate((el) => {
+          const s = getComputedStyle(el);
+          const kids = Array.from(el.children) as HTMLElement[];
+          const others = kids.filter((k) => k.textContent !== "Shared").reduce((w, k) => w + k.getBoundingClientRect().width, 0);
+          const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - others - parseFloat(s.columnGap) * (kids.length - 1);
+          const range = document.createRange();
+          range.selectNode(document.createTreeWalker(kids.find((k) => k.textContent === "Shared")!, NodeFilter.SHOW_TEXT).nextNode()!);
+          return Math.min(range.getBoundingClientRect().width + 24, room);
+        });
         for (const b of boxes) {
           expect(b.width, `${label}: ${b.name} width`).toBeCloseTo(b.name === "Shared" ? shared : 44, 1);
           expect(b.height, `${label}: ${b.name} height`).toBeCloseTo(44, 1);
