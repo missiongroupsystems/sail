@@ -2,7 +2,7 @@
 
 import { Icon, cx } from "@sail/ui";
 import { Users } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { Table } from "@/lib/api/types";
 import { PAD, cellSize, clampTable, clampTravel, growToward, inView, inset, joinViews, liveSize, nearestFree, planNeeds, planView, sameView, snapMove, snapResize, tableRect, type Box, type Preset, type View } from "./plan";
 
@@ -52,7 +52,7 @@ function edgeStep(at: number, lo: number, hi: number) {
  * it while the drag lasts, and the page or frame scrolls when the pointer is held at its edge. Saved values stay whole
  * grid units.
  */
-export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChange, incoming, adding, handle, empty }: { label: string; tables: Table[]; selected: string | null; canEdit: boolean; onSelect: (id: string | null) => void; onChange: (id: string, box: Box) => void; incoming: Incoming | null; adding: boolean; handle: MutableRefObject<PlanHandle | null>; empty: ReactNode }) {
+export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChange, incoming, handle, empty }: { label: string; tables: Table[]; selected: string | null; canEdit: boolean; onSelect: (id: string | null) => void; onChange: (id: string, box: Box) => void; incoming: Incoming | null; handle: MutableRefObject<PlanHandle | null>; empty: ReactNode }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const planRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -86,7 +86,7 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
   // is down (a preset: once it is on the plan), the window is the layout and its margin again, in the same render as
   // the table's own settle, so the two ease together.
   const [reach, setReach] = useState<View | null>(null);
-  const busy = drag !== null || incoming !== null || adding;
+  const busy = drag !== null || incoming !== null;
   const view = reach && busy ? joinViews(rest, reach) : rest;
   const cell = cellSize(view, width || 800);
   const gridW = view.cols * cell;
@@ -347,36 +347,95 @@ function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSele
   );
 }
 
-/** A small outline of a preset's shape, all at one scale (4px a cell), so a long table reads longer than a square. */
-export function PresetOutline({ preset }: { preset: Preset }) {
-  const u = 4;
-  const w = preset.w * u;
-  const h = preset.h * u;
+/** Each cell of a preset is drawn this big (px) in the tray, so the presets keep their sizes against each other: a table for 4 is 24 px, the longest 48 px. */
+const TRAY_CELL = 8;
+/** The drawing box every tray item shares, so the labels line up under drawings of any size. */
+const DRAW_W = 6 * TRAY_CELL + 4;
+const DRAW_H = 3 * TRAY_CELL + 4;
+
+/** A preset drawn to scale, in ink on the plan's own surface: what tells one ready-made table from another. */
+export function PresetShape({ preset }: { preset: Preset }) {
+  const w = preset.w * TRAY_CELL;
+  const h = preset.h * TRAY_CELL;
+  const x = (DRAW_W - w) / 2;
+  const y = (DRAW_H - h) / 2;
+  const line = { fill: "var(--surface)", stroke: "currentColor", strokeWidth: 1.5 };
   return (
-    <svg aria-hidden width={24} height={14} viewBox="0 0 24 14" className="shrink-0 text-ink-3">
-      {preset.shape === "round" ? <ellipse cx={12} cy={7} rx={w / 2 - 0.75} ry={h / 2 - 0.75} fill="none" stroke="currentColor" strokeWidth={1.25} /> : <rect x={(24 - w) / 2 + 0.625} y={(14 - h) / 2 + 0.625} width={w - 1.25} height={h - 1.25} rx={2} fill="none" stroke="currentColor" strokeWidth={1.25} />}
+    <svg aria-hidden width={DRAW_W} height={DRAW_H} viewBox={`0 0 ${DRAW_W} ${DRAW_H}`} className="shrink-0 overflow-visible text-ink">
+      {preset.shape === "round" ? <ellipse cx={DRAW_W / 2} cy={DRAW_H / 2} rx={w / 2 - 0.75} ry={h / 2 - 0.75} {...line} /> : <rect x={x + 0.75} y={y + 0.75} width={w - 1.5} height={h - 1.5} rx={3} {...line} />}
     </svg>
   );
 }
 
+const seatsLabel = (n: number) => `${n} ${n === 1 ? "seat" : "seats"}`;
+
 /**
- * Ready-made tables to add: drag one onto the plan, or select it (a click, a tap, Enter) to put it on the first free
- * place. Outlines only, as on the plan.
+ * Ready-made tables to add, in one quiet tray above the plan: drag one onto the plan, or select it (a click, a tap,
+ * Enter or Space) to put it on the first free place. Each shows its shape to scale and its seats; the arrow keys move
+ * between them and Escape closes the tray. How to use it is said to assistive technology only.
  */
-export function TablePalette({ presets, handle, onIncoming, onAdd, disabled }: { presets: readonly Preset[]; handle: MutableRefObject<PlanHandle | null>; onIncoming: (i: Incoming | null) => void; onAdd: (preset: Preset, at?: { x: number; y: number }) => void; disabled: boolean }) {
+export function TablePalette({ id, presets, handle, onIncoming, onAdd, onClose }: { id?: string; presets: readonly Preset[]; handle: MutableRefObject<PlanHandle | null>; onIncoming: (i: Incoming | null) => void; onAdd: (preset: Preset, at?: { x: number; y: number }) => void; onClose: () => void }) {
   // One pointer at a time: a second finger on another preset leaves the first one's drag alone.
   const held = useRef<{ preset: Preset; pointer: number; x: number; y: number; moved: boolean } | null>(null);
   // A drag ends in a click on the item as well; that click must not add a second table.
   const dropped = useRef(false);
+  // The preset in hand, dimmed in the tray while it is dragged.
+  const [dragging, setDragging] = useState<string | null>(null);
+  // One stop in the tab order for the whole tray; the arrow keys move between its items.
+  const [active, setActive] = useState(0);
+  const items = useRef<(HTMLButtonElement | null)[]>([]);
+  const hintId = useId();
+  // A drag the browser takes away (a touch turned into a scroll, a lost capture) adds nothing.
+  const letGo = (e: ReactPointerEvent) => {
+    if (held.current?.pointer !== e.pointerId) return;
+    held.current = null;
+    setDragging(null);
+    onIncoming(null);
+  };
+  const go = (i: number) => {
+    const n = (i + presets.length) % presets.length;
+    setActive(n);
+    items.current[n]?.focus();
+  };
   return (
-    <div role="group" aria-label="Tables to add" className="flex flex-wrap items-center gap-1">
-      {presets.map((p) => (
+    <div
+      id={id}
+      role="toolbar"
+      aria-label="Tables to add"
+      aria-describedby={hintId}
+      className="flex animate-fade-in gap-1 overflow-x-auto rounded-panel bg-surface-2 p-1.5"
+      onKeyDown={(e) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (step !== undefined) {
+          e.preventDefault();
+          go(active + step);
+        } else if (e.key === "Home" || e.key === "End") {
+          e.preventDefault();
+          go(e.key === "Home" ? 0 : presets.length - 1);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          onClose();
+        }
+      }}
+    >
+      <span id={hintId} className="sr-only">
+        Drag one onto the plan, or select it to add it.
+      </span>
+      {presets.map((p, i) => (
         <button
           key={p.id}
+          ref={(el) => {
+            items.current[i] = el;
+          }}
           type="button"
-          disabled={disabled}
-          aria-label={p.label}
-          className="inline-flex h-9 cursor-grab touch-none items-center gap-1.5 rounded-[10px] border border-rule px-2 text-[13px] text-ink outline-none select-none hover:border-ink-3 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:text-ink-disabled"
+          tabIndex={i === active ? 0 : -1}
+          aria-label={`${p.label}, ${seatsLabel(p.seats)}`}
+          data-preset={p.id}
+          className={cx(
+            "press flex min-w-[76px] shrink-0 cursor-grab touch-none flex-col items-center gap-2 rounded-[10px] px-3 pt-3 pb-2 outline-none select-none hover:bg-surface-3 active:bg-surface-3 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus",
+            dragging === p.id && "cursor-grabbing opacity-40",
+          )}
+          onFocus={() => setActive(i)}
           onPointerDown={(e) => {
             if (e.button !== 0 || held.current) return;
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -386,6 +445,7 @@ export function TablePalette({ presets, handle, onIncoming, onAdd, disabled }: {
           onPointerMove={(e) => {
             const h = held.current;
             if (!h || h.pointer !== e.pointerId || (!h.moved && Math.hypot(e.clientX - h.x, e.clientY - h.y) < 4)) return;
+            if (!h.moved) setDragging(p.id);
             h.moved = true;
             onIncoming({ preset: p, clientX: e.clientX, clientY: e.clientY });
           }}
@@ -395,15 +455,13 @@ export function TablePalette({ presets, handle, onIncoming, onAdd, disabled }: {
             held.current = null;
             if (!h.moved) return;
             dropped.current = true;
+            setDragging(null);
             onIncoming(null);
             const at = handle.current?.cellAt(e.clientX, e.clientY, p);
             if (at) onAdd(p, at);
           }}
-          onPointerCancel={(e) => {
-            if (held.current?.pointer !== e.pointerId) return;
-            held.current = null;
-            onIncoming(null);
-          }}
+          onPointerCancel={letGo}
+          onLostPointerCapture={letGo}
           onClick={(e) => {
             // A click from the keyboard (Enter, Space: detail 0) always adds; a pointer's click right after a drag does not.
             if (e.detail !== 0 && dropped.current) {
@@ -413,12 +471,8 @@ export function TablePalette({ presets, handle, onIncoming, onAdd, disabled }: {
             onAdd(p);
           }}
         >
-          <PresetOutline preset={p} />
-          <span>{p.label.replace(/ for \d+$/, "")}</span>
-          <span className="inline-flex items-center gap-0.5 text-[12px] text-ink-3 tabular">
-            <Icon icon={Users} size={12} />
-            {p.seats}
-          </span>
+          <PresetShape preset={p} />
+          <span className="text-[12px] leading-4 text-ink-2 tabular">{seatsLabel(p.seats)}</span>
         </button>
       ))}
     </div>

@@ -4,14 +4,14 @@ import { useConfirm } from "@/components/backoffice/Confirm";
 import { Button, Dialog, EmptyState, FieldsLocked, Icon, InlineError, PageHeader, Select, Switch, TextField, cx, useLocale, Pill } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { greyPill, greyPillAlert, SectionLabel } from "@/components/office/parts";
 import { serverFieldErrors } from "@/components/office/server-errors";
 import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
 import { QrSheetButton, RotateQrButton } from "@/components/backoffice/QrTools";
 import { roleIs } from "@/components/backoffice/register";
-import { idempotencyKey, req, type ApiError } from "@/lib/api";
+import { idempotencyKey, req, toApiError, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Area, Outlet, Table, TablePatch } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
@@ -19,7 +19,7 @@ import { keys } from "@/lib/query";
 import { useSession } from "@/lib/session-context";
 import { useCan } from "@/lib/can";
 import { FloorCanvas, TablePalette, type Incoming, type PlanHandle } from "./FloorCanvas";
-import { PRESETS, clampTable, freeCell, nextName, type Preset } from "./plan";
+import { PRESETS, clampTable, freeCell, nearestFree, nextName, overlaps, type Preset } from "./plan";
 
 /** Every table change shares this key, so the last one to settle can be told apart from those still queued. */
 const PATCH_TABLE = ["floor-table-patch"];
@@ -60,9 +60,21 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
     enabled: outletId !== null,
     initialData: outletId === initialOutletId ? initialAreas : undefined,
   });
+  // Tables added from the palette that a read of the plan may not hold yet: their save is still on its way, or the read
+  // left before it landed. A read keeps them (as the plan shows them now) until it brings them back itself.
+  const fresh = useRef(new Map<string, Table>());
   const tables = useQuery({
     queryKey: keys.tables(outletId ?? ""),
-    queryFn: () => req(api.GET("/v1/tables", { params: { query: { outlet_id: outletId!, include_archived: "true" } } })).then((r) => r.data),
+    queryFn: async () => {
+      const rows = (await req(api.GET("/v1/tables", { params: { query: { outlet_id: outletId!, include_archived: "true" } } }))).data;
+      const shown = qc.getQueryData<Table[]>(keys.tables(outletId ?? ""));
+      const missing: Table[] = [];
+      for (const [id, t] of fresh.current) {
+        if (rows.some((r) => r.id === id)) fresh.current.delete(id);
+        else if (t.outlet_id === outletId) missing.push(shown?.find((s) => s.id === id) ?? t);
+      }
+      return missing.length ? [...rows, ...missing] : rows;
+    },
     enabled: outletId !== null,
     initialData: outletId === initialOutletId ? initialTables : undefined,
   });
@@ -81,7 +93,10 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
   const sortedAreas = useMemo(() => (areas.data ?? []).slice().sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, locale)), [areas.data, locale]);
   const area = sortedAreas.find((a) => a.id === areaId) ?? sortedAreas[0] ?? null;
   const areaTables = useMemo(() => (tables.data ?? []).filter((t) => t.area_id === area?.id && (showArchived || !t.archived)), [tables.data, area, showArchived]);
-  const selectedTable = areaTables.find((t) => t.id === selected) ?? null;
+  // The panel follows the selection a render behind, so a table just added or selected is on the plan in the next
+  // frame and the panel's fields, which take longer to build, come in the one after.
+  const panelId = useDeferredValue(selected);
+  const selectedTable = areaTables.find((t) => t.id === panelId) ?? null;
 
   const invalidate = () => Promise.all([qc.invalidateQueries({ queryKey: keys.areas(outletId ?? "") }), qc.invalidateQueries({ queryKey: keys.tables(outletId ?? "") })]);
 
@@ -111,14 +126,19 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
   useEffect(() => {
     if (qc.isMutating({ mutationKey: PATCH_TABLE }) === 0) for (const t of tables.data ?? []) accepted.current.set(t.id, t);
   }, [tables.data, qc]);
-  const patchTable = useMutation<{ data: Table }, ApiError, { id: string; body: TablePatch }>({
+  // The save of each table just added, by id: a change to it waits for its save, and is dropped if the save fails.
+  const creating = useRef(new Map<string, Promise<boolean>>());
+  const patchTable = useMutation<{ data: Table } | null, ApiError, { id: string; body: TablePatch }>({
     mutationKey: PATCH_TABLE,
     // One change at a time, in the order made: typing and dragging send several, and a later one must not land first.
     // (A scope is set per hook, not per call, so this queues every table's changes, which are small.)
     scope: { id: "floor-table-patch" },
     // Each change its own key: an arrow key back and forth sends a change word for word like one a second earlier, which
     // the client's double-click guard would answer with that earlier answer instead of sending (as on Categories, T2 bug 8).
-    mutationFn: ({ id, body }) => req(api.PATCH("/v1/tables/{id}", { params: { path: { id } }, body, headers: { "Idempotency-Key": idempotencyKey() } })),
+    mutationFn: async ({ id, body }) => {
+      if ((await creating.current.get(id)) === false) return null;
+      return req(api.PATCH("/v1/tables/{id}", { params: { path: { id } }, body, headers: { "Idempotency-Key": idempotencyKey() } }));
+    },
     // A read still on its way would put the old table back over the change for a moment.
     onMutate: () => qc.cancelQueries({ queryKey: keys.tables(outletId ?? "") }),
     onError: (error, { id, body }) => {
@@ -131,6 +151,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
     // A refused choice (shape, area, archived) shows the register's value again at once, so the table's next save that
     // goes through ends it; a refused typed value is ended only by a save of that field.
     onSuccess: (r, { id, body }) => {
+      if (!r) return;
       accepted.current.set(r.data.id, r.data);
       settleRefusal(id, [...Object.keys(body), "shape", "area_id", "archived"]);
     },
@@ -144,27 +165,57 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
    * its way no longer puts the table back where the first left it until the second starts.
    */
   const changeTable = (id: string, body: TablePatch) => {
+    // A table whose save was refused while it was in hand has left the plan: there is nothing to change.
+    if (!qc.getQueryData<Table[]>(keys.tables(outletId ?? ""))?.some((t) => t.id === id)) return;
     void qc.cancelQueries({ queryKey: keys.tables(outletId ?? "") });
     qc.setQueryData<Table[]>(keys.tables(outletId ?? ""), (prev) => prev?.map((t) => (t.id === id ? { ...t, ...body, shape: body.shape ?? t.shape } : t)));
     patchTable.mutate({ id, body });
   };
-  // A ready-made table from the palette: where it was dropped, or else the first free place on the plan, clear of every
-  // table there (and of the archived ones while they are shown). It gets the next T number, as Add table always gave.
+  /**
+   * A ready-made table from the palette: where it was dropped (or the nearest free place, should a table just added be
+   * there), or else the first free place on the plan, clear of every table there (and of the archived ones while they
+   * are shown). It gets the next T number, as Add table always gave. It is on the plan, selected and focused, at once,
+   * under the id it is saved with, so nothing changes when the register answers; a refused save takes it off again.
+   * Each add reads the plan as the last one left it, so quick adds each get their own place and name.
+   */
+  const [addError, setAddError] = useState<ApiError | null>(null);
   const focusNew = useRef<string | null>(null);
-  const addTable = useMutation<{ data: Table }, ApiError, { preset: Preset; at?: { x: number; y: number } }>({
-    mutationFn: ({ preset, at }) => {
-      const { x, y } = at ?? freeCell(areaTables, preset.w, preset.h);
-      const name = nextName((tables.data ?? []).map((t) => t.name), areaTables.length);
-      return req(api.POST("/v1/tables", { body: { outlet_id: outletId!, area_id: area!.id, name, seats: preset.seats, shape: preset.shape, x, y, w: preset.w, h: preset.h } }));
-    },
-    onSuccess: async (r) => {
-      await invalidate();
-      setSelected(r.data.id);
-      focusNew.current = r.data.id;
-    },
-  });
-  // The table just added takes the focus once it is on the plan, so the arrow keys move it straight away.
-  useEffect(() => {
+  const addTable = (preset: Preset, at?: { x: number; y: number }) => {
+    if (!outletId || !area) return;
+    const key = keys.tables(outletId);
+    // A read on its way would put the plan back as it was before this table.
+    void qc.cancelQueries({ queryKey: key });
+    const all = qc.getQueryData<Table[]>(key) ?? [];
+    const here = all.filter((t) => t.area_id === area.id && (showArchived || !t.archived));
+    const { w, h } = preset;
+    const { x, y } = !at ? freeCell(here, w, h) : here.some((t) => overlaps({ ...at, w, h }, t)) ? nearestFree(here, at, w, h) : at;
+    const table: Table = { id: crypto.randomUUID(), outlet_id: outletId, area_id: area.id, name: nextName(all.map((t) => t.name), here.length), seats: preset.seats, shape: preset.shape, x, y, w, h, legacy_id: null, archived: false };
+    fresh.current.set(table.id, table);
+    accepted.current.set(table.id, table);
+    qc.setQueryData<Table[]>(key, (prev) => [...(prev ?? []), table]);
+    setSelected(table.id);
+    focusNew.current = table.id;
+    setAddError(null);
+    const body = { id: table.id, outlet_id: outletId, area_id: area.id, name: table.name, seats: preset.seats, shape: preset.shape, x, y, w, h };
+    const saved = req(api.POST("/v1/tables", { body, headers: { "Idempotency-Key": idempotencyKey() } })).then(
+      (r) => {
+        accepted.current.set(r.data.id, r.data);
+        return true;
+      },
+      (error: unknown) => {
+        fresh.current.delete(table.id);
+        accepted.current.delete(table.id);
+        qc.setQueryData<Table[]>(key, (prev) => prev?.filter((t) => t.id !== table.id));
+        setSelected((s) => (s === table.id ? null : s));
+        setAddError(toApiError(error));
+        return false;
+      },
+    );
+    creating.current.set(table.id, saved);
+    void saved.then(() => creating.current.delete(table.id));
+  };
+  // The table just added takes the focus as soon as it is on the plan, before the next paint, so the arrow keys move it straight away.
+  useLayoutEffect(() => {
     const id = focusNew.current;
     if (!id) return;
     const el = document.querySelector<HTMLElement>(`[data-table-id="${id}"]`);
@@ -176,6 +227,13 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [incoming, setIncoming] = useState<Incoming | null>(null);
   const plan = useRef<PlanHandle | null>(null);
+  const addButtonId = useId();
+  const trayId = useId();
+  const closeTray = () => {
+    setPaletteOpen(false);
+    setIncoming(null);
+    document.getElementById(addButtonId)?.focus();
+  };
 
   // Another area starts with nothing selected, unless the selected table was just moved there: then the plan follows it.
   const follow = useRef<string | null>(null);
@@ -208,7 +266,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
           </Button>
           ) : null}
           {canAddTable.ok ? (
-            <Button size="sm" variant="primary" onPress={() => setPaletteOpen((o) => !o)} isDisabled={!area} aria-expanded={paletteOpen}>
+            <Button id={addButtonId} size="sm" variant="primary" onPress={() => setPaletteOpen((o) => !o)} isDisabled={!area} aria-expanded={paletteOpen} aria-controls={paletteOpen ? trayId : undefined}>
               Add table
             </Button>
           ) : null}
@@ -255,10 +313,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
               ) : null}
             </nav>
             {paletteOpen && canAddTable.ok && area ? (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <TablePalette presets={PRESETS} handle={plan} onIncoming={setIncoming} onAdd={(preset, at) => addTable.mutate({ preset, at })} disabled={addTable.isPending} />
-                <p className="text-[12.5px] text-ink-3">Drag one onto the plan, or select it to add it.</p>
-              </div>
+              <TablePalette id={trayId} presets={PRESETS} handle={plan} onIncoming={setIncoming} onAdd={addTable} onClose={closeTray} />
             ) : null}
             <FloorCanvas
               key={area?.id}
@@ -269,7 +324,6 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
               onSelect={setSelected}
               onChange={changeTable}
               incoming={incoming}
-              adding={addTable.isPending}
               handle={plan}
               empty={
                 <div className="flex max-w-[320px] flex-col items-center gap-1 text-center">
@@ -278,7 +332,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
                 </div>
               }
             />
-            <InlineError error={patchTable.error ?? addTable.error ?? areas.error ?? tables.error} />
+            <InlineError error={addError ?? patchTable.error ?? areas.error ?? tables.error} />
           </div>
 
           <aside className="flex flex-col gap-4 self-start rounded-panel border border-rule bg-surface p-4">
@@ -340,8 +394,15 @@ function TablePanel({ table, areas, onSave, saving, canRotateQr, denied, refusal
   const [name, setName] = useState(table.name);
   const [seats, setSeats] = useState(String(table.seats));
   const [geom, setGeom] = useState({ x: String(table.x), y: String(table.y), w: String(table.w), h: String(table.h) });
-  // A drag on the plan, or a position the grid had to pull back inside, shows in the fields.
-  useEffect(() => setGeom({ x: String(table.x), y: String(table.y), w: String(table.w), h: String(table.h) }), [table.x, table.y, table.w, table.h]);
+  // A drag on the plan, or a position the grid had to pull back inside, shows in the fields. Only the values that changed
+  // are written: leaving X sends it, and the plan taking the new X must not wipe a W typed in the meantime.
+  const shownBox = useRef({ x: table.x, y: table.y, w: table.w, h: table.h });
+  useEffect(() => {
+    const was = shownBox.current;
+    const now = { x: table.x, y: table.y, w: table.w, h: table.h };
+    shownBox.current = now;
+    setGeom((g) => ({ x: now.x !== was.x ? String(now.x) : g.x, y: now.y !== was.y ? String(now.y) : g.y, w: now.w !== was.w ? String(now.w) : g.w, h: now.h !== was.h ? String(now.h) : g.h }));
+  }, [table.x, table.y, table.w, table.h]);
   const int = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : null);
   const seatCount = int(seats);
   const problem = {

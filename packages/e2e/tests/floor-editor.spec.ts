@@ -276,25 +276,49 @@ test.describe("floor editor", () => {
       await signIn(page);
       await page.setViewportSize({ width: 1360, height: 900 });
       const plan = await openArea(page, a.name);
-      const palette = page.getByRole("group", { name: "Tables to add" });
+      const palette = page.getByRole("toolbar", { name: "Tables to add" });
       await expect(palette).toHaveCount(0);
-      await page.getByRole("button", { name: "Add table" }).click();
-      await expect(palette.getByRole("button")).toHaveText([/Square\s*2/, /Square\s*4/, /Round\s*4/, /Long\s*6/, /Long\s*8/, /Bar seat\s*1/]);
+      const addTable = page.getByRole("button", { name: "Add table" });
+      await addTable.click();
+      // One tray of shapes drawn to scale, each with its seats; the shape's name is for assistive technology.
+      await expect(palette.getByRole("button")).toHaveText(["2 seats", "4 seats", "4 seats", "6 seats", "8 seats", "1 seat"]);
+      await expect(palette.getByRole("button", { name: "Square for 2, 2 seats" })).toBeVisible();
+      await expect(palette).toHaveAccessibleDescription("Drag one onto the plan, or select it to add it.");
+      // Said to assistive technology only: nothing on screen carries the sentence.
+      const hint = page.getByText("Drag one onto the plan");
+      await expect(hint).toHaveCount(1);
+      expect((await box(hint)).width, "the description is visually hidden").toBeLessThanOrEqual(1);
 
       let known = new Set((await a.read()).map((t) => t.id));
       const added = async () => {
         let t: T | undefined;
         await expect.poll(async () => (t = (await a.read()).find((x) => !known.has(x.id)))).toBeTruthy();
         known = new Set((await a.read()).map((x) => x.id));
-        // The palette waits while a table is being added; it is ready again once the new one is on the plan.
         await expect(plan.getByRole("button", { name: new RegExp(`^${t!.name},`) })).toHaveAttribute("aria-pressed", "true");
-        await expect(palette.getByRole("button").first()).toBeEnabled();
         return t!;
       };
 
-      await test.step("a click adds a Round for 4 at a free place, selected", async () => {
+      await test.step("a click adds a Round for 4 at a free place, selected and focused before the register answers", async () => {
+        // The save is held back (1.5 s here, so a slow runner cannot blur it; the unit test holds it 500 ms): the table
+        // is on the plan, selected and focused, long before.
+        let answered = false;
+        await page.route("**/v1/tables", async (route) => {
+          if (route.request().method() !== "POST") return route.fallback();
+          await new Promise((r) => setTimeout(r, 1500));
+          await route.fallback();
+          answered = true;
+        });
         await palette.getByRole("button", { name: "Round for 4" }).click();
+        const tile = plan.getByRole("button", { name: /^T\d+, 4 seats, round/ }).and(page.locator('[aria-pressed="true"]'));
+        await expect(tile).toBeFocused({ timeout: 1000 });
+        expect(answered, "the table showed before the answer").toBe(false);
+        const at = { x: await tile.getAttribute("data-x"), y: await tile.getAttribute("data-y") };
         const t = await added();
+        await page.unroute("**/v1/tables");
+        // The answer moved nothing and kept the selection.
+        await expect(tile).toHaveAttribute("data-x", at.x!);
+        await expect(tile).toHaveAttribute("data-y", at.y!);
+        await expect(tile).toHaveAttribute("aria-pressed", "true");
         expect(t).toMatchObject({ shape: "round", seats: 4, w: 3, h: 3 });
         expect(t.name).toMatch(/^T\d+$/);
         expect(clear(t, await a.read()), `${t.name} at ${t.x},${t.y} is clear of the others`).toBe(true);
@@ -335,6 +359,16 @@ test.describe("floor editor", () => {
         await page.keyboard.press("ArrowLeft");
         await expect.poll(async () => (await a.read()).find((x) => x.id === t.id)!.x).toBe(t.x - 1);
       });
+
+      await test.step("the arrow keys move along the tray, and Escape closes it and gives the focus back to Add table", async () => {
+        await palette.getByRole("button", { name: "Square for 2" }).focus();
+        await page.keyboard.press("ArrowRight");
+        await expect(palette.getByRole("button", { name: "Square for 4" })).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(palette).toHaveCount(0);
+        await expect(addTable).toBeFocused();
+        await expect(addTable).toHaveAttribute("aria-expanded", "false");
+      });
     } finally {
       await a.archive();
     }
@@ -348,7 +382,7 @@ test.describe("floor editor", () => {
       const plan = await openArea(page, a.name);
       await expect(plan.getByText(`No tables in ${a.name} yet`)).toBeVisible();
       await page.getByRole("button", { name: "Add table" }).click();
-      await page.getByRole("group", { name: "Tables to add" }).getByRole("button", { name: "Square for 4" }).click();
+      await page.getByRole("toolbar", { name: "Tables to add" }).getByRole("button", { name: "Square for 4" }).click();
       await expect.poll(async () => (await a.read()).length).toBe(1);
       expect((await a.read())[0]).toMatchObject({ x: 0, y: 0, shape: "square", seats: 4 });
       await expect(plan.getByText(`No tables in ${a.name} yet`)).toHaveCount(0);
@@ -438,11 +472,10 @@ test.describe("floor editor: the whole grid in one drag", () => {
       await page.setViewportSize({ width: 1360, height: 900 });
       const plan = await openArea(page, a.name);
       await page.getByRole("button", { name: "Add table" }).click();
-      const palette = page.getByRole("group", { name: "Tables to add" });
+      const palette = page.getByRole("toolbar", { name: "Tables to add" });
       const anchor = plan.getByRole("button", { name: new RegExp(`^${k}-B,`) });
       const added = async (n: number) => {
         await expect.poll(async () => (await a.read()).length).toBe(n);
-        await expect(palette.getByRole("button").first()).toBeEnabled();
         return (await a.read()).find((t) => !t.name.startsWith(k))!;
       };
 

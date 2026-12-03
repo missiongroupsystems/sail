@@ -209,7 +209,7 @@ test.describe("back office and POS together", () => {
       await test.step("Add table: the third table is on the visible grid, clear of the others, and selected", async () => {
         // Add table opens the palette of ready-made tables; selecting one puts it on a free place.
         await page.getByRole("button", { name: "Add table" }).click();
-        await page.getByRole("group", { name: "Tables to add" }).getByRole("button", { name: "Square for 4" }).click();
+        await page.getByRole("toolbar", { name: "Tables to add" }).getByRole("button", { name: "Square for 4" }).click();
         await expect.poll(async () => (await inArea()).length).toBe(3);
         const all = await inArea();
         added = all.find((t) => t.name !== "Long" && t.name !== "Next")!;
