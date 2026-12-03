@@ -10,5 +10,5 @@ export default async function ChannelsPage() {
   const scope = await getScope();
   const brand_id = scope.brandId ?? undefined;
   const [links, outlets, brands, menus] = await orSignIn(Promise.all([req(api.GET("/v1/channel-links", { params: { query: { include_archived: "true", brand_id } } })), scopedOutlets().then((data) => ({ data })), req(api.GET("/v1/brands")), req(api.GET("/v1/menus"))]));
-  return <ChannelsView initialLinks={links.data} outlets={outlets.data} brands={brands.data} menus={menus.data} brandId={scope.brandId} />;
+  return <ChannelsView initialLinks={links.data} outlets={outlets.data} brands={brands.data} menus={menus.data} scope={scope} />;
 }

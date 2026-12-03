@@ -1,7 +1,7 @@
 "use client";
 
 import { Badge, Button, DataTable, EmptyState, InlineError, Money, Pill, Select, Switch, TextField, type DataTableColumn } from "@sail/ui";
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@sail/ui";
@@ -10,7 +10,9 @@ import { api } from "@/lib/api.browser";
 import { Quiet } from "@/components/office/parts";
 import type { Brand, Category, Product, ProductPage } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
+import { useFollowsScope, useScope } from "@/components/ScopeState";
 import { keys } from "@/lib/query";
+import { keepWithinBrand } from "@/lib/outlet-placeholder";
 import { BulkPriceSheet } from "./BulkPriceSheet";
 import { ProductSheet, type ProductSheetState } from "./ProductSheet";
 import { useCan } from "@/lib/can";
@@ -40,11 +42,15 @@ function useDebounced(value: string, ms = 250): string {
   return v;
 }
 
-export function ProductsView({ initialPage, categories, brands, scope }: { initialPage: ProductPage; categories: Category[]; brands: Brand[]; scope: Scope }) {
+export function ProductsView({ initialPage, categories, brands, scope: rendered }: { initialPage: ProductPage; categories: Category[]; brands: Brand[]; scope: Scope }) {
+  // The brand chosen in this tab; the first page the server read is used only when it is that brand's.
+  const scope = useScope(rendered);
+  useFollowsScope();
   const canCreate = useCan("products.create");
   const [q, setQ] = useState("");
   const [tag, setTag] = useState("");
-  const [brandId, setBrandId] = useState<string | null>(scope.brandId);
+  // The brand in scope, on the press: a copy kept in state would still ask for the previous brand's list for a render.
+  const brandId = scope.brandId;
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [kind, setKind] = useState<"product" | "component" | null>(null);
   const [showArchived, setShowArchived] = useState(false);
@@ -52,7 +58,6 @@ export function ProductsView({ initialPage, categories, brands, scope }: { initi
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Map<string, Product>>(new Map());
   const [bulkOpen, setBulkOpen] = useState(false);
-  useEffect(() => setBrandId(scope.brandId), [scope.brandId]);
 
   const dq = useDebounced(q.trim());
   const dtag = useDebounced(tag.trim());
@@ -67,14 +72,14 @@ export function ProductsView({ initialPage, categories, brands, scope }: { initi
     }),
     [dq, brandId, categoryId, dtag, kind, showArchived],
   );
-  const isInitial = !filters.q && !filters.category_id && !filters.tag && !filters.kind && !filters.include_archived && (filters.brand_id ?? null) === (scope.brandId ?? null);
+  const isInitial = !filters.q && !filters.category_id && !filters.tag && !filters.kind && !filters.include_archived && (filters.brand_id ?? null) === (rendered.brandId ?? null);
 
   const pages = useInfiniteQuery({
     queryKey: keys.products(filters),
     queryFn: ({ pageParam }) => req(api.GET("/v1/products", { params: { query: { ...filters, limit: PAGE, cursor: pageParam } } })),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
-    placeholderData: keepPreviousData,
+    placeholderData: keepWithinBrand(brandId),
     initialData: isInitial ? { pages: [initialPage], pageParams: [undefined] } : undefined,
   });
 

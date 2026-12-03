@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clearSignedOutCookies, EMPTY_SCOPE, followLink, keepShownOutlet, resolveScope, SCOPE_COOKIE, scopeChanged, SESSION_COOKIE, signInScope, THEME_COOKIE } from "./cookies";
+import { clearSignedOutCookies, EMPTY_SCOPE, followLink, keepShownOutlet, parseScope, parseScopeChosenAt, resolveScope, SCOPE_COOKIE, scopeChanged, SESSION_COOKIE, signInScope, THEME_COOKIE } from "./cookies";
 
 const alpha = { id: "b-alpha", name: "Alpha" };
 const zest = { id: "b-zest", name: "Zest" };
@@ -100,4 +100,14 @@ test("a scope is remembered again only when its brand or outlet changes, not whe
   assert.equal(scopeChanged(a, { ...a }), false);
   assert.equal(scopeChanged(a, { ...a, outletId: zestDock.id }), true);
   assert.equal(scopeChanged(a, { brandId: alpha.id, outletId: zestPier.id }), true);
+});
+
+test("the remembered scope says when it was chosen; a cookie without the time, or not one at all, reads as 0", () => {
+  const cookie = JSON.stringify({ brandId: "b", outletId: "o", at: 1764756000123 });
+  assert.equal(parseScopeChosenAt(cookie), 1764756000123);
+  assert.deepEqual(parseScope(cookie), { brandId: "b", outletId: "o" });
+  assert.equal(parseScopeChosenAt(JSON.stringify({ brandId: "b", outletId: null })), 0);
+  assert.equal(parseScopeChosenAt(JSON.stringify({ brandId: "b", outletId: null, at: "soon" })), 0);
+  assert.equal(parseScopeChosenAt("{not json"), 0);
+  assert.equal(parseScopeChosenAt(undefined), 0);
 });

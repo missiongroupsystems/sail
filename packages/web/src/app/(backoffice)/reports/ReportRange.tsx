@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
 import type { Outlet } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
+import { useBusinessDate } from "@/lib/business-date";
 import { useUrlState } from "@/lib/url-state";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -16,11 +17,19 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
  */
 export function useReportRange(outlets: Outlet[], scope: Scope, initialOutletId: string | null, today: string | null, initial?: { from: string | null; to: string | null }) {
   const outlet = useOutletChoice(outlets, scope, initialOutletId);
-  const [from, setFrom] = useState(initial?.from ?? today ?? "");
-  const [to, setTo] = useState(initial?.to ?? today ?? "");
+  // The server read today for the outlet it rendered; another outlet shown since (Back, a quick switch) has its own, as
+  // its day cutoff may differ. Meanwhile the range is empty and the report waits, rather than show another day.
+  const otherDay = useBusinessDate(outlet.outletId !== initialOutletId ? outlet.outletId : null);
+  const day = (outlet.outletId === initialOutletId ? today : otherDay) ?? "";
+  // A range from the address or picked by hand stays; until then the range is the outlet's business day.
+  const [picked, setPicked] = useState<{ from: string; to: string } | null>(() => (initial?.from || initial?.to ? { from: initial.from ?? today ?? "", to: initial.to ?? today ?? "" } : null));
+  const from = picked?.from ?? day;
+  const to = picked?.to ?? day;
+  const setFrom = (v: string) => setPicked({ from: v, to });
+  const setTo = (v: string) => setPicked({ from, to: v });
   const valid = DATE.test(from) && DATE.test(to) && from <= to;
   useUrlState({ outlet: outlet.scoped ? null : outlet.outletId, from: DATE.test(from) ? from : null, to: DATE.test(to) ? to : null });
-  return { ...outlet, from, to, setFrom, setTo, valid, query: { outlet_id: outlet.outletId ?? undefined, from, to } };
+  return { ...outlet, from, to, setFrom, setTo, valid, waiting: !picked && !day && outlet.outletId !== null, query: { outlet_id: outlet.outletId ?? undefined, from, to } };
 }
 
 /** The range's lines for an export: outlet name and ISO dates. */
@@ -39,7 +48,7 @@ export function ReportRange({ outlets, scope, range, children, actions }: { outl
       <OutletChoice outlets={outlets} scope={scope} outletId={range.outletId} onChange={range.setOutletId} />
       {/* From and To sit inside their fields, so the row lines up with the outlet choice beside it. */}
       <DateField aria-label="From" prefix="From" value={range.from} onChange={range.setFrom} className="w-[240px]" />
-      <DateField aria-label="To" prefix="To" value={range.to} onChange={range.setTo} className="w-[240px]" errorMessage="From must be on or before To" isInvalid={!range.valid} />
+      <DateField aria-label="To" prefix="To" value={range.to} onChange={range.setTo} className="w-[240px]" errorMessage="From must be on or before To" isInvalid={!range.valid && !range.waiting} />
       {children}
       {actions ? <div className="ml-auto flex items-center gap-2">{actions}</div> : null}
     </div>

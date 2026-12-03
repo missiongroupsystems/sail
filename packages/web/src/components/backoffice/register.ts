@@ -112,6 +112,8 @@ export type FloorTable = {
 export type FloorSnapshot = {
   outlet_id: string;
   as_of: string;
+  /** The business date new orders here are dated on (the outlet's cutoff, the next day once today closed early). */
+  business_date: string;
   areas: { id: string; name: string; sort: number }[];
   tables: FloorTable[];
   open_orders: number;

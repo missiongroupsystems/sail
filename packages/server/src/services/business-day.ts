@@ -12,14 +12,13 @@ import { AppError } from "../lib/errors.js";
 export type BusinessDayInputs = { cutoff: string; timeZone: string };
 
 export async function businessDayInputs(merchantId: string, outletId?: string | null): Promise<BusinessDayInputs> {
-  const [s] = await db().select({ cutoff: merchantSettings.businessDayCutoff, timezone: merchantSettings.timezone }).from(merchantSettings).where(eq(merchantSettings.merchantId, merchantId)).limit(1);
+  // Both at once: the outlet's cutoff does not depend on the merchant's.
+  const [[s], [o]] = await Promise.all([
+    db().select({ cutoff: merchantSettings.businessDayCutoff, timezone: merchantSettings.timezone }).from(merchantSettings).where(eq(merchantSettings.merchantId, merchantId)).limit(1),
+    outletId ? db().select({ cutoff: outlets.businessDayCutoff }).from(outlets).where(eq(outlets.id, outletId)).limit(1) : Promise.resolve([]),
+  ]);
   if (!s) throw AppError.notFound("merchant settings", merchantId);
-  let cutoff = s.cutoff;
-  if (outletId) {
-    const [o] = await db().select({ cutoff: outlets.businessDayCutoff }).from(outlets).where(eq(outlets.id, outletId)).limit(1);
-    if (o?.cutoff) cutoff = o.cutoff;
-  }
-  return { cutoff, timeZone: s.timezone };
+  return { cutoff: o?.cutoff || s.cutoff, timeZone: s.timezone };
 }
 
 /** Time zone and locale printed on the merchant's tickets. */
@@ -49,8 +48,18 @@ export function nextDate(date: string): string {
  * been closed early (before the cutoff), the next one, so a closed day's stored Z-report never changes (§10).
  */
 export async function currentBusinessDate(merchantId: string, outletId: string, at = new Date()): Promise<string> {
+  return (await businessDayState(merchantId, outletId, at)).business_date;
+}
+
+/**
+ * The outlet's current business date (`currentBusinessDate`) and, when the clock's business day was closed early (before
+ * its cutoff), that day and when it was closed, else null: one read of the inputs and the close, as the floor reports.
+ * New orders are then dated on the next day, which cannot be closed until it has started.
+ */
+export async function businessDayState(merchantId: string, outletId: string, at = new Date()): Promise<{ business_date: string; day_closed: { business_date: string; closed_at: string } | null }> {
   const { today } = await businessToday(merchantId, outletId, at);
-  return (await isClosed(outletId, today)) ? nextDate(today) : today;
+  const [closed] = await db().select({ closedAt: businessDayCloses.closedAt }).from(businessDayCloses).where(and(eq(businessDayCloses.outletId, outletId), eq(businessDayCloses.businessDate, today))).limit(1);
+  return closed ? { business_date: nextDate(today), day_closed: { business_date: today, closed_at: closed.closedAt.toISOString() } } : { business_date: today, day_closed: null };
 }
 
 /** The current business date for a merchant and outlet. */
@@ -67,14 +76,4 @@ export async function currentBusinessDayStart(merchantId: string, outletId: stri
   const { bd, today } = await businessToday(merchantId, outletId, at);
   const [closed] = await db().select({ closedAt: businessDayCloses.closedAt }).from(businessDayCloses).where(and(eq(businessDayCloses.outletId, outletId), eq(businessDayCloses.businessDate, today))).limit(1);
   return closed?.closedAt ?? businessDayStart(today, bd.cutoff, bd.timeZone);
-}
-
-/**
- * The clock's business day, if it was closed early (before its cutoff): what was closed and when, else null. New orders
- * are then dated on the next day, which cannot be closed until it has started.
- */
-export async function closedClockDay(merchantId: string, outletId: string, at = new Date()): Promise<{ business_date: string; closed_at: string } | null> {
-  const { today } = await businessToday(merchantId, outletId, at);
-  const [closed] = await db().select({ closedAt: businessDayCloses.closedAt }).from(businessDayCloses).where(and(eq(businessDayCloses.outletId, outletId), eq(businessDayCloses.businessDate, today))).limit(1);
-  return closed ? { business_date: today, closed_at: closed.closedAt.toISOString() } : null;
 }

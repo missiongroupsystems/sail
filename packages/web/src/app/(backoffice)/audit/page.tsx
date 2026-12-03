@@ -21,6 +21,7 @@ export default async function AuditPage({ searchParams }: { searchParams: PageSe
         initialPage={first}
         staff={staff.data}
         outlets={outlets}
+        scope={scope}
         initial={{ action: param(params, "action"), actor: param(params, "actor"), target: param(params, "target"), from: dateParam(params, "from"), to: dateParam(params, "to") }}
       />
     </>

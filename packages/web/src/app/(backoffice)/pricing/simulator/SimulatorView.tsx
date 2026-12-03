@@ -12,6 +12,7 @@ import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Brand, CustomerGroup, Outlet, PricingRuleVersion, PricingSimulation, Product } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
+import { useScope } from "@/components/ScopeState";
 import { bodyOf } from "../rules/rule-form";
 import { plural } from "@/components/backoffice/register";
 
@@ -25,7 +26,9 @@ const OUTCOME_TONE = { applied: "paid", skipped: "neutral", info: "seated", froz
  * The pricing simulator: a sample basket through the live rule set, with the
  * register's step-by-step trace. Every figure here is the register's.
  */
-export function SimulatorView({ outlets, brands, groups, activeRules, rulesError, scope, merchantTaxMode }: { outlets: Outlet[]; brands: Brand[]; groups: CustomerGroup[]; activeRules: PricingRuleVersion[]; rulesError?: { message: string; remedy?: string } | null; scope: Scope; merchantTaxMode: "inclusive" | "exclusive" }) {
+export function SimulatorView({ outlets, brands, groups, activeRules, rulesError, scope: rendered, merchantTaxMode }: { outlets: Outlet[]; brands: Brand[]; groups: CustomerGroup[]; activeRules: PricingRuleVersion[]; rulesError?: { message: string; remedy?: string } | null; scope: Scope; merchantTaxMode: "inclusive" | "exclusive" }) {
+  // Starts on the scope chosen in this tab (the page may be one the router kept for Back, rendered for an older one).
+  const scope = useScope(rendered);
   const [outletId, setOutletId] = useState<string | null>(scope.outletId ?? outlets[0]?.id ?? null);
   const [brandId, setBrandId] = useState<string | null>(scope.brandId ?? brands[0]?.id ?? null);
   const [orderType, setOrderType] = useState<string>("dine_in");

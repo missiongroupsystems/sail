@@ -16,6 +16,7 @@ import { api } from "@/lib/api.browser";
 import type { Outlet, OutletCreate } from "@/lib/api/types";
 import { keepShownOutlet } from "@/lib/cookies";
 import { keys } from "@/lib/query";
+import { postScope } from "@/lib/scope-save";
 import { useSession } from "@/lib/session-context";
 import { formToHours, hoursToForm, newOutletHours, TIME_RE, WEEKDAY_LABEL, WEEKDAYS, type HoursForm } from "@/lib/hours";
 import { useFreshErrors } from "@/lib/fresh-errors";
@@ -139,7 +140,7 @@ export function OutletSheet({ state, onClose }: { state: OutletSheetState; onClo
     onSuccess: async (saved) => {
       // A new outlet does not take over the per-outlet pages: they stay on the outlet they were showing.
       const keep = outlet ? null : keepShownOutlet(session.scope, qc.getQueryData<Outlet[]>(keys.outlets(true)) ?? [], saved);
-      if (keep) await fetch("/api/prefs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ scope: keep }) }).catch(() => undefined);
+      if (keep) await postScope(keep).catch(() => undefined);
       await settle();
     },
     // A refusal that names a field shows under it; the message also stays at the foot of the form.

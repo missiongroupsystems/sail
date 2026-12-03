@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
 
 const Prefs = z.object({
   theme: z.enum(["day", "service"]).optional(),
-  scope: z.object({ brandId: z.string().nullable(), outletId: z.string().nullable() }).optional(),
+  /** `at`: when it was chosen (`choiceStamp`), kept with it so a server render says how old its scope is. */
+  scope: z.object({ brandId: z.string().nullable(), outletId: z.string().nullable(), at: z.number().int().nonnegative().optional() }).optional(),
 });
 
 /**

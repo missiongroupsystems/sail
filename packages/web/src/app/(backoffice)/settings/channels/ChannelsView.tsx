@@ -12,6 +12,8 @@ import { RhfSelect, RhfSwitch } from "@/components/forms/fields";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Brand, ChannelLink, MenuSummary, Outlet } from "@/lib/api/types";
+import type { Scope } from "@/lib/cookies";
+import { useFollowsScope, useScope } from "@/components/ScopeState";
 import { keys } from "@/lib/query";
 import { useFreshErrors } from "@/lib/fresh-errors";
 import { useCan } from "@/lib/can";
@@ -47,14 +49,17 @@ function defaults(l: ChannelLink | null): Values {
 }
 
 /** Channel links: which menu a brand serves at an outlet on each channel, with the Scan to order behaviours. */
-export function ChannelsView({ initialLinks, outlets, brands, menus, brandId }: { initialLinks: ChannelLink[]; outlets: Outlet[]; brands: Brand[]; menus: MenuSummary[]; /** The brand in scope: the list is its channels. */ brandId: string | null }) {
+export function ChannelsView({ initialLinks, outlets, brands, menus, scope: rendered }: { initialLinks: ChannelLink[]; outlets: Outlet[]; brands: Brand[]; menus: MenuSummary[]; /** The scope the page was rendered for; the list is the channels of the brand chosen in this tab. */ scope: Scope }) {
+  const brandId = useScope(rendered).brandId;
+  useFollowsScope();
   const canCreate = useCan("channel_links.create");
   const [sheet, setSheet] = useState<SheetState>(null);
   const links = useQuery({
     // Keyed by the brand, so another brand in the scope picker shows its own list, not the one read before.
     queryKey: [...keys.channelLinks, brandId],
     queryFn: () => req(api.GET("/v1/channel-links", { params: { query: { include_archived: "true", brand_id: brandId ?? undefined } } })).then((r) => r.data),
-    initialData: initialLinks,
+    // The links the server read are that brand's: another brand's list is asked for.
+    initialData: brandId === rendered.brandId ? initialLinks : undefined,
   });
   const outletName = useMemo(() => new Map(outlets.map((o) => [o.id, o.name])), [outlets]);
   const brandName = useMemo(() => new Map(brands.map((b) => [b.id, b.name])), [brands]);
@@ -100,7 +105,8 @@ export function ChannelsView({ initialLinks, outlets, brands, menus, brandId }: 
       <DataTable
         aria-label="Channel links"
         columns={columns}
-        rows={links.data}
+        rows={links.data ?? []}
+        isLoading={links.isPending}
         rowKey={(l) => l.id}
         defaultSort={{ column: "outlet", direction: "ascending" }}
         onRowAction={(l) => setSheet({ mode: "edit", link: l })}

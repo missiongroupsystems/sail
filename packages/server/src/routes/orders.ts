@@ -24,7 +24,7 @@ import { activeRules, ruleOrLastVersion } from "../services/pricing-rules.js";
 import { releaseDailyCap } from "./catalogue.js";
 import { businessDayInputs } from "./org.js";
 import { businessDateFor } from "../lib/time.js";
-import { closedClockDay, currentBusinessDate } from "../services/business-day.js";
+import { businessDayState, currentBusinessDate } from "../services/business-day.js";
 
 const op = (o: Partial<OperationSpec> & { op: string; summary: string; description: string }): OperationSpec => ({ tier: "T1", minRole: "server", overrideAllowed: false, reasonRequired: false, dryRun: true, principals: ["staff", "agent"], emits: [], mcp: { expose: true, toolsets: ["pos.order"] }, ...o });
 
@@ -765,11 +765,15 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     const p = c.get("principal");
     const { id } = c.req.valid("param");
     if (!(await outletVisible(p, id))) throw AppError.notFound("outlet", id);
-    const areaRows = await db().select().from(areas).where(eq(areas.outletId, id)).orderBy(asc(areas.sort), asc(areas.name));
-    const tableRows = await db().select().from(tables).where(and(eq(tables.outletId, id), isNull(tables.archivedAt))).orderBy(asc(tables.name), asc(tables.id));
-    const open = await db().select().from(orders).where(and(eq(orders.outletId, id), inArray(orders.status, [...OPEN_STATUSES]))).orderBy(asc(orders.openedAt), asc(orders.id));
+    // None of these reads depends on another: they go together, not one round trip after the other.
+    const [areaRows, tableRows, open, extras, day] = await Promise.all([
+      db().select().from(areas).where(eq(areas.outletId, id)).orderBy(asc(areas.sort), asc(areas.name)),
+      db().select().from(tables).where(and(eq(tables.outletId, id), isNull(tables.archivedAt))).orderBy(asc(tables.name), asc(tables.id)),
+      db().select().from(orders).where(and(eq(orders.outletId, id), inArray(orders.status, [...OPEN_STATUSES]))).orderBy(asc(orders.openedAt), asc(orders.id)),
+      Promise.all(floorExtras.map((f) => f(id))),
+      businessDayState(p.merchantId, id),
+    ]);
     const byTable = new Map(open.filter((o) => o.tableId).map((o) => [o.tableId!, o]));
-    const extras = await Promise.all(floorExtras.map((f) => f(id)));
     const pendingByOrder = new Map<string, number>();
     const requestsByTable = new Map<string, number>();
     for (const e of extras) {
@@ -781,9 +785,9 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       outlet_id: id,
       as_of: new Date(now).toISOString(),
       /** The business date new orders here are dated on (after the cutoff, and the next day once today closed early), so clients never work it out from the clock. */
-      business_date: await currentBusinessDate(p.merchantId, id),
+      business_date: day.business_date,
       /** The clock's business day when it was closed early, with when; null otherwise. The next day cannot be closed until it starts. */
-      day_closed: await closedClockDay(p.merchantId, id),
+      day_closed: day.day_closed,
       areas: areaRows.map((a) => ({ id: a.id, name: a.name, sort: a.sort })),
       tables: tableRows.map((t) => {
         const o = byTable.get(t.id);

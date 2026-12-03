@@ -1,7 +1,8 @@
 "use client";
 
 import { DataTable, EmptyState, InlineError, Money, Select, Skeleton, type DataTableColumn, useLocale } from "@sail/ui";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { keepWithinOutlet } from "@/lib/outlet-placeholder";
 import { useRef, useState } from "react";
 import { ReportExport } from "@/components/backoffice/ReportExport";
 import { ReportPrintHead } from "@/components/backoffice/ReportPrintHead";
@@ -49,7 +50,7 @@ export function ItemsView({ outlets, scope, initialOutletId, today, initialRange
     queryFn: () => req(api.GET("/v1/reports/product-mix", { params: { query } })).then((r) => (r as { data: MixRow[] }).data),
     enabled: range.outletId !== null && range.valid,
     // Dates that cannot make a range show no figures, not the last range's under the new dates (E-N9).
-    placeholderData: range.valid ? keepPreviousData : undefined,
+    placeholderData: range.valid ? keepWithinOutlet(range.outletId) : undefined,
   });
 
   return (
@@ -66,7 +67,7 @@ export function ItemsView({ outlets, scope, initialOutletId, today, initialRange
       >
         <Select aria-label="Group by" variant="toolbar" size="sm" selectedKey={groupBy} onSelectionChange={(k) => setGroupBy(k as GroupBy)} items={GROUPS} />
       </ReportRange>
-      {report.isPending && range.outletId && range.valid ? <Skeleton lines={6} /> : null}
+      {report.isPending && range.outletId && (range.valid || range.waiting) ? <Skeleton lines={6} /> : null}
       <InlineError error={report.error} />
       {report.data ? (
         <div ref={figures}>

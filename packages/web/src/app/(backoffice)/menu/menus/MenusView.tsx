@@ -18,6 +18,7 @@ import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Brand, Menu, MenuSection, MenuSectionInput, MenuSummary } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
+import { useFollowsScope, useScope } from "@/components/ScopeState";
 import { keys } from "@/lib/query";
 import { greyPill } from "@/components/office/parts";
 import { useCan } from "@/lib/can";
@@ -67,7 +68,9 @@ const unsavedMenu = { current: false };
 const LEAVE_UNSAVED = "This menu has changes that are not saved. Leave without saving them?";
 const leaveOk = () => !unsavedMenu.current || window.confirm(LEAVE_UNSAVED);
 
-export function MenusView({ initialMenus, brands, scope }: { initialMenus: MenuSummary[]; brands: Brand[]; scope: Scope }) {
+export function MenusView({ initialMenus, brands, scope: rendered }: { initialMenus: MenuSummary[]; brands: Brand[]; scope: Scope }) {
+  const scope = useScope(rendered);
+  useFollowsScope();
   const canCreate = useCan("menus.create");
   const qc = useQueryClient();
   const [brandId, setBrandId] = useState<string | null>(scope.brandId ?? brands[0]?.id ?? null);
