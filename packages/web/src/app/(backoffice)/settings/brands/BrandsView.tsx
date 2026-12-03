@@ -2,11 +2,12 @@
 
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button, DataTable, EmptyState, InlineError, Sheet, StatusDot, Switch, type DataTableColumn, Pill, FieldsLocked } from "@sail/ui";
+import { BrandLogo, Button, DataTable, EmptyState, fieldDescription, fieldError, fieldLabel, fieldWrap, InlineError, Sheet, StatusDot, Switch, type DataTableColumn, Pill, FieldsLocked } from "@sail/ui";
+import { LOGO_HINT, LOGO_TYPES, logoFileProblem, logoUrlProblem } from "@sail/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useForm, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 import { greyPill, greyPillAlert, SheetSection, TwoLine } from "@/components/office/parts";
 import { applyServerErrors } from "@/components/office/server-errors";
@@ -21,11 +22,18 @@ import { useCan } from "@/lib/can";
 
 type SheetState = { mode: "create" } | { mode: "edit"; brand: Brand } | null;
 
-const Schema = z.object({
-  name: z.string().trim().min(1, "Enter a name"),
-  accent_color: z.string().refine((v) => v === "" || HEX_RE.test(v), "Use a 6-digit hex colour, like #B4235E"),
-});
-type Values = z.infer<typeof Schema>;
+/** The form's rules; the logo is checked only once it differs from the brand's own, so an old one never blocks a save. */
+const schemaFor = (savedLogo: string) =>
+  z.object({
+    name: z.string().trim().min(1, "Enter a name"),
+    accent_color: z.string().refine((v) => v === "" || HEX_RE.test(v), "Use a 6-digit hex colour, like #B4235E"),
+    /** A data URL (or an https address) of the logo; empty for none. */
+    logo_url: z.string().superRefine((v, ctx) => {
+      const problem = v && v !== savedLogo ? logoUrlProblem(v) : null;
+      if (problem) ctx.addIssue({ code: "custom", message: problem });
+    }),
+  });
+type Values = z.infer<ReturnType<typeof schemaFor>>;
 
 function Swatch({ hex }: { hex: string | null }) {
   return (
@@ -43,8 +51,76 @@ function AccentProblem({ hex }: { hex: string | null }) {
   return <StatusDot status="alert" label={`Button text ${formatRatio(check.ratio)} · below 4.5:1`} />;
 }
 
+/** The brand's name with its logo before it; with no logo, the name alone, exactly as it was. */
+function WithLogo({ logo, children }: { logo: string | null; children: ReactNode }) {
+  if (!logo) return children;
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2.5">
+      <BrandLogo src={logo} size={20} />
+      <span className="min-w-0">{children}</span>
+    </span>
+  );
+}
+
+/**
+ * The logo: chosen from a file, which is checked (type and size) before it is read, then kept in the form as a data URL.
+ * Shown at a fixed size, with Remove beside it.
+ */
+function LogoField({ form, isDisabled }: { form: UseFormReturn<Values>; isDisabled: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  const logo = form.watch("logo_url");
+  const error = form.formState.errors.logo_url?.message;
+  const set = (value: string) => form.setValue("logo_url", value, { shouldDirty: true, shouldValidate: true });
+  const pick = (file: File | undefined) => {
+    if (!file) return;
+    const problem = logoFileProblem(file);
+    if (problem) return form.setError("logo_url", { type: "file", message: problem });
+    const reader = new FileReader();
+    reader.onload = () => set(String(reader.result));
+    reader.readAsDataURL(file);
+  };
+  return (
+    <div role="group" aria-labelledby="brand-logo-label" className={fieldWrap}>
+      <span id="brand-logo-label" className={fieldLabel}>
+        Logo
+      </span>
+      <div className="flex flex-wrap items-center gap-3">
+        {logo ? <BrandLogo src={logo} size={44} /> : null}
+        <Button isDisabled={isDisabled} onPress={() => input.current?.click()}>
+          {logo ? "Replace logo" : "Choose image"}
+        </Button>
+        {logo ? (
+          <Button variant="quiet" isDisabled={isDisabled} onPress={() => set("")}>
+            Remove logo
+          </Button>
+        ) : null}
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept={LOGO_TYPES.join(",")}
+        hidden
+        disabled={isDisabled}
+        aria-label="Logo file"
+        onChange={(e) => {
+          pick(e.target.files?.[0]);
+          // The same file chosen again after a refusal is a new choice.
+          e.target.value = "";
+        }}
+      />
+      {error ? (
+        <p role="alert" className={fieldError}>
+          {error}
+        </p>
+      ) : (
+        <p className={fieldDescription}>{LOGO_HINT}</p>
+      )}
+    </div>
+  );
+}
+
 const columns: DataTableColumn<Brand>[] = [
-  { key: "name", header: "Name", sortable: true, isRowHeader: true, width: "1.4fr", render: (b) => <TwoLine primary={b.archived ? <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">{b.name}<Pill size="sm" tone="neutral">Archived</Pill></span> : b.name} /> },
+  { key: "name", header: "Name", sortable: true, isRowHeader: true, width: "1.4fr", render: (b) => <TwoLine primary={<WithLogo logo={b.logo_url}>{b.archived ? <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">{b.name}<Pill size="sm" tone="neutral">Archived</Pill></span> : b.name}</WithLogo>} /> },
   {
     key: "accent_color",
     header: "Accent",
@@ -113,12 +189,14 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
   const qc = useQueryClient();
   const router = useRouter();
   const brand = state?.mode === "edit" ? state.brand : null;
-  const form = useForm<Values>({ resolver: zodResolver(Schema), defaultValues: { name: brand?.name ?? "", accent_color: brand?.accent_color ?? "" } });
+  const savedLogo = useRef("");
+  savedLogo.current = brand?.logo_url ?? "";
+  const form = useForm<Values>({ resolver: (values, context, options) => zodResolver(schemaFor(savedLogo.current))(values, context, options), defaultValues: { name: brand?.name ?? "", accent_color: brand?.accent_color ?? "", logo_url: brand?.logo_url ?? "" } });
   const reset = form.reset;
   useEffect(() => {
     if (state) {
       const b = state.mode === "edit" ? state.brand : null;
-      reset({ name: b?.name ?? "", accent_color: b?.accent_color ?? "" });
+      reset({ name: b?.name ?? "", accent_color: b?.accent_color ?? "", logo_url: b?.logo_url ?? "" });
     }
   }, [state, reset]);
 
@@ -134,7 +212,9 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
 
   const save = useMutation<Brand, ApiError, Values>({
     mutationFn: async (v) => {
-      const body = { name: v.name.trim(), accent_color: v.accent_color ? v.accent_color.toUpperCase() : null };
+      // The logo goes only when it changed: it can be large, and an unchanged one is already the brand's.
+      const logoChanged = brand ? v.logo_url !== (brand.logo_url ?? "") : v.logo_url !== "";
+      const body = { name: v.name.trim(), accent_color: v.accent_color ? v.accent_color.toUpperCase() : null, ...(logoChanged && { logo_url: v.logo_url || null }) };
       const res = brand ? await req(api.PATCH("/v1/brands/{id}", { params: { path: { id: brand.id } }, body })) : await req(api.POST("/v1/brands", { body }));
       return res.data;
     },
@@ -178,7 +258,7 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
         <SheetSection>
           <RhfTextField control={form.control} name="name" label="Name" placeholder="Brand name" autoFocus={!brand} />
           <div className="flex items-end gap-3">
-            <RhfTextField control={form.control} name="accent_color" label="Accent colour" placeholder="Sail default" mono className="flex-1" />
+            <RhfTextField control={form.control} name="accent_color" label="Accent colour" placeholder="Default" mono className="flex-1" />
             <label className="relative flex size-11 shrink-0 cursor-default items-center justify-center rounded-full hairline" style={{ background: HEX_RE.test(accent) ? accent : "var(--surface-2)" }}>
               <span className="sr-only">Pick accent colour</span>
               <input
@@ -221,6 +301,7 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
               ) : null}
             </div>
           ) : null}
+          <LogoField form={form} isDisabled={!mayEdit.ok} />
         </SheetSection>
         {mayEdit.reason ? <p className="text-body text-ink-2">{mayEdit.reason}</p> : null}
         <InlineError error={save.error ?? archive.error} />
