@@ -4,6 +4,9 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### POS: the seat strip on a big table
+On the order screen, a table of more seats than the strip has room for (6 or more on the order panel, 4 or more on the narrower panels) no longer squeezes Shared into a circle the width of a seat number, its word spilling out, with the last seats cut off at the panel's edge. Shared keeps its word whole on one line, every seat number and + stays round at its size, and the row scrolls sideways inside the panel (touch or trackpad, no scrollbar shown); the seat chosen, or added with +, is scrolled into view, and Shared brings back the start of the row. A table that already fit looks exactly as before. `SeatStrip` in `@sail/ui`.
+
 ### Today and the POS floor: lists that tie keep one order
 On the back office Today page the Service card ordered tables with the same requests and QR rounds by `elapsed_seconds`, which is cut to the second at the moment of each read, and had no further tie-break, so two tables open for the same time could swap places between reads. It now orders them by the order's `opened_at`, then by table name read as a person reads it (Table 2 before Table 10), then by id. The same tie-break by id now ends the order of the floor's tables (`floor.snapshot`, after the name) and its open orders (by `opened_at`, so takeaways list in one order), pending QR rounds (`rounds.list`), table requests (`service_requests.list`), print jobs (`print_jobs.list`) and shifts (`shifts.list`), Today's Tickets not printed (by `created_at` instead of `age_seconds`), the POS Now rail and the POS print alert. Nothing looks different and no field changes; rows that tie simply come back in one order.
 
