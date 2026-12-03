@@ -766,8 +766,8 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     if (!(await outletVisible(p, id))) throw AppError.notFound("outlet", id);
     const areaRows = await db().select().from(areas).where(eq(areas.outletId, id)).orderBy(asc(areas.sort), asc(areas.name));
-    const tableRows = await db().select().from(tables).where(and(eq(tables.outletId, id), isNull(tables.archivedAt))).orderBy(asc(tables.name));
-    const open = await db().select().from(orders).where(and(eq(orders.outletId, id), inArray(orders.status, [...OPEN_STATUSES])));
+    const tableRows = await db().select().from(tables).where(and(eq(tables.outletId, id), isNull(tables.archivedAt))).orderBy(asc(tables.name), asc(tables.id));
+    const open = await db().select().from(orders).where(and(eq(orders.outletId, id), inArray(orders.status, [...OPEN_STATUSES]))).orderBy(asc(orders.openedAt), asc(orders.id));
     const byTable = new Map(open.filter((o) => o.tableId).map((o) => [o.tableId!, o]));
     const extras = await Promise.all(floorExtras.map((f) => f(id)));
     const pendingByOrder = new Map<string, number>();

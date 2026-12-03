@@ -15,6 +15,7 @@ import { StatTile, StatTiles } from "@/components/backoffice/StatTiles";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
+import { orderServiceTables } from "./service-order";
 import type { Outlet } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
 import { useSession } from "@/lib/session-context";
@@ -148,9 +149,7 @@ export function TodayView({ outlets, scope, initialOutletId }: { outlets: Outlet
                   <EmptyState variant="quiet" className="px-5 py-4" title="No open orders" hint="Tables and takeaway orders appear here as stations open them." />
                 ) : (
                   <ul className="flex flex-col divide-y divide-rule-subtle">
-                    {seated
-                      .slice()
-                      .sort((a, b) => (b.requests_waiting - a.requests_waiting) || ((b.order?.pending_rounds ?? 0) - (a.order?.pending_rounds ?? 0)) || ((b.order?.elapsed_seconds ?? 0) - (a.order?.elapsed_seconds ?? 0)))
+                    {orderServiceTables(seated)
                       .map((t) => (
                         <li key={t.id}>
                           <RowLink href={t.order ? `/orders?order=${t.order.id}` : null}>

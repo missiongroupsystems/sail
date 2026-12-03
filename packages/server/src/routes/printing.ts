@@ -316,7 +316,7 @@ export function printingRoutes(app: OpenAPIHono<AppEnv>) {
       .select()
       .from(printJobs)
       .where(and(...conds))
-      .orderBy(desc(printJobs.createdAt))
+      .orderBy(desc(printJobs.createdAt), desc(printJobs.id))
       .limit(q.limit);
     return c.json({ data: rows.map((j) => toJob(j)), next_cursor: null }, 200);
   });

@@ -17,14 +17,15 @@ import { shortId } from "@/lib/format";
 
 const ANY = "__any__";
 
-/** Late jobs first (oldest first), then the rest newest first (what needs a person now). */
+/** Late jobs first (oldest first), then the rest newest first (what needs a person now); equal times by id. */
 export function orderJobs(jobs: PrintJob[]): PrintJob[] {
   return jobs.slice().sort((a, b) => {
     const la = isLate(a) ? 1 : 0;
     const lb = isLate(b) ? 1 : 0;
     if (la !== lb) return lb - la;
-    if (la) return b.age_seconds - a.age_seconds;
-    return b.created_at.localeCompare(a.created_at);
+    // created_at, not age_seconds: the age is truncated to the second when the list was read.
+    if (la) return a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
+    return b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id);
   });
 }
 

@@ -204,7 +204,7 @@ export function FloorScreen() {
         });
       }
     }
-    return items.sort((a, b) => a.at - b.at).map(({ at: _at, ...it }) => it);
+    return items.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)).map(({ at: _at, ...it }) => it);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot, rounds.data, requests.data, late, nowActions, offline, openOrderScreen]);
 

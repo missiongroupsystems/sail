@@ -334,7 +334,7 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     const q = c.req.valid("query");
     if (!(await outletVisible(p, id))) throw AppError.notFound("outlet", id);
-    const rows = await db().select().from(guestRounds).where(and(eq(guestRounds.outletId, id), q.status ? eq(guestRounds.status, q.status) : sql`true`)).orderBy(asc(guestRounds.submittedAt)).limit(200);
+    const rows = await db().select().from(guestRounds).where(and(eq(guestRounds.outletId, id), q.status ? eq(guestRounds.status, q.status) : sql`true`)).orderBy(asc(guestRounds.submittedAt), asc(guestRounds.id)).limit(200);
     const lineIds = rows.flatMap((r) => r.lineIds);
     const lines = lineIds.length ? await db().select().from(orderLines).where(inArray(orderLines.id, lineIds)) : [];
     const tableRows = rows.length ? await db().select({ id: tables.id, name: tables.name }).from(tables).where(inArray(tables.id, rows.map((r) => r.tableId))) : [];
@@ -448,7 +448,7 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     const q = c.req.valid("query");
     if (!(await outletVisible(p, id))) throw AppError.notFound("outlet", id);
-    const rows = await db().select().from(serviceRequests).where(and(eq(serviceRequests.outletId, id), q.status ? eq(serviceRequests.status, q.status) : sql`true`)).orderBy(asc(serviceRequests.createdAt)).limit(200);
+    const rows = await db().select().from(serviceRequests).where(and(eq(serviceRequests.outletId, id), q.status ? eq(serviceRequests.status, q.status) : sql`true`)).orderBy(asc(serviceRequests.createdAt), asc(serviceRequests.id)).limit(200);
     const tableRows = rows.length ? await db().select({ id: tables.id, name: tables.name }).from(tables).where(inArray(tables.id, rows.map((r) => r.tableId))) : [];
     return c.json({ data: rows.map((r) => ({ ...toRequest(r), table_name: tableRows.find((t) => t.id === r.tableId)?.name ?? null })), next_cursor: null }, 200);
   });

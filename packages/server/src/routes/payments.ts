@@ -311,7 +311,7 @@ export function paymentRoutes(app: OpenAPIHono<AppEnv>) {
       .select()
       .from(shifts)
       .where(and(eq(shifts.outletId, id), q.status ? eq(shifts.status, q.status) : sql`true`, q.station_id ? eq(shifts.stationId, q.station_id) : sql`true`, q.business_date ? eq(shifts.businessDate, q.business_date) : sql`true`))
-      .orderBy(desc(shifts.openedAt))
+      .orderBy(desc(shifts.openedAt), desc(shifts.id))
       .limit(200);
     // Each shift names its station, so a list of open shifts says which drawer is which.
     const stationIds = [...new Set(rows.map((r) => r.stationId).filter((x): x is string => !!x))];
