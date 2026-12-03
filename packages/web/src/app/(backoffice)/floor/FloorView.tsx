@@ -269,6 +269,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
               onSelect={setSelected}
               onChange={changeTable}
               incoming={incoming}
+              adding={addTable.isPending}
               handle={plan}
               empty={
                 <div className="flex max-w-[320px] flex-col items-center gap-1 text-center">

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COLS, MAX_CELL, MIN_CELL, PAD, PRESETS, ROWS, cellSize, clampTable, freeCell, joinViews, nextName, planNeeds, planView, snapMove, snapResize, tableRect, type Box } from "./plan";
+import { COLS, MAX_CELL, MIN_CELL, PAD, PRESETS, ROWS, cellSize, clampTable, clampTravel, freeCell, growToward, inView, joinViews, nearestFree, nextName, overlaps, planNeeds, planView, sameView, snapMove, snapResize, tableRect, type Box, type View } from "./plan";
 
 // The owner's set-up: six 2 × 2 tables in two rows of three from 0,0 with a cell between, and one long table beside them.
 const six: Box[] = [0, 3, 6].flatMap((x) => [0, 3].map((y) => ({ x, y, w: 2, h: 2 })));
@@ -47,33 +47,82 @@ test("a table at 0,0 and one at the far edge are drawn inside the drawing, with 
 });
 
 test("a drag of N cells saves exactly what it saved before", () => {
-  const v = planView([...six, big]);
-  const cell = 31;
-  for (const t of six)
-    for (const [dx, dy] of [[1, 0], [0, 1], [2, 1], [-1, 0], [3, 2], [0.4, 0.6], [1.49, -0.51]] as const) {
-      const now = snapMove(t, dx * cell, dy * cell, cell, v);
-      const was = before(t, dx, dy);
-      // Inside the window on show the two agree; the window only stops a table leaving the drawing.
-      if (was.x >= v.x0 && was.y >= v.y0 && was.x + was.w <= v.x0 + v.cols && was.y + was.h <= v.y0 + v.rows) assert.deepEqual(now, was, `${t.x},${t.y} by ${dx},${dy}`);
-    }
+  for (const t of [...six, big])
+    for (const [dx, dy] of [[1, 0], [0, 1], [2, 1], [-1, 0], [3, 2], [0.4, 0.6], [1.49, -0.51], [18, 10], [-30, 40]] as const) assert.deepEqual(snapMove(t, dx, dy), before(t, dx, dy), `${t.x},${t.y} by ${dx},${dy}`);
 });
 
-test("a drop lands on whole cells and stays in the drawing", () => {
-  const v = planView(six);
-  const t = snapMove({ x: 0, y: 0, w: 2, h: 2 }, 1000, 1000, 40, v);
-  assert.deepEqual(t, { x: v.x0 + v.cols - 2, y: v.y0 + v.rows - 2, w: 2, h: 2 });
-  assert.deepEqual(snapMove({ x: 0, y: 0, w: 2, h: 2 }, -500, -500, 40, v), { x: 0, y: 0, w: 2, h: 2 });
-  for (const [dx, dy] of [[13, 7], [57, 90], [-3, 22]] as const) {
-    const r = snapMove({ x: 3, y: 3, w: 2, h: 2 }, dx, dy, 40, v);
+test("one long drag from a small window reaches any cell of the grid, as before", () => {
+  const t = { x: 0, y: 0, w: 2, h: 2 };
+  // An area with one table opens on a 10 × 6 window; the drag is bounded by the grid, not by the window.
+  assert.deepEqual(planView([t]), { x0: 0, y0: 0, cols: 10, rows: 6 });
+  assert.deepEqual(snapMove(t, 18, 10), { x: 18, y: 10, w: 2, h: 2 });
+  assert.deepEqual(snapMove(t, 18, 10), before(t, 18, 10));
+  // The far edge: column 22 and row 12 hold a 2 × 2 table; past them it stays on the grid.
+  assert.deepEqual(snapMove(t, 22, 12), { x: 22, y: 12, w: 2, h: 2 });
+  assert.deepEqual(snapMove(t, 40, 40), { x: 22, y: 12, w: 2, h: 2 });
+  assert.deepEqual(snapMove({ x: 20, y: 10, w: 4, h: 4 }, -40, -40), { x: 0, y: 0, w: 4, h: 4 });
+});
+
+test("a drop lands on whole cells", () => {
+  for (const [dx, dy] of [[0.3, 0.2], [1.4, 2.2], [-0.07, 0.6]] as const) {
+    const r = snapMove({ x: 3, y: 3, w: 2, h: 2 }, dx, dy);
     assert.ok(Number.isInteger(r.x) && Number.isInteger(r.y));
   }
 });
 
-test("a resize rounds to whole cells, at least one, and stops at the drawing's edge", () => {
-  const v = planView(six);
-  assert.deepEqual(snapResize({ x: 0, y: 0, w: 2, h: 2 }, 41, 79, 40, v), { x: 0, y: 0, w: 3, h: 4 });
-  assert.deepEqual(snapResize({ x: 0, y: 0, w: 2, h: 2 }, -400, -400, 40, v), { x: 0, y: 0, w: 1, h: 1 });
-  assert.deepEqual(snapResize({ x: 6, y: 3, w: 2, h: 2 }, 4000, 4000, 40, v), { x: 6, y: 3, w: v.cols - 6, h: v.rows - 3 });
+test("a resize rounds to whole cells, at least one, and stops at the grid's edge", () => {
+  assert.deepEqual(snapResize({ x: 0, y: 0, w: 2, h: 2 }, 41 / 40, 79 / 40), { x: 0, y: 0, w: 3, h: 4 });
+  assert.deepEqual(snapResize({ x: 0, y: 0, w: 2, h: 2 }, -10, -10), { x: 0, y: 0, w: 1, h: 1 });
+  // From a small window to the grid's edge in one resize.
+  assert.deepEqual(snapResize({ x: 0, y: 0, w: 2, h: 2 }, 30, 30), { x: 0, y: 0, w: COLS, h: ROWS });
+  assert.deepEqual(snapResize({ x: 6, y: 3, w: 2, h: 2 }, 100, 100), { x: 6, y: 3, w: COLS - 6, h: ROWS - 3 });
+  assert.deepEqual(snapResize({ x: 6, y: 3, w: 2, h: 2 }, 16, 9), { x: 6, y: 3, w: 18, h: 11 });
+});
+
+test("while a table is in hand the window grows towards it, a step at a time, up to the grid", () => {
+  const t = { x: 0, y: 0, w: 2, h: 2 };
+  let v = planView([t]);
+  // Dragged to the far corner: what it needs there is the grid's whole width and height.
+  const need = joinViews(v, planNeeds([snapMove(t, 22, 12)], v));
+  assert.deepEqual(need, { x0: 0, y0: 0, cols: COLS, rows: ROWS });
+  const steps: View[] = [];
+  while (!sameView(v, need)) steps.push((v = growToward(v, need)));
+  // A few calm steps, each wider than the last and never past what is needed.
+  assert.ok(steps.length >= 3 && steps.length <= 6, `${steps.length} steps`);
+  for (const [i, s] of steps.entries()) {
+    assert.ok(s.cols <= COLS && s.rows <= ROWS);
+    if (i) assert.ok(s.cols >= steps[i - 1]!.cols && s.rows >= steps[i - 1]!.rows);
+  }
+  // Towards the top-left too, from a window that starts away from the corner.
+  const far = planView([{ x: 20, y: 10, w: 2, h: 2 }]);
+  assert.deepEqual(growToward(far, { x0: 0, y0: 0, cols: COLS, rows: ROWS }), { x0: 7, y0: 4, cols: 17, rows: 10 });
+  // Nothing needed, nothing changes.
+  assert.deepEqual(growToward(far, far), far);
+});
+
+test("the table in hand is drawn inside the window while it grows", () => {
+  const v = planView([{ x: 0, y: 0, w: 2, h: 2 }]);
+  assert.deepEqual(clampTravel({ x: 0, y: 0, w: 2, h: 2 }, 18, 10, v), { dx: 8, dy: 4 });
+  assert.deepEqual(clampTravel({ x: 0, y: 0, w: 2, h: 2 }, 3.4, 1.2, v), { dx: 3.4, dy: 1.2 });
+  assert.deepEqual(inView({ x: 18, y: 10, w: 2, h: 2 }, v), { x: 8, y: 4, w: 2, h: 2 });
+});
+
+test("a table from the palette dropped on another lands on the nearest free place", () => {
+  const a = { x: 0, y: 0, w: 2, h: 2 };
+  const b = { x: 0, y: 3, w: 2, h: 2 };
+  // Free: where it was dropped.
+  assert.deepEqual(nearestFree([a, b], { x: 18, y: 10 }, 2, 2), { x: 18, y: 10 });
+  // On A: the nearest free 2 × 2 is just to its right.
+  assert.deepEqual(nearestFree([a, b], { x: 0, y: 0 }, 2, 2), { x: 2, y: 0 });
+  assert.deepEqual(nearestFree([a, b], { x: 1, y: 3 }, 2, 2), { x: 2, y: 3 });
+  // Off the grid's edge it is kept on the grid first.
+  assert.deepEqual(nearestFree([a, b], { x: 30, y: 30 }, 3, 3), { x: 21, y: 11 });
+  for (const at of [{ x: 0, y: 0 }, { x: 5, y: 2 }, { x: 10, y: 1 }]) {
+    const r = nearestFree([...six, big], at, 3, 3);
+    assert.ok(![...six, big].some((t) => overlaps({ ...r, w: 3, h: 3 }, t)), `${at.x},${at.y}`);
+  }
+  // A full grid leaves it where it was dropped.
+  assert.deepEqual(nearestFree([{ x: 0, y: 0, w: COLS, h: ROWS }], { x: 4, y: 4 }, 2, 2), { x: 4, y: 4 });
 });
 
 test("the palette offers only shapes the register stores, each fitting the grid", () => {

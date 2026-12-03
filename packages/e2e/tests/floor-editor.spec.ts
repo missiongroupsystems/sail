@@ -183,15 +183,17 @@ test.describe("floor editor", () => {
           });
           await page.mouse.up();
           await expect(ghost).toHaveCount(0);
-          // It eases into the cell (one table, 120 to 180 ms), unless motion is reduced; either way it ends on the same cell.
-          const eases = await page.evaluate(() => (window as unknown as { eases: number[] }).eases);
-          if (motion === "reduce") expect(eases).toEqual([]);
-          else {
-            expect(eases).toHaveLength(1);
-            expect(eases[0]).toBeGreaterThanOrEqual(120);
-            expect(eases[0]).toBeLessThanOrEqual(180);
-          }
+          // It eases into the cell (one table, 120 to 180 ms) once the plan has the cell, unless motion is reduced; either
+          // way it ends on the same cell.
+          const eases = () => page.evaluate(() => (window as unknown as { eases: number[] }).eases);
+          if (motion !== "reduce") await expect.poll(async () => (await eases()).length).toBeGreaterThan(0);
           await settled(page);
+          if (motion === "reduce") expect(await eases()).toEqual([]);
+          else {
+            expect(await eases()).toHaveLength(1);
+            expect((await eases())[0]).toBeGreaterThanOrEqual(120);
+            expect((await eases())[0]).toBeLessThanOrEqual(180);
+          }
           await expect.poll(async () => Math.abs((await box(tile)).x - target.x)).toBeLessThan(1.5);
           await expect.poll(async () => Math.abs((await box(tile)).y - target.y)).toBeLessThan(1.5);
           // Before this change a drag of 1.6 cells across and a third down saved x + 2, y + 0: it still does.
@@ -350,6 +352,219 @@ test.describe("floor editor", () => {
       await expect.poll(async () => (await a.read()).length).toBe(1);
       expect((await a.read())[0]).toMatchObject({ x: 0, y: 0, shape: "square", seats: 4 });
       await expect(plan.getByText(`No tables in ${a.name} yet`)).toHaveCount(0);
+    } finally {
+      await a.archive();
+    }
+  });
+});
+
+/** The plan in the middle of the screen, so a pointer on it is clear of the edges, where a held pointer scrolls the page. */
+const centre = (plan: Locator) => plan.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+/** A point kept 48 px inside the viewport (a held pointer within 32 px of its edge scrolls the page). */
+const inside = (page: Page, x: number, y: number) => {
+  const v = page.viewportSize()!;
+  return [Math.min(Math.max(x, 48), v.width - 48), Math.min(Math.max(y, 48), v.height - 48)] as const;
+};
+/** The window on the grid the plan shows now: "x0,y0,cols,rows". */
+const viewOf = (plan: Locator) => plan.getAttribute("data-view");
+/** The top-left corner (px) of the plan's cell 0,0, from a table at a known cell (drawn inside its cells). */
+async function origin(plan: Locator, anchor: Locator, at: { x: number; y: number }) {
+  const cell = await cellOf(plan);
+  const b = await box(anchor);
+  const w = Number(await anchor.getAttribute("data-w"));
+  const inset = (w * cell - b.width) / 2;
+  return { x: b.x - inset - at.x * cell, y: b.y - inset - at.y * cell, cell };
+}
+
+test.describe("floor editor: the whole grid in one drag", () => {
+  test("one drag takes a table from 0,0 to any cell, the far corner included, though the plan opens small", async ({ page }) => {
+    test.setTimeout(300_000);
+    const k = run();
+    const a = await area([
+      { name: `${k}-A`, seats: 2, x: 0, y: 0, w: 2, h: 2 },
+      { name: `${k}-B`, seats: 2, x: 0, y: 3, w: 2, h: 2 },
+    ]);
+    try {
+      await signIn(page);
+      await page.setViewportSize({ width: 1360, height: 900 });
+      for (const [to, want] of [["corner", { x: 22, y: 12 }], ["cell", { x: 18, y: 10 }]] as const) {
+        await test.step(`to ${want.x},${want.y}`, async () => {
+          const id = (await a.read()).find((t) => t.name === `${k}-A`)!.id;
+          await register("PATCH", `/v1/tables/${id}`, { x: 0, y: 0 });
+          const plan = await openArea(page, a.name);
+          await expect(plan).toHaveAttribute("data-view", "0,0,10,7");
+          await centre(plan);
+          const tile = plan.getByRole("button", { name: new RegExp(`^${k}-A,`) });
+          const anchor = plan.getByRole("button", { name: new RegExp(`^${k}-B,`) });
+          const s = await box(tile);
+          const p = await box(plan);
+          await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
+          await page.mouse.down();
+          // Past the plan's far corner: the plan grows ahead of the table, to the whole grid, while the pointer is held there.
+          await page.mouse.move(...inside(page, p.x + p.width - 4, p.y + p.height - 4), { steps: 12 });
+          await expect.poll(() => viewOf(plan), { timeout: 10_000 }).toBe("0,0,24,14");
+          if (to === "cell") {
+            // The pointer goes to the middle of cells 18..20 × 10..12 as the grown plan draws them; the table, held by its middle, follows.
+            const o = await origin(plan, anchor, { x: 0, y: 3 });
+            await page.mouse.move(o.x + 19 * o.cell, o.y + 11 * o.cell, { steps: 6 });
+            const g = await box(plan.locator("[data-ghost]"));
+            expect(Math.abs(g.x - (o.x + 18 * o.cell)), "the ghost is on 18,10").toBeLessThan(o.cell / 2);
+            const t = await box(tile);
+            expect(Math.abs(t.x + t.width / 2 - (o.x + 19 * o.cell)), "the table is under the pointer").toBeLessThan(1.5);
+            expect(Math.abs(t.y + t.height / 2 - (o.y + 11 * o.cell)), "the table is under the pointer").toBeLessThan(1.5);
+          }
+          await page.mouse.up();
+          await expect.poll(async () => (await a.read()).find((t) => t.name === `${k}-A`)).toMatchObject({ ...want, w: 2, h: 2 });
+          await settled(page);
+          await expect(tile).toHaveAttribute("data-x", String(want.x));
+          // At rest the plan is the layout and its margin again.
+          await expect(plan).toHaveAttribute("data-view", `0,0,${Math.min(24, want.x + 4)},14`);
+        });
+      }
+    } finally {
+      await a.archive();
+    }
+  });
+
+  test("a table from the palette lands where it is dropped, far from the others, and never on top of one", async ({ page }) => {
+    test.setTimeout(300_000);
+    const k = run();
+    const a = await area([
+      { name: `${k}-A`, seats: 2, x: 0, y: 0, w: 2, h: 2 },
+      { name: `${k}-B`, seats: 2, x: 0, y: 3, w: 2, h: 2 },
+    ]);
+    try {
+      await signIn(page);
+      await page.setViewportSize({ width: 1360, height: 900 });
+      const plan = await openArea(page, a.name);
+      await page.getByRole("button", { name: "Add table" }).click();
+      const palette = page.getByRole("group", { name: "Tables to add" });
+      const anchor = plan.getByRole("button", { name: new RegExp(`^${k}-B,`) });
+      const added = async (n: number) => {
+        await expect.poll(async () => (await a.read()).length).toBe(n);
+        await expect(palette.getByRole("button").first()).toBeEnabled();
+        return (await a.read()).find((t) => !t.name.startsWith(k))!;
+      };
+
+      await test.step("dropped on a table, it lands on the nearest free place, where the outline showed it", async () => {
+        await centre(plan);
+        const item = await box(palette.getByRole("button", { name: "Square for 2" }));
+        const o = await origin(plan, anchor, { x: 0, y: 3 });
+        await page.mouse.move(item.x + item.width / 2, item.y + item.height / 2);
+        await page.mouse.down();
+        // On A's middle (cells 0..2 × 0..2): the nearest free 2 × 2 is 2,0.
+        await page.mouse.move(o.x + o.cell, o.y + o.cell, { steps: 10 });
+        const g = await box(plan.locator("[data-ghost]"));
+        expect(Math.abs(g.x - (o.x + 2 * o.cell))).toBeLessThan(o.cell / 2);
+        expect(Math.abs(g.y - o.y)).toBeLessThan(o.cell / 2);
+        await page.mouse.up();
+        expect(await added(3)).toMatchObject({ x: 2, y: 0, w: 2, h: 2 });
+      });
+
+      await test.step("dropped far from the tables, past the plan's first window", async () => {
+        await settled(page);
+        await centre(plan);
+        const item = await box(palette.getByRole("button", { name: "Square for 2" }));
+        const p = await box(plan);
+        await page.mouse.move(item.x + item.width / 2, item.y + item.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(...inside(page, p.x + p.width - 30, p.y + p.height - 30), { steps: 12 });
+        await expect.poll(() => viewOf(plan), { timeout: 10_000 }).toBe("0,0,24,14");
+        const o = await origin(plan, anchor, { x: 0, y: 3 });
+        await page.mouse.move(o.x + 19 * o.cell, o.y + 11 * o.cell, { steps: 6 });
+        await page.mouse.up();
+        await expect.poll(async () => (await a.read()).length).toBe(4);
+        expect((await a.read()).find((t) => !t.name.startsWith(k) && t.x !== 2)).toMatchObject({ x: 18, y: 10, w: 2, h: 2 });
+      });
+    } finally {
+      await a.archive();
+    }
+  });
+
+  test("a second finger on another table does not take the drag, and a cancelled touch puts the table back", async ({ page }) => {
+    test.setTimeout(240_000);
+    const k = run();
+    const a = await area([
+      { name: `${k}-A`, seats: 2, x: 0, y: 0, w: 2, h: 2 },
+      { name: `${k}-B`, seats: 2, x: 6, y: 0, w: 2, h: 2 },
+    ]);
+    try {
+      await signIn(page);
+      await page.setViewportSize({ width: 1360, height: 900 });
+      const plan = await openArea(page, a.name);
+      const cell = await cellOf(plan);
+      const A = plan.getByRole("button", { name: new RegExp(`^${k}-A,`) });
+      const B = plan.getByRole("button", { name: new RegExp(`^${k}-B,`) });
+      const at = async (l: Locator) => {
+        const b = await box(l);
+        return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
+      };
+      const a0 = await at(A);
+      const b0 = await at(B);
+      // Two fingers, as a tablet sends them: real touches, each with its own pointer id.
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", points: { x: number; y: number; id: number }[]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+
+      await test.step("two fingers: only the first one's table moves", async () => {
+        const one = { ...a0, id: 1 };
+        await touch("touchStart", [one]);
+        for (let i = 1; i <= 4; i++) await touch("touchMove", [{ ...one, y: a0.y + (i / 2) * cell }]);
+        const held = { ...one, y: a0.y + 2 * cell };
+        await touch("touchStart", [held, { ...b0, id: 2 }]);
+        for (let i = 1; i <= 4; i++) await touch("touchMove", [held, { ...b0, id: 2, y: b0.y + i * cell }]);
+        await touch("touchEnd", [held]);
+        await touch("touchEnd", []);
+        await expect.poll(async () => (await a.read()).map((t) => [t.name, t.x, t.y]).sort()).toEqual([[`${k}-A`, 0, 2], [`${k}-B`, 6, 0]]);
+        await settled(page);
+      });
+
+      await test.step("a cancelled touch puts the table back and saves nothing", async () => {
+        const start = await box(A);
+        const p = await at(A);
+        await touch("touchStart", [{ ...p, id: 3 }]);
+        for (let i = 1; i <= 4; i++) await touch("touchMove", [{ ...p, id: 3, x: p.x + i * cell }]);
+        await touch("touchCancel", []);
+        await expect(plan.locator("[data-ghost]")).toHaveCount(0);
+        await settled(page);
+        await expect.poll(async () => Math.abs((await box(A)).x - start.x)).toBeLessThan(1.5);
+        await page.waitForTimeout(500);
+        expect((await a.read()).find((t) => t.name === `${k}-A`)).toMatchObject({ x: 0, y: 2 });
+      });
+    } finally {
+      await a.archive();
+    }
+  });
+
+  test("on a short screen a table is dragged to rows below the fold: the page scrolls while the pointer is held at its edge", async ({ page }) => {
+    test.setTimeout(240_000);
+    const k = run();
+    const a = await area([
+      { name: `${k}-A`, seats: 2, x: 0, y: 0, w: 2, h: 2 },
+      { name: `${k}-Z`, seats: 2, x: 22, y: 12, w: 2, h: 2 },
+    ]);
+    try {
+      await signIn(page);
+      await page.setViewportSize({ width: 1360, height: 380 });
+      const plan = await openArea(page, a.name);
+      // The plan's top at the top of the screen: its last rows are below the fold.
+      await plan.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+      const p = await box(plan);
+      expect(p.y + p.height, "the plan's last rows are below the fold").toBeGreaterThan(380 + 30);
+      const s = await box(plan.getByRole("button", { name: new RegExp(`^${k}-A,`) }));
+      const scrolled = () => page.evaluate(() => window.scrollY);
+      const top = await scrolled();
+      await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(s.x + s.width / 2, 376, { steps: 12 });
+      // Held at the bottom edge until the table is in the last row.
+      await expect.poll(scrolled, { timeout: 10_000 }).toBeGreaterThan(top);
+      await expect.poll(async () => {
+        const g = await plan.locator("[data-ghost]").boundingBox();
+        const q = await box(plan);
+        return g ? Math.round(q.y + q.height - (g.y + g.height)) : -1;
+      }, { timeout: 15_000 }).toBeLessThan(40);
+      await page.mouse.up();
+      await expect.poll(async () => (await a.read()).find((t) => t.name === `${k}-A`)).toMatchObject({ x: 0, y: 12 });
     } finally {
       await a.archive();
     }

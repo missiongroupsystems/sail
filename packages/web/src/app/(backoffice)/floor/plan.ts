@@ -107,44 +107,72 @@ export function tableRect(t: Box, view: View, cell: number) {
 }
 
 /**
- * Where a move lands: the table's origin moved by the pointer's travel, rounded to the nearest cell, kept on the grid
- * and inside the window on show. Rounding the travel (not the table's edge) is what the editor always did, so a drag
- * of N cells saves the same x and y as before.
+ * Where a move lands: the table's origin moved by the pointer's travel in cells, rounded to the nearest cell, kept on the
+ * grid. Rounding the travel (not the table's edge) is what the editor always did, so a drag of N cells saves the same x
+ * and y as before. Only the grid bounds a move: the window on show grows ahead of a table taken towards its edge.
  */
-export function snapMove(origin: Box, dxPx: number, dyPx: number, cell: number, view: View): Box {
-  const next = clampTable({ ...origin, x: origin.x + Math.round(dxPx / cell), y: origin.y + Math.round(dyPx / cell) });
-  return keepInView(next, view);
+export function snapMove(origin: Box, dx: number, dy: number): Box {
+  return clampTable({ ...origin, x: origin.x + Math.round(dx), y: origin.y + Math.round(dy) });
 }
 
-/** Where a resize lands: the size changed by the pointer's travel, rounded to the nearest cell, on the grid and in the window. */
-export function snapResize(origin: Box, dxPx: number, dyPx: number, cell: number, view: View): Box {
-  const w = Math.min(origin.w + Math.round(dxPx / cell), Math.max(origin.w, view.x0 + view.cols - origin.x));
-  const h = Math.min(origin.h + Math.round(dyPx / cell), Math.max(origin.h, view.y0 + view.rows - origin.y));
+/** Where a resize lands: the size changed by the pointer's travel in cells, rounded, at least a cell, up to the grid's edge. */
+export function snapResize(origin: Box, dx: number, dy: number): Box {
+  const w = Math.min(origin.w + Math.round(dx), Math.max(origin.w, COLS - origin.x));
+  const h = Math.min(origin.h + Math.round(dy), Math.max(origin.h, ROWS - origin.y));
   return clampTable({ ...origin, w, h });
 }
 
 /** The live size (px) of a table being resized: it follows the pointer, at least a cell, and stops at the window's edge. */
-export function liveSize(origin: Box, dxPx: number, dyPx: number, cell: number, view: View) {
+export function liveSize(origin: Box, dx: number, dy: number, cell: number, view: View) {
   const i = inset(cell);
-  const maxW = Math.max(origin.w, view.x0 + view.cols - origin.x) * cell;
-  const maxH = Math.max(origin.h, view.y0 + view.rows - origin.y) * cell;
-  return { width: Math.max(cell, Math.min(maxW, origin.w * cell + dxPx)) - 2 * i, height: Math.max(cell, Math.min(maxH, origin.h * cell + dyPx)) - 2 * i };
+  const maxW = Math.max(origin.w, Math.min(COLS, view.x0 + view.cols) - origin.x) * cell;
+  const maxH = Math.max(origin.h, Math.min(ROWS, view.y0 + view.rows) - origin.y) * cell;
+  return { width: Math.max(cell, Math.min(maxW, (origin.w + dx) * cell)) - 2 * i, height: Math.max(cell, Math.min(maxH, (origin.h + dy) * cell)) - 2 * i };
 }
 
-/** A table moved inside the window, if it fits there; a table bigger than the window stays where the grid put it. */
-function keepInView(t: Box, view: View): Box {
+/**
+ * A pointer's travel (cells) kept so the dragged table is drawn inside the window on show. It only bounds the drawing:
+ * a table drawn at the window's edge while the window grows towards the pointer still lands under the pointer.
+ */
+export function clampTravel(origin: Box, dx: number, dy: number, view: View) {
+  const keep = (d: number, at: number, size: number, lo: number, hi: number) => Math.max(Math.min(lo - at, 0), Math.min(Math.max(hi - at - size, 0), d));
+  return { dx: keep(dx, origin.x, origin.w, view.x0, view.x0 + view.cols), dy: keep(dy, origin.y, origin.h, view.y0, view.y0 + view.rows) };
+}
+
+/** A box drawn inside the window, if it fits there (a table bigger than the window stays where it is). */
+export function inView(t: Box, view: View): Box {
   const x = t.w <= view.cols ? Math.max(view.x0, Math.min(view.x0 + view.cols - t.w, t.x)) : t.x;
   const y = t.h <= view.rows ? Math.max(view.y0, Math.min(view.y0 + view.rows - t.h, t.y)) : t.y;
   return { ...t, x, y };
 }
 
-/** A pointer's travel (px) kept so the dragged table stays inside the drawn window. */
-export function clampTravel(origin: Box, dxPx: number, dyPx: number, cell: number, view: View) {
-  const minX = (view.x0 - origin.x) * cell;
-  const maxX = (view.x0 + view.cols - origin.x - origin.w) * cell;
-  const minY = (view.y0 - origin.y) * cell;
-  const maxY = (view.y0 + view.rows - origin.y - origin.h) * cell;
-  return { dx: Math.max(Math.min(minX, 0), Math.min(Math.max(maxX, 0), dxPx)), dy: Math.max(Math.min(minY, 0), Math.min(Math.max(maxY, 0), dyPx)) };
+/**
+ * The free place for a new w × h table nearest to x,y (that place itself when it is free): what a table dropped from
+ * the palette lands on, so it never covers a table. Ties go to the upper, then the left one. A full grid keeps x,y.
+ */
+export function nearestFree(taken: Box[], at: { x: number; y: number }, w: number, h: number): { x: number; y: number } {
+  const want = clampTable({ ...at, w, h });
+  let best: { x: number; y: number } | null = null;
+  let far = Infinity;
+  for (let y = 0; y + want.h <= ROWS; y++)
+    for (let x = 0; x + want.w <= COLS; x++) {
+      const d = (x - want.x) ** 2 + (y - want.y) ** 2;
+      if (d < far && !taken.some((t) => overlaps({ x, y, w: want.w, h: want.h }, t))) [best, far] = [{ x, y }, d];
+    }
+  return best ?? { x: want.x, y: want.y };
+}
+
+/**
+ * One step of the window growing during a drag towards what the table being dragged needs (`target`): each side that
+ * must move goes half the way, at least a cell, so the plan opens out quickly but calmly. It never shrinks.
+ */
+export function growToward(view: View, target: View): View {
+  const step = (d: number) => Math.max(1, Math.ceil(d / 2));
+  const x0 = target.x0 < view.x0 ? view.x0 - step(view.x0 - target.x0) : view.x0;
+  const y0 = target.y0 < view.y0 ? view.y0 - step(view.y0 - target.y0) : view.y0;
+  const x1 = Math.max(view.x0 + view.cols, Math.min(target.x0 + target.cols, view.x0 + view.cols + step(target.x0 + target.cols - view.x0 - view.cols)));
+  const y1 = Math.max(view.y0 + view.rows, Math.min(target.y0 + target.rows, view.y0 + view.rows + step(target.y0 + target.rows - view.y0 - view.rows)));
+  return { x0, y0, cols: x1 - x0, rows: y1 - y0 };
 }
 
 export type Shape = "rect" | "square" | "round";
