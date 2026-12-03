@@ -4,8 +4,8 @@ import { useConfirm } from "@/components/backoffice/Confirm";
 import { Button, Dialog, EmptyState, FieldsLocked, Icon, InlineError, PageHeader, Select, Switch, TextField, cx, useLocale, Pill } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Users } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { greyPill, greyPillAlert, SectionLabel } from "@/components/office/parts";
 import { serverFieldErrors } from "@/components/office/server-errors";
 import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
@@ -18,38 +18,16 @@ import type { Scope } from "@/lib/cookies";
 import { keys } from "@/lib/query";
 import { useSession } from "@/lib/session-context";
 import { useCan } from "@/lib/can";
+import { FloorCanvas, TablePalette, type Incoming, type PlanHandle } from "./FloorCanvas";
+import { PRESETS, clampTable, freeCell, nextName, type Preset } from "./plan";
 
 /** Every table change shares this key, so the last one to settle can be told apart from those still queued. */
 const PATCH_TABLE = ["floor-table-patch"];
-const COLS = 24;
-const ROWS = 14;
 const SHAPES = [
   { id: "rect", label: "Rectangle" },
   { id: "square", label: "Square" },
   { id: "round", label: "Round" },
 ];
-
-type Drag = { id: string; kind: "move" | "resize"; startX: number; startY: number; origin: { x: number; y: number; w: number; h: number }; cell: number; current: { x: number; y: number; w: number; h: number } };
-
-function clampTable(t: { x: number; y: number; w: number; h: number }) {
-  const w = Math.max(1, Math.min(COLS, t.w));
-  const h = Math.max(1, Math.min(ROWS, t.h));
-  return { x: Math.max(0, Math.min(COLS - w, t.x)), y: Math.max(0, Math.min(ROWS - h, t.y)), w, h };
-}
-
-type Box = { x: number; y: number; w: number; h: number };
-const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-
-/**
- * Where a new table of w × h goes: the first place on the visible grid that touches no table already there. It looks
- * along the plan's usual rhythm first (a column and a row of space between tables), then at every cell. A plan with no
- * room left gets it in the top-left corner, selected, to be dragged or resized.
- */
-export function freeCell(taken: Box[], w = 2, h = 2): { x: number; y: number } {
-  const free = (x: number, y: number) => x + w <= COLS && y + h <= ROWS && !taken.some((t) => overlaps({ x, y, w, h }, t));
-  for (const [dx, dy] of [[w + 1, h], [1, 1]] as const) for (let y = 0; y + h <= ROWS; y += dy) for (let x = 0; x + w <= COLS; x += dx) if (free(x, y)) return { x, y };
-  return { x: 0, y: 0 };
-}
 
 /** The page's intro is only for a role below Admin, to say why the plan does not move for them (L1); the editor's own panel teaches the gestures. */
 export function FloorIntro() {
@@ -170,50 +148,34 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
     qc.setQueryData<Table[]>(keys.tables(outletId ?? ""), (prev) => prev?.map((t) => (t.id === id ? { ...t, ...body, shape: body.shape ?? t.shape } : t)));
     patchTable.mutate({ id, body });
   };
-  const addTable = useMutation<{ data: Table }, ApiError>({
-    mutationFn: () => {
-      // Clear of every table on the plan, whatever its size and wherever it was dragged (the first free origin on a
-      // fixed lattice put a new table under a larger or moved one), and of the archived ones while they are shown.
-      const { x, y } = freeCell(areaTables);
-      // The next T number no table of the outlet has, so two areas do not both get a T1.
-      const names = new Set((tables.data ?? []).map((t) => t.name.trim().toLowerCase()));
-      let n = areaTables.length + 1;
-      while (names.has(`t${n}`)) n++;
-      return req(api.POST("/v1/tables", { body: { outlet_id: outletId!, area_id: area!.id, name: `T${n}`, seats: 4, shape: "rect", x, y, w: 2, h: 2 } }));
+  // A ready-made table from the palette: where it was dropped, or else the first free place on the plan, clear of every
+  // table there (and of the archived ones while they are shown). It gets the next T number, as Add table always gave.
+  const focusNew = useRef<string | null>(null);
+  const addTable = useMutation<{ data: Table }, ApiError, { preset: Preset; at?: { x: number; y: number } }>({
+    mutationFn: ({ preset, at }) => {
+      const { x, y } = at ?? freeCell(areaTables, preset.w, preset.h);
+      const name = nextName((tables.data ?? []).map((t) => t.name), areaTables.length);
+      return req(api.POST("/v1/tables", { body: { outlet_id: outletId!, area_id: area!.id, name, seats: preset.seats, shape: preset.shape, x, y, w: preset.w, h: preset.h } }));
     },
     onSuccess: async (r) => {
       await invalidate();
       setSelected(r.data.id);
+      focusNew.current = r.data.id;
     },
   });
-
-  // Pointer drag on the canvas: move or resize, snapped to the grid, saved on release.
-  const canvasRef = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<Drag | null>(null);
-  const startDrag = (e: ReactPointerEvent, t: Table, kind: Drag["kind"]) => {
-    // A tap always opens the table's details, for a role that may only read them too (L1); only a drag needs the right.
-    e.stopPropagation();
-    setSelected(t.id);
-    if (t.archived || !canEditTable.ok) return;
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    e.preventDefault();
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    setDrag({ id: t.id, kind, startX: e.clientX, startY: e.clientY, origin: { x: t.x, y: t.y, w: t.w, h: t.h }, cell: rect.width / COLS, current: { x: t.x, y: t.y, w: t.w, h: t.h } });
-  };
-  const onMove = (e: ReactPointerEvent) => {
-    if (!drag) return;
-    const dx = Math.round((e.clientX - drag.startX) / drag.cell);
-    const dy = Math.round((e.clientY - drag.startY) / drag.cell);
-    const next = drag.kind === "move" ? clampTable({ ...drag.origin, x: drag.origin.x + dx, y: drag.origin.y + dy }) : clampTable({ ...drag.origin, w: drag.origin.w + dx, h: drag.origin.h + dy });
-    if (next.x !== drag.current.x || next.y !== drag.current.y || next.w !== drag.current.w || next.h !== drag.current.h) setDrag({ ...drag, current: next });
-  };
-  const endDrag = () => {
-    if (!drag) return;
-    const { origin, current } = drag;
-    if (origin.x !== current.x || origin.y !== current.y || origin.w !== current.w || origin.h !== current.h) changeTable(drag.id, current);
-    setDrag(null);
-  };
+  // The table just added takes the focus once it is on the plan, so the arrow keys move it straight away.
+  useEffect(() => {
+    const id = focusNew.current;
+    if (!id) return;
+    const el = document.querySelector<HTMLElement>(`[data-table-id="${id}"]`);
+    if (el) {
+      focusNew.current = null;
+      el.focus();
+    }
+  });
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [incoming, setIncoming] = useState<Incoming | null>(null);
+  const plan = useRef<PlanHandle | null>(null);
 
   // Another area starts with nothing selected, unless the selected table was just moved there: then the plan follows it.
   const follow = useRef<string | null>(null);
@@ -246,7 +208,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
           </Button>
           ) : null}
           {canAddTable.ok ? (
-            <Button size="sm" variant="primary" onPress={() => addTable.mutate()} isDisabled={!area} isPending={addTable.isPending}>
+            <Button size="sm" variant="primary" onPress={() => setPaletteOpen((o) => !o)} isDisabled={!area} aria-expanded={paletteOpen}>
               Add table
             </Button>
           ) : null}
@@ -292,77 +254,28 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
                 </Button>
               ) : null}
             </nav>
-            {/* On a phone the plan keeps a workable size (tables about 46pt) and scrolls sideways inside its frame. */}
-            <div className="overflow-x-auto rounded-panel bg-surface-2 p-2 sm:p-3">
-            <div
-              ref={canvasRef}
-              role="application"
-              aria-label={`Floor plan for ${area?.name ?? "area"}`}
-              className="relative w-full select-none overflow-hidden rounded-[10px] bg-surface touch-none shadow-[inset_0_0_0_1px_var(--line-subtle)] max-sm:min-w-[560px]"
-              style={{
-                aspectRatio: `${COLS} / ${ROWS}`,
-                backgroundImage: "radial-gradient(circle at 0 0, var(--line-strong) 1.2px, transparent 1.4px)",
-                backgroundSize: `${100 / COLS}% ${100 / ROWS}%`,
-              }}
-              onPointerMove={onMove}
-              onPointerUp={endDrag}
-              onPointerCancel={endDrag}
-              onPointerDown={() => setSelected(null)}
-            >
-              {areaTables.map((t) => {
-                const pos = drag?.id === t.id ? drag.current : { x: t.x, y: t.y, w: t.w, h: t.h };
-                const isSelected = t.id === selected;
-                return (
-                  <div
-                    key={t.id}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`${t.name}, ${t.seats} ${t.seats === 1 ? "seat" : "seats"}, ${t.shape}${t.archived ? ", archived" : ""}`}
-                    aria-pressed={isSelected}
-                    onPointerDown={(e) => startDrag(e, t, "move")}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setSelected(t.id);
-                      }
-                      const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-                      if (d && !t.archived && canEditTable.ok) {
-                        e.preventDefault();
-                        changeTable(t.id, clampTable({ x: t.x + d[0]!, y: t.y + d[1]!, w: t.w, h: t.h }));
-                      }
-                    }}
-                    className={cx(
-                      "absolute flex border p-0.5 outline-none transition-[left,top,width,height] duration-[80ms] sm:p-2",
-                      t.shape === "round" ? "items-center justify-center rounded-full text-center" : "items-center justify-center rounded-[14px] text-center sm:items-start sm:justify-start sm:text-left",
-                      t.archived ? "border-dashed border-rule-dashed bg-surface-2/60 text-ink-3" : "border-dashed border-ink-3/60 bg-surface text-ink hover:border-ink-2",
-                      isSelected && "border-solid border-ink outline-solid outline-2 outline-offset-2 outline-ink",
-                      drag?.id === t.id && "cursor-grabbing shadow-sheet",
-                      !t.archived && !drag && canEditTable.ok && "cursor-grab",
-                      "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
-                    )}
-                    style={{ left: `calc(${(pos.x / COLS) * 100}% + 3px)`, top: `calc(${(pos.y / ROWS) * 100}% + 3px)`, width: `calc(${(pos.w / COLS) * 100}% - 6px)`, height: `calc(${(pos.h / ROWS) * 100}% - 6px)` }}
-                  >
-                    <span className={cx("flex min-w-0 flex-col gap-1 overflow-hidden leading-none", t.shape === "round" && "items-center")}>
-                      <span className="truncate font-heading text-[clamp(9px,1vw,20px)] font-semibold">{t.name}</span>
-                      <span className="inline-flex items-center gap-1 text-[12px] font-medium text-ink-3 tabular max-sm:hidden">
-                        <Icon icon={Users} size={12} />
-                        {t.seats}
-                      </span>
-                    </span>
-                    {isSelected && !t.archived && canEditTable.ok ? (
-                      <span
-                        role="presentation"
-                        aria-hidden
-                        onPointerDown={(e) => startDrag(e, t, "resize")}
-                        className="absolute right-0 bottom-0 size-4 translate-x-1/3 translate-y-1/3 cursor-nwse-resize rounded-full border-2 border-surface bg-ink"
-                      />
-                    ) : null}
-                  </div>
-                );
-              })}
-              {areaTables.length === 0 ? <p className="absolute inset-x-0 top-1/2 -translate-y-1/2 px-4 text-center text-[15px] text-ink-2">No tables in {area?.name}.{canAddTable.ok ? " Select Add table." : ""}</p> : null}
-            </div>
-            </div>
+            {paletteOpen && canAddTable.ok && area ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <TablePalette presets={PRESETS} handle={plan} onIncoming={setIncoming} onAdd={(preset, at) => addTable.mutate({ preset, at })} disabled={addTable.isPending} />
+                <p className="text-[12.5px] text-ink-3">Drag one onto the plan, or select it to add it.</p>
+              </div>
+            ) : null}
+            <FloorCanvas
+              label={`Floor plan for ${area?.name ?? "area"}`}
+              tables={areaTables}
+              selected={selected}
+              canEdit={canEditTable.ok}
+              onSelect={setSelected}
+              onChange={changeTable}
+              incoming={incoming}
+              handle={plan}
+              empty={
+                <div className="flex max-w-[320px] flex-col items-center gap-1 text-center">
+                  <p className="text-[15px] font-medium text-ink">No tables in {area?.name} yet</p>
+                  {canAddTable.ok ? <p className="text-[13px] text-ink-2">{paletteOpen ? "Drag a table onto the plan, or select one above." : "Select Add table to choose one."}</p> : null}
+                </div>
+              }
+            />
             <InlineError error={patchTable.error ?? addTable.error ?? areas.error ?? tables.error} />
           </div>
 
@@ -487,16 +400,26 @@ function TablePanel({ table, areas, onSave, saving, canRotateQr, denied, refusal
         <Select label="Shape" selectedKey={table.shape} onSelectionChange={(k) => k && k !== table.shape && onSave({ shape: k as "rect" | "round" | "square" })} items={SHAPES} />
       </div>
       <Select label="Area" selectedKey={table.area_id} onSelectionChange={(k) => k && k !== table.area_id && onSave({ area_id: k })} items={areas.map((a) => ({ id: a.id, label: a.name }))} />
-      <div className="grid grid-cols-4 gap-2">
-        {(["x", "y", "w", "h"] as const).map((k) => (
-          <TextField key={k} label={k.toUpperCase()} numeric inputMode="numeric" value={geom[k]} onChange={(v) => { setGeom((g) => ({ ...g, [k]: v })); typed(); }} onBlur={send} isInvalid={!!problem.geom && (int(geom[k]) === null || ((k === "w" || k === "h") && !int(geom[k])))} />
-        ))}
-      </div>
-      {problem.geom ? (
-        <p role="alert" className="text-caption text-status-alert">
-          {problem.geom}
-        </p>
-      ) : null}
+      {/* The plan is the way to place a table; its grid position and size, in cells, are here for whoever needs them.
+          Closed for every table selected; nothing remembers it open. */}
+      <details className="group">
+        <summary className="inline-flex min-h-8 cursor-default list-none items-center gap-1 rounded-[6px] text-[13px] text-ink-2 outline-none select-none hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
+          <Icon icon={ChevronRight} size={14} className="transition-transform duration-[120ms] group-open:rotate-90" />
+          Advanced
+        </summary>
+        <div className="flex flex-col gap-2 pt-2">
+          <div className="grid grid-cols-4 gap-2">
+            {(["x", "y", "w", "h"] as const).map((k) => (
+              <TextField key={k} label={k.toUpperCase()} numeric inputMode="numeric" value={geom[k]} onChange={(v) => { setGeom((g) => ({ ...g, [k]: v })); typed(); }} onBlur={send} isInvalid={!!problem.geom && (int(geom[k]) === null || ((k === "w" || k === "h") && !int(geom[k])))} />
+            ))}
+          </div>
+          {problem.geom ? (
+            <p role="alert" className="text-caption text-status-alert">
+              {problem.geom}
+            </p>
+          ) : null}
+        </div>
+      </details>
       </FieldsLocked>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="secondary" className={table.archived ? greyPill : greyPillAlert} onPress={() => (table.archived ? onSave({ archived: false }) : confirm.ask({ title: `Archive ${table.name}?`, body: "It leaves the floor plan on the POS. Past orders keep it. You can restore it later.", confirmLabel: "Archive table", cancelLabel: "Keep the table", onConfirm: () => onSave({ archived: true }) }))} isDisabled={saving || denied !== null}>
