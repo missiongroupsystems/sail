@@ -13,6 +13,7 @@ import { PRODUCT_MARK, PRODUCT_NAME } from "@/lib/brand";
 import { RAIL } from "@/lib/nav";
 import { ProductLogo } from "./ProductLogo";
 import { ScopeControl } from "./ScopeControl";
+import { ScopeError, ScopeStateProvider } from "./ScopeState";
 import { ShownOutletProvider } from "./ShownOutlet";
 import { UserMenu } from "./UserMenu";
 
@@ -65,6 +66,7 @@ function Wordmark() {
 export function Shell({ me, merchant, brands, outlets, scope, followed, theme, children }: ShellProps) {
   const pathname = usePathname();
   return (
+    <ScopeStateProvider scope={scope}>
     <ShownOutletProvider>
     <div data-scale="compact" className="flex min-h-dvh bg-surface text-body">
       <OfficeSurface />
@@ -90,8 +92,12 @@ export function Shell({ me, merchant, brands, outlets, scope, followed, theme, c
           }
         />
       </aside>
-      <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-4 pt-7 pb-10 sm:px-8">{children}</main>
+      <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-4 pt-7 pb-10 sm:px-8">
+        <ScopeError />
+        {children}
+      </main>
     </div>
     </ShownOutletProvider>
+    </ScopeStateProvider>
   );
 }

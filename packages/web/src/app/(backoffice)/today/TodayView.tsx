@@ -1,10 +1,10 @@
 "use client";
 
 import { BellRing, Printer, QrCode } from "lucide-react";
-import { Badge, Button, Dialog, EmptyState, InlineError, Money, Panel, Stat, StatusDot, taxRows, TextField, useLocale } from "@sail/ui";
+import { Badge, Button, Dialog, EmptyState, InlineError, Money, PageHeader, Panel, Stat, StatusDot, taxRows, TextField, useLocale } from "@sail/ui";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { label, ORDER_TYPE_LABEL } from "@/components/backoffice/labels";
 import { choosableOutlets, OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
 import { isLate, JobRowActions, RerouteDialog, useJobMutations } from "@/components/backoffice/PrintJobActions";
@@ -28,8 +28,8 @@ const POLL = 15_000;
  * Today: what needs a person now, for one outlet. Trays first; the
  * day's figures last and quiet. Everything polls the register every 15 s.
  */
-export function TodayView({ outlets, scope, initialOutletId }: { outlets: Outlet[]; scope: Scope; initialOutletId: string | null }) {
-  const { clock, dayClock } = useLocale();
+export function TodayView({ outlets, scope, initialOutletId, initialDescription }: { outlets: Outlet[]; scope: Scope; initialOutletId: string | null; initialDescription: string }) {
+  const { clock, dayClock, businessDay } = useLocale();
   const { me, merchant } = useSession();
   const qc = useQueryClient();
   const { outletId, setOutletId } = useOutletChoice(outlets, scope, initialOutletId);
@@ -98,10 +98,16 @@ export function TodayView({ outlets, scope, initialOutletId }: { outlets: Outlet
   });
 
   const outlet = outlets.find((o) => o.id === outletId) ?? null;
+  // The header names the shown outlet's business day (its cutoff, not the calendar), as every figure on the page does:
+  // the server's for the outlet it rendered, then the floor's. While another outlet loads, the last one stays.
+  const shownDate = floor.data?.business_date ? `Business day ${businessDay(floor.data.business_date)}` : outletId === initialOutletId ? initialDescription : null;
+  const lastDate = useRef(initialDescription);
+  if (shownDate) lastDate.current = shownDate;
   const firstError = floor.error ?? rounds.error ?? requests.error ?? late.error ?? relays.error ?? shifts.error ?? z.error;
 
   return (
     <>
+      <PageHeader title="Today" description={shownDate ?? lastDate.current} />
       {/* The page is live: no clock or refresh note, and a failed fetch says so below. */}
       {choosableOutlets(outlets, outletId).length > 1 ? (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">

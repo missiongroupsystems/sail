@@ -1,7 +1,8 @@
 "use client";
 
 import { DataTable, EmptyState, InlineError, Skeleton, type DataTableColumn, useLocale } from "@sail/ui";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { keepWithinOutlet } from "@/lib/outlet-placeholder";
 import { useRef } from "react";
 import { ReportExport } from "@/components/backoffice/ReportExport";
 import { ReportPrintHead } from "@/components/backoffice/ReportPrintHead";
@@ -43,7 +44,7 @@ export function PrintHealthView({ outlets, scope, initialOutletId, today, initia
     queryFn: () => req(api.GET("/v1/reports/print-health", { params: { query: { outlet_id, from, to } } })).then((r) => (r as { data: PrintHealthRow[] }).data),
     enabled: range.outletId !== null && range.valid,
     // Dates that cannot make a range show no figures, not the last range's under the new dates (E-N9).
-    placeholderData: range.valid ? keepPreviousData : undefined,
+    placeholderData: range.valid ? keepWithinOutlet(range.outletId) : undefined,
   });
 
   return (

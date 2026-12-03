@@ -1,31 +1,31 @@
 "use client";
 
 import { ScopePicker, type ScopeValue } from "@sail/ui";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { Brand, Outlet } from "@/lib/api/types";
 import { scopeChanged, type Scope } from "@/lib/cookies";
+import { useScopeState } from "./ScopeState";
 import { useShownOutlet } from "./ShownOutlet";
 
-export function ScopeControl({ merchantName, brands, outlets, scope, followed }: { merchantName: string; brands: Brand[]; outlets: Outlet[]; scope: Scope; followed?: boolean }) {
-  const router = useRouter();
-  const [value, setValue] = useState<ScopeValue>(scope);
+export function ScopeControl({ merchantName, brands, outlets, scope: rendered, followed }: { merchantName: string; brands: Brand[]; outlets: Outlet[]; scope: Scope; followed?: boolean }) {
+  const state = useScopeState();
+  const value = state?.scope ?? rendered;
   const shownOutletId = useShownOutlet();
-  useEffect(() => setValue(scope), [scope]);
   // A link took the page to another brand's outlet: remember it, so the next page stays with that brand. Once per brand
   // and outlet: a refresh hands the page a new copy of the same scope, which is not posted again.
   const remembered = useRef<Scope | null>(null);
   useEffect(() => {
-    if (!followed || !scopeChanged(remembered.current, scope)) return;
-    remembered.current = scope;
-    void fetch("/api/prefs", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ scope }) });
-  }, [followed, scope]);
+    if (!followed || !scopeChanged(remembered.current, rendered)) return;
+    remembered.current = rendered;
+    void fetch("/api/prefs", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ scope: rendered }) });
+  }, [followed, rendered]);
 
-  const change = async (next: ScopeValue) => {
-    setValue(next);
-    // keepalive: the choice is still remembered when the next click leaves the page before the reply.
-    await fetch("/api/prefs", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ scope: next }) });
-    router.refresh();
+  // Shown at once and saved behind it. Another brand brings other outlets, and a page that does not follow the outlet on
+  // the client reads the scope on the server: those are rendered again once the choice is saved. A page that follows
+  // the outlet asks for the new outlet's data at once, without waiting for either.
+  const change = (next: ScopeValue) => {
+    if (!scopeChanged(value, next)) return;
+    state?.choose(next, { refresh: next.brandId !== value.brandId || !state.followed() });
   };
 
   // The picker offers the chosen brand's outlets only: each outlet says which brand it belongs to.

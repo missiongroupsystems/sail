@@ -1,7 +1,8 @@
 "use client";
 
 import { BusinessDay, Badge, DataTable, DescriptionList, EmptyState, FilterTabs, Group, InlineError, Money, Sheet, type DataTableColumn, useLocale, DateField } from "@sail/ui";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { keepWithinOutlet } from "@/lib/outlet-placeholder";
 import { useMemo, useRef, useState } from "react";
 import { ReportExport } from "@/components/backoffice/ReportExport";
 import { ReportPrintHead } from "@/components/backoffice/ReportPrintHead";
@@ -31,7 +32,7 @@ export function ShiftsView({ outlets, scope, initialOutletId, initialStatus, ini
     queryKey: boKeys.shifts(outletId ?? "", filters),
     queryFn: () => req(api.GET("/v1/outlets/{id}/shifts", { params: { path: { id: outletId! }, query: filters } })).then((r) => r.data as unknown as Shift[]),
     enabled: outletId !== null,
-    placeholderData: keepPreviousData,
+    placeholderData: keepWithinOutlet(outletId),
     refetchInterval: 30_000,
   });
   const stations = useQuery({
