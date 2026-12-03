@@ -79,7 +79,7 @@ export function PrintBanner({ wrap = (b) => b }: { wrap?: (banner: ReactNode) =>
               </header>
               <ul className="flex flex-col gap-1">
                 {[...g.jobs]
-                  .sort((a, b) => b.age_seconds - a.age_seconds)
+                  .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
                   .map((j) => (
                     <JobRow key={j.id} job={j} tableName={tableNameFor(j, tablesById)} onOpen={j.order_id ? () => useNavStore.getState().openOrder(j.order_id!) : undefined} />
                   ))}
