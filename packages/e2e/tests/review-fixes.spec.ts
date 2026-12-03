@@ -218,10 +218,12 @@ test.describe("back office", () => {
         await route.continue();
       });
       const tile = plan.getByRole("button", { name: /^D1,/ });
-      const cell = (await plan.boundingBox())!.width / 24;
-      // The tile's column, read from its inline left ("calc(25% + 3px)").
-      const left = () => tile.evaluate((el) => Math.round((parseFloat(/([\d.]+)%/.exec((el as HTMLElement).style.left)?.[1] ?? "NaN") * 24) / 100));
+      // The plan shows the part of the grid its tables use, so a cell's size is read from its dots, before each drag.
+      const cellPx = () => plan.evaluate((el) => parseFloat((el as HTMLElement).style.backgroundSize));
+      // The column the plan shows the tile at.
+      const left = () => tile.evaluate((el) => Number((el as HTMLElement).dataset.x));
       const drag = async (dx: number, dy: number) => {
+        const cell = await cellPx();
         const b = (await tile.boundingBox())!;
         await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
         await page.mouse.down();

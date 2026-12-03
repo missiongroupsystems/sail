@@ -4,6 +4,9 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Floor & QR: the plan fits its tables
+The floor editor shows the part of the grid an area's tables use, with two empty cells round them, centred and sized to the space (cells from 22 to 48 pixels), instead of the whole 24 × 14 grid with a small plan in its top-left corner. The plan grows as a table is dragged past its edge and does not move or shrink while the area is open. An area with no tables shows a short note with Add table. Stored positions are unchanged: a table dropped on a cell saves the same x and y as before. The POS floor also starts at an area's first table, so tables placed away from the grid's corner leave no empty band.
+
 ### Back office: controls a role may not use
 Below Manager, the back office no longer offers what the register then refuses: Export products CSV on Menu, the Audit section of the order drawer, the Pricing Simulator tab, and a customer's groups in the customer sheet (a Cashier can now add and edit customers; their groups are left as they are). A refused Remove cap on Sold out now says why on the page. The Changes page's Action filter lists every action the register audits, from `AUDIT_ACTIONS` in `@sail/shared`, which the server's audit writer also takes. **API:** a printer's `ip` must be an IPv4 address or a host name whose last label has a letter (`PRINTER_HOST`); `1.2.3` and `999.1.1.1` are now refused.
 

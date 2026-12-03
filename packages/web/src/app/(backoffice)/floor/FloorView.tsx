@@ -5,7 +5,7 @@ import { Button, Dialog, EmptyState, FieldsLocked, Icon, InlineError, PageHeader
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Users } from "lucide-react";
+import { LayoutGrid, Users } from "lucide-react";
 import { greyPill, greyPillAlert, SectionLabel } from "@/components/office/parts";
 import { serverFieldErrors } from "@/components/office/server-errors";
 import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
@@ -18,6 +18,7 @@ import type { Scope } from "@/lib/cookies";
 import { keys } from "@/lib/query";
 import { useSession } from "@/lib/session-context";
 import { useCan } from "@/lib/can";
+import { editorExtent, fitView, sameExtent, viewExtent, type Extent, type FloorView as View } from "@/lib/floor-fit";
 
 /** Every table change shares this key, so the last one to settle can be told apart from those still queued. */
 const PATCH_TABLE = ["floor-table-patch"];
@@ -29,7 +30,8 @@ const SHAPES = [
   { id: "round", label: "Round" },
 ];
 
-type Drag = { id: string; kind: "move" | "resize"; startX: number; startY: number; origin: { x: number; y: number; w: number; h: number }; cell: number; current: { x: number; y: number; w: number; h: number } };
+/** A drag keeps the view it started on, so the plan does not move or rescale under the pointer; it fits again on release. */
+type Drag = { id: string; kind: "move" | "resize"; startX: number; startY: number; origin: { x: number; y: number; w: number; h: number }; view: View; current: { x: number; y: number; w: number; h: number } };
 
 function clampTable(t: { x: number; y: number; w: number; h: number }) {
   const w = Math.max(1, Math.min(COLS, t.w));
@@ -185,24 +187,45 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
     },
   });
 
-  // Pointer drag on the canvas: move or resize, snapped to the grid, saved on release.
-  const canvasRef = useRef<HTMLDivElement>(null);
+  // The plan shows the part of the grid its tables use, with room round them, at a size that fits its frame.
+  const frameRef = useRef<HTMLDivElement>(null);
+  const hasTables = areaTables.length > 0;
+  const [space, setSpace] = useState({ width: 720, height: 560 });
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      // Down the page the plan may take most of the window, so the table panel and the page head stay in reach.
+      if (entry?.contentRect.width) setSpace({ width: entry.contentRect.width, height: Math.max(320, window.innerHeight * 0.7) });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasTables]);
   const [drag, setDrag] = useState<Drag | null>(null);
+  // What is on show is kept while the area is open at this size, and only grows (a table dragged past the edge), so the
+  // plan never moves on its own. Another area, or a new size, fits again from the tables.
+  const [shown, setShown] = useState<{ areaId: string; width: number; height: number; extent: Extent } | null>(null);
+  const kept = shown && shown.areaId === area?.id && shown.width === space.width && shown.height === space.height ? shown.extent : null;
+  const extent = editorExtent(areaTables, kept);
+  const fitted = extent ? fitView(extent, space.width, space.height) : null;
+  const visible = fitted ? viewExtent(fitted) : null;
+  if (area && !sameExtent(visible, kept)) setShown(visible ? { areaId: area.id, width: space.width, height: space.height, extent: visible } : null);
+  const view = drag?.view ?? fitted;
+  // Pointer drag on the canvas: move or resize, snapped to the grid, saved on release.
   const startDrag = (e: ReactPointerEvent, t: Table, kind: Drag["kind"]) => {
     // A tap always opens the table's details, for a role that may only read them too (L1); only a drag needs the right.
     e.stopPropagation();
     setSelected(t.id);
     if (t.archived || !canEditTable.ok) return;
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
+    if (!view) return;
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    setDrag({ id: t.id, kind, startX: e.clientX, startY: e.clientY, origin: { x: t.x, y: t.y, w: t.w, h: t.h }, cell: rect.width / COLS, current: { x: t.x, y: t.y, w: t.w, h: t.h } });
+    setDrag({ id: t.id, kind, startX: e.clientX, startY: e.clientY, origin: { x: t.x, y: t.y, w: t.w, h: t.h }, view, current: { x: t.x, y: t.y, w: t.w, h: t.h } });
   };
   const onMove = (e: ReactPointerEvent) => {
     if (!drag) return;
-    const dx = Math.round((e.clientX - drag.startX) / drag.cell);
-    const dy = Math.round((e.clientY - drag.startY) / drag.cell);
+    const dx = Math.round((e.clientX - drag.startX) / drag.view.cell);
+    const dy = Math.round((e.clientY - drag.startY) / drag.view.cell);
     const next = drag.kind === "move" ? clampTable({ ...drag.origin, x: drag.origin.x + dx, y: drag.origin.y + dy }) : clampTable({ ...drag.origin, w: drag.origin.w + dx, h: drag.origin.h + dy });
     if (next.x !== drag.current.x || next.y !== drag.current.y || next.w !== drag.current.w || next.h !== drag.current.h) setDrag({ ...drag, current: next });
   };
@@ -266,7 +289,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
         <EmptyState title="No areas yet" hint="Select Add area: Main dining, Terrace, Bar. Tables live in an area." />
       ) : (
         // The table panel goes beside the plan from 1280px; below that the plan takes the width, so tables keep their size.
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
           <div className="flex min-w-0 flex-col gap-3">
             <nav aria-label="Areas" className="flex flex-wrap items-center gap-2">
               {/* The same tabs as every other back-office switcher (36px, small rounded tiles), not a 44px pill. */}
@@ -289,81 +312,115 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
                 </Button>
               ) : null}
             </nav>
-            {/* On a phone the plan keeps a workable size (tables about 46pt) and scrolls sideways inside its frame. */}
-            <div className="overflow-x-auto rounded-panel bg-surface-2 p-2 sm:p-3">
-            <div
-              ref={canvasRef}
-              role="application"
-              aria-label={`Floor plan for ${area?.name ?? "area"}`}
-              className="relative w-full select-none overflow-hidden rounded-[10px] bg-surface touch-none shadow-[inset_0_0_0_1px_var(--line-subtle)] max-sm:min-w-[560px]"
-              style={{
-                aspectRatio: `${COLS} / ${ROWS}`,
-                backgroundImage: "radial-gradient(circle at 0 0, var(--line-strong) 1.2px, transparent 1.4px)",
-                backgroundSize: `${100 / COLS}% ${100 / ROWS}%`,
-              }}
-              onPointerMove={onMove}
-              onPointerUp={endDrag}
-              onPointerCancel={endDrag}
-              onPointerDown={() => setSelected(null)}
-            >
-              {areaTables.map((t) => {
-                const pos = drag?.id === t.id ? drag.current : { x: t.x, y: t.y, w: t.w, h: t.h };
-                const isSelected = t.id === selected;
-                return (
-                  <div
-                    key={t.id}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`${t.name}, ${t.seats} ${t.seats === 1 ? "seat" : "seats"}, ${t.shape}${t.archived ? ", archived" : ""}`}
-                    aria-pressed={isSelected}
-                    onPointerDown={(e) => startDrag(e, t, "move")}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setSelected(t.id);
-                      }
-                      const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-                      if (d && !t.archived && canEditTable.ok) {
-                        e.preventDefault();
-                        changeTable(t.id, clampTable({ x: t.x + d[0]!, y: t.y + d[1]!, w: t.w, h: t.h }));
-                      }
-                    }}
-                    className={cx(
-                      "absolute flex border p-0.5 outline-none transition-[left,top,width,height] duration-[80ms] sm:p-2",
-                      t.shape === "round" ? "items-center justify-center rounded-full text-center" : "items-center justify-center rounded-[14px] text-center sm:items-start sm:justify-start sm:text-left",
-                      t.archived ? "border-dashed border-rule-dashed bg-surface-2/60 text-ink-3" : "border-dashed border-ink-3/60 bg-surface text-ink hover:border-ink-2",
-                      isSelected && "border-solid border-ink outline-solid outline-2 outline-offset-2 outline-ink",
-                      drag?.id === t.id && "cursor-grabbing shadow-sheet",
-                      !t.archived && !drag && canEditTable.ok && "cursor-grab",
-                      "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
-                    )}
-                    style={{ left: `calc(${(pos.x / COLS) * 100}% + 3px)`, top: `calc(${(pos.y / ROWS) * 100}% + 3px)`, width: `calc(${(pos.w / COLS) * 100}% - 6px)`, height: `calc(${(pos.h / ROWS) * 100}% - 6px)` }}
-                  >
-                    <span className={cx("flex min-w-0 flex-col gap-1 overflow-hidden leading-none", t.shape === "round" && "items-center")}>
-                      <span className="truncate font-heading text-[clamp(9px,1vw,20px)] font-semibold">{t.name}</span>
-                      <span className="inline-flex items-center gap-1 text-[12px] font-medium text-ink-3 tabular max-sm:hidden">
-                        <Icon icon={Users} size={12} />
-                        {t.seats}
-                      </span>
-                    </span>
-                    {isSelected && !t.archived && canEditTable.ok ? (
-                      <span
-                        role="presentation"
-                        aria-hidden
-                        onPointerDown={(e) => startDrag(e, t, "resize")}
-                        className="absolute right-0 bottom-0 size-4 translate-x-1/3 translate-y-1/3 cursor-nwse-resize rounded-full border-2 border-surface bg-ink"
-                      />
-                    ) : null}
-                  </div>
-                );
-              })}
-              {areaTables.length === 0 ? <p className="absolute inset-x-0 top-1/2 -translate-y-1/2 px-4 text-center text-[15px] text-ink-2">No tables in {area?.name}.{canAddTable.ok ? " Select Add table." : ""}</p> : null}
-            </div>
-            </div>
+            {!view ? (
+              // An empty area is a short panel with the one thing to do, not a blank plan.
+              <div className="rounded-panel bg-surface-2 p-2 sm:p-3">
+                <EmptyState
+                  icon={LayoutGrid}
+                  className="rounded-[10px] bg-surface shadow-[inset_0_0_0_1px_var(--line-subtle)]"
+                  title={`No tables in ${area?.name ?? "this area"} yet.`}
+                  action={
+                    canAddTable.ok ? (
+                      <Button size="sm" onPress={() => addTable.mutate()} isDisabled={!area} isPending={addTable.isPending}>
+                        Add table
+                      </Button>
+                    ) : null
+                  }
+                />
+              </div>
+            ) : (
+              // The plan fills its frame's width; only a plan too big for its smallest cells (a phone) scrolls sideways in it.
+              <div ref={frameRef} className="overflow-x-auto rounded-panel bg-surface-2 p-2 sm:p-3">
+                <div
+                  role="application"
+                  aria-label={`Floor plan for ${area?.name ?? "area"}`}
+                  className="relative select-none overflow-hidden rounded-[10px] bg-surface touch-none shadow-[inset_0_0_0_1px_var(--line-subtle)]"
+                  style={{
+                    width: view.cols * view.cell,
+                    height: view.rows * view.cell,
+                    // A dot at each cell's corner, lined up with the grid wherever the view starts.
+                    backgroundImage: "radial-gradient(circle at 0 0, var(--line-strong) 1.2px, transparent 1.4px)",
+                    backgroundSize: `${view.cell}px ${view.cell}px`,
+                    backgroundPosition: `${-(view.x0 % 1) * view.cell}px ${-(view.y0 % 1) * view.cell}px`,
+                  }}
+                  onPointerMove={onMove}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                  onPointerDown={() => setSelected(null)}
+                >
+                  {areaTables.map((t) => {
+                    const pos = drag?.id === t.id ? drag.current : { x: t.x, y: t.y, w: t.w, h: t.h };
+                    const isSelected = t.id === selected;
+                    const { cell } = view;
+                    // A gap between neighbours that grows with the cell, and type sized to the cell, within legible bounds.
+                    const inset = Math.max(3, Math.round(cell * 0.08));
+                    const height = pos.h * cell - 2 * inset;
+                    const nameSize = Math.min(15, Math.max(12, Math.round(cell * 0.28)));
+                    return (
+                      <div
+                        key={t.id}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`${t.name}, ${t.seats} ${t.seats === 1 ? "seat" : "seats"}, ${t.shape}${t.archived ? ", archived" : ""}`}
+                        aria-pressed={isSelected}
+                        // The grid cell the plan shows the table at, as the X and Y fields count it.
+                        data-x={pos.x}
+                        data-y={pos.y}
+                        onPointerDown={(e) => startDrag(e, t, "move")}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelected(t.id);
+                          }
+                          const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+                          if (d && !t.archived && canEditTable.ok) {
+                            e.preventDefault();
+                            changeTable(t.id, clampTable({ x: t.x + d[0]!, y: t.y + d[1]!, w: t.w, h: t.h }));
+                          }
+                        }}
+                        className={cx(
+                          "absolute flex border outline-none transition-[left,top,width,height] duration-[80ms]",
+                          height >= 40 ? "p-2" : "p-0.5",
+                          "items-center justify-center text-center",
+                          t.shape === "round" ? "rounded-full" : "rounded-[12px]",
+                          t.archived ? "border-dashed border-rule-dashed bg-surface-2/60 text-ink-3" : "border-dashed border-ink-3/60 bg-surface text-ink hover:border-ink-2",
+                          isSelected && "border-solid border-ink outline-solid outline-2 outline-offset-2 outline-ink",
+                          drag?.id === t.id && "cursor-grabbing shadow-sheet",
+                          !t.archived && !drag && canEditTable.ok && "cursor-grab",
+                          "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+                        )}
+                        style={{ left: (pos.x - view.x0) * cell + inset, top: (pos.y - view.y0) * cell + inset, width: pos.w * cell - 2 * inset, height }}
+                      >
+                        <span className="flex min-w-0 max-w-full flex-col items-center gap-1 leading-none">
+                          <span className="truncate font-heading font-semibold" style={{ fontSize: nameSize, lineHeight: 1.2 }}>
+                            {t.name}
+                          </span>
+                          {/* The seat count only where it fits under the name. */}
+                          {height >= 52 ? (
+                            <span className="inline-flex items-center gap-1 text-[12px] font-medium text-ink-3 tabular">
+                              <Icon icon={Users} size={12} />
+                              {t.seats}
+                            </span>
+                          ) : null}
+                        </span>
+                        {isSelected && !t.archived && canEditTable.ok ? (
+                          <span
+                            role="presentation"
+                            aria-hidden
+                            onPointerDown={(e) => startDrag(e, t, "resize")}
+                            className="absolute right-0 bottom-0 size-4 translate-x-1/3 translate-y-1/3 cursor-nwse-resize rounded-full border-2 border-surface bg-ink"
+                          />
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <InlineError error={patchTable.error ?? addTable.error ?? areas.error ?? tables.error} />
           </div>
 
-          <aside className="flex flex-col gap-4 self-start rounded-panel border border-rule bg-surface p-4">
+          <aside className="flex min-w-0 flex-col gap-4 self-start rounded-panel border border-rule bg-surface p-4">
             <div className="flex items-start justify-between gap-3">
               <h2 className="min-w-0 font-heading text-[17px] leading-[1.3] font-semibold text-ink [overflow-wrap:anywhere]">{selectedTable ? selectedTable.name : "Table"}</h2>
               {/* The seats are a field just below; the head marks only an archived table. */}

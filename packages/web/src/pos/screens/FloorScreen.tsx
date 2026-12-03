@@ -5,6 +5,7 @@ import { Button, Icon, NowRail, QuantityStepper, Sheet, Skeleton, StatusLegend, 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { idempotencyKey, toApiError } from "@/lib/api";
+import { layoutBounds } from "@/lib/floor-fit";
 import { OP_MIN_ROLE } from "@/lib/op-roles";
 import { openOrder } from "../api/register";
 import type { FloorTable, GuestRound } from "../api/types";
@@ -332,10 +333,13 @@ function PaxPicker({ suggested, isPending, onPick }: { suggested: number; isPend
   );
 }
 
-/** A table's box on the plan; a round table stays round (its smaller side, centred in its slot). */
-function tableBox(t: FloorTable, cell: number, cellH: number, gap: number) {
-  const left = t.x * (cell + gap);
-  const top = t.y * (cellH + gap);
+/**
+ * A table's box on the plan, counted from the plan's first column and row (`from`), as the back office's editor shows
+ * it; a round table stays round (its smaller side, centred in its slot).
+ */
+function tableBox(t: FloorTable, from: { x0: number; y0: number }, cell: number, cellH: number, gap: number) {
+  const left = (t.x - from.x0) * (cell + gap);
+  const top = (t.y - from.y0) * (cellH + gap);
   const width = t.w * cell + (t.w - 1) * gap;
   const height = t.h * cellH + (t.h - 1) * gap;
   if (t.shape !== "round") return { left, top, width, height };
@@ -375,8 +379,10 @@ function FloorCanvas({ tables, now, receivedAt, lateOrders, disabled, onTable }:
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const cols = Math.max(4, ...tables.map((t) => t.x + t.w));
-  const rows = Math.max(3, ...tables.map((t) => t.y + t.h));
+  // The plan starts at its first table, not at the grid's 0,0: tables moved away from the corner leave no empty band.
+  const bounds = layoutBounds(tables) ?? { x0: 0, y0: 0, x1: 0, y1: 0 };
+  const cols = Math.max(4, bounds.x1 - bounds.x0);
+  const rows = Math.max(3, bounds.y1 - bounds.y0);
   const span = Math.min(...tables.map((t) => Math.min(t.w, t.h)));
   const minCell = tables.length ? Math.ceil(MIN_TABLE / (span + (span - 1) * GAP_RATIO)) : 1;
   // The plan fills the canvas: the largest cell that fits both across and down (up to MAX_CELL), never below a 48pt table.
@@ -412,7 +418,7 @@ function FloorCanvas({ tables, now, receivedAt, lateOrders, disabled, onTable }:
                 isDisabled={disabled}
                 onPress={() => onTable(t)}
                 layout={t.shape !== "round" && t.h * cellH >= 84 && t.w * cell >= 84 ? "card" : "compact"}
-                style={tableBox(t, cell, cellH, gap)}
+                style={tableBox(t, bounds, cell, cellH, gap)}
               />
             );
           })}
