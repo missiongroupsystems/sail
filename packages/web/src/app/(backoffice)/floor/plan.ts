@@ -81,6 +81,8 @@ export function planNeeds(tables: Box[], view: View): View {
   return { x0, y0, cols: Math.min(Math.max(COLS, x1), x1 + MARGIN) - x0, rows: Math.min(Math.max(ROWS, y1), y1 + MARGIN) - y0 };
 }
 
+export const sameView = (a: View, b: View) => a.x0 === b.x0 && a.y0 === b.y0 && a.cols === b.cols && a.rows === b.rows;
+
 /** The smallest window holding both. */
 export function joinViews(a: View, b: View): View {
   const x0 = Math.min(a.x0, b.x0);

@@ -4,7 +4,7 @@ import { Icon, cx } from "@sail/ui";
 import { Users } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { Table } from "@/lib/api/types";
-import { PAD, cellSize, inset, clampTable, clampTravel, joinViews, liveSize, planNeeds, planView, snapMove, snapResize, tableRect, type Box, type Preset, type View } from "./plan";
+import { PAD, cellSize, inset, clampTable, clampTravel, joinViews, liveSize, planNeeds, planView, sameView, snapMove, snapResize, tableRect, type Box, type Preset, type View } from "./plan";
 
 /** How long a table takes to ease into its cell after a drop or a nudge. */
 const SETTLE_MS = 150;
@@ -43,10 +43,14 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
   }, []);
 
   // The window only grows while an area is open: a table dragged outward widens it, one dragged back in leaves it be,
-  // so the plan never slides under a table just dropped. Another area (the canvas is keyed by it) starts afresh.
-  const [kept, setKept] = useState(() => planView(tables));
-  const view = joinViews(kept, planNeeds(tables, kept));
-  if (view.x0 !== kept.x0 || view.y0 !== kept.y0 || view.cols !== kept.cols || view.rows !== kept.rows) setKept(view);
+  // so the plan never slides under a table just dropped. Another area (the canvas is keyed by it) starts afresh. Until
+  // the area has a table, the window is the empty one; tables that arrive outside it (still loading when the canvas
+  // opened) get the window that fits them, and a first table dropped inside it leaves it as it is.
+  const [kept, setKept] = useState<View | null>(null);
+  const empty0 = planView([]);
+  const base = kept ?? (tables.length && !sameView(joinViews(empty0, planNeeds(tables, empty0)), empty0) ? planView(tables) : empty0);
+  const view = joinViews(base, planNeeds(tables, base));
+  if (tables.length && (!kept || !sameView(view, kept))) setKept(view);
   const cell = cellSize(view, width || 800);
   const gridW = view.cols * cell;
   const gridH = view.rows * cell;
