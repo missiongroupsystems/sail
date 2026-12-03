@@ -181,7 +181,7 @@ export async function compileMenu(channelLinkId: string, at: Date): Promise<Comp
   const versionSource = [menu.updatedAt.toISOString(), ...allProducts.map((p) => p.updatedAt.toISOString()), ...stock.map((s) => s.updatedAt.toISOString()), ...(courseNames.length > 0 && courseSettings ? [courseSettings.updatedAt.toISOString()] : [])].sort().at(-1) ?? at.toISOString();
   return {
     channel_link: { id: link.id, channel: link.channel, outlet_id: link.outletId, brand_id: link.brandId, menu_id: link.menuId, hold_orders: link.holdOrders, open_on_first_scan: link.openOnFirstScan, service_requests: link.serviceRequests },
-    brand: { id: brand.id, name: brand.name, accent_color: brand.accentColor, display_font: brand.displayFont, logo_url: brand.logoUrl, has_logo: brand.logoUrl != null },
+    brand: { id: brand.id, name: brand.name, accent_color: brand.accentColor, display_font: brand.displayFont, logo_url: brand.logoUrl || null, has_logo: !!brand.logoUrl },
     outlet: { id: outlet.id, name: outlet.name, phone: outlet.phone },
     menu: {
       id: menu.id,

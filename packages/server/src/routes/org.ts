@@ -78,6 +78,9 @@ function assertLogo(url: string | null | undefined, was?: string | null) {
   if (problem) throw AppError.validation(problem, { remedy: LOGO_HINT, details: { field: "logo_url", max_bytes: LOGO_MAX_BYTES } });
 }
 
+/** An empty logo is no logo: "" is taken as null everywhere, so it is never stored, marked or counted as one. */
+const noEmptyLogo = <T extends string | null | undefined>(url: T): T | null => (url === "" ? null : url);
+
 /** What an audit entry and an event say of a logo change: the fact and its size, never the image. */
 function logoMarker(url: string | null): { logo: "set" | "removed"; logo_bytes?: number } {
   if (!url) return { logo: "removed" };
@@ -170,9 +173,14 @@ const StationPatch = StationInput.omit({ id: true, outlet_id: true, kind: true }
 
 /* ---- Mappers ------------------------------------------------------------ */
 
-export const toBrand = (b: typeof brands.$inferSelect) => ({ id: b.id, name: b.name, accent_color: b.accentColor, display_font: b.displayFont, logo_url: b.logoUrl, has_logo: b.logoUrl != null, legacy_id: b.legacyId, archived: b.archivedAt != null });
+export const toBrand = (b: typeof brands.$inferSelect) => ({ id: b.id, name: b.name, accent_color: b.accentColor, display_font: b.displayFont, logo_url: noEmptyLogo(b.logoUrl), has_logo: !!b.logoUrl, legacy_id: b.legacyId, archived: b.archivedAt != null });
 /** A brand as the caller reads it: an agent is given a logo's https address only, never a data URL's bytes (lib/agent-logo.ts). */
-const brandFor = (p: Pick<Principal, "type">) => (b: typeof brands.$inferSelect) => ({ ...toBrand(b), logo_url: logoFor(p, b.logoUrl) });
+const brandFor = (p: Pick<Principal, "type">) => (b: typeof brands.$inferSelect) => ({ ...toBrand(b), logo_url: logoFor(p, noEmptyLogo(b.logoUrl)) });
+/** A new brand as its brand.created event: the logo's marker only when one was set, and never its bytes. */
+const createdPayload = (b: typeof brands.$inferSelect) => {
+  const { logo_url: _logo, ...rest } = toBrand(b);
+  return b.logoUrl ? { ...rest, ...logoMarker(b.logoUrl) } : rest;
+};
 export const toOutlet = (o: typeof outlets.$inferSelect) => ({
   id: o.id,
   name: o.name,
@@ -381,9 +389,10 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     const body = c.req.valid("json");
     // Someone limited to some brands could not see or use a brand they add (it is outside their scope): refused.
     if (brandScopeFor(p) !== "*") throw new AppError("permission_denied", "You work for some brands only, so you cannot add one", { remedy: "Ask someone who works for every brand to add it, and to give you that brand too." });
-    assertLogo(body.logo_url);
-    const [row] = await db().insert(brands).values({ id: body.id, merchantId: p.merchantId, name: body.name, accentColor: body.accent_color ?? null, displayFont: body.display_font ?? null, logoUrl: body.logo_url ?? null, legacyId: body.legacy_id ?? null }).returning();
-    const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "brand.created", aggregate: { kind: "brand", id: row!.id }, operationId: "brands.create", payload: withoutLogoBytes(toBrand(row!)), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
+    const logoUrl = noEmptyLogo(body.logo_url) ?? null;
+    assertLogo(logoUrl);
+    const [row] = await db().insert(brands).values({ id: body.id, merchantId: p.merchantId, name: body.name, accentColor: body.accent_color ?? null, displayFont: body.display_font ?? null, logoUrl, legacyId: body.legacy_id ?? null }).returning();
+    const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "brand.created", aggregate: { kind: "brand", id: row!.id }, operationId: "brands.create", payload: createdPayload(row!), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
     await recordAudit(p, { action: "brands.create", targetKind: "brand", targetId: row!.id, details: { name: row!.name, ...(row!.logoUrl && logoMarker(row!.logoUrl)) } });
     return c.json({ data: brandFor(p)(row!), events: [ev], warnings: [] }, 201);
   });
@@ -391,15 +400,16 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
   defineOp(app, { op: "brands.update", method: "patch", path: "/v1/brands/{id}", tags: ["organisation"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(BrandPatch) }, responses: { 200: jsonResponse(mutationResponse(BrandSchema)), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
     const { id } = c.req.valid("param");
-    const body = c.req.valid("json");
-    if (Object.keys(body).length === 0) throw AppError.validation("Nothing to update");
+    const sent = c.req.valid("json");
+    if (Object.keys(sent).length === 0) throw AppError.validation("Nothing to update");
+    const body = sent.logo_url === undefined ? sent : { ...sent, logo_url: noEmptyLogo(sent.logo_url) };
     // A brand outside the caller's scope is not theirs to change, and is not listed to them: it answers as a missing one.
     const scope = brandScopeFor(p);
     if (scope !== "*" && !scope.split(",").includes(id)) throw AppError.notFound("brand", id);
     const [was] = body.logo_url !== undefined ? await db().select({ logoUrl: brands.logoUrl }).from(brands).where(and(eq(brands.id, id), eq(brands.merchantId, p.merchantId))).limit(1) : [];
     if (body.logo_url) assertLogo(body.logo_url, was?.logoUrl);
     // The audit entry and the event mark the logo only when it changes: a form that sends back the stored logo with a rename did not set one.
-    const change = body.logo_url !== undefined && body.logo_url === (was?.logoUrl ?? null) ? { ...body, logo_url: undefined } : body;
+    const change = body.logo_url !== undefined && body.logo_url === (noEmptyLogo(was?.logoUrl) ?? null) ? { ...body, logo_url: undefined } : body;
     // An archived brand leaves the back office's scope, so its outlets would trade on with nobody able to see them.
     if (body.archived === true) {
       const live = await withEveryOutlet(() => db().select({ id: outlets.id }).from(outlets).where(and(eq(outlets.merchantId, p.merchantId), eq(outlets.brandId, id), isNull(outlets.archivedAt))).limit(1));

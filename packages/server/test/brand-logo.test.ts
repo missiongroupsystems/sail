@@ -77,6 +77,47 @@ describe("a brand's logo", () => {
     }
   });
 
+  it("on create, the event marks a logo only when one was set: none without a logo, set and no bytes with one", async () => {
+    const t = A.admin.token;
+    const bare = await call<{ data: Brand }>("POST", "/v1/brands", { token: t, body: { name: "Plain Kettle" } });
+    const logo = await call<{ data: Brand }>("POST", "/v1/brands", { token: t, body: { name: "Painted Kettle", logo_url: png(1024) } });
+    const payload = async (id: string) => (await db.sql<{ payload: Record<string, unknown> }[]>`select payload from events where aggregate_id = ${id} and type = 'brand.created'`)[0]!.payload;
+    const none = await payload(bare.body.data.id);
+    expect(none).not.toHaveProperty("logo");
+    expect(none).not.toHaveProperty("logo_url");
+    const set = await payload(logo.body.data.id);
+    expect(set.logo).toBe("set");
+    expect(set).not.toHaveProperty("logo_url");
+    expect(JSON.stringify(set)).not.toContain("data:");
+  });
+
+  it("an empty logo is no logo: created as null, and set to empty it is removed like null", async () => {
+    const t = A.admin.token;
+    const empty = await call<{ data: Brand }>("POST", "/v1/brands", { token: t, body: { name: "Blank Sign", logo_url: "" } });
+    expect(empty.status, JSON.stringify(empty.body)).toBe(201);
+    expect(empty.body.data).toMatchObject({ logo_url: null, has_logo: false });
+    const [stored] = await db.sql<{ logo_url: string | null }[]>`select logo_url from brands where id = ${empty.body.data.id}`;
+    expect(stored!.logo_url).toBeNull();
+    const created = await db.sql<{ payload: Record<string, unknown> }[]>`select payload from events where aggregate_id = ${empty.body.data.id}`;
+    expect(created[0]!.payload).not.toHaveProperty("logo");
+
+    const made = await call<{ data: Brand }>("POST", "/v1/brands", { token: t, body: { name: "Faded Sign", logo_url: png(512) } });
+    const id = made.body.data.id;
+    const cleared = await call<{ data: Brand }>("PATCH", `/v1/brands/${id}`, { token: t, body: { logo_url: "" } });
+    expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
+    expect(cleared.body.data).toMatchObject({ logo_url: null, has_logo: false });
+    const [row] = await db.sql<{ logo_url: string | null }[]>`select logo_url from brands where id = ${id}`;
+    expect(row!.logo_url).toBeNull();
+    const audit = await db.sql<{ details: Record<string, unknown> }[]>`select details from audit_log where target_id = ${id} order by occurred_at`;
+    const events = await db.sql<{ payload: Record<string, unknown> }[]>`select payload from events where aggregate_id = ${id} order by seq`;
+    expect(audit.map((a) => a.details.logo ?? null)).toEqual(["set", "removed"]);
+    expect(events.map((e) => e.payload.logo ?? null)).toEqual(["set", "removed"]);
+    // Sent again once there is no logo, an empty logo is no change, as null would be.
+    await call("PATCH", `/v1/brands/${id}`, { token: t, body: { name: "Faded Sign Cafe", logo_url: "" } });
+    const after = await db.sql<{ payload: Record<string, unknown> }[]>`select payload from events where aggregate_id = ${id} order by seq`;
+    expect(after.at(-1)!.payload.logo ?? null).toBeNull();
+  });
+
   it("is marked only when it changes: a rename that sends back the stored logo records no logo", async () => {
     const t = A.admin.token;
     const made = await call<{ data: Brand }>("POST", "/v1/brands", { token: t, body: { name: "Copper Pot", logo_url: png(1024) } });
