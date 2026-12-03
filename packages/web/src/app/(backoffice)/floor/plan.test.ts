@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COLS, MAX_CELL, MIN_CELL, PAD, PRESETS, ROWS, cellSize, clampTable, freeCell, nextName, planView, snapMove, snapResize, tableRect, type Box } from "./plan";
+import { COLS, MAX_CELL, MIN_CELL, PAD, PRESETS, ROWS, cellSize, clampTable, freeCell, joinViews, nextName, planNeeds, planView, snapMove, snapResize, tableRect, type Box } from "./plan";
 
 // The owner's set-up: six 2 × 2 tables in two rows of three from 0,0 with a cell between, and one long table beside them.
 const six: Box[] = [0, 3, 6].flatMap((x) => [0, 3].map((y) => ({ x, y, w: 2, h: 2 })));
@@ -89,4 +89,17 @@ test("a new table goes to a free place and takes the next free T number", () => 
   for (const t of [...six, big]) assert.ok(at.x >= t.x + t.w || t.x >= at.x + 3 || at.y >= t.y + t.h || t.y >= at.y + 3);
   assert.equal(nextName(["T1", "t2", "D1"], 2), "T3");
   assert.equal(nextName(["T3"], 2), "T4");
+});
+
+test("the window grows when a table is dragged outward and does not shrink or slide when one comes back in", () => {
+  const open = planView(six);
+  const out = [...six.slice(1), { x: 12, y: 8, w: 2, h: 2 }];
+  assert.deepEqual(joinViews(open, planNeeds(out, open)), { x0: 0, y0: 0, cols: 16, rows: 12 });
+  // Back in: the window keeps its size.
+  assert.deepEqual(joinViews(open, planNeeds(six, open)), open);
+  // A lone table dragged three cells right, still two cells from the edge: the window stays, so the table is seen to move.
+  const one = planView([{ x: 2, y: 2, w: 2, h: 2 }]);
+  assert.deepEqual(joinViews(one, planNeeds([{ x: 5, y: 2, w: 2, h: 2 }], one)), one);
+  // Up against the edge, it grows by what the margin needs.
+  assert.deepEqual(joinViews(one, planNeeds([{ x: 8, y: 2, w: 2, h: 2 }], one)), { x0: 0, y0: 0, cols: 12, rows: 6 });
 });

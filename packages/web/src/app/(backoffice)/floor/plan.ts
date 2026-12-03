@@ -16,7 +16,7 @@ export const MARGIN = 2;
 /** The smallest window on the grid, so a plan of one table, or none, still has room to drop a table. */
 export const MIN_VIEW = { cols: 10, rows: 6 };
 /** A cell is drawn between these sizes (px): small enough for a whole plan, big enough to grab a table. */
-export const MIN_CELL = 28;
+export const MIN_CELL = 24;
 export const MAX_CELL = 56;
 /** The plan's drawing stays at most this tall (px) before cells get smaller. */
 export const MAX_HEIGHT = 560;
@@ -66,6 +66,26 @@ export function planView(tables: Box[]): View {
   const [x0, cols] = span(Math.min(...tables.map((t) => t.x)), Math.max(...tables.map((t) => t.x + t.w)), COLS, MIN_VIEW.cols);
   const [y0, rows] = span(Math.min(...tables.map((t) => t.y)), Math.max(...tables.map((t) => t.y + t.h)), ROWS, MIN_VIEW.rows);
   return { x0, y0, cols, rows };
+}
+
+/**
+ * What the tables need on show: their bounding box with MARGIN empty cells round it (inside the grid), with no minimum.
+ * A window that already holds this does not need to grow.
+ */
+export function planNeeds(tables: Box[], view: View): View {
+  if (tables.length === 0) return view;
+  const x0 = Math.max(0, Math.min(...tables.map((t) => t.x)) - MARGIN);
+  const y0 = Math.max(0, Math.min(...tables.map((t) => t.y)) - MARGIN);
+  const x1 = Math.max(...tables.map((t) => t.x + t.w));
+  const y1 = Math.max(...tables.map((t) => t.y + t.h));
+  return { x0, y0, cols: Math.min(Math.max(COLS, x1), x1 + MARGIN) - x0, rows: Math.min(Math.max(ROWS, y1), y1 + MARGIN) - y0 };
+}
+
+/** The smallest window holding both. */
+export function joinViews(a: View, b: View): View {
+  const x0 = Math.min(a.x0, b.x0);
+  const y0 = Math.min(a.y0, b.y0);
+  return { x0, y0, cols: Math.max(a.x0 + a.cols, b.x0 + b.cols) - x0, rows: Math.max(a.y0 + a.rows, b.y0 + b.rows) - y0 };
 }
 
 /** The cell size (px) for a window in a canvas `width` px wide: as big as fits across and under MAX_HEIGHT, within MIN_CELL..MAX_CELL. */

@@ -219,12 +219,13 @@ test.describe("back office", () => {
         await route.continue();
       });
       const tile = plan.getByRole("button", { name: /^D1,/ });
-      // The plan's cell in px, and the column the plan shows the tile in.
-      const cell = Number(await plan.getAttribute("data-cell"));
+      // The column the plan shows the tile in.
       const left = () => tile.evaluate((el) => Number((el as HTMLElement).dataset.x));
       const drag = async (dx: number, dy: number) => {
         // The pointer does not scroll the page: the table is brought into view first.
         await tile.scrollIntoViewIfNeeded();
+        // The plan's cell in px, as drawn now (the plan grows when a table nears its edge).
+        const cell = Number(await plan.getAttribute("data-cell"));
         const b = (await tile.boundingBox())!;
         await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
         await page.mouse.down();

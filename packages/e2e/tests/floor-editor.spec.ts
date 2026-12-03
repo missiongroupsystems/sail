@@ -88,9 +88,11 @@ test.describe("floor editor", () => {
         const c = await box(card);
         expect(c.x, `card inside the viewport at ${width}`).toBeGreaterThanOrEqual(0);
         expect(c.x + c.width, `card inside the viewport at ${width}`).toBeLessThanOrEqual(m.client);
-        // The plan and every table in it are inside the page's width too.
+        // The plan is inside the page's width, and the whole grid fits its frame: nothing scrolls inside it either.
         const p = await box(plan);
         expect(p.x + p.width).toBeLessThanOrEqual(m.client);
+        const frame = await plan.evaluate((el) => ({ scroll: el.parentElement!.scrollWidth, client: el.parentElement!.clientWidth }));
+        expect(frame.scroll, `the plan fits its frame at ${width}`).toBeLessThanOrEqual(frame.client);
       }
     } finally {
       await a.archive();

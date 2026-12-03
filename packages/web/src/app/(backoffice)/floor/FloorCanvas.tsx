@@ -4,7 +4,7 @@ import { Icon, cx } from "@sail/ui";
 import { Users } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { Table } from "@/lib/api/types";
-import { PAD, cellSize, inset, clampTable, clampTravel, liveSize, planView, snapMove, snapResize, tableRect, type Box, type Preset, type View } from "./plan";
+import { PAD, cellSize, inset, clampTable, clampTravel, joinViews, liveSize, planNeeds, planView, snapMove, snapResize, tableRect, type Box, type Preset, type View } from "./plan";
 
 /** How long a table takes to ease into its cell after a drop or a nudge. */
 const SETTLE_MS = 150;
@@ -42,7 +42,11 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
     return () => ro.disconnect();
   }, []);
 
-  const view = planView(tables);
+  // The window only grows while an area is open: a table dragged outward widens it, one dragged back in leaves it be,
+  // so the plan never slides under a table just dropped. Another area (the canvas is keyed by it) starts afresh.
+  const [kept, setKept] = useState(() => planView(tables));
+  const view = joinViews(kept, planNeeds(tables, kept));
+  if (view.x0 !== kept.x0 || view.y0 !== kept.y0 || view.cols !== kept.cols || view.rows !== kept.rows) setKept(view);
   const cell = cellSize(view, width || 800);
   const gridW = view.cols * cell;
   const gridH = view.rows * cell;
@@ -125,7 +129,8 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
             backgroundImage: "radial-gradient(circle, var(--line-strong) 1.2px, transparent 1.4px)",
             backgroundSize: `${cell}px ${cell}px`,
             backgroundPosition: `${2 - cell / 2}px ${2 - cell / 2}px`,
-            opacity: tables.length ? 1 : 0.6,
+            // An empty area is a calm, plain frame with its message; the grid shows once a table is on its way in.
+            opacity: tables.length || incoming ? 1 : 0,
           }}
         />
         <div ref={gridRef} className="absolute" style={{ left, top: PAD, width: gridW, height: gridH }}>
@@ -186,10 +191,10 @@ function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSele
       role="button"
       tabIndex={0}
       data-table-id={t.id}
-      data-x={t.x}
-      data-y={t.y}
-      data-w={t.w}
-      data-h={t.h}
+      data-x={drag?.landing?.x ?? t.x}
+      data-y={drag?.landing?.y ?? t.y}
+      data-w={drag?.landing?.w ?? t.w}
+      data-h={drag?.landing?.h ?? t.h}
       aria-label={`${t.name}, ${t.seats} ${t.seats === 1 ? "seat" : "seats"}, ${t.shape}${t.archived ? ", archived" : ""}`}
       aria-pressed={selected}
       onPointerDown={(e) => onStart(e, t, "move")}
@@ -255,14 +260,14 @@ export function TablePalette({ presets, handle, onIncoming, onAdd, disabled }: {
   // A drag ends in a click on the item as well; that click must not add a second table.
   const dropped = useRef(false);
   return (
-    <div role="group" aria-label="Tables to add" className="flex flex-wrap items-center gap-1.5">
+    <div role="group" aria-label="Tables to add" className="flex flex-wrap items-center gap-1">
       {presets.map((p) => (
         <button
           key={p.id}
           type="button"
           disabled={disabled}
           aria-label={p.label}
-          className="inline-flex h-9 cursor-grab touch-none items-center gap-1.5 rounded-[10px] border border-rule px-2.5 text-[13px] text-ink outline-none select-none hover:border-ink-3 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:text-ink-disabled"
+          className="inline-flex h-9 cursor-grab touch-none items-center gap-1.5 rounded-[10px] border border-rule px-2 text-[13px] text-ink outline-none select-none hover:border-ink-3 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:text-ink-disabled"
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             e.currentTarget.setPointerCapture(e.pointerId);

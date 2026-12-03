@@ -261,6 +261,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
               </div>
             ) : null}
             <FloorCanvas
+              key={area?.id}
               label={`Floor plan for ${area?.name ?? "area"}`}
               tables={areaTables}
               selected={selected}
