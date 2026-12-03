@@ -34,17 +34,31 @@ const shared = "grid min-w-min grid-cols-[minmax(0,4px)_auto_minmax(0,4px)] px-2
 export function SeatStrip({ seats, active, onChange, onAddSeat, className }: SeatStripProps) {
   const items: (number | null)[] = [null, ...Array.from({ length: seats }, (_, i) => i + 1)];
   const row = useRef<HTMLDivElement>(null);
-  // Scroll the row alone, by as little as brings the seat in: scrollIntoView would scroll every scrolling ancestor too.
-  // Shared brings the start of the row, its Seat label with it.
+  // What the row last scrolled for, and whether this device's + is waiting for its seat to appear.
+  const last = useRef<{ active?: number | null; seats: number }>({ seats });
+  const adding = useRef(false);
+  // Scroll the row alone: scrollIntoView would scroll every scrolling ancestor too. Only when the active seat changes or
+  // this device adds a seat, so a seat that arrives from elsewhere leaves the row where the waiter put it. Shared brings
+  // the start of the row, its Seat label with it; the last seat brings the end, so + stays in reach for the next tap.
   useEffect(() => {
     const el = row.current;
-    const target = active == null ? el?.firstElementChild : el?.querySelector(`[data-seat="${active}"]`);
-    if (!el || !target) return;
+    const moved = active !== last.current.active;
+    const added = adding.current && seats > last.current.seats;
+    last.current = { active, seats };
+    if (added) adding.current = false;
+    if (!el || (!moved && !added)) return;
+    const behavior: ScrollBehavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+    if (active != null && active === seats) {
+      el.scrollTo({ left: el.scrollWidth - el.clientWidth, behavior });
+      return;
+    }
+    const target = active == null ? el.firstElementChild : el.querySelector(`[data-seat="${active}"]`);
+    if (!target) return;
     const box = el.getBoundingClientRect();
     const t = target.getBoundingClientRect();
     const pad = parseFloat(getComputedStyle(el).paddingLeft) || 0;
     const delta = t.left - pad < box.left ? t.left - pad - box.left : t.right + pad > box.right ? t.right + pad - box.right : 0;
-    if (delta) el.scrollBy({ left: delta, behavior: "smooth" });
+    if (delta) el.scrollBy({ left: delta, behavior });
   }, [active, seats]);
   return (
     <div ref={row} role="group" aria-label="Seat for new lines" className={cx("no-scrollbar flex items-center gap-2 overflow-x-auto overscroll-x-contain px-4 py-2", className)}>
@@ -64,7 +78,13 @@ export function SeatStrip({ seats, active, onChange, onAddSeat, className }: Sea
         );
       })}
       {onAddSeat ? (
-        <AriaButton onPress={onAddSeat} aria-label="Add a seat" className={cx(chip, round, "border border-rule-strong bg-surface text-ink-2 data-[hovered]:bg-surface-2")}>
+        <AriaButton
+          onPress={() => {
+            adding.current = true;
+            onAddSeat();
+          }}
+          aria-label="Add a seat"
+          className={cx(chip, round, "border border-rule-strong bg-surface text-ink-2 data-[hovered]:bg-surface-2")}>
           <Icon icon={Plus} size={18} />
         </AriaButton>
       ) : null}

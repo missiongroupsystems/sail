@@ -101,3 +101,116 @@ for (const pax of [8, 12]) {
     }
   });
 }
+
+/** The strip's row scrolled to its end, to the pixel. */
+const atEnd = (strip: Locator) => strip.evaluate((el) => Math.abs(el.scrollLeft - (el.scrollWidth - el.clientWidth)) <= 1);
+/** Resolves after the next painted frame, so an instant scroll has landed and a smooth one has barely begun. */
+const nextFrame = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
+async function chooseByKeyboard(page: Page, strip: Locator, seat: number) {
+  await strip.getByRole("button", { name: "Shared", exact: true }).focus();
+  for (let i = 0; i < seat; i++) await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(strip.getByRole("button", { name: String(seat), exact: true })).toHaveAttribute("aria-pressed", "true");
+}
+
+test("a table of 8: + stays in reach, so three seats are added with three taps and no swipe", async ({ page }) => {
+  test.setTimeout(240_000);
+  const { table, orderId } = await tableWithSeats(8);
+  try {
+    await pairAndSignIn(page, MANAGER_PIN);
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await openTable(page, table.name);
+    const strip = page.getByRole("group", { name: "Seat for new lines" });
+    const plus = strip.getByRole("button", { name: "Add a seat" });
+    await chooseByKeyboard(page, strip, 8);
+    await expect.poll(() => inside(page, strip, plus), "+ in view with the last seat chosen").toBe(true);
+    for (const seat of [9, 10, 11]) {
+      await plus.click();
+      const added = strip.getByRole("button", { name: String(seat), exact: true });
+      await expect(added).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(() => inside(page, strip, plus), `+ in view after adding seat ${seat}`).toBe(true);
+      expect(await inside(page, strip, added), `seat ${seat} in view`).toBe(true);
+    }
+    await shot(page, out(`seat-strip-8-added-three-${test.info().project.name}.png`));
+  } finally {
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await settleOrder(orderId).catch(() => undefined);
+  }
+});
+
+test("a table of 12 with reduced motion: the strip jumps to the seat chosen, to the same place", async ({ page }) => {
+  test.setTimeout(240_000);
+  const { table, orderId } = await tableWithSeats(12);
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await pairAndSignIn(page, MANAGER_PIN);
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await openTable(page, table.name);
+    const strip = page.getByRole("group", { name: "Seat for new lines" });
+    await chooseByKeyboard(page, strip, 12);
+    await nextFrame(page);
+    expect(await atEnd(strip), "the last seat brings the end of the row at once").toBe(true);
+    await strip.getByRole("button", { name: "Shared", exact: true }).click();
+    await nextFrame(page);
+    expect(await strip.evaluate((el) => el.scrollLeft), "Shared brings the start of the row at once").toBe(0);
+  } finally {
+    await page.emulateMedia({ reducedMotion: null });
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await settleOrder(orderId).catch(() => undefined);
+  }
+});
+
+test("a table of 8: a seat added on another device leaves the row where the waiter scrolled it", async ({ page }) => {
+  test.setTimeout(240_000);
+  const { table, orderId } = await tableWithSeats(8);
+  try {
+    await pairAndSignIn(page, MANAGER_PIN);
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await openTable(page, table.name);
+    const strip = page.getByRole("group", { name: "Seat for new lines" });
+    await strip.evaluate((el) => (el.scrollLeft = 120));
+    await register("PATCH", `/v1/orders/${orderId}`, { pax: 9 });
+    await expect(strip.getByRole("button", { name: "9", exact: true })).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(await strip.evaluate((el) => el.scrollLeft), "the row stays put").toBe(120);
+  } finally {
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await settleOrder(orderId).catch(() => undefined);
+  }
+});
+
+/**
+ * Tables that already fit look as on main, measured there: Shared 71.83px wide on a table of 2 and 67.17px on a table
+ * of 4 at 1180×820 (where it gives up some of its padding), every chip and + 44×44, and no sideways scroll. A table of
+ * 4 on the narrower panels did not fit on main (Shared was squeezed to 44px), so it is the big-table case above.
+ */
+const FITS = [
+  { pax: 2, sizes: SIZES, shared: 71.83 },
+  { pax: 4, sizes: [SIZES[0]!], shared: 67.17 },
+];
+for (const { pax, sizes, shared } of FITS) {
+  test(`a table of ${pax} that fits: the seat strip is as it was, with nothing to scroll`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const { table, orderId } = await tableWithSeats(pax);
+    try {
+      await pairAndSignIn(page, MANAGER_PIN);
+      await openTable(page, table.name);
+      const strip = page.getByRole("group", { name: "Seat for new lines" });
+      for (const size of sizes) {
+        const label = `${pax} seats at ${size.width}×${size.height}`;
+        await page.setViewportSize(size);
+        await expect.poll(() => strip.evaluate((el) => el.scrollWidth - el.clientWidth), `${label}: nothing to scroll`).toBe(0);
+        const boxes = await strip.getByRole("button").evaluateAll((bs) => bs.map((b) => ({ name: b.getAttribute("aria-label") ?? b.textContent, ...(b.getBoundingClientRect().toJSON() as DOMRect) })));
+        expect(boxes.map((b) => b.name)).toEqual(["Shared", ...Array.from({ length: pax }, (_, i) => String(i + 1)), "Add a seat"]);
+        for (const b of boxes) {
+          expect(b.width, `${label}: ${b.name} width`).toBeCloseTo(b.name === "Shared" ? shared : 44, 1);
+          expect(b.height, `${label}: ${b.name} height`).toBeCloseTo(44, 1);
+        }
+      }
+    } finally {
+      await page.setViewportSize({ width: 1180, height: 820 });
+      await settleOrder(orderId).catch(() => undefined);
+    }
+  });
+}
