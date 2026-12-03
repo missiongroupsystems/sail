@@ -11,7 +11,7 @@ export { Button, LinkButton, type ButtonProps, type LinkButtonProps, type Button
 export { TextField, type TextFieldProps } from "./components/TextField";
 export { RequiredMark } from "./components/RequiredMark";
 export { DateField, type DateFieldProps } from "./components/DateField";
-export type { FieldSize } from "./components/field";
+export { fieldDescription, fieldError, fieldLabel, fieldWrap, type FieldSize } from "./components/field";
 export { Select, type SelectProps, type SelectItem } from "./components/Select";
 export { Switch, type SwitchProps } from "./components/Switch";
 export { FieldsLocked, useFieldsLocked } from "./components/FieldsLocked";
@@ -20,6 +20,7 @@ export { Sheet, type SheetProps } from "./components/Sheet";
 export { Dialog, type DialogProps } from "./components/Dialog";
 export { Menu, MenuItem, MenuSeparator, MenuTrigger, type MenuProps, type MenuItemProps } from "./components/Menu";
 export { DataTable, type DataTableProps, type DataTableColumn, type DataTableSort, type SortValue } from "./components/DataTable";
+export { BrandLogo } from "./components/BrandLogo";
 export { ScopePicker, ALL as SCOPE_ALL, type ScopePickerProps, type ScopeOption, type ScopeValue } from "./components/ScopePicker";
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState";
 export { Skeleton, type SkeletonProps } from "./components/Skeleton";

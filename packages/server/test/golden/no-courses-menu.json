@@ -14,7 +14,8 @@
     "name": "Alpha Brand",
     "accent_color": null,
     "display_font": null,
-    "logo_url": null
+    "logo_url": null,
+    "has_logo": false
   },
   "outlet": {
     "id": "<id:2>",

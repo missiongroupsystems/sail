@@ -11,6 +11,7 @@ import { appendEvent } from "../lib/events.js";
 import { recordAudit } from "../lib/audit.js";
 import { compact, defineCrud } from "../lib/crud.js";
 import { outletVisible } from "../auth/principal.js";
+import { logoFor } from "../lib/agent-logo.js";
 import { compileMenu } from "../services/menu.js";
 import { assertDefaultCourse, courseNamesFor } from "../services/courses.js";
 import { businessToday } from "../services/business-day.js";
@@ -38,7 +39,7 @@ ops({
   "menus.get": { op: "menus.get", summary: "Get a menu with sections and items", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "menus.create": { op: "menus.create", summary: "Create a menu", description: "Creates a menu with its sections and item placements. A section's `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["menu.created"] },
   "menus.update": { op: "menus.update", summary: "Update a menu", description: "Renames or archives a menu, and replaces its sections and item placements when `sections` is given (drag-and-drop ordering saves through this). A section's `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["menu.updated"] },
-  "menu.get": { op: "menu.get", summary: "Compiled menu for a channel link", description: "Everything a station or guest needs to order from one channel link: sections, products with resolved prices and modifier groups, availability and sold-out status. Cache it by `version`. Never computes order totals.", tier: "T0", minRole: null, principals: ["staff", "station", "guest", "agent"], mcp: { expose: true, toolsets: ["pos.read", "guest"] } },
+  "menu.get": { op: "menu.get", summary: "Compiled menu for a channel link", description: "Everything a station or guest needs to order from one channel link: sections, products with resolved prices and modifier groups, availability and sold-out status. Cache it by `version`. Never computes order totals. An agent is given the brand's logo as an https address only, never a data URL's bytes; `brand.has_logo` says whether there is one.", tier: "T0", minRole: null, principals: ["staff", "station", "guest", "agent"], mcp: { expose: true, toolsets: ["pos.read", "guest"] } },
   "stock.mark_sold_out": { op: "stock.mark_sold_out", summary: "Mark a product sold out at an outlet", description: "Today, until a date, or indefinitely. Enforced by lines.add and rounds.submit. An agent may mark at most 20 an hour.", tier: "T1", agentPerHour: 20, minRole: "cashier", principals: ["staff", "agent"], emits: ["stock.sold_out"], mcp: { expose: true, toolsets: ["kitchen"] } },
   "stock.restore": { op: "stock.restore", summary: "Restore a sold-out product", tier: "T1", minRole: "cashier", principals: ["staff", "agent"], emits: ["stock.restored"], mcp: { expose: true, toolsets: ["kitchen"] } },
   "stock.set_daily_cap": { op: "stock.set_daily_cap", summary: "Set a daily quantity cap", description: "Counts down with sales and blocks at 0. Null removes the cap.", tier: "T2", minRole: "manager", principals: ["staff", "agent"], emits: ["stock.cap_set"], mcp: { expose: true, toolsets: ["kitchen"] } },
@@ -585,7 +586,8 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
     const menu = await compileMenu(id, new Date());
     if (!(await outletVisible(p, menu.channel_link.outlet_id))) throw AppError.notFound("channel link", id);
     c.header("etag", `"${menu.version}"`);
-    return c.json({ data: menu }, 200);
+    // An agent reads the brand's logo as brands.list gives it: an https address only, never a data URL's bytes.
+    return c.json({ data: p.type === "agent" ? { ...menu, brand: { ...menu.brand, logo_url: logoFor(p, menu.brand.logo_url) } } : menu }, 200);
   });
 
   /* Stock primitives */
