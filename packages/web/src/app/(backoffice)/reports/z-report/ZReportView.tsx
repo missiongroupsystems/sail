@@ -1,7 +1,8 @@
 "use client";
 
 import { BusinessDay, Button, Dialog, EmptyState, InlineError, Pill, Select, Skeleton, useLocale, DateField } from "@sail/ui";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepWithinOutlet } from "@/lib/outlet-placeholder";
 import { useRef, useState } from "react";
 import { fileSlug, ReportExport } from "@/components/backoffice/ReportExport";
 import { ReportPrintHead } from "@/components/backoffice/ReportPrintHead";
@@ -26,9 +27,12 @@ export function ZReportView({ outlets, scope, initialOutletId, today, initialDat
   const qc = useQueryClient();
   const canClose = can(me, "business_days.close");
   const { outletId, setOutletId, scoped } = useOutletChoice(outlets, scope, initialOutletId);
-  // The register's business day, read by the page: not the clock, so the server render and the browser agree.
-  const [date, setDate] = useState(initialDate ?? today ?? "");
+  // The register's business day, read by the page: not the clock, so the server render and the browser agree. The
+  // server read today for the outlet it rendered; another outlet shown since has its own (its cutoff may differ). A day
+  // from the address or picked by hand stays.
   const current = useBusinessDate(outletId);
+  const [picked, setDate] = useState<string | null>(initialDate ?? null);
+  const date = picked ?? (outletId === initialOutletId ? today : current) ?? "";
   const [stationId, setStationId] = useState<string | null>(initialStationId ?? null);
   const figures = useRef<HTMLDivElement>(null);
   const [closed, setClosed] = useState<BusinessDayClose | null>(null);
@@ -46,7 +50,7 @@ export function ZReportView({ outlets, scope, initialOutletId, today, initialDat
     queryKey: boKeys.zReport(outletId ?? "", date, stationId),
     queryFn: () => req(api.GET("/v1/outlets/{id}/z-report", { params: { path: { id: outletId! }, query: { business_date: date, station_id: stationId ?? undefined } } })).then((r) => r.data as unknown as ZReport),
     enabled: outletId !== null && validDate,
-    placeholderData: keepPreviousData,
+    placeholderData: keepWithinOutlet(outletId),
     refetchInterval: date === current ? 30_000 : false,
   });
   const close = useMutation<{ data: BusinessDayClose; warnings: string[] }, ApiError>({
@@ -68,7 +72,9 @@ export function ZReportView({ outlets, scope, initialOutletId, today, initialDat
   const closedToday = closedAt !== null;
   const closeState = dayCloseState(date, closed, report);
   // A business day after today's has not started: there is nothing to close (live-test E-L17). Dates compare as YYYY-MM-DD.
-  const notStarted = Boolean(today && date && date > today);
+  // The server read today for the outlet it rendered; another outlet chosen since has its own (its cutoff may differ).
+  const outletToday = outletId === initialOutletId ? today : current;
+  const notStarted = Boolean(outletToday && date && date > outletToday);
   const stationName = (id: string | null) => (id ? (stations.data ?? []).find((s) => s.id === id)?.name ?? "Station" : "All stations");
   // The day and station live in the address, so a refresh or a shared link keeps them (A P14).
   useUrlState({ outlet: scoped ? null : outletId, date: validDate ? date : null, station: stationId });

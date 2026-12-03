@@ -1,12 +1,13 @@
 "use client";
 
 import { Button, Money, TextField, cx } from "@sail/ui";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { req } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Product } from "@/lib/api/types";
 import { keys } from "@/lib/query";
+import { keepWithinBrand } from "@/lib/outlet-placeholder";
 
 export type ProductSearchProps = {
   onPick: (product: Product) => void;
@@ -50,7 +51,8 @@ export function ProductSearch({ onPick, label, placeholder = "Search products by
     queryKey: keys.products(filters),
     queryFn: () => req(api.GET("/v1/products", { params: { query: filters } })),
     enabled: query.length > 0,
-    placeholderData: keepPreviousData,
+    // Another brand chosen with a search typed: its results load, the previous brand's are not offered meanwhile.
+    placeholderData: keepWithinBrand(brandId ?? null),
     staleTime: 30_000,
   });
 

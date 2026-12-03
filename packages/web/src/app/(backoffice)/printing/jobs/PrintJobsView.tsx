@@ -2,7 +2,8 @@
 
 import { Printer as PrinterIcon } from "lucide-react";
 import { Badge, Button, DataTable, EmptyState, InlineError, Select, Switch, type DataTableColumn, useLocale } from "@sail/ui";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { keepWithinOutlet } from "@/lib/outlet-placeholder";
 import { useMemo, useState } from "react";
 import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
 import { label } from "@/components/backoffice/labels";
@@ -43,7 +44,7 @@ export function PrintJobsView({ outlets, scope, initialOutletId, initialPrinters
     queryKey: boKeys.printJobs(outletId ?? "", filters),
     queryFn: () => req(api.GET("/v1/outlets/{id}/print-jobs", { params: { path: { id: outletId! }, query: { ...filters, limit: 200 } } })).then((r) => r.data),
     enabled: outletId !== null,
-    placeholderData: keepPreviousData,
+    placeholderData: keepWithinOutlet(outletId),
     refetchInterval: 15_000,
   });
   const printers = useQuery({

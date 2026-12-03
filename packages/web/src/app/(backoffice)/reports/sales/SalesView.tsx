@@ -2,7 +2,8 @@
 
 import { BusinessDay, DataTable, EmptyState, InlineError, Money, Panel, refundBlocks, Skeleton, taxRows, ValueRows, type DataTableColumn } from "@sail/ui";
 import { blockRows } from "@/components/backoffice/ZReportBody";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { keepWithinOutlet } from "@/lib/outlet-placeholder";
 import { useRef } from "react";
 import { ReportExport } from "@/components/backoffice/ReportExport";
 import { ReportPrintHead } from "@/components/backoffice/ReportPrintHead";
@@ -61,7 +62,7 @@ export function SalesView({ outlets, scope, initialOutletId, today, initialRange
     queryFn: () => req(api.GET("/v1/reports/sales-summary", { params: { query: range.query } })).then((r) => (r as { data: SalesSummary }).data),
     enabled: range.outletId !== null && range.valid,
     // Dates that cannot make a range show no figures, not the last range's under the new dates (E-N9).
-    placeholderData: range.valid ? keepPreviousData : undefined,
+    placeholderData: range.valid ? keepWithinOutlet(range.outletId) : undefined,
   });
   const t = report.data?.totals;
   const taxMode = useSession().merchant.settings.tax_mode;
@@ -72,7 +73,7 @@ export function SalesView({ outlets, scope, initialOutletId, today, initialRange
   return (
     <>
       <ReportRange outlets={outlets} scope={scope} range={range} actions={<ReportExport title="Sales" scope={rangeScope(outlets, range)} fileName={`sales-${range.from}-${range.to}`} target={figures} isDisabled={!report.data || report.isPlaceholderData} />} />
-      {report.isPending && range.outletId && range.valid ? <Skeleton lines={6} /> : null}
+      {report.isPending && range.outletId && (range.valid || range.waiting) ? <Skeleton lines={6} /> : null}
       <InlineError error={report.error} />
       {report.data && t ? (
         <div ref={figures} className={report.isPlaceholderData ? "grid items-start gap-6 opacity-60 lg:grid-cols-2" : "grid items-start gap-6 lg:grid-cols-2"}>

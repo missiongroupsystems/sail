@@ -109,8 +109,10 @@ registerGuestResolver(async (token: string, t: RequestTx, opts) => {
 });
 
 registerFloorExtra(async (outletId) => {
-  const pending = await db().select({ orderId: guestRounds.orderId, n: sql<number>`count(*)::int` }).from(guestRounds).where(and(eq(guestRounds.outletId, outletId), eq(guestRounds.status, "pending"))).groupBy(guestRounds.orderId);
-  const reqs = await db().select({ tableId: serviceRequests.tableId, n: sql<number>`count(*)::int` }).from(serviceRequests).where(and(eq(serviceRequests.outletId, outletId), eq(serviceRequests.status, "open"))).groupBy(serviceRequests.tableId);
+  const [pending, reqs] = await Promise.all([
+    db().select({ orderId: guestRounds.orderId, n: sql<number>`count(*)::int` }).from(guestRounds).where(and(eq(guestRounds.outletId, outletId), eq(guestRounds.status, "pending"))).groupBy(guestRounds.orderId),
+    db().select({ tableId: serviceRequests.tableId, n: sql<number>`count(*)::int` }).from(serviceRequests).where(and(eq(serviceRequests.outletId, outletId), eq(serviceRequests.status, "open"))).groupBy(serviceRequests.tableId),
+  ]);
   return { pending_rounds_by_order: Object.fromEntries(pending.map((p) => [p.orderId, p.n])), requests_by_table: Object.fromEntries(reqs.map((r) => [r.tableId, r.n])) };
 });
 

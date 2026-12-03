@@ -2,7 +2,7 @@
 
 import { ScrollText } from "lucide-react";
 import { AttributionChip, Button, DataTable, EmptyState, InlineError, initialsOf, outletOwnName, Select, type DataTableColumn, useLocale, DateField } from "@sail/ui";
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { createContext, useContext, useMemo, useState } from "react";
 import { req } from "@/lib/api";
 import { api } from "@/lib/api.browser";
@@ -11,7 +11,10 @@ import { AUDIT_FILTER_ACTIONS } from "@/lib/audit-filter";
 import { auditActionLabel, auditTargetLabel } from "@/lib/format";
 import { useUrlState } from "@/lib/url-state";
 import { keys } from "@/lib/query";
+import { keepWithinBrand } from "@/lib/outlet-placeholder";
 import { useSession } from "@/lib/session-context";
+import type { Scope } from "@/lib/cookies";
+import { useFollowsScope } from "@/components/ScopeState";
 
 const ANY = "__any__";
 const PAGE = 50;
@@ -195,7 +198,7 @@ const dayEnd = (d: string) => (d ? new Date(`${d}T23:59:59.999`).toISOString() :
 
 export type AuditInitial = { action: string | null; actor: string | null; target: string | null; from: string | null; to: string | null };
 
-export function AuditView({ initialPage, staff, outlets, initial }: { initialPage: AuditPage; staff: Staff[]; /** The outlets the list covers: the brand in scope's, or the one chosen. */ outlets: Outlet[]; initial?: AuditInitial }) {
+export function AuditView({ initialPage, staff, outlets, scope: rendered, initial }: { initialPage: AuditPage; staff: Staff[]; /** The outlets the list covers: the brand in scope's, or the one chosen. */ outlets: Outlet[]; /** The scope the first page was read for. */ scope: Scope; initial?: AuditInitial }) {
   // The filters live in the address, as on the other pages, so a refresh or a shared link keeps them.
   const [filters, setFilters] = useState<Filters>(() => ({ action: initial?.action ?? undefined, actor_id: initial?.actor ?? undefined, target_kind: initial?.target ?? undefined, from: dayStart(initial?.from ?? ""), to: dayEnd(initial?.to ?? "") }));
   const [fromDate, setFromDate] = useState(initial?.from ?? "");
@@ -203,6 +206,7 @@ export function AuditView({ initialPage, staff, outlets, initial }: { initialPag
   useUrlState({ action: filters.action, actor: filters.actor_id, target: filters.target_kind, from: fromDate, to: toDate });
   // The list is the brand in scope: entries at its outlets, and the merchant-wide ones. The register filters, page by page.
   const { scope, brands } = useSession();
+  useFollowsScope();
   const brandName = brands.find((b) => b.id === scope.brandId)?.name;
   const outletNames = useMemo(() => {
     const covered = scope.outletId ? outlets.filter((o) => o.id === scope.outletId) : outlets;
@@ -217,8 +221,8 @@ export function AuditView({ initialPage, staff, outlets, initial }: { initialPag
     queryFn: ({ pageParam }) => req(api.GET("/v1/audit", { params: { query: { ...query, limit: PAGE, cursor: pageParam } } })),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
-    placeholderData: keepPreviousData,
-    initialData: unfiltered ? { pages: [initialPage], pageParams: [undefined] } : undefined,
+    placeholderData: keepWithinBrand(scope.brandId),
+    initialData: unfiltered && scope.brandId === rendered.brandId ? { pages: [initialPage], pageParams: [undefined] } : undefined,
   });
 
   const rows = pages.data?.pages.flatMap((p) => p.data) ?? [];

@@ -13,6 +13,7 @@ import { PRODUCT_MARK, PRODUCT_NAME } from "@/lib/brand";
 import { RAIL } from "@/lib/nav";
 import { ProductLogo } from "./ProductLogo";
 import { ScopeControl } from "./ScopeControl";
+import { ScopeError, ScopeStateProvider } from "./ScopeState";
 import { ShownOutletProvider } from "./ShownOutlet";
 import { UserMenu } from "./UserMenu";
 
@@ -32,6 +33,8 @@ export type ShellProps = {
   scope: Scope;
   /** The scope came from a link's outlet of another brand; it is remembered as if chosen. */
   followed?: boolean;
+  /** When the scope rendered was chosen (`linkedScope`). */
+  chosenAt?: number;
   theme: Theme;
   children: ReactNode;
 };
@@ -62,9 +65,10 @@ function Wordmark() {
  * The back-office frame: a 240px rail on the sunken grey (wordmark, scope, sections, then Open the
  * POS and the user menu at its foot) beside a white content sheet. No top bar.
  */
-export function Shell({ me, merchant, brands, outlets, scope, followed, theme, children }: ShellProps) {
+export function Shell({ me, merchant, brands, outlets, scope, followed, chosenAt, theme, children }: ShellProps) {
   const pathname = usePathname();
   return (
+    <ScopeStateProvider scope={scope} chosenAt={chosenAt ?? 0} followed={followed ?? false}>
     <ShownOutletProvider>
     <div data-scale="compact" className="flex min-h-dvh bg-surface text-body">
       <OfficeSurface />
@@ -90,8 +94,12 @@ export function Shell({ me, merchant, brands, outlets, scope, followed, theme, c
           }
         />
       </aside>
-      <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-4 pt-7 pb-10 sm:px-8">{children}</main>
+      <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-4 pt-7 pb-10 sm:px-8">
+        <ScopeError />
+        {children}
+      </main>
     </div>
     </ShownOutletProvider>
+    </ScopeStateProvider>
   );
 }

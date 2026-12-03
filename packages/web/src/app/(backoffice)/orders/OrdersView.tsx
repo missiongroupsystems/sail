@@ -2,7 +2,8 @@
 
 import { Check, ChefHat, Circle, CircleX, Inbox, Send, Truck, type LucideIcon } from "lucide-react";
 import { Badge, DataTable, FilterTabs, EmptyState, InlineError, Money, Select, TextField, type DataTableColumn, useLocale, DateField } from "@sail/ui";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { keepWithinOutlet } from "@/lib/outlet-placeholder";
 import { useEffect, useMemo, useState } from "react";
 import { useBusinessDate } from "@/lib/business-date";
 import { label, ORDER_STATUS_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL } from "@/components/backoffice/labels";
@@ -96,7 +97,7 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
     queryFn: () =>
       req(api.GET("/v1/outlets/{id}/orders", { params: { path: { id: outletId! }, query: { ...filters, order_type: filters.order_type as (typeof ORDER_TYPES)[number] | undefined, limit: LIMIT } } })).then((r) => r.data as unknown as OrderSnapshot[]),
     enabled: outletId !== null && (range !== "today" || today !== null),
-    placeholderData: keepPreviousData,
+    placeholderData: keepWithinOutlet(outletId),
     refetchInterval: range === "today" ? 15_000 : false,
   });
   const tables = useQuery({
