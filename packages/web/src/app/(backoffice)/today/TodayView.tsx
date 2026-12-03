@@ -1,10 +1,10 @@
 "use client";
 
 import { BellRing, Printer, QrCode } from "lucide-react";
-import { Badge, Button, Dialog, EmptyState, InlineError, Money, PageHeader, Panel, Stat, StatusDot, taxRows, TextField, useLocale } from "@sail/ui";
+import { Badge, Button, Dialog, EmptyState, InlineError, Money, PageHeader, Panel, Skeleton, Stat, StatusDot, taxRows, TextField, useLocale } from "@sail/ui";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { label, ORDER_TYPE_LABEL } from "@/components/backoffice/labels";
 import { choosableOutlets, OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
 import { isLate, JobRowActions, RerouteDialog, useJobMutations } from "@/components/backoffice/PrintJobActions";
@@ -19,6 +19,7 @@ import { orderServiceTables } from "./service-order";
 import type { Outlet } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
 import { useSession } from "@/lib/session-context";
+import { useScope } from "@/components/ScopeState";
 import { orderJobs } from "../printing/jobs/PrintJobsView";
 import { useCan } from "@/lib/can";
 
@@ -33,6 +34,7 @@ export function TodayView({ outlets, scope, initialOutletId, initialDescription 
   const { me, merchant } = useSession();
   const qc = useQueryClient();
   const { outletId, setOutletId } = useOutletChoice(outlets, scope, initialOutletId);
+  const scopeBrandId = useScope(scope).brandId;
   const canDecide = can(me, "rounds.accept");
   const canAck = can(me, "service_requests.acknowledge");
   // What this role may read: a Server sees no takings, and only a Manager or above has the Reports pages.
@@ -99,17 +101,16 @@ export function TodayView({ outlets, scope, initialOutletId, initialDescription 
 
   const outlet = outlets.find((o) => o.id === outletId) ?? null;
   // The header names the shown outlet's business day (its cutoff, not the calendar), as every figure on the page does:
-  // the server's for the outlet it rendered, then the floor's. While another outlet loads, the last one stays.
+  // the server's for the outlet it rendered, then the floor's. While another outlet's loads, the line is a quiet
+  // placeholder like the rest of the page: never the previous outlet's day under the new outlet's tab.
   const shownDate = floor.data?.business_date ? `Business day ${businessDay(floor.data.business_date)}` : outletId === initialOutletId ? initialDescription : null;
-  const lastDate = useRef(initialDescription);
-  if (shownDate) lastDate.current = shownDate;
   const firstError = floor.error ?? rounds.error ?? requests.error ?? late.error ?? relays.error ?? shifts.error ?? z.error;
 
   return (
     <>
-      <PageHeader title="Today" description={shownDate ?? lastDate.current} />
+      <PageHeader title="Today" description={shownDate ?? <Skeleton inline className="w-44" />} />
       {/* The page is live: no clock or refresh note, and a failed fetch says so below. */}
-      {choosableOutlets(outlets, outletId).length > 1 ? (
+      {choosableOutlets(outlets, outletId, scopeBrandId).length > 1 ? (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <OutletChoice outlets={outlets} scope={scope} outletId={outletId} onChange={setOutletId} />
         </div>

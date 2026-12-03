@@ -323,4 +323,215 @@ test.describe("outlet switch", () => {
     await expect(page.getByRole("button", { name: /^Scope: / }).first()).toHaveAccessibleName(/Harbour Noodles/);
     await expect.poll(async () => (await lastScope())?.outlet_id).toBe(t.outletId);
   });
+
+  /**
+   * Every server render of a route (the router's RSC requests) is rendered at once, from the cookie as it is then, and
+   * its answer is held `ms` before it reaches the page: a slow render that lands after whatever the page did meanwhile.
+   */
+  async function holdRenders(page: Page, ms: number) {
+    await page.route(
+      (url) => url.href.startsWith(WEB),
+      async (route) => {
+        if (route.request().headers()["rsc"] !== "1") return route.continue().catch(() => undefined);
+        const answer = await route.fetch().catch(() => null);
+        if (!answer) return route.abort().catch(() => undefined);
+        await new Promise((r) => setTimeout(r, ms));
+        await route.fulfill({ response: answer }).catch(() => undefined);
+      },
+    );
+  }
+  /** The choice's save (POST /api/prefs) is held `ms` longer, so whatever follows it starts before the cookie is set. */
+  async function holdSaves(page: Page, ms: number) {
+    await page.route("**/api/prefs", async (route) => {
+      await new Promise((r) => setTimeout(r, ms));
+      await route.continue().catch(() => undefined);
+    });
+  }
+  const picker = (page: Page) => page.getByRole("button", { name: /^Scope: / }).first();
+  const closePicker = async (page: Page) => {
+    // A press outside the picker closes it, as a person would.
+    await page.mouse.click(1200, 30);
+    await expect(page.getByRole("dialog", { name: "Change scope" })).toHaveCount(0);
+  };
+  /** Signed in already: North chosen again (the browser's memory and the register's) and Today opened afresh. */
+  async function reopenOnNorth(page: Page) {
+    expect((await page.request.post(`${WEB}/api/prefs`, { data: { scope: { brandId: g.brandId, outletId: g.outlets.North } } })).ok()).toBe(true);
+    await page.goto(`${WEB}/today`);
+    await expect(tab(page, "North")).toHaveAttribute("aria-current", "true", { timeout: 60_000 });
+  }
+  const rail = (page: Page, name: string) => page.getByRole("complementary").getByRole("link", { name, exact: true });
+
+  /** One person who works only at North and one only at South: the Team list says whose outlet it is showing. */
+  async function northAndSouthStaff() {
+    const tag = String(Date.now()).slice(-6);
+    const make = async (name: Name) => (await twin<{ data: { id: string; name: string } }>("POST", "/v1/staff", { name: `Only ${name} ${tag}`, role: "server", outlet_ids: [g.outlets[name]] })).data;
+    return { North: await make("North"), South: await make("South") };
+  }
+  const listsOnly = async (page: Page, staff: Awaited<ReturnType<typeof northAndSouthStaff>>, name: "North" | "South") => {
+    const other = name === "North" ? "South" : "North";
+    await expect(page.getByRole("main").getByText(staff[name].name)).toBeVisible();
+    await expect(page.getByRole("main").getByText(staff[other].name)).toHaveCount(0);
+  };
+
+  test("Back to a page shown for the previous outlet shows it for the outlet now chosen", async ({ page }) => {
+    test.setTimeout(300_000);
+    const staff = await northAndSouthStaff();
+    await openOnNorth(page);
+    for (const [path, link] of [["/team", "Team"], ["/settings/stations", null], ["/floor", "Floor & QR"]] as const) {
+      await reopenOnNorth(page);
+      // Client navigation to the page (the router keeps it for Back), shown for North.
+      if (link) await rail(page, link).click();
+      else {
+        await rail(page, "Settings").click();
+        await page.getByRole("link", { name: "Stations", exact: true }).click();
+      }
+      await expect(page).toHaveURL(`${WEB}${path}`);
+      if (path === "/team") await listsOnly(page, staff, "North");
+      else await expect(tab(page, "North")).toHaveAttribute("aria-current", "true");
+      if (path === "/floor") await expect(page.getByRole("button", { name: /^N1, / })).toBeVisible();
+      // To Today, choose South there, and Back.
+      await rail(page, "Today").click();
+      await expect(page).toHaveURL(`${WEB}/today`);
+      await tab(page, "South").click();
+      await expect(seated(page, "South")).toBeVisible();
+      await expect.poll(async () => (await lastScope())?.outlet_id).toBe(g.outlets.South);
+      await page.goBack();
+      await expect(page).toHaveURL(`${WEB}${path}`);
+      await expect(picker(page)).toHaveAccessibleName(/· South$/);
+      if (path === "/team") await listsOnly(page, staff, "South");
+      else await expect(tab(page, "South"), `${path} follows the outlet chosen`).toHaveAttribute("aria-current", "true");
+      if (path === "/floor") {
+        await expect(page.getByRole("button", { name: /^S1, / })).toBeVisible();
+        await expect(page.getByRole("button", { name: /^N1, / })).toHaveCount(0);
+      }
+    }
+  });
+
+  test("a page opened before the choice is saved is shown for the outlet chosen", async ({ page }) => {
+    test.setTimeout(300_000);
+    const staff = await northAndSouthStaff();
+    await openOnNorth(page);
+    for (const [path, link] of [["/team", "Team"], ["/settings/stations", null], ["/floor", "Floor & QR"]] as const) {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await reopenOnNorth(page);
+      await expect(seated(page, "North")).toBeVisible({ timeout: 60_000 });
+      // The save lands well after the next page is rendered on the server, from the cookie that still says North.
+      await holdSaves(page, 2500);
+      await tab(page, "South").click();
+      if (link) await rail(page, link).click();
+      else {
+        await rail(page, "Settings").click();
+        await page.getByRole("link", { name: "Stations", exact: true }).click();
+      }
+      await expect(page).toHaveURL(`${WEB}${path}`);
+      await expect(picker(page)).toHaveAccessibleName(/· South$/);
+      if (path === "/team") await listsOnly(page, staff, "South");
+      else await expect(tab(page, "South"), `${path} is shown for the outlet chosen`).toHaveAttribute("aria-current", "true");
+      if (path === "/floor") {
+        await expect(page.getByRole("button", { name: /^S1, / })).toBeVisible();
+        await expect(page.getByRole("button", { name: /^N1, / })).toHaveCount(0);
+      }
+      await expect.poll(async () => (await lastScope())?.outlet_id).toBe(g.outlets.South);
+      // And it stays so once the save has landed.
+      await page.waitForTimeout(1000);
+      if (path === "/team") await listsOnly(page, staff, "South");
+      else await expect(tab(page, "South")).toHaveAttribute("aria-current", "true");
+    }
+  });
+
+  test("a server render that lands after a newer choice does not put the older one back", async ({ page }) => {
+    test.setTimeout(240_000);
+    const { twin: t } = devLocal();
+    await twin("PUT", "/v1/me/scope", { brand_id: t.brandId, outlet_id: t.outletId });
+    await signInBackOffice(page, TWIN_ADMIN, devLocal().admin_password, "/today");
+    await expect(picker(page)).toHaveAccessibleName(/Harbour Noodles/, { timeout: 60_000 });
+    await page.waitForLoadState("networkidle");
+    // Another brand is rendered again on the server once saved; that render is slow.
+    await holdRenders(page, 2500);
+    const render = page.waitForResponse((r) => r.request().headers()["rsc"] === "1", { timeout: 60_000 });
+    const rendering = page.waitForRequest((r) => r.headers()["rsc"] === "1", { timeout: 60_000 });
+    await picker(page).click();
+    const dialog = page.getByRole("dialog", { name: "Change scope" });
+    await dialog.getByRole("button", { name: /Brand/ }).click();
+    await page.getByRole("option", { name: g.brandName, exact: true }).click();
+    // The brand is saved and its render has started. Within that render, an outlet of the new brand: no render of its
+    // own, saved at once, so nothing is being saved when the render lands.
+    await rendering;
+    await dialog.getByRole("button", { name: /Outlet/ }).click();
+    await page.getByRole("option", { name: `${g.brandName} · South`, exact: true }).click();
+    await closePicker(page);
+    await expect(picker(page)).toHaveAccessibleName(new RegExp(`${g.brandName} · South$`));
+    await expect.poll(async () => (await lastScope())?.outlet_id).toBe(g.outlets.South);
+    await render;
+    await page.waitForTimeout(1000);
+    // The last click wins: on screen, in the cookie and on the register.
+    await expect(picker(page)).toHaveAccessibleName(new RegExp(`${g.brandName} · South$`));
+    await expect(tab(page, "South")).toHaveAttribute("aria-current", "true");
+    await expect(seated(page, "South")).toBeVisible();
+    expect((await lastScope())?.outlet_id).toBe(g.outlets.South);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.reload();
+    await expect(tab(page, "South")).toHaveAttribute("aria-current", "true");
+  });
+
+  test("while another brand's outlets load, the previous brand's outlet tabs are not offered", async ({ page }) => {
+    test.setTimeout(240_000);
+    await openOnNorth(page);
+    await expect(seated(page, "North")).toBeVisible({ timeout: 60_000 });
+    await page.waitForLoadState("networkidle");
+    await holdRenders(page, 3000);
+    const render = page.waitForResponse((r) => r.request().headers()["rsc"] === "1", { timeout: 60_000 });
+    await picker(page).click();
+    await page.getByRole("dialog", { name: "Change scope" }).getByRole("button", { name: /Brand/ }).click();
+    await page.getByRole("option", { name: "Harbour Noodles", exact: true }).click();
+    await closePicker(page);
+    await expect(picker(page)).toHaveAccessibleName(/Harbour Noodles/);
+    // While the new brand's render is still on its way: North, South and East are the previous brand's, so they are not
+    // offered (choosing one would pair it with the new brand), and their figures are not shown under the new brand.
+    let landed = false;
+    void render.then(() => (landed = true));
+    await page.waitForTimeout(300);
+    // (Under another brand a tab would carry its full name, brand and all.)
+    const offered = page.getByRole("navigation", { name: "Outlets" }).getByRole("button");
+    for (const name of NAMES) expect(await offered.filter({ hasText: new RegExp(`${name}$`) }).count(), `${name} is not offered`).toBe(0);
+    expect(await seated(page, "North").count(), "North's figures are not shown").toBe(0);
+    expect(landed, "the checks ran before the render landed").toBe(false);
+    await render;
+    await expect(picker(page)).toHaveAccessibleName(/Harbour Noodles/);
+    await expect(page.getByText("The scope was not saved")).toHaveCount(0);
+    await expect.poll(async () => (await lastScope())?.brand_id).toBe(devLocal().twin.brandId);
+  });
+
+  test("Today's business day line shows the loading state while the new outlet's day loads, not the previous outlet's", async ({ page }) => {
+    test.setTimeout(240_000);
+    await openOnNorth(page);
+    await expect(seated(page, "North")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/^Business day /)).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await addLatency(page, (url) => (url.includes(`/outlets/${g.outlets.South}/floor`) ? 3000 : 0));
+    await tab(page, "South").click();
+    await expect(tab(page, "South")).toHaveAttribute("aria-current", "true");
+    await page.waitForTimeout(300);
+    expect(await page.getByText(/^Business day /).count(), "North's business day is not shown under South").toBe(0);
+    expect(await seated(page, "South").count(), "South's floor is still loading").toBe(0);
+    await expect(seated(page, "South")).toBeVisible();
+    await expect(page.getByText(/^Business day /)).toBeVisible();
+  });
+
+  test("a write started right after a switch goes to the outlet now chosen", async ({ page }) => {
+    test.setTimeout(240_000);
+    await openOnNorth(page, "/floor");
+    await page.waitForLoadState("networkidle");
+    // The save of the choice is slow: the write does not wait for it, and still names the new outlet.
+    await holdSaves(page, 2500);
+    await tab(page, "East").click();
+    await page.getByRole("button", { name: "Add area", exact: true }).click();
+    await page.getByRole("dialog").getByLabel("Name").fill("Patio");
+    const posted = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/v1/areas"));
+    await page.getByRole("dialog").getByRole("button", { name: "Add area", exact: true }).click();
+    const body = (await posted).postDataJSON() as { outlet_id: string };
+    expect(body.outlet_id).toBe(g.outlets.East);
+    await expect.poll(async () => (await twin<{ data: { name: string }[] }>("GET", `/v1/areas?outlet_id=${g.outlets.East}`)).data.map((a) => a.name)).toContain("Patio");
+    expect((await twin<{ data: { name: string }[] }>("GET", `/v1/areas?outlet_id=${g.outlets.North}`)).data.map((a) => a.name)).not.toContain("Patio");
+  });
 });

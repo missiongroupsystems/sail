@@ -4,6 +4,7 @@ import { ScopePicker, type ScopeValue } from "@sail/ui";
 import { useEffect, useRef } from "react";
 import type { Brand, Outlet } from "@/lib/api/types";
 import { scopeChanged, type Scope } from "@/lib/cookies";
+import { postScope } from "@/lib/scope-save";
 import { useScopeState } from "./ScopeState";
 import { useShownOutlet } from "./ShownOutlet";
 
@@ -17,7 +18,7 @@ export function ScopeControl({ merchantName, brands, outlets, scope: rendered, f
   useEffect(() => {
     if (!followed || !scopeChanged(remembered.current, rendered)) return;
     remembered.current = rendered;
-    void fetch("/api/prefs", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ scope: rendered }) });
+    postScope(rendered).catch(() => undefined);
   }, [followed, rendered]);
 
   // Shown at once and saved behind it. Another brand brings other outlets, and a page that does not follow the outlet on

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApiError } from "./api";
 import type { Scope } from "./cookies";
-import { scopeSaver, type SaveOutcome } from "./scope-save";
+import { choiceStamp, renderStands, scopeSaver, type SaveOutcome } from "./scope-save";
 
 const at = (outletId: string): Scope => ({ brandId: "brand", outletId });
 /** A save the test answers by hand, in any order. */
@@ -62,4 +62,25 @@ test("a save that cannot reach the app settles as a network error, not a thrown 
   await tick();
   assert.equal(outcomes.length, 1);
   assert.equal(!outcomes[0]!.ok && outcomes[0]!.error.code, "unavailable");
+});
+
+test("choices are stamped in order, even two in one millisecond", () => {
+  const stamps = Array.from({ length: 50 }, () => choiceStamp());
+  for (let i = 1; i < stamps.length; i++) assert.ok(stamps[i]! > stamps[i - 1]!);
+  assert.ok(stamps[0]! >= Date.now() - 1000);
+});
+
+test("a server render's scope stands only when it is not older than the tab's newest choice", () => {
+  // Brand 2 chosen at 100 and saved; its render is asked for. Outlet Y of brand 2 chosen at 200 and saved at once. The
+  // render for brand 2 lands last, from the cookie as it was at 100: it does not put brand 2 back over Y.
+  assert.equal(renderStands({ chosenAt: 100, followed: false }, { busy: false, chosenAt: 200 }), false);
+  // The render after Y's save (or any later one) carries Y's time: it stands.
+  assert.equal(renderStands({ chosenAt: 200, followed: false }, { busy: false, chosenAt: 200 }), true);
+  // A newer choice made elsewhere (another tab) stands too, as does the first render of a page with no choice yet.
+  assert.equal(renderStands({ chosenAt: 300, followed: false }, { busy: false, chosenAt: 200 }), true);
+  assert.equal(renderStands({ chosenAt: 0, followed: false }, { busy: false, chosenAt: 0 }), true);
+  // While a choice is being saved, nothing the server rendered before it replaces it.
+  assert.equal(renderStands({ chosenAt: 300, followed: false }, { busy: true, chosenAt: 200 }), false);
+  // A link to another brand's outlet takes the page there, whatever was chosen before.
+  assert.equal(renderStands({ chosenAt: 100, followed: true }, { busy: false, chosenAt: 200 }), true);
 });

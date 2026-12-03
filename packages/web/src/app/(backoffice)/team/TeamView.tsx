@@ -16,6 +16,7 @@ import type { Brand, Outlet, Staff, StaffPatch } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
 import { keys } from "@/lib/query";
 import { useSession } from "@/lib/session-context";
+import { useFollowsScope, useScope } from "@/components/ScopeState";
 import { AccessSection } from "./AccessSection";
 import { useFreshErrors } from "@/lib/fresh-errors";
 import { useCan } from "@/lib/can";
@@ -68,7 +69,10 @@ function defaults(s: Staff | null): Values {
   };
 }
 
-export function TeamView({ initialStaff, outlets, brands, scope }: { initialStaff: Staff[]; outlets: Outlet[]; brands: Brand[]; scope: Scope }) {
+export function TeamView({ initialStaff, outlets, brands, scope: rendered }: { initialStaff: Staff[]; outlets: Outlet[]; brands: Brand[]; scope: Scope }) {
+  // The scope chosen in this tab, not the one the page was rendered for: the list is filtered here, so it follows at once.
+  const scope = useScope(rendered);
+  useFollowsScope();
   const canCreate = useCan("staff.create");
   const [showInactive, setShowInactive] = useState(false);
   const [sheet, setSheet] = useState<SheetState>(null);

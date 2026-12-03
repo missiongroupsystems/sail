@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ApiError } from "@/lib/api";
 import type { Scope } from "@/lib/cookies";
-import { postScope, scopeSaver } from "@/lib/scope-save";
+import { choiceStamp, postScope, renderStands, scopeSaver, type StampedScope } from "@/lib/scope-save";
 
 type ScopeState = {
   /** The scope as last chosen in this tab: it changes on the press, before it is saved. */
@@ -32,7 +32,7 @@ const ScopeStateContext = createContext<ScopeState | null>(null);
  * reads the scope on the server) is rendered again on the server, once the save has landed. A choice that is not
  * saved is put back, and the remembered scope with it, and the answer is shown above the page.
  */
-export function ScopeStateProvider({ scope: rendered, children }: { scope: Scope; children: ReactNode }) {
+export function ScopeStateProvider({ scope: rendered, chosenAt: renderedAt, followed: linked, children }: { scope: Scope; /** When the rendered scope was chosen. */ chosenAt: number; /** It came from a link, not from a choice. */ followed: boolean; children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [scope, setScope] = useState<Scope>(rendered);
@@ -42,13 +42,21 @@ export function ScopeStateProvider({ scope: rendered, children }: { scope: Scope
   const restoring = useRef<Scope | null>(null);
   const revert = useRef<(() => void) | null>(null);
   const following = useRef(0);
+  // When this tab's newest choice was made (`choiceStamp`); 0 before any.
+  const chosenAt = useRef(0);
 
-  const saver = useRef<ReturnType<typeof scopeSaver> | null>(null);
-  saver.current ??= scopeSaver(postScope, (outcome) => {
+  const saver = useRef<ReturnType<typeof scopeSaver<StampedScope>> | null>(null);
+  const save = useCallback((next: Scope) => {
+    const stamped = { brandId: next.brandId, outletId: next.outletId, at: choiceStamp() };
+    chosenAt.current = stamped.at;
+    saver.current?.choose(stamped);
+    return stamped;
+  }, []);
+  saver.current ??= scopeSaver<StampedScope>(postScope, (outcome) => {
     const restored = restoring.current === outcome.scope;
     if (restored) restoring.current = null;
     if (outcome.ok) {
-      saved.current = outcome.scope;
+      saved.current = { brandId: outcome.scope.brandId, outletId: outcome.scope.outletId };
       if (!restored) revert.current = null;
       if (!restored && refresh.current) {
         refresh.current = false;
@@ -63,17 +71,17 @@ export function ScopeStateProvider({ scope: rendered, children }: { scope: Scope
     setScope(saved.current);
     revert.current?.();
     revert.current = null;
-    restoring.current = saved.current;
-    saver.current?.choose(saved.current);
+    restoring.current = save(saved.current);
   });
 
-  // A server render brings the scope as the server resolved it: it stands, unless a choice is still being saved.
+  // A server render brings the scope as the server resolved it from the remembered choice: it stands unless it is older
+  // than this tab's newest choice (`renderStands`).
   const { brandId, outletId } = rendered;
   useEffect(() => {
-    if (saver.current?.busy) return;
+    if (!renderStands({ chosenAt: renderedAt, followed: linked }, { busy: saver.current?.busy ?? false, chosenAt: chosenAt.current })) return;
     saved.current = { brandId, outletId };
     setScope((s) => (s.brandId === brandId && s.outletId === outletId ? s : { brandId, outletId }));
-  }, [brandId, outletId]);
+  }, [brandId, outletId, renderedAt, linked]);
 
   useEffect(() => setError(null), [pathname]);
 
@@ -83,8 +91,8 @@ export function ScopeStateProvider({ scope: rendered, children }: { scope: Scope
     if (options?.refresh) refresh.current = true;
     // Quick choices are put back to what was there before the first of them.
     if (!saver.current?.busy) revert.current = options?.revert ?? null;
-    saver.current?.choose(next);
-  }, []);
+    save(next);
+  }, [save]);
   const follow = useCallback(() => {
     following.current++;
     return () => {
@@ -100,6 +108,15 @@ export function ScopeStateProvider({ scope: rendered, children }: { scope: Scope
 /** The client's scope state, or null outside the back-office frame (a page rendered on its own, in a test). */
 export function useScopeState(): ScopeState | null {
   return useContext(ScopeStateContext);
+}
+
+/**
+ * The scope a view works in: the one chosen in this tab (`ScopeStateProvider`), never only the one its server render
+ * was made for, which can be older (a page the router kept for Back, or one rendered before the choice was saved).
+ * `rendered` stands only outside the back-office frame.
+ */
+export function useScope(rendered: Scope): Scope {
+  return useScopeState()?.scope ?? rendered;
 }
 
 /** A page that follows the scope's outlet on the client: while it is shown, an outlet change needs no server render. */

@@ -26,6 +26,20 @@ export function parseScope(value: string | undefined): Scope {
 }
 
 /**
+ * When the remembered scope was chosen (`choiceStamp`, in milliseconds), or 0 when the cookie does not say: one set at
+ * sign-in, or before choices were timed.
+ */
+export function parseScopeChosenAt(value: string | undefined): number {
+  if (!value) return 0;
+  try {
+    const at = (JSON.parse(value) as { at?: unknown }).at;
+    return typeof at === "number" && Number.isFinite(at) ? at : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
  * The scope a page works in, from what the browser remembered and what the register has now.
  * There is always one brand: the remembered one, or (nothing remembered, or a brand since archived or out of this
  * person's reach) the merchant's only brand, or its first by name. A brand is in reach when it is live and owns at

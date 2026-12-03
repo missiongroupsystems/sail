@@ -8,8 +8,8 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { greyPill, greyPillAlert, SheetSection } from "@/components/office/parts";
 import { applyServerErrors } from "@/components/office/server-errors";
-import { OutletChoice } from "@/components/backoffice/OutletChoice";
-import { useShowOutlet } from "@/components/ShownOutlet";
+import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
+import { useScope } from "@/components/ScopeState";
 import { PairingPanel } from "@/components/backoffice/PairingPanel";
 import { RhfCheckboxGroup, RhfSelect, RhfSwitch, RhfTextField } from "@/components/forms/fields";
 import { req, type ApiError } from "@/lib/api";
@@ -42,7 +42,7 @@ function defaults(s: Station | null): Values {
 export function StationsView({
   outlets,
   brands,
-  scope,
+  scope: rendered,
   initialOutletId,
   initialStations,
 }: {
@@ -53,11 +53,11 @@ export function StationsView({
   initialStations: Station[];
 }) {
   const canCreate = useCan("stations.create");
-  const [outletId, setOutletId] = useState<string | null>(initialOutletId);
-  useShowOutlet(outletId);
+  // The outlet and brand chosen in this tab, as on every page with the outlet row.
+  const { outletId, setOutletId } = useOutletChoice(outlets, rendered, initialOutletId);
+  const scope = useScope(rendered);
   const [showArchived, setShowArchived] = useState(false);
   const [sheet, setSheet] = useState<SheetState>(null);
-  useEffect(() => setOutletId(initialOutletId), [initialOutletId]);
 
   const stations = useQuery({
     queryKey: keys.stations(outletId ?? ""),

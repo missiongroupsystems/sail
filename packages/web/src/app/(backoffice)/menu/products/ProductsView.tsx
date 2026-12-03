@@ -10,6 +10,7 @@ import { api } from "@/lib/api.browser";
 import { Quiet } from "@/components/office/parts";
 import type { Brand, Category, Product, ProductPage } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
+import { useFollowsScope, useScope } from "@/components/ScopeState";
 import { keys } from "@/lib/query";
 import { BulkPriceSheet } from "./BulkPriceSheet";
 import { ProductSheet, type ProductSheetState } from "./ProductSheet";
@@ -40,7 +41,10 @@ function useDebounced(value: string, ms = 250): string {
   return v;
 }
 
-export function ProductsView({ initialPage, categories, brands, scope }: { initialPage: ProductPage; categories: Category[]; brands: Brand[]; scope: Scope }) {
+export function ProductsView({ initialPage, categories, brands, scope: rendered }: { initialPage: ProductPage; categories: Category[]; brands: Brand[]; scope: Scope }) {
+  // The brand chosen in this tab; the first page the server read is used only when it is that brand's.
+  const scope = useScope(rendered);
+  useFollowsScope();
   const canCreate = useCan("products.create");
   const [q, setQ] = useState("");
   const [tag, setTag] = useState("");
@@ -67,7 +71,7 @@ export function ProductsView({ initialPage, categories, brands, scope }: { initi
     }),
     [dq, brandId, categoryId, dtag, kind, showArchived],
   );
-  const isInitial = !filters.q && !filters.category_id && !filters.tag && !filters.kind && !filters.include_archived && (filters.brand_id ?? null) === (scope.brandId ?? null);
+  const isInitial = !filters.q && !filters.category_id && !filters.tag && !filters.kind && !filters.include_archived && (filters.brand_id ?? null) === (rendered.brandId ?? null);
 
   const pages = useInfiniteQuery({
     queryKey: keys.products(filters),

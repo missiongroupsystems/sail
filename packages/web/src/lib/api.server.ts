@@ -2,7 +2,7 @@ import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import { forbidden, redirect } from "next/navigation";
 import { ApiError, createApi, req, type ApiClient } from "./api";
-import { followLink, LINK_OUTLET_HEADER, parseScope, parseTheme, resolveScope, SCOPE_COOKIE, SESSION_COOKIE, THEME_COOKIE, type Scope, type Theme } from "./cookies";
+import { followLink, LINK_OUTLET_HEADER, parseScope, parseScopeChosenAt, parseTheme, resolveScope, SCOPE_COOKIE, SESSION_COOKIE, THEME_COOKIE, type Scope, type Theme } from "./cookies";
 import { roleAtLeast, type Role } from "@sail/shared";
 
 /** Server side only: the register's address. The browser goes through /api/v1 instead. */
@@ -34,18 +34,23 @@ export async function getScope(): Promise<Scope> {
   return (await linkedScope()).scope;
 }
 
-/** The scope, and whether a link's `?outlet=` moved it to another brand (`followLink`): the frame then remembers it. */
-export const linkedScope = cache(async (): Promise<{ scope: Scope; followed: boolean }> => {
+/**
+ * The scope, whether a link's `?outlet=` moved it to another brand (`followLink`: the frame then remembers it), and when
+ * the remembered scope was chosen (`chosenAt`), so the browser can tell a render made from an older choice than its own.
+ */
+export const linkedScope = cache(async (): Promise<{ scope: Scope; followed: boolean; chosenAt: number }> => {
   const [jar, sent] = await Promise.all([cookies(), headers()]);
-  const remembered = parseScope(jar.get(SCOPE_COOKIE)?.value);
+  const cookie = jar.get(SCOPE_COOKIE)?.value;
+  const remembered = parseScope(cookie);
+  const chosenAt = parseScopeChosenAt(cookie);
   try {
     const { brands, outlets, seesEveryOutlet } = await scopeLists();
     const scope = resolveScope(remembered, brands, outlets, seesEveryOutlet);
     const linked = followLink(scope, sent.get(LINK_OUTLET_HEADER), brands, outlets);
-    return { scope: linked, followed: linked !== scope };
+    return { scope: linked, followed: linked !== scope, chosenAt };
   } catch {
     // Not signed in, or the register is away: the page's own calls say so.
-    return { scope: remembered, followed: false };
+    return { scope: remembered, followed: false, chosenAt };
   }
 });
 
