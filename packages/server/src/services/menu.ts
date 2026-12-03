@@ -16,7 +16,7 @@ import { coursesOf, displayOrder, menuDefaultCourse, type Course } from "./cours
  */
 export type CompiledMenu = {
   channel_link: { id: string; channel: ChannelType; outlet_id: string; brand_id: string; menu_id: string; hold_orders: boolean; open_on_first_scan: boolean; service_requests: string[] };
-  brand: { id: string; name: string; accent_color: string | null; display_font: string | null; logo_url: string | null };
+  brand: { id: string; name: string; accent_color: string | null; display_font: string | null; logo_url: string | null; has_logo: boolean };
   outlet: { id: string; name: string; phone: string | null };
   menu: { id: string; name: string; sections: { id: string; name: string; parent_id: string | null; sort: number; available_now: boolean; items: { product_id: string; sort: number }[] }[] };
   products: Record<string, CompiledProduct>;
@@ -181,7 +181,7 @@ export async function compileMenu(channelLinkId: string, at: Date): Promise<Comp
   const versionSource = [menu.updatedAt.toISOString(), ...allProducts.map((p) => p.updatedAt.toISOString()), ...stock.map((s) => s.updatedAt.toISOString()), ...(courseNames.length > 0 && courseSettings ? [courseSettings.updatedAt.toISOString()] : [])].sort().at(-1) ?? at.toISOString();
   return {
     channel_link: { id: link.id, channel: link.channel, outlet_id: link.outletId, brand_id: link.brandId, menu_id: link.menuId, hold_orders: link.holdOrders, open_on_first_scan: link.openOnFirstScan, service_requests: link.serviceRequests },
-    brand: { id: brand.id, name: brand.name, accent_color: brand.accentColor, display_font: brand.displayFont, logo_url: brand.logoUrl },
+    brand: { id: brand.id, name: brand.name, accent_color: brand.accentColor, display_font: brand.displayFont, logo_url: brand.logoUrl || null, has_logo: !!brand.logoUrl },
     outlet: { id: outlet.id, name: outlet.name, phone: outlet.phone },
     menu: {
       id: menu.id,

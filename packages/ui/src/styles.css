@@ -385,6 +385,15 @@
   }
 }
 
+/* ---- Brand logo -------------------------------------------------------- */
+/* Service only: a dark logo drawn on a transparent ground would vanish into the green-black, so its slot gets the
+   muted light ink behind it, inset 2px, at the slot's own size. By day the logo sits on the page as it is. */
+[data-theme="service"] [data-brand-logo] {
+  background-color: var(--ink-2);
+  border-radius: 22%;
+  padding: 2px;
+}
+
 /* ---- Back-office fields ---------------------------------------------- */
 /* The back-office text field: white with a 1px border and a 14px ink label. Unlayered, so it wins over the POS
    grey fill the utilities draw; sheets render outside the shell, so the page also carries data-surface="office". */

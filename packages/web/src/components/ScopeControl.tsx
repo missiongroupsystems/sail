@@ -34,13 +34,14 @@ export function ScopeControl({ merchantName, brands, outlets, scope: rendered, f
 
   // The picker offers the chosen brand's outlets only: each outlet says which brand it belongs to.
   const options = outlets.map((o) => ({ id: o.id, name: o.name, archived: o.archived, brandId: o.brand_id }));
+  const brandOptions = brands.map((b) => ({ id: b.id, name: b.name, archived: b.archived, logoUrl: b.logo_url }));
   return (
     <>
       <div className="max-[1099px]:hidden">
-        <ScopePicker merchantName={merchantName} brands={brands} outlets={options} value={value} shownOutletId={shownOutletId} onChange={change} />
+        <ScopePicker merchantName={merchantName} brands={brandOptions} outlets={options} value={value} shownOutletId={shownOutletId} onChange={change} />
       </div>
       <div className="min-[1100px]:hidden">
-        <ScopePicker merchantName={merchantName} brands={brands} outlets={options} value={value} shownOutletId={shownOutletId} onChange={change} collapsed />
+        <ScopePicker merchantName={merchantName} brands={brandOptions} outlets={options} value={value} shownOutletId={shownOutletId} onChange={change} collapsed />
       </div>
     </>
   );

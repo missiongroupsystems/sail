@@ -25,6 +25,8 @@ export type SelectItem = {
   label: string;
   description?: string;
   isDisabled?: boolean;
+  /** Shown before the label in the list (a brand's logo); the closed trigger shows the label alone. */
+  leading?: ReactNode;
 };
 
 export type SelectProps = {
@@ -122,7 +124,8 @@ export function Select({
             <ListBoxItem id={item.id} textValue={item.label} isDisabled={item.isDisabled} className={listItemClass}>
               {({ isSelected }) => (
                 <>
-                  <span className="min-w-0">
+                  {item.leading}
+                  <span className={cx("min-w-0", item.leading != null && "flex-1")}>
                     <span className="block truncate">{item.label}</span>
                     {item.description ? <span className="block truncate text-caption text-ink-2 in-data-[disabled]:text-ink-disabled">{item.description}</span> : null}
                   </span>
