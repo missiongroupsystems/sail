@@ -14,7 +14,7 @@ import { AttachedGroups } from "@/components/backoffice/AttachedGroups";
 import { ORDER_TYPES, ORDER_TYPE_LABEL } from "@/components/backoffice/labels";
 import { taxClassItems, useTaxClasses } from "@/components/backoffice/tax-classes";
 import { RhfSelect, RhfSwitch, RhfTextField } from "@/components/forms/fields";
-import { greyPill, greyPillAlert, SheetSection } from "@/components/office/parts";
+import { brandLeading, greyPill, greyPillAlert, SheetSection } from "@/components/office/parts";
 import { applyServerErrors } from "@/components/office/server-errors";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
@@ -204,7 +204,7 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
           <RhfTextField control={form.control} name="description" label="Description for guests" multiline rows={2} />
           <div className="grid gap-4 sm:grid-cols-2">
             {/* One brand has nothing to share a product across: the choice shows only when there are brands to tell apart. */}
-            {brands.length > 1 ? <RhfSelect control={form.control} name="brand_id" label="Brand" items={[{ id: NONE, label: "Shared by all brands" }, ...brands.map((b) => ({ id: b.id, label: b.name }))]} description="A shared product is on every brand's list." /> : null}
+            {brands.length > 1 ? <RhfSelect control={form.control} name="brand_id" label="Brand" items={[{ id: NONE, label: "Shared by all brands" }, ...brands.map((b) => ({ id: b.id, label: b.name, leading: brandLeading(b.logo_url) }))]} description="A shared product is on every brand's list." /> : null}
             <RhfSelect
               control={form.control}
               name="category_id"

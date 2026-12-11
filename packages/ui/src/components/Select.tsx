@@ -25,7 +25,7 @@ export type SelectItem = {
   label: string;
   description?: string;
   isDisabled?: boolean;
-  /** Shown before the label in the list (a brand's logo); the closed trigger shows the label alone. */
+  /** Shown before the label in the list and, once chosen, before the value in the closed trigger (a brand's logo). */
   leading?: ReactNode;
 };
 
@@ -77,6 +77,13 @@ export function Select({
   ...rest
 }: SelectProps) {
   const isDisabled = useLockedDisabled(rest.isDisabled);
+  // A Select without leading items renders exactly as it always did: no wrapper, no gap.
+  const leading = selectedKey === null ? undefined : items.find((i) => i.id === selectedKey)?.leading;
+  const value = (
+    <SelectValue className={cx("truncate", isDisabled ? "text-ink-disabled" : "data-[placeholder]:text-ink-3")}>
+      {({ isPlaceholder, selectedText, defaultChildren }) => (isPlaceholder ? defaultChildren : selectedText)}
+    </SelectValue>
+  );
   return (
     <AriaSelect
       {...rest}
@@ -106,10 +113,16 @@ export function Select({
       >
         {/* Off, the placeholder and the chevron take the disabled ink like the value does: a placeholder in ink-3 read
             darker than the disabled fields around it ("Attach a modifier group…" on a read-only product sheet). */}
-        {/* The closed trigger shows the chosen label only: an option's description helps while choosing, not after. */}
-        <SelectValue className={cx("truncate", isDisabled ? "text-ink-disabled" : "data-[placeholder]:text-ink-3")}>
-          {({ isPlaceholder, selectedText, defaultChildren }) => (isPlaceholder ? defaultChildren : selectedText)}
-        </SelectValue>
+        {/* The closed trigger shows the chosen label (and its leading), not its description: that helps while choosing, not after. */}
+        {leading != null ? (
+          // The chosen item's leading (a brand's logo) before its label; the label still truncates beside it.
+          <span data-select-leading="" className="flex min-w-0 items-center gap-2">
+            {leading}
+            {value}
+          </span>
+        ) : (
+          value
+        )}
         <Icon icon={ChevronDown} size={16} className={isDisabled ? "text-ink-disabled" : "text-ink-3"} />
       </Button>
       {description ? (

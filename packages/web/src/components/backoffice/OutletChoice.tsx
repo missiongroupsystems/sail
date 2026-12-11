@@ -2,6 +2,7 @@
 
 import { Button, Select, cx, outletOwnName } from "@sail/ui";
 import { useEffect, useState } from "react";
+import { brandLeading } from "@/components/office/parts";
 import type { Brand, Outlet } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
 import { useSession } from "@/lib/session-context";
@@ -92,7 +93,7 @@ export function BrandChoice({ brands, scope, brandId, onChange, allowAll }: { br
     <Select
       aria-label="Brand"
       variant="toolbar" size="sm"
-      items={[...(allowAll ? [{ id: ALL, label: "All brands" }] : []), ...choosable.map((b) => ({ id: b.id, label: b.name }))]}
+      items={[...(allowAll ? [{ id: ALL, label: "All brands" }] : []), ...choosable.map((b) => ({ id: b.id, label: b.name, leading: brandLeading(b.logo_url) }))]}
       selectedKey={brandId ?? (allowAll ? ALL : null)}
       onSelectionChange={(k) => onChange(k === ALL ? null : k)}
       placeholder="Choose a brand"

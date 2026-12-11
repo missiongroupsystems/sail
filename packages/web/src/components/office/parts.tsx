@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { BrandLogo, useHydrated } from "@sail/ui";
+import { useState, type ReactNode } from "react";
 
 /**
  * Page-level building blocks for the Menu, Floor & QR, Team, Settings and Audit pages, so their lists, sheets and
@@ -30,6 +31,44 @@ export function TwoLine({ primary, meta, mono, className }: { primary: ReactNode
     </span>
   );
 }
+
+/** A brand's logo beside its name in a list, a cell or a read-only line: small, so it never competes with the name. */
+export const BRAND_LOGO_SIZE = 20;
+
+/**
+ * The brand's name with its logo before it; with no logo, or one that fails to load, the name alone, exactly as it
+ * was. Beside a logo the name stays on one line and truncates, with the full name on hover.
+ */
+export function WithLogo({ logo, children, afterMount, className }: { logo: string | null | undefined; children: ReactNode; /** Table cells: see `CellWithLogo`. */ afterMount?: boolean; className?: string }) {
+  const [dead, setDead] = useState<string | null>(null);
+  const hydrated = useHydrated();
+  if (!logo || dead === logo) return children;
+  return (
+    <span className={cx("inline-flex min-w-0 items-center gap-2.5 align-top", className ?? "max-w-full")}>
+      {afterMount && !hydrated ? <span data-logo-slot="" aria-hidden className="size-5 shrink-0" /> : <BrandLogo src={logo} size={BRAND_LOGO_SIZE} onFail={setDead} />}
+      <span className="min-w-0 truncate" title={typeof children === "string" ? children : undefined}>
+        {children}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * A brand cell in a table. A logo can be a large data address, and a server-rendered table would repeat it once per
+ * row, so the cell's logo comes only once the page runs in the browser; its slot is held from the first paint, so the
+ * name does not move when it arrives. A table that sizes its columns to their content would widen the column to fit
+ * a long name on one line, so the cell holds it to 15rem and truncates the rest.
+ */
+export function CellWithLogo({ logo, children }: { logo: string | null | undefined; children: ReactNode }) {
+  return (
+    <WithLogo logo={logo} afterMount className="max-w-[min(100%,15rem)]">
+      {children}
+    </WithLogo>
+  );
+}
+
+/** A brand's logo before its name in a select's list (`leading` on an item); nothing for a brand without one. */
+export const brandLeading = (logo: string | null | undefined) => (logo ? <BrandLogo src={logo} size={BRAND_LOGO_SIZE} /> : undefined);
 
 /** A quieter single-line cell value that still wraps a long unbroken word. */
 export function Quiet({ children, className }: { children: ReactNode; className?: string }) {

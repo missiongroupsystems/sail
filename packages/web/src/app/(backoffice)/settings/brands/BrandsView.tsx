@@ -6,10 +6,10 @@ import { BrandLogo, Button, DataTable, EmptyState, fieldDescription, fieldError,
 import { LOGO_HINT, LOGO_TYPES, logoFileProblem, logoUrlProblem } from "@sail/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
-import { greyPill, greyPillAlert, SheetSection, TwoLine } from "@/components/office/parts";
+import { CellWithLogo, greyPill, greyPillAlert, SheetSection, TwoLine } from "@/components/office/parts";
 import { applyServerErrors } from "@/components/office/server-errors";
 import { RhfTextField } from "@/components/forms/fields";
 import { req, type ApiError } from "@/lib/api";
@@ -49,17 +49,6 @@ function AccentProblem({ hex }: { hex: string | null }) {
   const check = hex ? checkAccent(hex) : null;
   if (!check || check.passes) return null;
   return <StatusDot status="alert" label={`Button text ${formatRatio(check.ratio)} · below 4.5:1`} />;
-}
-
-/** The brand's name with its logo before it; with no logo, the name alone, exactly as it was. */
-function WithLogo({ logo, children }: { logo: string | null; children: ReactNode }) {
-  if (!logo) return children;
-  return (
-    <span className="inline-flex min-w-0 items-center gap-2.5">
-      <BrandLogo src={logo} size={20} />
-      <span className="min-w-0">{children}</span>
-    </span>
-  );
 }
 
 /**
@@ -120,7 +109,7 @@ function LogoField({ form, isDisabled }: { form: UseFormReturn<Values>; isDisabl
 }
 
 const columns: DataTableColumn<Brand>[] = [
-  { key: "name", header: "Name", sortable: true, isRowHeader: true, width: "1.4fr", render: (b) => <TwoLine primary={<WithLogo logo={b.logo_url}>{b.archived ? <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">{b.name}<Pill size="sm" tone="neutral">Archived</Pill></span> : b.name}</WithLogo>} /> },
+  { key: "name", header: "Name", sortable: true, isRowHeader: true, width: "1.4fr", render: (b) => <TwoLine primary={b.archived ? <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1"><CellWithLogo logo={b.logo_url}>{b.name}</CellWithLogo><Pill size="sm" tone="neutral">Archived</Pill></span> : <CellWithLogo logo={b.logo_url}>{b.name}</CellWithLogo>} /> },
   {
     key: "accent_color",
     header: "Accent",
