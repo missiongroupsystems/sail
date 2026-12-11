@@ -189,11 +189,15 @@ describe("a manager approval belongs to the staff session that asked for it", ()
       await held; // keep the first transaction open: its write is not yet visible
     });
     await consumed;
-    const second = withTransaction(() => consumeOverride(g.body.data.override_id, want, requester));
+    // Its outcome is taken at once: the refusal can land before `await first` returns, and an unhandled one fails the run.
+    const second = withTransaction(() => consumeOverride(g.body.data.override_id, want, requester)).then(
+      () => "spent twice",
+      (e: unknown) => e,
+    );
     await new Promise((r) => setTimeout(r, 200)); // the second has read the row as unused and waits on the first's row lock
     release();
     await first;
-    await expect(second).rejects.toMatchObject({ code: "permission_denied", message: "Manager approval is missing, used or expired" });
+    expect(await second).toMatchObject({ code: "permission_denied", message: "Manager approval is missing, used or expired" });
   });
 
   it("a grant is used once, even by two requests at the same time", async () => {
