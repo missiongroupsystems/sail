@@ -10,6 +10,11 @@ export type AppEnv = {
     idempotencyKey: string | null;
     dryRun: boolean;
     operationId: string;
+    /**
+     * Work to run once the request's transaction has committed and its admission slot is free, such as sending an
+     * email; its response replaces the handler's. Set by `afterCommit`.
+     */
+    afterCommit: (() => Promise<Response>) | undefined;
   };
 };
 

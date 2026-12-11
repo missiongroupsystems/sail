@@ -3,7 +3,7 @@ import { and, eq, gt, isNull } from "drizzle-orm";
 import { RegionPresetKeyInput, REGION_PRESETS, type RegionPresetKey, registerOperations, RoleSchema, type OperationSpec, type AuditAction } from "@sail/shared";
 import { config, identityProviderKind } from "../config.js";
 import { db, sessionConnection, tx, withOwnTransaction, withTransaction } from "../db/client.js";
-import { backofficeLinks, backofficeLogins, backofficeSessions, staff } from "../db/schema/index.js";
+import { backofficeLinks, backofficeLogins, backofficeSessions, merchants, staff } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import type { AppContext, AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, mutationResponse, z, secret } from "../lib/openapi.js";
@@ -11,6 +11,8 @@ import { recordAudit } from "../lib/audit.js";
 import { createMerchant, presetSettings } from "../bootstrap.js";
 import { checkPassword, endSessions, issueSession, localSubject, normaliseEmail, PASSWORD_MAX_LENGTH, preAuthoriseLogin, setLocalLogin } from "../auth/identity.js";
 import { hashSecret, randomToken, sha256, verifySecret } from "../auth/tokens.js";
+import { mailEnabled, sendMail } from "../lib/mail.js";
+import { accessLinkEmail } from "../services/staff-access.js";
 import { clearPinFailures, returnPinAttempt, takePinAttempt, type AttemptLimits } from "../services/pin-attempts.js";
 
 /**
@@ -29,8 +31,8 @@ registerOperations({
   "auth.accept_link": op({ op: "auth.accept_link", summary: "Set a password from an invitation or reset link", description: "No authentication; the link's token is single-use and expires (invitations after 7 days, resets after 24 hours). Sets the password, ends every earlier session of that person and signs them in.", tier: "T3", minRole: null, principals: [] }),
   "setup.create": op({ op: "setup.create", summary: "First-run setup", description: "No authentication, and only while the server has no merchant: creates the merchant from a region preset, its first brand, outlet and station, and the first Admin with a back-office login, then signs the Admin in. Refused once any merchant exists, including when two setups race.", tier: "T3", minRole: null, principals: [] }),
   "staff.access": op({ op: "staff.access", summary: "A staff member's back-office access", description: "Admin. Whether the person can sign in to the back office, has an invitation pending, or neither, and the open link's expiry. Never returns a link.", tier: "T0", minRole: "admin", principals: ["staff"] }),
-  "staff.invite": op({ op: "staff.invite", summary: "Invite a staff member to the back office", description: "Admin. `local`: returns a single-use link, valid 7 days and shown once, where the person sets a password; any earlier open link stops working. `oidc`: pre-authorises the staff member's email, linked to the identity provider's account on their first sign-in. The staff member needs an email; POS PINs are unaffected.", tier: "T3", minRole: "admin", principals: ["staff"] }),
-  "staff.reset_password": op({ op: "staff.reset_password", summary: "Generate a password reset link", description: "Admin; `local` provider only. Returns a single-use link, valid 24 hours and shown once. Using it sets a new password and ends the person's sessions; any earlier open link stops working.", tier: "T3", minRole: "admin", principals: ["staff"] }),
+  "staff.invite": op({ op: "staff.invite", summary: "Invite a staff member to the back office", description: "Admin. `local`: returns a single-use link, valid 7 days and shown once, where the person sets a password; any earlier open link stops working. With outgoing mail set up, the link is also emailed to the staff member's stored email after it is saved (`emailed`). `oidc`: pre-authorises the staff member's email, linked to the identity provider's account on their first sign-in. The staff member needs an email; POS PINs are unaffected.", tier: "T3", minRole: "admin", principals: ["staff"] }),
+  "staff.reset_password": op({ op: "staff.reset_password", summary: "Generate a password reset link", description: "Admin; `local` provider only. Returns a single-use link, valid 24 hours and shown once; with outgoing mail set up, it is also emailed to the person's sign-in email after it is saved (`emailed`). Using it sets a new password and ends the person's sessions; any earlier open link stops working.", tier: "T3", minRole: "admin", principals: ["staff"] }),
   "staff.revoke_access": op({ op: "staff.revoke_access", summary: "Revoke a staff member's back-office access", description: "Admin. Removes the login, ends every back-office session and cancels open links. The staff record and POS PIN stay. You cannot revoke your own access.", tier: "T3", minRole: "admin", principals: ["staff"] }),
 });
 
@@ -106,8 +108,16 @@ const AccessOut = z.object({
   status: z.enum(["none", "invited", "active"]),
   email: z.string().nullable(),
   link: z.object({ kind: z.enum(["invite", "reset"]), expires_at: z.string() }).nullable(),
+  email_links: z.boolean().describe("Whether this server emails invitation and reset links to the person (outgoing mail is set up and sign-in is `local`)."),
 });
-const LinkOut = z.object({ kind: z.enum(["link", "pre_authorised"]), email: z.string(), url: secret(z.string()).nullable(), expires_at: z.string().nullable() });
+const LinkOut = z.object({
+  kind: z.enum(["link", "pre_authorised"]),
+  email: z.string(),
+  url: secret(z.string()).nullable(),
+  expires_at: z.string().nullable(),
+  emailed: z.boolean().describe("Whether the link was also emailed to `email`. False when outgoing mail is not set up, or sending failed or timed out: give the person the link yourself."),
+});
+const COPY_NOW = "Copy the link now; it is not shown again.";
 const StaffParam = z.object({ id: z.uuid() });
 
 function audit(sql: Parameters<typeof issueSession>[0], member: { id: string; merchantId: string; name: string; role: string }, action: AuditAction, details: Record<string, string | number | boolean> = {}) {
@@ -299,7 +309,24 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
       status: row.authSubject ? "active" : invited ? "invited" : "none",
       email: login?.email ?? row.email,
       link: link ? { kind: link.kind as "invite" | "reset", expires_at: link.expiresAt.toISOString() } : null,
+      email_links: provider === "local" && mailEnabled(),
     };
+  }
+
+  /**
+   * The answer to an invite or reset: `emailed: false` as it stands, and, with outgoing mail set up, the link emailed
+   * once it has committed (never inside the transaction), answering with whether the mail server took it. The recipient
+   * is the stored address this answer names, never anything from the request.
+   */
+  async function linkResponse(c: AppContext, row: typeof staff.$inferSelect, out: z.infer<typeof LinkOut>, link: { kind: "invite" | "reset"; token: string } | null) {
+    const respond = (emailed: boolean) => c.json({ data: { ...out, emailed }, events: [], warnings: out.url ? [COPY_NOW] : [] }, 201);
+    if (link && out.url && mailEnabled()) {
+      const [merchant] = await db().select({ name: merchants.name }).from(merchants).where(eq(merchants.id, row.merchantId)).limit(1);
+      const message = accessLinkEmail({ kind: link.kind, to: out.email, staffName: row.name, merchantName: merchant?.name ?? "", url: out.url, validFor: link.kind === "invite" ? `${INVITE_DAYS} days` : `${RESET_HOURS} hours` });
+      const url = out.url;
+      c.set("afterCommit", async () => respond(await sendMail(message, [url, link.token])));
+    }
+    return respond(false);
   }
 
   /** A new single-use link for a staff member; earlier open links stop working. Returned once (see the idempotency note in middleware). */
@@ -310,7 +337,7 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
     const expiresAt = new Date(Date.now() + (kind === "invite" ? INVITE_DAYS * 24 : RESET_HOURS) * 3600 * 1000);
     await db().insert(backofficeLinks).values({ merchantId: row.merchantId, staffId: row.id, kind, tokenHash: sha256(token), createdBy: p.id, expiresAt });
     // The token travels in the fragment, which browsers never send to a server or put in a Referer header.
-    return { url: `${backOfficeOrigin(c).replace(/\/+$/, "")}/set-password#token=${token}`, expiresAt };
+    return { url: `${backOfficeOrigin(c).replace(/\/+$/, "")}/set-password#token=${token}`, expiresAt, token };
   }
 
   defineOp(app, { op: "staff.access", method: "get", path: "/v1/staff/{id}/access", tags: ["team"], request: { params: StaffParam }, responses: { 200: jsonResponse(dataResponse(AccessOut)), ...errorResponses } }, async (c) => {
@@ -329,16 +356,18 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
     const taken = await withOwnTransaction((sql) => sql`select 1 from backoffice_logins where email = ${email} and staff_id <> ${row.id}`);
     if (taken.length > 0) throw AppError.state("This email already signs in to the back office on this server", [], "Use a different email for this staff member.");
     let out: z.infer<typeof LinkOut>;
+    let token: string | null = null;
     if (identityProviderKind() === "local") {
       const link = await newLink(c, row, "invite");
-      out = { kind: "link", email, url: link.url, expires_at: link.expiresAt.toISOString() };
+      token = link.token;
+      out = { kind: "link", email, url: link.url, expires_at: link.expiresAt.toISOString(), emailed: false };
     } else {
       await db().delete(backofficeLogins).where(eq(backofficeLogins.staffId, row.id));
       await preAuthoriseLogin(tx(), row, email);
-      out = { kind: "pre_authorised", email, url: null, expires_at: null };
+      out = { kind: "pre_authorised", email, url: null, expires_at: null, emailed: false };
     }
     await recordAudit(p, { action: "staff.invite", targetKind: "staff", targetId: row.id, details: { kind: out.kind } });
-    return c.json({ data: out, events: [], warnings: out.url ? ["Copy the link now; it is not shown again."] : [] }, 201);
+    return linkResponse(c, row, out, token ? { kind: "invite", token } : null);
   });
 
   defineOp(app, { op: "staff.reset_password", method: "post", path: "/v1/staff/{id}/password-reset", tags: ["team"], request: { params: StaffParam, body: jsonBody(z.object({}).passthrough()) }, responses: { 201: jsonResponse(mutationResponse(LinkOut)), ...errorResponses } }, async (c) => {
@@ -350,7 +379,7 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
     const [login] = await db().select({ email: backofficeLogins.email }).from(backofficeLogins).where(eq(backofficeLogins.staffId, row.id)).limit(1);
     const link = await newLink(c, row, "reset");
     await recordAudit(p, { action: "staff.reset_password", targetKind: "staff", targetId: row.id });
-    return c.json({ data: { kind: "link" as const, email: login?.email ?? row.email ?? "", url: link.url, expires_at: link.expiresAt.toISOString() }, events: [], warnings: ["Copy the link now; it is not shown again."] }, 201);
+    return linkResponse(c, row, { kind: "link", email: login?.email ?? row.email ?? "", url: link.url, expires_at: link.expiresAt.toISOString(), emailed: false }, { kind: "reset", token: link.token });
   });
 
   defineOp(app, { op: "staff.revoke_access", method: "post", path: "/v1/staff/{id}/revoke-access", tags: ["team"], request: { params: StaffParam, body: jsonBody(z.object({}).passthrough()) }, responses: { 200: jsonResponse(mutationResponse(AccessOut)), ...errorResponses } }, async (c) => {

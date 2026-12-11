@@ -80,6 +80,13 @@ const EnvSchema = z.object({
    * and tests the links take the origin of the back office that asked for them.
    */
   WEB_APP_URL: z.string().url().optional(),
+  /**
+   * Outgoing mail, both or neither: with them, invitation and password-reset links are also emailed to the staff member.
+   * SMTP_URL is `smtps://user:password@host:465` (TLS from the start) or `smtp://user:password@host:587` (STARTTLS,
+   * required); MAIL_FROM is an address, optionally with a display name (`Sail <no-reply@example.com>`). Checked below.
+   */
+  SMTP_URL: z.string().optional().transform((v) => v?.trim() || undefined),
+  MAIL_FROM: z.string().optional().transform((v) => v?.trim() || undefined),
   /** Development and tests: the terminal simulator the `simulator` payment provider talks to (scripts/payment-simulator.ts). */
   PAYMENT_SIMULATOR_URL: z.string().url().optional(),
 });
@@ -97,6 +104,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Env {
   const cfg = parsed.data;
   if (cfg.NODE_ENV === "production") assertProductionSecrets(cfg);
   if (cfg.NODE_ENV === "production" && !cfg.WEB_APP_URL) throw new Error("Invalid environment: WEB_APP_URL is required in production; invite and password-reset links point at it (the back office's address, for example https://backoffice.example.com)");
+  // Half-set or malformed mail settings stop start-up rather than failing at the first invitation.
+  mailSettings(cfg);
   if (cfg.LISTEN_DATABASE_URL && !cfg.ALLOW_POOLER_LISTEN) {
     const port = safePort(cfg.LISTEN_DATABASE_URL);
     if (port !== 5432) throw new Error(`LISTEN_DATABASE_URL must use the session connection on port 5432, got ${port ?? "unknown"}`);
@@ -120,6 +129,39 @@ function assertProductionSecrets(cfg: Env): void {
     if (PLACEHOLDER.test(value)) throw new Error(`Invalid environment: ${key} still has a placeholder value from the repository; generate one with \`openssl rand -hex 32\``);
     if (value.length < PRODUCTION_SECRET_MIN_LENGTH) throw new Error(`Invalid environment: ${key} is too short for production (at least ${PRODUCTION_SECRET_MIN_LENGTH} characters)`);
   }
+}
+
+export type SmtpSettings = { host: string; port: number; secure: boolean; user: string | undefined; pass: string | undefined };
+export type MailSettings = { smtp: SmtpSettings; from: { name: string; address: string } };
+
+/** CR, LF and the other control characters: none may reach a mail header. */
+export const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+/** One plain address, nothing a header could read as a second recipient, a name or a comment. */
+export const PLAIN_ADDRESS = /^[^\s@<>()",;:\\[\]]+@[^\s@<>()",;:\\[\]]+\.[^\s@<>()",;:\\[\]]+$/;
+
+/**
+ * SMTP_URL and MAIL_FROM read into settings, or null when neither is set. Errors never repeat SMTP_URL, which holds the
+ * password.
+ */
+export function mailSettings(cfg: Pick<Env, "SMTP_URL" | "MAIL_FROM"> = config()): MailSettings | null {
+  if (!cfg.SMTP_URL && !cfg.MAIL_FROM) return null;
+  if (!cfg.SMTP_URL) throw new Error("Invalid environment: MAIL_FROM is set but SMTP_URL is not; set both to send email, or neither");
+  if (!cfg.MAIL_FROM) throw new Error("Invalid environment: SMTP_URL is set but MAIL_FROM is not; set both to send email, or neither");
+  let url: URL;
+  try {
+    url = new URL(cfg.SMTP_URL);
+  } catch {
+    throw new Error("Invalid environment: SMTP_URL is not a URL; use smtps://user:password@host:465 or smtp://user:password@host:587");
+  }
+  if (url.protocol !== "smtps:" && url.protocol !== "smtp:") throw new Error("Invalid environment: SMTP_URL must start with smtps:// (TLS) or smtp:// (STARTTLS)");
+  if (!url.hostname) throw new Error("Invalid environment: SMTP_URL has no host");
+  const secure = url.protocol === "smtps:";
+  const smtp = { host: url.hostname, port: url.port ? Number(url.port) : secure ? 465 : 587, secure, user: url.username ? decodeURIComponent(url.username) : undefined, pass: url.password ? decodeURIComponent(url.password) : undefined };
+  const m = /^(?:"?([^"<>]*?)"?\s*<([^<>]+)>|([^<>]+))$/.exec(cfg.MAIL_FROM);
+  const name = (m?.[1] ?? "").trim();
+  const address = (m?.[2] ?? m?.[3] ?? "").trim();
+  if (!m || CONTROL_CHARS.test(cfg.MAIL_FROM) || !PLAIN_ADDRESS.test(address)) throw new Error("Invalid environment: MAIL_FROM must be an address, optionally with a name: no-reply@example.com or Sail <no-reply@example.com>");
+  return { smtp, from: { name, address } };
 }
 
 /** The back-office identity provider: `oidc` when an external issuer is configured, `local` otherwise. */

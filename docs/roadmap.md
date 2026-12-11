@@ -29,7 +29,7 @@ What is built, what comes next and what Sail will not do. There are no dates. Th
 - PDF documents (invoices, credit notes, the QR sheet, the daily summary) embed Instrument Sans, which covers Latin, Greek and Cyrillic scripts; text outside it (Japanese item names, say) appears as a placeholder, and an amount whose symbol it lacks prints with the ISO code. Printed receipts and tickets are not affected.
 - One email signs in to one staff record on the whole server, so a person who works for two merchants on one server needs two emails.
 - Passwords use Node's default scrypt cost, the same as PINs. It has not been tuned or made configurable.
-- The built-in sign-in has no multi-factor step and sends no email: invitation and reset links are passed on by hand.
+- The built-in sign-in has no multi-factor step and no self-service password reset: an Admin makes invitation and reset links, which are emailed only when the server has outgoing mail ([self-hosting](self-hosting.md#adding-people)).
 - A refund of a terminal payment is recorded in the register but not sent to the provider; staff give it back on the terminal by hand.
 - The tip on a terminal payment is fixed when the payment is sent; the guest cannot change it on the terminal.
 - A provider's webhook secret is stored in plain text in `payment_provider_accounts`, readable by the merchant's request role though no route returns it.

@@ -11,7 +11,7 @@ import type { Staff } from "@/lib/api/types";
 import { useSession } from "@/lib/session-context";
 import { useFreshErrors } from "@/lib/fresh-errors";
 
-type Shown = { kind: "link" | "pre_authorised"; email: string; url: string | null };
+type Shown = { kind: "link" | "pre_authorised"; email: string; url: string | null; emailed: boolean };
 
 /** Admin only: whether this person can sign in to the back office, and the invite, reset and revoke actions. */
 export function AccessSection({ staff, emailUnsaved }: { staff: Staff; emailUnsaved: boolean }) {
@@ -43,6 +43,9 @@ export function AccessSection({ staff, emailUnsaved }: { staff: Staff; emailUnsa
   useFreshErrors(staff.id, null, act);
   const a = access.data;
   const local = a?.provider === "local";
+  // With outgoing mail set up, a new link is also emailed; the sheet says where before and after.
+  const offersLink = !!a && local && staff.active && (a.status === "active" || (!!staff.email && !emailUnsaved));
+  const linkNote = shown?.url ? (shown.emailed ? `Emailed to ${shown.email}. ` : a?.email_links ? "We could not email it. Send it to them yourself. " : "Send it to them yourself. ") : "";
   const copy = async () => {
     if (!shown?.url) return;
     await navigator.clipboard.writeText(shown.url);
@@ -50,7 +53,7 @@ export function AccessSection({ staff, emailUnsaved }: { staff: Staff; emailUnsa
   };
 
   return (
-    <SheetSection title="Back-office access" hint={a && a.status !== "none" ? undefined : local ? "People sign in with their email and a password they set from a link you give them." : "People sign in through your organisation's identity provider."}>
+    <SheetSection title="Back-office access" hint={a && a.status !== "none" ? undefined : local ? `People sign in with their email and a password they set from a link ${a?.email_links ? "we email them" : "you give them"}.` : "People sign in through your organisation's identity provider."}>
       {a ? (
         <p className="text-[14px] text-ink-2">
           {a.status === "active"
@@ -65,7 +68,7 @@ export function AccessSection({ staff, emailUnsaved }: { staff: Staff; emailUnsa
       ) : null}
       {shown?.url ? (
         <div className="flex flex-col gap-2">
-          <TextField label="Link for this person (shown once)" value={shown.url} isReadOnly description="Send it to them yourself. Anyone with the link can set this person's password until it is used or expires." />
+          <TextField label="Link for this person (shown once)" value={shown.url} isReadOnly description={`${linkNote}Anyone with the link can set this person's password until it is used or expires.`} />
           <div>
             <Button variant="secondary" onPress={() => void copy()}>
               {copied ? "Copied" : "Copy link"}
@@ -94,6 +97,7 @@ export function AccessSection({ staff, emailUnsaved }: { staff: Staff; emailUnsa
         </div>
       ) : null}
       {!staff.email || emailUnsaved ? <p className="text-[12.5px] text-ink-3">Save an email for this person to invite them.</p> : null}
+      {a?.email_links && a.email && offersLink && !shown ? <p className="text-[12.5px] text-ink-3">We&rsquo;ll email the link to {a.email}.</p> : null}
       <InlineError error={act.error ?? access.error} />
       {confirm.dialog}
     </SheetSection>
