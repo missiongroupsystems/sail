@@ -1,6 +1,6 @@
 # A private demo on Fly.io, Supabase and Vercel
 
-A worked example of running Sail as a demo for a small team: the API, the worker and the card-terminal simulator in one Fly.io machine, Postgres on an empty Supabase project, and the back office (with the POS and kitchen display) and the guest app on Vercel behind Vercel's deployment protection. Two demo merchants are seeded: a US diner (sales tax added to prices, tips) and an EU café (VAT included in prices, two rates).
+A worked example of running Sail as a demo for a small team: the API, the worker and the card-terminal simulator in one Fly.io machine, Postgres on an empty Supabase project, and the back office (with the POS and kitchen display) and the guest app on Vercel behind Vercel's deployment protection. Two demo merchants are seeded: a US diner (sales tax added to prices, tips) and an EU café (VAT included in prices, two rates). The diner has two brands, Sample Diner (outlets Main Street and Old Town) and Sample Burger Bar (outlet Market Hall), to show several brands, each with its own outlets; the café has one brand and one outlet.
 
 It is not a production layout: one machine runs everything, the terminal is simulated, and there is no printer. For production, read [self-hosting](../../docs/self-hosting.md) and [examples/fly](../fly/fly.toml).
 
@@ -192,7 +192,7 @@ Expect `drift check: 0 of 51 migrations applied`, then `51 of 51` (the count gro
 DATABASE_URL="$(pooled)" STATION_TOKEN_SECRET="$(pw station-secret)" pnpm --filter @sail/server demo:seed
 ```
 
-It prints, for each merchant, the outlet, the POS station and kitchen display ids, the Admin's email with a generated password, and the staff PINs. The passwords are shown this once. Store each in the Keychain now; `-w` as the last option asks for the password, so it is pasted at a prompt rather than written in the command:
+It prints, for each merchant, the first outlet, its POS station and kitchen display ids, the Admin's email with a generated password, and the staff PINs. The passwords are shown this once. Store each in the Keychain now; `-w` as the last option asks for the password, so it is pasted at a prompt rather than written in the command:
 
 ```sh
 security add-generic-password -s "$KC-us-admin" -a admin.us@example.com -w
@@ -287,7 +287,7 @@ Everything is behind Vercel Authentication: sign in to Vercel as a member of the
 | Kitchen display | `$WEB/kds` on a screen or another window | A pairing code, no PIN |
 | Guest | A table's link on a phone, `$GUEST/t/<code>` | Nothing else |
 
-Pair a POS: in the back office, **Settings → Stations**, open **Station 1** (or 2 or 3), press **Pair a device**. On the device open `$WEB/pos`, type the six digits, then a PIN. Each merchant has three POS stations; pairing a station again signs out the device paired before, so testers take one each. One browser profile holds one station: use separate windows of different profiles, or a private window, to run a POS and a kitchen display side by side.
+Pair a POS: in the back office, **Settings → Stations**, open **Station 1** (or 2 or 3), press **Pair a device**. On the device open `$WEB/pos`, type the six digits, then a PIN. Each merchant's first outlet (the diner's Main Street, the café's Riverside) has three POS stations, and the diner's other two outlets one each; pairing a station again signs out the device paired before, so testers take one each. One browser profile holds one station: use separate windows of different profiles, or a private window, to run a POS and a kitchen display side by side.
 
 Pair a kitchen display: the same, with **Kitchen display 1** (or 2), then `$WEB/kds`.
 

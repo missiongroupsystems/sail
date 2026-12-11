@@ -1,7 +1,8 @@
 /**
  * Demo data for a deployed instance (examples/preview): two merchants in different tax regimes, each with a small menu,
  * modifiers, a floor plan, POS stations, kitchen displays, tenders (one sent to the card-terminal simulator), staff
- * with PINs and one back-office Admin with a generated password.
+ * with PINs and one back-office Admin with a generated password. The first merchant also has a second brand and more
+ * outlets, so the demo shows several brands, each with its own outlets; the second keeps one brand and one outlet.
  *
  *   DATABASE_URL=postgres://... STATION_TOKEN_SECRET=<the API's value> pnpm --filter @sail/server demo:seed
  *
@@ -33,6 +34,10 @@ export type DemoMerchant = {
   sections: { name: string; items: Item[] }[];
   areas: { name: string; tables: [name: string, seats: number][] }[];
   guestRequests: string[];
+  /** Brands beyond the first (which is named after the merchant), each with a POS menu of some of `sections`, by name. */
+  moreBrands?: { name: string; sections: string[] }[];
+  /** Outlets beyond the first, on the first brand or on one of `moreBrands`: each a small floor, one POS station and its brand's menu on the POS. */
+  moreOutlets?: { name: string; brand?: string; area: DemoMerchant["areas"][number] }[];
 };
 
 const STAFF: DemoMerchant["staff"] = [
@@ -89,6 +94,11 @@ export const DEMO_MERCHANTS: DemoMerchant[] = [
       { name: "Patio", tables: [["10", 4], ["11", 4], ["12", 2]] },
     ],
     guestRequests: ["Water", "Napkins", "Ketchup"],
+    moreBrands: [{ name: "Sample Burger Bar", sections: ["Burgers", "Drinks"] }],
+    moreOutlets: [
+      { name: "Sample Diner · Old Town", area: { name: "Dining room", tables: [["1", 2], ["2", 4], ["3", 4], ["4", 6]] } },
+      { name: "Sample Burger Bar · Market Hall", brand: "Sample Burger Bar", area: { name: "Counter", tables: [["1", 2], ["2", 2], ["3", 4]] } },
+    ],
   },
   {
     key: "eu",
@@ -169,6 +179,7 @@ export async function writeDemoMerchant(tx: TransactionSql, spec: DemoMerchant, 
     return id;
   };
   const menuId = await w.menu(boot.brandId, "All day");
+  const sectionItems = new Map<string, string[]>();
   for (const [sort, section] of spec.sections.entries()) {
     const category = await w.category(section.name);
     const items: string[] = [];
@@ -178,6 +189,7 @@ export async function writeDemoMerchant(tx: TransactionSql, spec: DemoMerchant, 
       items.push(id);
     }
     await w.section(menuId, section.name, items, sort + 1);
+    sectionItems.set(section.name, items);
   }
   await tx`insert into channel_links (merchant_id, channel, outlet_id, brand_id, menu_id) values (${m}, 'pos', ${boot.outletId}, ${boot.brandId}, ${menuId})`;
   // Guests' rounds wait for staff to accept them; the first scan opens the table's order, so a tester needs no POS for it.
@@ -199,6 +211,32 @@ export async function writeDemoMerchant(tx: TransactionSql, spec: DemoMerchant, 
     posStationIds.push(row!.id);
   }
   const kitchenDisplayIds = await w.kitchenDisplays(boot.outletId, ["Kitchen display 1", "Kitchen display 2"]);
+
+  // More brands and outlets, after everything above, so the first outlet and its stations are as they always were. They
+  // are made a moment after the first ones (clock_timestamp, not the transaction's now()), so the first brand and outlet
+  // still sort first by created_at, as a second run finds them.
+  const brandIds = new Map<string, { id: string; menuId: string }>();
+  for (const brand of spec.moreBrands ?? []) {
+    const [row] = await tx<{ id: string }[]>`insert into brands (merchant_id, name, accent_color, created_at) values (${m}, ${brand.name}, null, clock_timestamp()) returning id`;
+    const brandMenu = await w.menu(row!.id, "All day");
+    for (const [sort, name] of brand.sections.entries()) {
+      const items = sectionItems.get(name);
+      if (!items) throw new Error(`${spec.merchantName} has no section ${name}`);
+      await w.section(brandMenu, name, items, sort + 1);
+    }
+    brandIds.set(brand.name, { id: row!.id, menuId: brandMenu });
+  }
+  for (const outlet of spec.moreOutlets ?? []) {
+    const brand = outlet.brand === undefined ? { id: boot.brandId, menuId } : brandIds.get(outlet.brand);
+    if (!brand) throw new Error(`${spec.merchantName} has no brand ${outlet.brand}`);
+    // The first outlet's hours, so every outlet opens when it does.
+    const [row] = await tx<{ id: string }[]>`insert into outlets (merchant_id, brand_id, name, hours, created_at) select ${m}, ${brand.id}, ${outlet.name}, hours, clock_timestamp() from outlets where id = ${boot.outletId} returning id`;
+    const outletId = row!.id;
+    await tx`insert into channel_links (merchant_id, channel, outlet_id, brand_id, menu_id) values (${m}, 'pos', ${outletId}, ${brand.id}, ${brand.menuId})`;
+    const areaId = await w.area(outletId, outlet.area.name, 1);
+    for (const [i, [name, seats]] of outlet.area.tables.entries()) await w.table(outletId, areaId, name, seats, seats > 4 ? "rect" : "square", (i % 4) * 3, Math.floor(i / 4) * 3, seats > 4 ? 3 : 2, 2);
+    await tx`insert into stations (merchant_id, outlet_id, brand_id, name, seats_enabled) values (${m}, ${outletId}, ${brand.id}, 'Station 1', true)`;
+  }
   return { boot, posStationIds, kitchenDisplayIds };
 }
 
@@ -214,7 +252,7 @@ export async function demoSeed(url: string, merchants: DemoMerchant[] = DEMO_MER
         const [existing] = await tx<{ merchant_id: string }[]>`select merchant_id from backoffice_logins where email = ${spec.admin.email.toLowerCase()}`;
         if (existing) {
           const [outlet] = await tx<{ id: string }[]>`select id from outlets where merchant_id = ${existing.merchant_id} order by created_at limit 1`;
-          const stations = await tx<{ id: string; kind: string }[]>`select id, kind from stations where merchant_id = ${existing.merchant_id} and archived_at is null order by created_at, name`;
+          const stations = await tx<{ id: string; kind: string }[]>`select id, kind from stations where merchant_id = ${existing.merchant_id} and outlet_id = ${outlet!.id} and archived_at is null order by created_at, name`;
           return { merchantId: existing.merchant_id, outletId: outlet!.id, adminPassword: null, posStationIds: stations.filter((s) => s.kind === "pos").map((s) => s.id), kitchenDisplayIds: stations.filter((s) => s.kind === "display").map((s) => s.id) };
         }
         const adminPassword = randomBytes(18).toString("base64url");

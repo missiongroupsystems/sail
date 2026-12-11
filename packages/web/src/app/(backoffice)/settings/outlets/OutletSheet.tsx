@@ -102,7 +102,8 @@ export function OutletSheet({ state, onClose }: { state: OutletSheetState; onClo
       return orders.data.length > 0 || links.data.length > 0;
     },
   });
-  const brandShown = outlet && brandChoice && !brandLocked.isError && brandLocked.data !== false ? (brands.data?.find((b) => b.id === outlet.brand_id)?.name ?? null) : null;
+  // With nothing to choose the brand is still named, so it is plain that the outlet belongs to one.
+  const brandShown = !brandChoice ? (brandItems[0]?.label ?? null) : outlet && !brandLocked.isError && brandLocked.data !== false ? (brands.data?.find((b) => b.id === outlet.brand_id)?.name ?? null) : null;
   // A new outlet opens when the merchant's outlets do, not closed all week.
   const known = qc.getQueryData<Outlet[]>(keys.outlets(true));
   const startHours = useMemo(() => newOutletHours(known ?? [], onlyBrand ?? session.scope.brandId), [known, onlyBrand, session.scope.brandId]);
@@ -192,7 +193,7 @@ export function OutletSheet({ state, onClose }: { state: OutletSheetState; onClo
         {/* First, not below the fold: the sheet is long, and every field under it is locked for this reason. */}
         {mayEdit.reason ? <p className="text-body text-ink-2">{mayEdit.reason}</p> : null}
         <SheetSection>
-          <RhfTextField control={form.control} name="name" label="Name" isRequired placeholder="Brand · Location" autoFocus={!outlet} />
+          <RhfTextField control={form.control} name="name" label="Outlet name" isRequired placeholder="e.g. Harbour Grill Main Street" autoFocus={!outlet} />
           {brandShown ? (
             <FieldText label="Brand">{brandShown}</FieldText>
           ) : brandChoice ? (
