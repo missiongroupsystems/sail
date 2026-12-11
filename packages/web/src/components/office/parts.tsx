@@ -37,18 +37,24 @@ export const BRAND_LOGO_SIZE = 20;
 
 /**
  * The brand's name with its logo before it; with no logo, or one that fails to load, the name alone, exactly as it
- * was. Beside a logo the name stays on one line and truncates, with the full name on hover.
+ * was (in a table cell, still on one line). Beside a logo the name stays on one line and truncates, with the full name
+ * on hover.
  */
-export function WithLogo({ logo, children, afterMount, className }: { logo: string | null | undefined; children: ReactNode; /** Table cells: see `CellWithLogo`. */ afterMount?: boolean; className?: string }) {
+export function WithLogo({ logo, children, afterMount }: { logo: string | null | undefined; children: ReactNode; /** Table cells: see `CellWithLogo`. */ afterMount?: boolean }) {
   const [dead, setDead] = useState<string | null>(null);
   const hydrated = useHydrated();
-  if (!logo || dead === logo) return children;
+  const name = (
+    <span className={cx("min-w-0 truncate", afterMount && "max-w-60")} title={typeof children === "string" ? children : undefined}>
+      {children}
+    </span>
+  );
+  const shown = logo && dead !== logo;
+  // A table cell truncates the name the same with or without a logo; elsewhere a name with no logo is the name alone.
+  if (!shown && !afterMount) return children;
   return (
-    <span className={cx("inline-flex min-w-0 items-center gap-2.5 align-top", className ?? "max-w-full")}>
-      {afterMount && !hydrated ? <span data-logo-slot="" aria-hidden className="size-5 shrink-0" /> : <BrandLogo src={logo} size={BRAND_LOGO_SIZE} onFail={setDead} />}
-      <span className="min-w-0 truncate" title={typeof children === "string" ? children : undefined}>
-        {children}
-      </span>
+    <span className="inline-flex min-w-0 max-w-full items-center gap-2.5 align-top">
+      {shown ? afterMount && !hydrated ? <span data-logo-slot="" aria-hidden className="size-5 shrink-0" /> : <BrandLogo src={logo} size={BRAND_LOGO_SIZE} onFail={setDead} /> : null}
+      {name}
     </span>
   );
 }
@@ -57,11 +63,12 @@ export function WithLogo({ logo, children, afterMount, className }: { logo: stri
  * A brand cell in a table. A logo can be a large data address, and a server-rendered table would repeat it once per
  * row, so the cell's logo comes only once the page runs in the browser; its slot is held from the first paint, so the
  * name does not move when it arrives. A table that sizes its columns to their content would widen the column to fit
- * a long name on one line, so the cell holds it to 15rem and truncates the rest.
+ * a long name on one line, so the cell holds the name to 15rem (a fixed width: such a table ignores a percentage when it
+ * sizes a column) and truncates the rest, with or without a logo; in a table with fixed columns it keeps to its cell.
  */
 export function CellWithLogo({ logo, children }: { logo: string | null | undefined; children: ReactNode }) {
   return (
-    <WithLogo logo={logo} afterMount className="max-w-[min(100%,15rem)]">
+    <WithLogo logo={logo} afterMount>
       {children}
     </WithLogo>
   );

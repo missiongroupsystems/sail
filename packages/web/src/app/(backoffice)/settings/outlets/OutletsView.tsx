@@ -26,11 +26,11 @@ const outletColumns = (labels: { business: string; tax: string }, brandOf: Map<s
   { key: "hours", header: "Hours", render: (o) => <Quiet>{summariseHours(o.hours)}</Quiet> },
 ];
 
-export function OutletsView({ initialOutlets }: { initialOutlets: Outlet[] }) {
+export function OutletsView({ initialOutlets, initialBrands }: { initialOutlets: Outlet[]; /** Read with the outlets, so the Brand column is there from the first paint. */ initialBrands: Brand[] }) {
   const canCreate = useCan("outlets.create");
   const { business_registration_label, tax_registration_label } = useSession().merchant.settings;
-  const brands = useQuery({ queryKey: keys.brands(true), queryFn: () => req(api.GET("/v1/brands", { params: { query: { include_archived: "true" } } })).then((r) => r.data) });
-  const columns = outletColumns({ business: business_registration_label, tax: tax_registration_label }, new Map((brands.data ?? []).map((b) => [b.id, b])));
+  const brands = useQuery({ queryKey: keys.brands(true), queryFn: () => req(api.GET("/v1/brands", { params: { query: { include_archived: "true" } } })).then((r) => r.data), initialData: initialBrands });
+  const columns = outletColumns({ business: business_registration_label, tax: tax_registration_label }, new Map(brands.data.map((b) => [b.id, b])));
   const [showArchived, setShowArchived] = useState(false);
   const [sheet, setSheet] = useState<OutletSheetState>(null);
 

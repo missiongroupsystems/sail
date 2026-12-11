@@ -18,7 +18,8 @@ import { BrandsView } from "./BrandsView";
  */
 
 const settings = { currency: "SGD", currency_exponent: 2, locale: "en-GB", timezone: "UTC" };
-const LOGO = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=";
+// A logo with a size: the test DOM reads an image with no width as one that failed to load, as a browser does.
+const LOGO = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIvPg==";
 const brand = (id: string, name: string, logo_url: string | null) => ({ id, name, accent_color: null, display_font: null, logo_url, legacy_id: null, archived: false }) as Brand;
 const withLogo = brand("b-1", "Juniper Kitchen", LOGO);
 const plain = brand("b-2", "Pebble Coffee", null);

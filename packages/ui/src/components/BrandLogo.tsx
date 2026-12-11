@@ -15,6 +15,10 @@ import { cx } from "../lib/cx";
 export function BrandLogo({ src, size, className, onFail }: { src: string | null | undefined; size: number; className?: string; onFail?: (src: string) => void }) {
   const [failed, setFailed] = useState<string | null>(null);
   if (!src || failed === src) return null;
+  const fail = () => {
+    setFailed(src);
+    onFail?.(src);
+  };
   return (
     <img
       src={src}
@@ -22,10 +26,12 @@ export function BrandLogo({ src, size, className, onFail }: { src: string | null
       width={size}
       height={size}
       data-brand-logo=""
-      onError={() => {
-        setFailed(src);
-        onFail?.(src);
+      // In server-rendered HTML the image can fail before the page hydrates, so its error event never reaches onError:
+      // an image already done loading with no width failed.
+      ref={(el) => {
+        if (el?.complete && el.naturalWidth === 0) fail();
       }}
+      onError={fail}
       className={cx("shrink-0 bg-transparent object-contain [border-radius:min(var(--radius-field),22%)]", className)}
       style={{ width: size, height: size }}
     />

@@ -165,7 +165,12 @@ test("the brand list fails to load: the brand field shows and says so, with a wa
 });
 
 
-test("brands already loaded, then a refetch fails: the select stays usable with the brands it had", async () => {
+test("brands already loaded, then a refetch fails: the select stays usable with the brands it had", async (t) => {
+  // This test answers every request with a failure: the fetch it found is back for the tests after it.
+  const before = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = before;
+  });
   const view = await open([brand("b-1", "Juniper Kitchen", LOGO), brand("b-2", "Pebble Coffee")]);
   globalThis.fetch = (async () => new Response(JSON.stringify({ error: { code: "internal", message: "Something failed" } }), { status: 500, headers: { "content-type": "application/json" } })) as typeof fetch;
   // The window regains focus: react-query refetches the list in the background, and that refetch fails.

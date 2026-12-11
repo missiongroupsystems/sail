@@ -10,7 +10,8 @@ import { ScopePicker } from "@sail/ui";
  * scope, no brand's. A logo that fails to load leaves no slot behind.
  */
 
-const LOGO = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=";
+// A logo with a size: the test DOM reads an image with no width as one that failed to load, as a browser does.
+const LOGO = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIvPg==";
 
 test("the brand list shows a brand's logo beside its name, and nothing for a brand without one", async () => {
   const view = await mount(
@@ -67,7 +68,9 @@ test("closed, with a brand without a logo or the whole merchant in scope: no log
 
 
 test("closed, with a logo that fails to load: the trigger drops the logo's slot, as for a brand without one", async () => {
-  const dead = "https://images.example.com/gone.png";
+// Decodes in the test DOM, so it is on the page when its error event fires; the test DOM reads an address it does not
+  // load as already failed when it mounts.
+  const dead = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
   const view = await mount(<ScopePicker merchantName="Orchard Group" brands={[{ ...brands[0]!, logoUrl: dead }, brands[1]!]} outlets={outlets} value={{ brandId: "a", outletId: null }} onChange={() => {}} />);
   await settle(20);
   const trigger = document.querySelector<HTMLElement>('button[aria-label^="Scope:"]')!;
@@ -76,6 +79,17 @@ test("closed, with a logo that fails to load: the trigger drops the logo's slot,
   await act(async () => {
     img.dispatchEvent(new Event("error"));
   });
+  assert.equal(trigger.querySelectorAll("img").length, 0);
+  assert.ok(!trigger.querySelector("[data-scope-logo]"), "no logo slot");
+  assert.ok(trigger.textContent?.includes("Juniper Kitchen"));
+  await view.unmount();
+});
+
+test("closed, with a logo that failed before the page ran (its error event came before hydration): no logo and no slot", async () => {
+  // The test DOM does not load this address: the image is done with no width when it mounts, as a dead one is.
+  const view = await mount(<ScopePicker merchantName="Orchard Group" brands={[{ ...brands[0]!, logoUrl: "https://images.example.com/gone.png" }, brands[1]!]} outlets={outlets} value={{ brandId: "a", outletId: null }} onChange={() => {}} />);
+  await settle(20);
+  const trigger = document.querySelector<HTMLElement>('button[aria-label^="Scope:"]')!;
   assert.equal(trigger.querySelectorAll("img").length, 0);
   assert.ok(!trigger.querySelector("[data-scope-logo]"), "no logo slot");
   assert.ok(trigger.textContent?.includes("Juniper Kitchen"));
