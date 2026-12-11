@@ -10,7 +10,7 @@ import { BrandLogo } from "./BrandLogo";
 import { Icon } from "./Icon";
 import { Select } from "./Select";
 
-export type ScopeOption = { id: string; name: string; archived?: boolean; /** On an outlet: the one brand it belongs to. */ brandId?: string; /** On a brand: its logo, beside its name in the list. */ logoUrl?: string | null };
+export type ScopeOption = { id: string; name: string; archived?: boolean; /** On an outlet: the one brand it belongs to. */ brandId?: string; /** On a brand: its logo, beside its name in the list and on the closed picker while it is in scope. */ logoUrl?: string | null };
 export type ScopeValue = { brandId: string | null; outletId: string | null };
 
 export type ScopePickerProps = {
@@ -57,6 +57,7 @@ export function ScopePicker({ merchantName, brands, outlets, value, shownOutletI
   const box = useRef<HTMLSpanElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const [fits, setFits] = useState(true);
+  const [deadLogo, setDeadLogo] = useState<string | null>(null);
   useLayoutEffect(() => {
     const el = box.current;
     if (!both || !el) return;
@@ -85,6 +86,13 @@ export function ScopePicker({ merchantName, brands, outlets, value, shownOutletI
           <Icon icon={Store} size={18} className="text-ink" />
         ) : (
           <>
+            {/* The brand in scope wears its logo, decoration beside the name. The slot is held at the logo's size while
+                it loads, so the text does not move; with no logo, or one that failed to load, no slot. */}
+            {brand?.logoUrl && deadLogo !== brand.logoUrl ? (
+              <span data-scope-logo="" className="mr-1 inline-flex size-5 shrink-0">
+                <BrandLogo src={brand.logoUrl} size={20} onFail={setDeadLogo} />
+              </span>
+            ) : null}
             {/* The merchant is fixed by the sign-in; the popover and the accessible name carry the full scope. */}
             <span className="flex min-w-0 flex-1 flex-col">
               <span ref={box} className="relative min-w-0 truncate text-[14px] leading-5 font-medium text-ink">

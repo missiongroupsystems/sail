@@ -10,7 +10,7 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import { CHANNELS, CHANNEL_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL, REPORT_CLASSES, REPORT_CLASS_LABEL, ROLES, ROLE_LABEL, slugKey } from "@/components/backoffice/labels";
 import { ProductSearch } from "@/components/backoffice/ProductSearch";
 import { Warnings } from "@/components/backoffice/Warnings";
-import { greyPillAlert } from "@/components/office/parts";
+import { brandLeading, greyPillAlert } from "@/components/office/parts";
 import { productName, useProductsById } from "@/components/backoffice/products";
 import { taxClassItems, useTaxClasses } from "@/components/backoffice/tax-classes";
 import { FormSection, RhfCheckboxGroup, RhfSelect, RhfSwitch, RhfTextField } from "@/components/forms/fields";
@@ -331,7 +331,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
               <RhfCheckboxGroup control={form.control} name="cond_channels" label="Channels" options={CHANNELS.map((c) => ({ id: c, label: CHANNEL_LABEL[c]! }))} />
               <RhfCheckboxGroup control={form.control} name="cond_outlet_ids" label="Only at these outlets" options={outlets.map((o) => ({ id: o.id, label: o.name }))} emptyHint="No outlets yet." />
               <RhfCheckboxGroup control={form.control} name="cond_excluded_outlet_ids" label="Never at these outlets" options={outlets.map((o) => ({ id: o.id, label: o.name }))} emptyHint="No outlets yet." />
-              <RhfCheckboxGroup control={form.control} name="cond_brand_ids" label="Brands" options={brands.map((b) => ({ id: b.id, label: b.name }))} emptyHint="No brands yet." />
+              <RhfCheckboxGroup control={form.control} name="cond_brand_ids" label="Brands" options={brands.map((b) => ({ id: b.id, label: b.name, leading: brandLeading(b.logo_url) }))} emptyHint="No brands yet." />
               <RhfCheckboxGroup control={form.control} name="cond_customer_group_ids" label="Customer in any of these groups" options={groups.filter((g) => !g.archived).map((g) => ({ id: g.id, label: g.name }))} emptyHint="No customer groups yet. Add them under Customers & groups." />
             </div>
             <div className="grid gap-4 sm:grid-cols-2">

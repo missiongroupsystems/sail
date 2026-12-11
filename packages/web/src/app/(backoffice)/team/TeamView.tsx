@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { greyPill, greyPillAlert, SheetSection, TwoLine } from "@/components/office/parts";
+import { brandLeading, greyPill, greyPillAlert, SheetSection, TwoLine } from "@/components/office/parts";
 import { applyServerErrors, onAField } from "@/components/office/server-errors";
 import { RhfCheckboxGroup, RhfSelect, RhfSwitch, RhfTextField } from "@/components/forms/fields";
 import { req, type ApiError } from "@/lib/api";
@@ -261,7 +261,7 @@ function StaffSheet({ state, outlets, brands, onClose, onAdded }: { state: Sheet
         {/* Nothing ticked is every outlet (or brand): the group says so when it is the case, not as a rule up front. */}
         <SheetSection title="Where they work">
           <RhfCheckboxGroup control={form.control} name="outlet_ids" label="Outlets" description={outletIds.length === 0 && outlets.length ? "All outlets" : undefined} columns={2} options={outlets.map((o) => ({ id: o.id, label: o.name }))} emptyHint="No outlets yet; this person will have access to all of them." />
-          <RhfCheckboxGroup control={form.control} name="brand_ids" label="Brands" description={brandIds.length === 0 && brands.length ? "All brands" : undefined} columns={2} options={brands.map((b) => ({ id: b.id, label: b.name }))} emptyHint="No brands yet." />
+          <RhfCheckboxGroup control={form.control} name="brand_ids" label="Brands" description={brandIds.length === 0 && brands.length ? "All brands" : undefined} columns={2} options={brands.map((b) => ({ id: b.id, label: b.name, leading: brandLeading(b.logo_url) }))} emptyHint="No brands yet." />
         </SheetSection>
 
         <SheetSection title="POS PIN" hint={pinAction === "set" ? "Six digits. It is stored hashed and never shown again." : undefined}>

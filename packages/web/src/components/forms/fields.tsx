@@ -69,7 +69,7 @@ export function RhfSwitch<T extends FieldValues>({ control, name, ...props }: Bo
   );
 }
 
-export type CheckboxOption = { id: string; label: string; description?: ReactNode };
+export type CheckboxOption = { id: string; label: string; description?: ReactNode; /** Shown before the label (a brand's logo). */ leading?: ReactNode };
 
 export function RhfCheckboxGroup<T extends FieldValues>({
   control,
@@ -95,7 +95,14 @@ export function RhfCheckboxGroup<T extends FieldValues>({
           {/* The first box takes the focus when the register refuses the group. */}
           {options.map((o, i) => (
             <Checkbox key={o.id} value={o.id} description={o.description} inputRef={i === 0 ? field.ref : undefined}>
-              {o.label}
+              {o.leading ? (
+                <span className="inline-flex min-w-0 items-center gap-2.5">
+                  {o.leading}
+                  <span className="min-w-0">{o.label}</span>
+                </span>
+              ) : (
+                o.label
+              )}
             </Checkbox>
           ))}
         </CheckboxGroup>
