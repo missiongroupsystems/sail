@@ -1,5 +1,5 @@
 {
-  "id": "0edbfd19-7c6a-4de9-bc8d-d19a0d3362f4",
+  "id": "7d877af6-6a91-4f6a-a97c-a48f1a395e10",
   "prevId": "aae2b282-b502-4d2c-850c-834c086f4d8e",
   "version": "7",
   "dialect": "postgresql",
@@ -10164,6 +10164,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "backoffice_links_merchant_emailed_idx": {
+          "name": "backoffice_links_merchant_emailed_idx",
+          "columns": [
+            {
+              "expression": "merchant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "emailed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "emailed_at is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}

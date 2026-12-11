@@ -321,7 +321,10 @@ describe("what an Admin can put in an email", () => {
       expect((await invite(shown)).body.data.emailed).toBe(false);
       setMailTransportForTests({ send: async () => Promise.reject(new Error("refused")) });
       await ageLinks(shown);
-      expect((await invite(shown)).body.data.emailed).toBe(false);
+      const failed = await invite(shown);
+      expect(failed.body.data.emailed).toBe(false);
+      // The failed send gave back the claim it took on the cap when its link was made.
+      expect((await db.sql`select emailed_at from backoffice_links where token_hash = ${sha256(tokenOf(failed.body.data.url!))}`)[0]!.emailed_at).toBeNull();
       setMailTransportForTests(recording);
       expect((await invite(last)).body.data.emailed).toBe(true);
       const r = await invite(over);
@@ -337,6 +340,37 @@ describe("what an Admin can put in an email", () => {
       await db.sql`update backoffice_links set created_at = created_at - interval '1 hour', emailed_at = emailed_at - interval '1 hour' where merchant_id = ${A.merchantId}`;
       expect((await invite(over)).body.data.emailed).toBe(true);
     } finally {
+      await db.sql`update backoffice_links set created_at = created_at - interval '1 hour', emailed_at = emailed_at - interval '1 hour' where merchant_id = ${A.merchantId}`;
+    }
+  });
+
+  it("parallel invitations for many people with the cap nearly full send one email, not one each", async () => {
+    // One transaction at a time, and every send held until each request is either sending or answered: a cap counting
+    // only links the mail server already took would let all of them through here.
+    const saved = config();
+    setConfigForTests({ ...saved, TX_MAX: 1 });
+    resetGateForTests();
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    setMailTransportForTests({ send: async (m) => (sent.push(m), held) });
+    const ids = await Promise.all(Array.from({ length: 5 }, (_, i) => newStaff({ name: `Burst ${i}`, email: `burst.${i}@alpha.test` })));
+    const n = (await db.sql<{ n: number }[]>`select count(*)::int as n from backoffice_links where merchant_id = ${A.merchantId} and emailed_at > now() - interval '1 hour'`)[0]!.n;
+    await db.sql`insert into backoffice_links (merchant_id, staff_id, kind, token_hash, created_by, expires_at, emailed_at) select ${A.merchantId}, ${A.admin.id}, 'reset', md5(random()::text), ${A.admin.id}, now() + interval '1 day', now() from generate_series(1, ${59 - n})`;
+    try {
+      let answered = 0;
+      const running = ids.map((id) => invite(id).finally(() => answered++));
+      for (const end = Date.now() + 4000; sent.length + answered < ids.length; await new Promise((r) => setTimeout(r, 20))) {
+        if (Date.now() > end) throw new Error(`${sent.length} sending, ${answered} answered`);
+      }
+      release();
+      const results = await Promise.all(running);
+      expect(results.map((r) => r.status)).toEqual(ids.map(() => 201));
+      expect(results.filter((r) => r.body.data.emailed)).toHaveLength(1);
+      expect(sent).toHaveLength(1);
+    } finally {
+      release();
+      setConfigForTests(saved);
+      resetGateForTests();
       await db.sql`update backoffice_links set created_at = created_at - interval '1 hour', emailed_at = emailed_at - interval '1 hour' where merchant_id = ${A.merchantId}`;
     }
   });
