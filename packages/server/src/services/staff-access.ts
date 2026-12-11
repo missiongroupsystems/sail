@@ -11,15 +11,17 @@ export async function endBackofficeAccess(staffId: string) {
 
 /**
  * The email that carries an invitation or reset link: plain text and a quiet HTML part, no images and nothing that
- * tracks. The merchant's name is free text, so the subject takes it through `headerText`.
+ * tracks. Both names are free text, so they go on one line (`headerText`) and are cut to NAME_MAX characters, in the
+ * subject and the body alike.
  */
 export function accessLinkEmail(a: { kind: "invite" | "reset"; to: string; staffName: string; merchantName: string; url: string; validFor: string }): MailMessage {
-  const merchant = headerText(a.merchantName);
+  const merchant = nameText(a.merchantName);
+  const staffName = nameText(a.staffName);
   const invite = a.kind === "invite";
   const subject = invite ? `Your back-office invitation from ${merchant}` : `Reset your back-office password for ${merchant}`;
   const paragraphs = [
-    `Hello ${a.staffName},`,
-    invite ? `${a.merchantName} has invited you to its back office. Open this link to choose a password and sign in:` : `An Admin at ${a.merchantName} made a link for you to choose a new back-office password:`,
+    `Hello ${staffName},`,
+    invite ? `${merchant} has invited you to its back office. Open this link to choose a password and sign in:` : `An Admin at ${merchant} made a link for you to choose a new back-office password:`,
     null, // the link
     `The link works once, for ${a.validFor}.${invite ? "" : " Using it signs you out everywhere else."}`,
     invite ? "If you did not expect this email, ignore it: nothing happens unless the link is used." : "If you did not expect this email, ignore it: your password stays as it is.",
@@ -30,6 +32,14 @@ export function accessLinkEmail(a: { kind: "invite" | "reset"; to: string; staff
     .map((p) => (p === null ? `<p style="margin:0 0 16px"><a href="${escapeHtml(a.url)}" style="color:#1f1f1f;font-weight:600">${action}</a><br><span style="font-size:13px;color:#6b6b6b;word-break:break-all">${escapeHtml(a.url)}</span></p>` : `<p style="margin:0 0 16px">${escapeHtml(p)}</p>`))
     .join("")}</div></body></html>`;
   return { to: a.to, subject, text, html };
+}
+
+/** The longest a name may run in an access email. */
+export const NAME_MAX = 80;
+
+function nameText(s: string): string {
+  const one = headerText(s);
+  return one.length > NAME_MAX ? `${one.slice(0, NAME_MAX - 1).trimEnd()}…` : one;
 }
 
 function escapeHtml(s: string): string {

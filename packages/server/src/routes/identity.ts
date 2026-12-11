@@ -117,6 +117,8 @@ const LinkOut = z.object({
   expires_at: z.string().nullable(),
   emailed: z.boolean().describe("Whether the link was also emailed to `email`. False when outgoing mail is not set up, or sending failed or timed out: give the person the link yourself."),
 });
+/** A second link for the same person within this many seconds is not emailed. */
+const EMAIL_GAP_SECONDS = 60;
 const COPY_NOW = "Copy the link now; it is not shown again.";
 const StaffParam = z.object({ id: z.uuid() });
 
@@ -318,12 +320,14 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
    * once it has committed (never inside the transaction), answering with whether the mail server took it. The recipient
    * is the stored address this answer names, never anything from the request.
    */
-  async function linkResponse(c: AppContext, row: typeof staff.$inferSelect, out: z.infer<typeof LinkOut>, link: { kind: "invite" | "reset"; token: string } | null) {
+  async function linkResponse(c: AppContext, row: typeof staff.$inferSelect, out: z.infer<typeof LinkOut>, link: { kind: "invite" | "reset"; token: string; recent: boolean } | null) {
     const respond = (emailed: boolean) => c.json({ data: { ...out, emailed }, events: [], warnings: out.url ? [COPY_NOW] : [] }, 201);
-    if (link && out.url && mailEnabled()) {
+    // The emailed link is built from WEB_APP_URL alone (start-up requires it with mail on), never from request headers.
+    const base = config().WEB_APP_URL;
+    if (link && !link.recent && base && mailEnabled()) {
       const [merchant] = await db().select({ name: merchants.name }).from(merchants).where(eq(merchants.id, row.merchantId)).limit(1);
-      const message = accessLinkEmail({ kind: link.kind, to: out.email, staffName: row.name, merchantName: merchant?.name ?? "", url: out.url, validFor: link.kind === "invite" ? `${INVITE_DAYS} days` : `${RESET_HOURS} hours` });
-      const url = out.url;
+      const url = `${base.replace(/\/+$/, "")}/set-password#token=${link.token}`;
+      const message = accessLinkEmail({ kind: link.kind, to: out.email, staffName: row.name, merchantName: merchant?.name ?? "", url, validFor: link.kind === "invite" ? `${INVITE_DAYS} days` : `${RESET_HOURS} hours` });
       c.set("afterCommit", async () => respond(await sendMail(message, [url, link.token])));
     }
     return respond(false);
@@ -333,11 +337,14 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
   async function newLink(c: AppContext, row: typeof staff.$inferSelect, kind: "invite" | "reset") {
     const p = c.get("principal");
     await tx()`update backoffice_links set revoked_at = now() where staff_id = ${row.id} and used_at is null and revoked_at is null`;
+    // A link made for this person in the last minute (cancelled since or not) means this one is not emailed: a loop of
+    // invitations cannot flood an inbox. The link is still made and shown.
+    const recent = (await tx()`select 1 from backoffice_links where staff_id = ${row.id} and created_at > now() - make_interval(secs => ${EMAIL_GAP_SECONDS}) limit 1`).length > 0;
     const token = randomToken(32);
     const expiresAt = new Date(Date.now() + (kind === "invite" ? INVITE_DAYS * 24 : RESET_HOURS) * 3600 * 1000);
     await db().insert(backofficeLinks).values({ merchantId: row.merchantId, staffId: row.id, kind, tokenHash: sha256(token), createdBy: p.id, expiresAt });
     // The token travels in the fragment, which browsers never send to a server or put in a Referer header.
-    return { url: `${backOfficeOrigin(c).replace(/\/+$/, "")}/set-password#token=${token}`, expiresAt, token };
+    return { url: `${backOfficeOrigin(c).replace(/\/+$/, "")}/set-password#token=${token}`, expiresAt, token, recent };
   }
 
   defineOp(app, { op: "staff.access", method: "get", path: "/v1/staff/{id}/access", tags: ["team"], request: { params: StaffParam }, responses: { 200: jsonResponse(dataResponse(AccessOut)), ...errorResponses } }, async (c) => {
@@ -356,10 +363,9 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
     const taken = await withOwnTransaction((sql) => sql`select 1 from backoffice_logins where email = ${email} and staff_id <> ${row.id}`);
     if (taken.length > 0) throw AppError.state("This email already signs in to the back office on this server", [], "Use a different email for this staff member.");
     let out: z.infer<typeof LinkOut>;
-    let token: string | null = null;
+    let link: Awaited<ReturnType<typeof newLink>> | null = null;
     if (identityProviderKind() === "local") {
-      const link = await newLink(c, row, "invite");
-      token = link.token;
+      link = await newLink(c, row, "invite");
       out = { kind: "link", email, url: link.url, expires_at: link.expiresAt.toISOString(), emailed: false };
     } else {
       await db().delete(backofficeLogins).where(eq(backofficeLogins.staffId, row.id));
@@ -367,7 +373,7 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
       out = { kind: "pre_authorised", email, url: null, expires_at: null, emailed: false };
     }
     await recordAudit(p, { action: "staff.invite", targetKind: "staff", targetId: row.id, details: { kind: out.kind } });
-    return linkResponse(c, row, out, token ? { kind: "invite", token } : null);
+    return linkResponse(c, row, out, link ? { kind: "invite", token: link.token, recent: link.recent } : null);
   });
 
   defineOp(app, { op: "staff.reset_password", method: "post", path: "/v1/staff/{id}/password-reset", tags: ["team"], request: { params: StaffParam, body: jsonBody(z.object({}).passthrough()) }, responses: { 201: jsonResponse(mutationResponse(LinkOut)), ...errorResponses } }, async (c) => {
@@ -379,7 +385,7 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
     const [login] = await db().select({ email: backofficeLogins.email }).from(backofficeLogins).where(eq(backofficeLogins.staffId, row.id)).limit(1);
     const link = await newLink(c, row, "reset");
     await recordAudit(p, { action: "staff.reset_password", targetKind: "staff", targetId: row.id });
-    return linkResponse(c, row, { kind: "link", email: login?.email ?? row.email ?? "", url: link.url, expires_at: link.expiresAt.toISOString(), emailed: false }, { kind: "reset", token: link.token });
+    return linkResponse(c, row, { kind: "link", email: login?.email ?? row.email ?? "", url: link.url, expires_at: link.expiresAt.toISOString(), emailed: false }, { kind: "reset", token: link.token, recent: link.recent });
   });
 
   defineOp(app, { op: "staff.revoke_access", method: "post", path: "/v1/staff/{id}/revoke-access", tags: ["team"], request: { params: StaffParam, body: jsonBody(z.object({}).passthrough()) }, responses: { 200: jsonResponse(mutationResponse(AccessOut)), ...errorResponses } }, async (c) => {

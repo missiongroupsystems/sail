@@ -10,6 +10,7 @@ import { api } from "@/lib/api.browser";
 import type { Staff } from "@/lib/api/types";
 import { useSession } from "@/lib/session-context";
 import { useFreshErrors } from "@/lib/fresh-errors";
+import { accessCopy } from "./access-copy";
 
 type Shown = { kind: "link" | "pre_authorised"; email: string; url: string | null; emailed: boolean };
 
@@ -45,7 +46,7 @@ export function AccessSection({ staff, emailUnsaved }: { staff: Staff; emailUnsa
   const local = a?.provider === "local";
   // With outgoing mail set up, a new link is also emailed; the sheet says where before and after.
   const offersLink = !!a && local && staff.active && (a.status === "active" || (!!staff.email && !emailUnsaved));
-  const linkNote = shown?.url ? (shown.emailed ? `Emailed to ${shown.email}. ` : a?.email_links ? "We could not email it. Send it to them yourself. " : "Send it to them yourself. ") : "";
+  const { before, linkNote } = accessCopy({ emailLinks: !!a?.email_links, email: a?.email ?? null, offersLink, shown });
   const copy = async () => {
     if (!shown?.url) return;
     await navigator.clipboard.writeText(shown.url);
@@ -97,7 +98,7 @@ export function AccessSection({ staff, emailUnsaved }: { staff: Staff; emailUnsa
         </div>
       ) : null}
       {!staff.email || emailUnsaved ? <p className="text-[12.5px] text-ink-3">Save an email for this person to invite them.</p> : null}
-      {a?.email_links && a.email && offersLink && !shown ? <p className="text-[12.5px] text-ink-3">We&rsquo;ll email the link to {a.email}.</p> : null}
+      {before ? <p className="text-[12.5px] text-ink-3">{before}</p> : null}
       <InlineError error={act.error ?? access.error} />
       {confirm.dialog}
     </SheetSection>

@@ -143,20 +143,26 @@ export const PLAIN_ADDRESS = /^[^\s@<>()",;:\\[\]]+@[^\s@<>()",;:\\[\]]+\.[^\s@<
  * SMTP_URL and MAIL_FROM read into settings, or null when neither is set. Errors never repeat SMTP_URL, which holds the
  * password.
  */
-export function mailSettings(cfg: Pick<Env, "SMTP_URL" | "MAIL_FROM"> = config()): MailSettings | null {
+export function mailSettings(cfg: Pick<Env, "SMTP_URL" | "MAIL_FROM" | "WEB_APP_URL"> = config()): MailSettings | null {
   if (!cfg.SMTP_URL && !cfg.MAIL_FROM) return null;
   if (!cfg.SMTP_URL) throw new Error("Invalid environment: MAIL_FROM is set but SMTP_URL is not; set both to send email, or neither");
   if (!cfg.MAIL_FROM) throw new Error("Invalid environment: SMTP_URL is set but MAIL_FROM is not; set both to send email, or neither");
+  // An emailed link points at WEB_APP_URL only, never at an address taken from the request.
+  if (!cfg.WEB_APP_URL) throw new Error("Invalid environment: outgoing mail (SMTP_URL and MAIL_FROM) needs WEB_APP_URL, the back office's address the emailed links point at");
   let url: URL;
+  let user: string | undefined;
+  let pass: string | undefined;
   try {
     url = new URL(cfg.SMTP_URL);
+    user = url.username ? decodeURIComponent(url.username) : undefined;
+    pass = url.password ? decodeURIComponent(url.password) : undefined;
   } catch {
-    throw new Error("Invalid environment: SMTP_URL is not a URL; use smtps://user:password@host:465 or smtp://user:password@host:587");
+    throw new Error("Invalid environment: SMTP_URL is not a URL (a user or password must be percent-encoded); use smtps://user:password@host:465 or smtp://user:password@host:587");
   }
   if (url.protocol !== "smtps:" && url.protocol !== "smtp:") throw new Error("Invalid environment: SMTP_URL must start with smtps:// (TLS) or smtp:// (STARTTLS)");
   if (!url.hostname) throw new Error("Invalid environment: SMTP_URL has no host");
   const secure = url.protocol === "smtps:";
-  const smtp = { host: url.hostname, port: url.port ? Number(url.port) : secure ? 465 : 587, secure, user: url.username ? decodeURIComponent(url.username) : undefined, pass: url.password ? decodeURIComponent(url.password) : undefined };
+  const smtp = { host: url.hostname, port: url.port ? Number(url.port) : secure ? 465 : 587, secure, user, pass };
   const m = /^(?:"?([^"<>]*?)"?\s*<([^<>]+)>|([^<>]+))$/.exec(cfg.MAIL_FROM);
   const name = (m?.[1] ?? "").trim();
   const address = (m?.[2] ?? m?.[3] ?? "").trim();

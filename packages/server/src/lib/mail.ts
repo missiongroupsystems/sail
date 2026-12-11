@@ -72,9 +72,9 @@ export async function sendMail(message: MailMessage, secrets: string[] = []): Pr
     logger.warn({ problem }, "email not sent");
     return false;
   }
-  const { transport, timeoutMs } = injected ?? { transport: transportFor(settings), timeoutMs: MAIL_TIMEOUT_MS };
   let timer: NodeJS.Timeout | undefined;
   try {
+    const { transport, timeoutMs } = injected ?? { transport: transportFor(settings), timeoutMs: MAIL_TIMEOUT_MS };
     await Promise.race([
       transport.send({ ...message, from: settings.from }),
       new Promise((_, reject) => (timer = setTimeout(() => reject(Object.assign(new Error(`no answer from the mail server within ${timeoutMs} ms`), { code: "ETIMEDOUT" })), timeoutMs))),
