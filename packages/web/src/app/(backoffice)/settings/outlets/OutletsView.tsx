@@ -3,7 +3,7 @@
 import { Button, DataTable, EmptyState, Switch, type DataTableColumn, Pill } from "@sail/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Quiet, TwoLine, WithLogo } from "@/components/office/parts";
+import { CellWithLogo, Quiet, TwoLine } from "@/components/office/parts";
 import { req } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Brand, Outlet } from "@/lib/api/types";
@@ -17,7 +17,7 @@ import { useCan } from "@/lib/can";
 const outletColumns = (labels: { business: string; tax: string }, brandOf: Map<string, Brand>): DataTableColumn<Outlet>[] => [
   { key: "name", header: "Name", sortable: true, isRowHeader: true, width: "1.4fr", render: (o) => <TwoLine primary={o.archived ? <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">{o.name}<Pill size="sm" tone="neutral">Archived</Pill></span> : o.name} /> },
   // One brand would repeat on every row: the column shows only when there is a brand to tell apart.
-  ...(brandOf.size > 1 ? [{ key: "brand_id", header: "Brand", sortable: true, sortValue: (o: Outlet) => brandOf.get(o.brand_id)?.name ?? "", render: (o: Outlet) => <span className="whitespace-nowrap text-ink-2"><WithLogo logo={brandOf.get(o.brand_id)?.logo_url}>{brandOf.get(o.brand_id)?.name ?? "—"}</WithLogo></span> } satisfies DataTableColumn<Outlet>] : []),
+  ...(brandOf.size > 1 ? [{ key: "brand_id", header: "Brand", sortable: true, sortValue: (o: Outlet) => brandOf.get(o.brand_id)?.name ?? "", render: (o: Outlet) => <span className="text-ink-2"><CellWithLogo logo={brandOf.get(o.brand_id)?.logo_url}>{brandOf.get(o.brand_id)?.name ?? "—"}</CellWithLogo></span> } satisfies DataTableColumn<Outlet>] : []),
   { key: "address", header: "Address", render: (o) => <Quiet>{o.address ?? "—"}</Quiet> },
   { key: "phone", header: "Phone", render: (o) => (o.phone ? <span className="tabular">{o.phone}</span> : <Quiet>—</Quiet>) },
   { key: "business_registration_no", header: labels.business, render: (o) => (o.business_registration_no ? <span className="tabular whitespace-nowrap">{o.business_registration_no}</span> : <Quiet>—</Quiet>) },

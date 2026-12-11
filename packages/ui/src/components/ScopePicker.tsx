@@ -57,6 +57,7 @@ export function ScopePicker({ merchantName, brands, outlets, value, shownOutletI
   const box = useRef<HTMLSpanElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const [fits, setFits] = useState(true);
+  const [deadLogo, setDeadLogo] = useState<string | null>(null);
   useLayoutEffect(() => {
     const el = box.current;
     if (!both || !el) return;
@@ -86,10 +87,10 @@ export function ScopePicker({ merchantName, brands, outlets, value, shownOutletI
         ) : (
           <>
             {/* The brand in scope wears its logo, decoration beside the name. The slot is held at the logo's size while
-                the brand has one, so the text does not move when it loads or fails; with no logo, no slot. */}
-            {brand?.logoUrl ? (
+                it loads, so the text does not move; with no logo, or one that failed to load, no slot. */}
+            {brand?.logoUrl && deadLogo !== brand.logoUrl ? (
               <span data-scope-logo="" className="mr-1 inline-flex size-5 shrink-0">
-                <BrandLogo src={brand.logoUrl} size={20} />
+                <BrandLogo src={brand.logoUrl} size={20} onFail={setDeadLogo} />
               </span>
             ) : null}
             {/* The merchant is fixed by the sign-in; the popover and the accessible name carry the full scope. */}

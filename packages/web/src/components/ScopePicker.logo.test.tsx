@@ -1,11 +1,13 @@
 import { mount, options, press, settle } from "../../test/dom";
+import { act } from "react";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ScopePicker } from "@sail/ui";
 
 /**
  * The scope picker's brand list sets each brand's logo before its name; a brand without one is its name alone. Closed,
- * the picker wears the logo of the brand in scope beside its text; with the whole merchant in scope, no brand's.
+ * the picker (and its Brand select) wears the logo of the brand in scope beside its text; with the whole merchant in
+ * scope, no brand's. A logo that fails to load leaves no slot behind.
  */
 
 const LOGO = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=";
@@ -29,8 +31,8 @@ test("the brand list shows a brand's logo beside its name, and nothing for a bra
   assert.equal(logos?.length, 1);
   assert.equal(logos![0]!.getAttribute("src"), LOGO);
   assert.equal(byName.get("Pebble Coffee")?.querySelectorAll("img").length, 0);
-  // The closed trigger names the brand alone.
-  assert.equal(brandSelect.querySelector("img"), null);
+  // The closed Brand select wears the chosen brand's logo before its name.
+  assert.equal(brandSelect.querySelector("img[data-brand-logo]")?.getAttribute("src"), LOGO);
   await view.unmount();
 });
 
@@ -63,3 +65,19 @@ test("closed, with a brand without a logo or the whole merchant in scope: no log
   }
 });
 
+
+test("closed, with a logo that fails to load: the trigger drops the logo's slot, as for a brand without one", async () => {
+  const dead = "https://images.example.com/gone.png";
+  const view = await mount(<ScopePicker merchantName="Orchard Group" brands={[{ ...brands[0]!, logoUrl: dead }, brands[1]!]} outlets={outlets} value={{ brandId: "a", outletId: null }} onChange={() => {}} />);
+  await settle(20);
+  const trigger = document.querySelector<HTMLElement>('button[aria-label^="Scope:"]')!;
+  const img = trigger.querySelector("img[data-brand-logo]")!;
+  assert.ok(trigger.querySelector("[data-scope-logo]"), "the slot while it loads");
+  await act(async () => {
+    img.dispatchEvent(new Event("error"));
+  });
+  assert.equal(trigger.querySelectorAll("img").length, 0);
+  assert.ok(!trigger.querySelector("[data-scope-logo]"), "no logo slot");
+  assert.ok(trigger.textContent?.includes("Juniper Kitchen"));
+  await view.unmount();
+});

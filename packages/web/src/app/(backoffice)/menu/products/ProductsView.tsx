@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@sail/ui";
 import { req } from "@/lib/api";
 import { api } from "@/lib/api.browser";
-import { Quiet, WithLogo } from "@/components/office/parts";
+import { CellWithLogo, Quiet } from "@/components/office/parts";
 import type { Brand, Category, Product, ProductPage } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
 import { useFollowsScope, useScope } from "@/components/ScopeState";
@@ -146,9 +146,10 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
             header: "Brand",
             hideBelow: "xl",
             sortable: true,
-            width: 150,
+            // Room for the logo and a usual brand name; a longer one truncates, with its full name on hover.
+            width: 180,
             sortValue: (p: Product) => (p.brand_id ? brandOf.get(p.brand_id)?.name ?? "" : ""),
-            render: (p: Product) => <Quiet className="whitespace-nowrap">{p.brand_id ? <WithLogo logo={brandOf.get(p.brand_id)?.logo_url}>{brandOf.get(p.brand_id)?.name ?? "—"}</WithLogo> : "Shared"}</Quiet>,
+            render: (p: Product) => <Quiet className="whitespace-nowrap">{p.brand_id ? <CellWithLogo logo={brandOf.get(p.brand_id)?.logo_url}>{brandOf.get(p.brand_id)?.name ?? "—"}</CellWithLogo> : "Shared"}</Quiet>,
           } satisfies DataTableColumn<Product>,
         ]
       : []),

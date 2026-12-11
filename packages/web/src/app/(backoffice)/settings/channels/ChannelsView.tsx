@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
-import { greyPill, SheetSection, TwoLine, WithLogo } from "@/components/office/parts";
+import { CellWithLogo, greyPill, SheetSection, TwoLine } from "@/components/office/parts";
 import { CHANNEL_LABEL } from "@/components/backoffice/labels";
 import { RhfSelect, RhfSwitch } from "@/components/forms/fields";
 import { req, type ApiError } from "@/lib/api";
@@ -76,7 +76,7 @@ export function ChannelsView({ initialLinks, outlets, brands, menus, scope: rend
     },
     { key: "outlet", header: "Outlet", sortable: true, sortValue: (l) => outletName.get(l.outlet_id), render: (l) => <TwoLine primary={outletName.get(l.outlet_id) ?? "—"} /> },
     // One brand would repeat on every row: the column shows only when there is a brand to tell apart.
-    ...(brands.length > 1 ? [{ key: "brand", header: "Brand", sortable: true, sortValue: (l: ChannelLink) => brandOf.get(l.brand_id)?.name, render: (l: ChannelLink) => <span className="whitespace-nowrap"><WithLogo logo={brandOf.get(l.brand_id)?.logo_url}>{brandOf.get(l.brand_id)?.name ?? "—"}</WithLogo></span> } satisfies DataTableColumn<ChannelLink>] : []),
+    ...(brands.length > 1 ? [{ key: "brand", header: "Brand", sortable: true, sortValue: (l: ChannelLink) => brandOf.get(l.brand_id)?.name, render: (l: ChannelLink) => <CellWithLogo logo={brandOf.get(l.brand_id)?.logo_url}>{brandOf.get(l.brand_id)?.name ?? "—"}</CellWithLogo> } satisfies DataTableColumn<ChannelLink>] : []),
     { key: "menu", header: "Menu", render: (l) => <span className="text-ink-2">{menuName.get(l.menu_id) ?? "—"}</span> },
     {
       key: "behaviour",

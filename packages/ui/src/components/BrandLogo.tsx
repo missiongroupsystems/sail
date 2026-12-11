@@ -10,10 +10,24 @@ import { cx } from "../lib/cx";
  * ground is transparent, so a round mark with transparent corners still reads as round. It is
  * decoration beside the brand's name, so it says nothing to a screen reader. With no logo it renders nothing, so the
  * name sits exactly where it would without one; a logo that fails to load (a dead address) renders nothing too, never
- * the browser's broken-image icon.
+ * the browser's broken-image icon, and `onFail` tells the caller so it can drop the space it kept for the logo.
  */
-export function BrandLogo({ src, size, className }: { src: string | null | undefined; size: number; className?: string }) {
+export function BrandLogo({ src, size, className, onFail }: { src: string | null | undefined; size: number; className?: string; onFail?: (src: string) => void }) {
   const [failed, setFailed] = useState<string | null>(null);
   if (!src || failed === src) return null;
-  return <img src={src} alt="" width={size} height={size} data-brand-logo="" onError={() => setFailed(src)} className={cx("shrink-0 bg-transparent object-contain [border-radius:min(var(--radius-field),22%)]", className)} style={{ width: size, height: size }} />;
+  return (
+    <img
+      src={src}
+      alt=""
+      width={size}
+      height={size}
+      data-brand-logo=""
+      onError={() => {
+        setFailed(src);
+        onFail?.(src);
+      }}
+      className={cx("shrink-0 bg-transparent object-contain [border-radius:min(var(--radius-field),22%)]", className)}
+      style={{ width: size, height: size }}
+    />
+  );
 }

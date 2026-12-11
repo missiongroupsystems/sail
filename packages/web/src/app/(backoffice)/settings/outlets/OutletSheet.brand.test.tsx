@@ -1,6 +1,7 @@
 import { mount, options, press, settle } from "../../../../../test/dom";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { act } from "react";
 import { LocaleProvider } from "@sail/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -163,3 +164,23 @@ test("the brand list fails to load: the brand field shows and says so, with a wa
   await view.unmount();
 });
 
+
+test("brands already loaded, then a refetch fails: the select stays usable with the brands it had", async () => {
+  const view = await open([brand("b-1", "Juniper Kitchen", LOGO), brand("b-2", "Pebble Coffee")]);
+  globalThis.fetch = (async () => new Response(JSON.stringify({ error: { code: "internal", message: "Something failed" } }), { status: 500, headers: { "content-type": "application/json" } })) as typeof fetch;
+  // The window regains focus: react-query refetches the list in the background, and that refetch fails.
+  const { focusManager } = await import("@tanstack/react-query");
+  await act(async () => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  await settle(50);
+  focusManager.setFocused(undefined);
+  const trigger = [...dialog().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Choose a brand"))!;
+  assert.ok(trigger, "the brand select");
+  assert.ok(!trigger.disabled, "usable");
+  assert.ok(!dialog().textContent?.includes("The brands could not be loaded."));
+  await press(trigger);
+  assert.deepEqual(options().map((o) => o.textContent?.trim()), ["Juniper Kitchen", "Pebble Coffee"]);
+  await view.unmount();
+});

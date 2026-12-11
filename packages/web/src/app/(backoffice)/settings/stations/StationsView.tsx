@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { greyPill, greyPillAlert, SheetSection, WithLogo } from "@/components/office/parts";
+import { CellWithLogo, greyPill, greyPillAlert, SheetSection, WithLogo } from "@/components/office/parts";
 import { applyServerErrors } from "@/components/office/server-errors";
 import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
 import { useScope } from "@/components/ScopeState";
@@ -79,7 +79,7 @@ export function StationsView({
         </span>
       ) },
     // One brand would repeat on every row: the column shows only when there is a brand to tell apart.
-    ...(brands.length > 1 ? [{ key: "brand_id", header: "Brand", sortable: true, sortValue: (s: Station) => (s.brand_id ? brandOf.get(s.brand_id)?.name : ""), render: (s: Station) => <span className="whitespace-nowrap text-ink-2">{s.brand_id ? <WithLogo logo={brandOf.get(s.brand_id)?.logo_url}>{brandOf.get(s.brand_id)?.name ?? "Unknown brand"}</WithLogo> : "—"}</span> } satisfies DataTableColumn<Station>] : []),
+    ...(brands.length > 1 ? [{ key: "brand_id", header: "Brand", sortable: true, sortValue: (s: Station) => (s.brand_id ? brandOf.get(s.brand_id)?.name : ""), render: (s: Station) => <span className="text-ink-2">{s.brand_id ? <CellWithLogo logo={brandOf.get(s.brand_id)?.logo_url}>{brandOf.get(s.brand_id)?.name ?? "Unknown brand"}</CellWithLogo> : "—"}</span> } satisfies DataTableColumn<Station>] : []),
     { key: "pay_before_firing", header: "Pay before sending", sortable: true, render: (s) => (s.pay_before_firing ? "Yes" : "—") },
     { key: "seats_enabled", header: "Seats", sortable: true, render: (s) => (s.seats_enabled ? "On" : "Off") },
     { key: "home", header: "Home screen", sortable: true, render: (s) => (s.kind === "display" ? (s.display_destination_ids.length ? "Kitchen display (/kds)" : <StatusDot status="alert" label="Kitchen display · shows nothing until a destination is ticked" />) : (HOME_LABEL[s.home] ?? s.home)) },

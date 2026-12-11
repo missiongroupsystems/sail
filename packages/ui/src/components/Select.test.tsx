@@ -47,4 +47,30 @@ describe("Select", () => {
     expect(button).toContain("Component");
     expect(button).not.toContain("Used inside other items");
   });
+
+  describe("the closed trigger and an item's leading", () => {
+    const items = [
+      { id: "a", label: "Juniper Kitchen", leading: <img data-leading="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="" /> },
+      { id: "b", label: "Pebble Coffee" },
+    ];
+    const closed = (selectedKey: string | null) => {
+      const html = renderToStaticMarkup(<Select label="Brand" items={items} selectedKey={selectedKey} onSelectionChange={() => {}} placeholder="Choose a brand" />);
+      return html.slice(html.indexOf("<button"), html.indexOf("</button>"));
+    };
+
+    it("shows the chosen item's leading before its label", () => {
+      const button = closed("a");
+      expect(button).toContain("data-leading");
+      expect(button.indexOf("data-leading")).toBeLessThan(button.indexOf("Juniper Kitchen"));
+    });
+
+    it("shows none when the chosen item has no leading, and none for the placeholder", () => {
+      for (const key of ["b", null]) {
+        const button = closed(key);
+        expect(button).not.toContain("data-leading");
+        expect(button).not.toContain("data-select-leading");
+      }
+      expect(closed(null)).toContain("Choose a brand");
+    });
+  });
 });

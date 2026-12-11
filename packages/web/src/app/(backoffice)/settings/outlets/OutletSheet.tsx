@@ -92,7 +92,8 @@ export function OutletSheet({ state, onClose }: { state: OutletSheetState; onClo
   const onlyBrand = brandList.length === 1 ? brandList[0]!.id : null;
   // With one brand there is nothing to choose. An outlet that has orders or channels keeps its brand (the register
   // refuses a change), so its brand is shown, not offered; until that is known it is shown too.
-  const brandChoice = brands.isError || brandItems.length > 1;
+  // A failed refetch keeps the list it had (react-query holds the data): only a list that is empty counts as none.
+  const brandChoice = (brands.isError && brandList.length === 0) || brandItems.length > 1;
   const brandLocked = useQuery({
     queryKey: ["outlets", outlet?.id, "brand-locked"],
     enabled: state !== null && !!outlet && brandChoice,
@@ -108,7 +109,7 @@ export function OutletSheet({ state, onClose }: { state: OutletSheetState; onClo
   const brandShown = !brandChoice ? (brandList[0] ?? null) : outlet && !brandLocked.isError && brandLocked.data !== false ? (brands.data?.find((b) => b.id === outlet.brand_id) ?? null) : null;
   // No brand to choose from (none yet, or the list did not load): the field still shows, so the "Choose a brand" a
   // save gives lands where it can be seen, with what to do about it.
-  const noBrands = brands.isError || (brands.isSuccess && brandList.length === 0);
+  const noBrands = brandList.length === 0 && (brands.isError || brands.isSuccess);
   // A new outlet opens when the merchant's outlets do, not closed all week.
   const known = qc.getQueryData<Outlet[]>(keys.outlets(true));
   const startHours = useMemo(() => newOutletHours(known ?? [], onlyBrand ?? session.scope.brandId), [known, onlyBrand, session.scope.brandId]);
