@@ -67,6 +67,40 @@ describe("demo seed", () => {
     }
   });
 
+  it("gives Sample Diner two brands, one with two outlets, each outlet with tables, its brand's menu and a POS station; Sample Café keeps one of each", async () => {
+    const [us, eu] = first;
+    const outlets = await db.sql<{ id: string; outlet: string; brand: string; tables: number; pos_menus: string[]; pos_stations: number; open_days: number }[]>`
+      select o.id, o.name as outlet, b.name as brand,
+             (select count(*)::int from tables t where t.outlet_id = o.id) as tables,
+             (select array_agg(m.brand_id::text) from channel_links l join menus m on m.id = l.menu_id where l.outlet_id = o.id and l.channel = 'pos') as pos_menus,
+             (select count(*)::int from stations s where s.outlet_id = o.id and s.kind = 'pos' and s.brand_id = o.brand_id) as pos_stations,
+             (select count(*)::int from jsonb_object_keys(o.hours)) as open_days
+      from outlets o join brands b on b.id = o.brand_id where o.merchant_id = ${us!.merchantId} order by o.created_at`;
+    expect(outlets.map((o) => [o.brand, o.outlet])).toEqual([
+      ["Sample Diner", "Sample Diner · Main Street"],
+      ["Sample Diner", "Sample Diner · Old Town"],
+      ["Sample Burger Bar", "Sample Burger Bar · Market Hall"],
+    ]);
+    // The first outlet is the one the seed reports, with its stations as before.
+    expect(outlets[0]!.id).toBe(us!.outletId);
+    const brandIds = (await db.sql<{ id: string }[]>`select id::text from brands where merchant_id = ${us!.merchantId} order by created_at`).map((b) => b.id);
+    for (const o of outlets) {
+      expect(o.tables, o.outlet).toBeGreaterThanOrEqual(3);
+      expect(o.pos_stations, o.outlet).toBeGreaterThanOrEqual(1);
+      expect(o.open_days, o.outlet).toBe(7);
+      // The POS sells the outlet's own brand's menu.
+      expect(o.pos_menus, o.outlet).toEqual([brandIds[o.brand === "Sample Diner" ? 0 : 1]]);
+    }
+    // A new outlet's station pairs and takes the merchant's PINs, as the first outlet's do.
+    const [station] = await db.sql<{ id: string }[]>`select id from stations where outlet_id = ${outlets[2]!.id} and kind = 'pos'`;
+    const admin = (await signIn(us!.adminEmail, us!.adminPassword!)).body.data.token;
+    const token = await pairedStation(admin, station!.id, "pos");
+    expect((await call("POST", "/v1/stations/sessions", { token, body: { pin: DEMO_MERCHANTS[0]!.staff[1]![2] } })).status).toBe(201);
+    const cafe = await db.sql`select o.id from outlets o where o.merchant_id = ${eu!.merchantId}`;
+    const cafeBrands = await db.sql`select id from brands where merchant_id = ${eu!.merchantId}`;
+    expect([cafe.length, cafeBrands.length]).toEqual([1, 1]);
+  });
+
   it("a new merchant's seed rules start when it is set up, never on 1 Jan 1970 (office 4)", async () => {
     for (const s of first) {
       const rows = await db.sql<{ rule_key: string; effective_from: Date }[]>`select rule_key, effective_from from pricing_rules where merchant_id = ${s.merchantId} and note = 'seed'`;

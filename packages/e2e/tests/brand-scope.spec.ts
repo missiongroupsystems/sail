@@ -319,7 +319,7 @@ test.describe("brand scope", () => {
     }).toPass({ timeout: 120_000 });
     // Two brands: none is assumed, and the outlet cannot be saved without one.
     await expect(sheet.getByRole("button", { name: /Brand/ })).toContainText("Choose a brand");
-    await sheet.getByRole("textbox", { name: "Name", exact: true }).fill("Not saved");
+    await sheet.getByRole("textbox", { name: "Outlet name", exact: true }).fill("Not saved");
     await sheet.getByRole("button", { name: "Add outlet" }).click();
     await expect(sheet.getByText("Choose a brand").last()).toBeVisible();
     await expect(sheet).toBeVisible();
