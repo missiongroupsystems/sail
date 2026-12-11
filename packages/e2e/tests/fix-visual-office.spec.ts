@@ -82,34 +82,46 @@ test.describe("one-brand back office", () => {
     }
   });
 
-  test("a name typed into New outlet before the merchant's brands have loaded is kept, and the outlet is added", async ({ page }) => {
+  test("a name typed into New outlet before the merchant's brands come back is kept, and the outlet is added", async ({ page }) => {
     test.setTimeout(300_000);
     const name = `Aa late ${String(Date.now()).slice(-6)}`;
     const before = (await eu<{ data: { id: string; name: string }[] }>("GET", "/v1/outlets")).data;
     test.skip(before.length !== 1, "the EU café starts with one outlet");
+    const [brand] = (await eu<{ data: { id: string; name: string }[] }>("GET", "/v1/brands")).data;
     try {
       await signIn(page);
-      // The brands the sheet takes its default brand from answer only once the name is in, as on a busy runner: their
-      // arrival must not reset what was typed.
+      // The page brings the brands with it, so the sheet has them at once; they come again in the browser once they are
+      // stale (10 s) and the window takes focus. That answer is held until the name is in, as on a busy runner: its
+      // arrival must not reset what was typed or the brand.
       let release!: () => void;
       const held = new Promise<void>((r) => (release = r));
+      const brandsGet = (url: string, method: string) => /\/v1\/brands\?/.test(url) && method === "GET";
       await page.route(/\/v1\/brands\?/, async (route) => {
         if (route.request().method() !== "GET") return route.fallback();
         await held;
         await route.fallback();
       });
+      await page.clock.install();
       await page.goto(`${WEB}/settings/outlets`);
       await page.getByRole("button", { name: "Add outlet" }).first().click();
       const sheet = page.getByRole("dialog", { name: "New outlet" });
+      await expect(sheet.getByText(brand!.name)).toBeVisible();
       await sheet.getByRole("textbox", { name: "Outlet name", exact: true }).fill(name);
-      const answered = page.waitForResponse((r) => /\/v1\/brands\?/.test(r.url()) && r.request().method() === "GET");
+      const asked = page.waitForRequest((r) => brandsGet(r.url(), r.method()));
+      const answered = page.waitForResponse((r) => brandsGet(r.url(), r.request().method()));
+      await page.clock.fastForward(11_000);
+      await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+      await asked;
       release();
       await answered;
       await expect(sheet.getByRole("textbox", { name: "Outlet name", exact: true })).toHaveValue(name);
+      await expect(sheet.getByText(brand!.name)).toBeVisible();
       await sheet.getByRole("button", { name: "Add outlet" }).click();
       await expect(sheet).toBeHidden();
       await expect(page.getByRole("row", { name: new RegExp(name) })).toBeVisible();
       await expect(page.getByRole("row", { name: new RegExp(name) })).not.toContainText("Closed");
+      const added = (await eu<{ data: { name: string; brand_id: string }[] }>("GET", "/v1/outlets")).data.find((o) => o.name === name);
+      expect(added?.brand_id).toBe(brand!.id);
     } finally {
       const added = (await eu<{ data: { id: string; name: string }[] }>("GET", "/v1/outlets")).data.find((o) => o.name === name);
       if (added) await eu("PATCH", `/v1/outlets/${added.id}`, { archived: true });
