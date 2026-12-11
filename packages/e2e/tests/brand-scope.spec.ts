@@ -312,6 +312,16 @@ test.describe("brand scope", () => {
     const outlets = page.getByRole("grid");
     await expect(outlets.getByRole("row", { name: new RegExp(NAMES.A2) })).toContainText(NAMES.A);
     await expect(outlets.getByRole("row", { name: new RegExp(NAMES.B1) })).toContainText(NAMES.B);
+    // The first paint, the server's HTML, already has the Brand column, so nothing to its right moves once the page runs.
+    const firstPaint = await (await page.request.get(`${WEB}/settings/outlets`)).text();
+    const headers = [...firstPaint.matchAll(/role="columnheader"[^>]*>([\s\S]*?)<\/th>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, "").trim());
+    expect(headers[1]).toBe("Brand");
+    // A brand's name in the column keeps to one line and truncates at a fixed width, with or without a logo.
+    const brandName = outlets.getByRole("row", { name: new RegExp(NAMES.B1) }).locator(`span[title="${NAMES.B}"]`);
+    await expect(brandName).toHaveCSS("text-overflow", "ellipsis");
+    await expect(brandName).toHaveCSS("white-space", "nowrap");
+    await expect(brandName).toHaveCSS("overflow", "hidden");
+    await expect(brandName).toHaveCSS("max-width", "240px");
     const sheet = page.getByRole("dialog", { name: "New outlet" });
     await expect(async () => {
       await page.getByRole("button", { name: "Add outlet" }).first().click({ timeout: 5_000 });

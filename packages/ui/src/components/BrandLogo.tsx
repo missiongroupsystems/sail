@@ -12,9 +12,16 @@ import { cx } from "../lib/cx";
  * name sits exactly where it would without one; a logo that fails to load (a dead address) renders nothing too, never
  * the browser's broken-image icon, and `onFail` tells the caller so it can drop the space it kept for the logo.
  */
+/** An SVG with only a viewBox can report no natural width once loaded (Firefox) though it shows, so it is never judged by width. */
+const isSvg = (src: string) => /^data:image\/svg\+xml[;,]/i.test(src) || /\.svg$/i.test(src.split(/[?#]/)[0]!);
+
 export function BrandLogo({ src, size, className, onFail }: { src: string | null | undefined; size: number; className?: string; onFail?: (src: string) => void }) {
   const [failed, setFailed] = useState<string | null>(null);
   if (!src || failed === src) return null;
+  const fail = () => {
+    setFailed(src);
+    onFail?.(src);
+  };
   return (
     <img
       src={src}
@@ -22,10 +29,12 @@ export function BrandLogo({ src, size, className, onFail }: { src: string | null
       width={size}
       height={size}
       data-brand-logo=""
-      onError={() => {
-        setFailed(src);
-        onFail?.(src);
+      // In server-rendered HTML the image can fail before the page hydrates, so its error event never reaches onError:
+      // an image already done loading with no width failed (not an SVG, which relies on the error event alone).
+      ref={(el) => {
+        if (el?.complete && el.naturalWidth === 0 && !isSvg(src)) fail();
       }}
+      onError={fail}
       className={cx("shrink-0 bg-transparent object-contain [border-radius:min(var(--radius-field),22%)]", className)}
       style={{ width: size, height: size }}
     />

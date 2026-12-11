@@ -86,7 +86,9 @@ test("a logo that fails to load: the name alone, as for a brand without a logo",
   const plain = await mount(<WithLogo logo={null}>Juniper Kitchen</WithLogo>);
   const alone = plain.container.innerHTML;
   await plain.unmount();
-  const view = await mount(<WithLogo logo="https://images.example.com/gone.png">Juniper Kitchen</WithLogo>);
+  // A logo that decodes, so it is on the page when its error event fires (an address the test DOM does not load reads
+  // as already failed when it mounts).
+  const view = await mount(<WithLogo logo={LOGO}>Juniper Kitchen</WithLogo>);
   await act(async () => {
     view.container.querySelector("img")!.dispatchEvent(new Event("error"));
   });
@@ -100,6 +102,20 @@ test("beside a logo, a long name stays on one line and carries its full name as 
   const name = [...view.container.querySelectorAll<HTMLElement>("span")].find((s) => s.textContent === long && !s.querySelector("img"))!;
   assert.equal(name.getAttribute("title"), long);
   await view.unmount();
+});
+
+test("in a table cell, a long name truncates on one line with or without a logo, held to a fixed width", async () => {
+  const long = "Pebble Coffee Roasters and Bakehouse of the Old Harbour Quay";
+  for (const logo of [null, LOGO]) {
+    const view = await mount(<CellWithLogo logo={logo}>{long}</CellWithLogo>);
+    const name = [...view.container.querySelectorAll<HTMLElement>("span[title]")].find((s) => s.textContent === long);
+    assert.ok(name, `a name with its title (logo: ${logo ? "yes" : "no"})`);
+    assert.equal(name.getAttribute("title"), long);
+    // The test DOM has no stylesheet to compute from: the real truncation is checked in a browser (brand-scope.spec.ts).
+    assert.ok(name.classList.contains("truncate"));
+    assert.ok(name.classList.contains("max-w-60"));
+    await view.unmount();
+  }
 });
 
 /** Each place a brand's logo shows: render it, reach the brand, return the element that should hold the logo. */

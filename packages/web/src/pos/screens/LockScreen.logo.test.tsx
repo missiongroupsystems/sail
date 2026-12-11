@@ -11,7 +11,8 @@ import { LockScreen } from "./LockScreen";
 
 /** The lock screen sets the brand's logo before the outlet's name; without one, the name is placed as it always was. */
 
-const LOGO = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=";
+// A logo with a size: the test DOM reads an image with no width as one that failed to load, as a browser does.
+const LOGO = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIvPg==";
 const station = { id: "s-1", outlet_id: "o-1", brand_id: "b-1", name: "Front till", layout_id: null } as unknown as Station;
 
 async function lockScreen(logo_url: string | null) {
@@ -52,7 +53,9 @@ test("without one, the outlet's name is placed as before, with nothing beside it
 });
 
 test("a logo that fails to load leaves nothing behind, never a broken image", async () => {
-  const { view, heading } = await lockScreen("https://images.example.com/gone.png");
+  // Decodes in the test DOM, so it is on the page when its error event fires; the test DOM reads an address it does not
+  // load as already failed when it mounts.
+  const { view, heading } = await lockScreen("data:image/gif;base64,R0lGODlhAQABAAAAACw=");
   const logo = document.querySelector("img[data-brand-logo]");
   assert.ok(logo);
   await act(async () => void logo.dispatchEvent(new Event("error")));
