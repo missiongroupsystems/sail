@@ -21,7 +21,7 @@ test("mail on, emailed: names the address, and the before line is gone", () => {
   assert.equal(c.before, null);
 });
 
-test("mail on, not emailed (failed, or a second link within a minute): the Admin sends it", () => {
+test("mail on, not emailed (failed, a second link within a minute, or past the hourly cap): the Admin sends it", () => {
   const c = accessCopy({ emailLinks: true, email: "pat@example.com", offersLink: true, shown: { ...link, emailed: false } });
   assert.equal(c.linkNote, "We could not email it. Send it to them yourself. ");
 });

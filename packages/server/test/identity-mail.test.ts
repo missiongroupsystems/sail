@@ -169,13 +169,29 @@ describe("mail on", () => {
 
 describe("what an Admin can put in an email", () => {
   it("the emailed link points at WEB_APP_URL, never at the request's Origin or forwarded host", async () => {
-    const id = await newStaff({ name: "Origin Check", email: "origin.check@alpha.test" });
+    const hostile = { origin: "https://evil.example", "x-forwarded-host": "evil.example", "x-forwarded-proto": "https" };
     setMailTransportForTests(recording);
-    const r = await invite(id, {}, { headers: { origin: "https://evil.example", "x-forwarded-host": "evil.example" } });
+    const id = await newStaff({ name: "Origin Check", email: "origin.check@alpha.test" });
+    const r = await invite(id, {}, { headers: hostile });
     expect(r.body.data.emailed).toBe(true);
+    expect(new URL(/https:\/\/\S+/.exec(sent[0]!.text)![0]).host).toBe("backoffice.test");
     for (const body of [sent[0]!.text, sent[0]!.html]) {
       expect(body).toContain(`https://backoffice.test/set-password#token=${tokenOf(r.body.data.url!)}`);
       expect(body).not.toContain("evil.example");
+    }
+    // Without WEB_APP_URL the shown link follows the request's headers (development only), so the email has no address
+    // to trust and is not sent: an emailed link built from the request would point at the hostile host here.
+    const saved = config();
+    setConfigForTests({ ...saved, WEB_APP_URL: undefined });
+    try {
+      const other = await newStaff({ name: "Origin Check Two", email: "origin.check.two@alpha.test" });
+      const shown = await invite(other, {}, { headers: hostile });
+      expect(shown.status).toBe(201);
+      expect(new URL(shown.body.data.url!).host).toBe("evil.example");
+      expect(shown.body.data.emailed).toBe(false);
+      expect(sent.map((m) => new URL(/https:\/\/\S+/.exec(m.text)![0]).host)).toEqual(["backoffice.test"]);
+    } finally {
+      setConfigForTests(saved);
     }
   });
 
@@ -228,6 +244,46 @@ describe("what an Admin can put in an email", () => {
     await ageLinks(id);
     expect((await invite(id)).body.data.emailed).toBe(true);
     expect(sent).toHaveLength(2);
+  });
+
+  it("two parallel first invitations for one person send one email", async () => {
+    setMailTransportForTests(recording);
+    // Several people, so a race that only sometimes lines up still shows.
+    for (let i = 0; i < 5; i++) {
+      const id = await newStaff({ name: `Parallel ${i}`, email: `parallel.${i}@alpha.test` });
+      const both = await Promise.all([invite(id), invite(id)]);
+      expect(both.map((r) => r.status)).toEqual([201, 201]);
+      expect(both.map((r) => r.body.data.emailed).sort()).toEqual([false, true]);
+      expect(sent.filter((m) => m.to === `parallel.${i}@alpha.test`)).toHaveLength(1);
+    }
+  });
+
+  it("past 60 links in an hour across a merchant, invitations and resets are made and shown but not emailed", async () => {
+    setMailTransportForTests(recording);
+    const last = await newStaff({ name: "Cap Last", email: "cap.last@alpha.test" });
+    const over = await newStaff({ name: "Cap Over", email: "cap.over@alpha.test" });
+    const resetOver = await newStaff({ name: "Cap Reset", email: "cap.reset@alpha.test" });
+    await db.sql.begin((t) => setLocalLogin(t, { id: resetOver, merchantId: A.merchantId }, "cap.reset@alpha.test", "correct horse battery"));
+    // The hour filled to one short of the cap with links for someone else, as if made for many people.
+    const n = (await db.sql<{ n: number }[]>`select count(*)::int as n from backoffice_links where merchant_id = ${A.merchantId} and created_at > now() - interval '1 hour'`)[0]!.n;
+    await db.sql`insert into backoffice_links (merchant_id, staff_id, kind, token_hash, created_by, expires_at) select ${A.merchantId}, ${A.admin.id}, 'reset', md5(random()::text), ${A.admin.id}, now() + interval '1 day' from generate_series(1, ${59 - n})`;
+    try {
+      expect((await invite(last)).body.data.emailed).toBe(true);
+      const r = await invite(over);
+      expect(r.status).toBe(201);
+      expect(r.body.data).toMatchObject({ kind: "link", email: "cap.over@alpha.test", emailed: false });
+      expect(r.body.data.url).toMatch(/\/set-password#token=/);
+      expect(r.body.warnings).toEqual(["Copy the link now; it is not shown again."]);
+      const rr = await reset(resetOver);
+      expect(rr.status).toBe(201);
+      expect(rr.body.data.emailed).toBe(false);
+      expect(sent.map((m) => m.to)).toEqual(["cap.last@alpha.test"]);
+      // An hour on, links are emailed again.
+      await db.sql`update backoffice_links set created_at = created_at - interval '1 hour' where merchant_id = ${A.merchantId}`;
+      expect((await invite(over)).body.data.emailed).toBe(true);
+    } finally {
+      await db.sql`update backoffice_links set created_at = created_at - interval '1 hour' where merchant_id = ${A.merchantId}`;
+    }
   });
 
   it("a replay with the same idempotency key sends no second email", async () => {
