@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { greyPill, greyPillAlert, SheetSection } from "@/components/office/parts";
+import { greyPill, greyPillAlert, SheetSection, WithLogo } from "@/components/office/parts";
 import { applyServerErrors } from "@/components/office/server-errors";
 import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
 import { useScope } from "@/components/ScopeState";
@@ -67,7 +67,7 @@ export function StationsView({
     initialData: outletId === initialOutletId ? initialStations : undefined,
   });
 
-  const brandName = useMemo(() => new Map(brands.map((b) => [b.id, b.name])), [brands]);
+  const brandOf = useMemo(() => new Map(brands.map((b) => [b.id, b])), [brands]);
   const rows = (stations.data ?? []).filter((s) => (showArchived || !s.archived) && (!scope.brandId || !s.brand_id || s.brand_id === scope.brandId));
 
   const columns: DataTableColumn<Station>[] = [
@@ -79,7 +79,7 @@ export function StationsView({
         </span>
       ) },
     // One brand would repeat on every row: the column shows only when there is a brand to tell apart.
-    ...(brands.length > 1 ? [{ key: "brand_id", header: "Brand", sortable: true, sortValue: (s: Station) => (s.brand_id ? brandName.get(s.brand_id) : ""), render: (s: Station) => <span className="text-ink-2">{s.brand_id ? (brandName.get(s.brand_id) ?? "Unknown brand") : "—"}</span> } satisfies DataTableColumn<Station>] : []),
+    ...(brands.length > 1 ? [{ key: "brand_id", header: "Brand", sortable: true, sortValue: (s: Station) => (s.brand_id ? brandOf.get(s.brand_id)?.name : ""), render: (s: Station) => <span className="whitespace-nowrap text-ink-2">{s.brand_id ? <WithLogo logo={brandOf.get(s.brand_id)?.logo_url}>{brandOf.get(s.brand_id)?.name ?? "Unknown brand"}</WithLogo> : "—"}</span> } satisfies DataTableColumn<Station>] : []),
     { key: "pay_before_firing", header: "Pay before sending", sortable: true, render: (s) => (s.pay_before_firing ? "Yes" : "—") },
     { key: "seats_enabled", header: "Seats", sortable: true, render: (s) => (s.seats_enabled ? "On" : "Off") },
     { key: "home", header: "Home screen", sortable: true, render: (s) => (s.kind === "display" ? (s.display_destination_ids.length ? "Kitchen display (/kds)" : <StatusDot status="alert" label="Kitchen display · shows nothing until a destination is ticked" />) : (HOME_LABEL[s.home] ?? s.home)) },
@@ -125,12 +125,12 @@ export function StationsView({
       )}
       <InlineError error={stations.error} className="mt-4" />
 
-      {outletId ? <StationSheet state={sheet} live={sheet?.mode === "edit" ? stations.data?.find((s) => s.id === sheet.station.id) : undefined} outletId={outletId} brandName={brands.filter((b) => !b.archived).length > 1 ? (brandName.get(outlets.find((o) => o.id === outletId)?.brand_id ?? "") ?? null) : null} onClose={() => setSheet(null)} /> : null}
+      {outletId ? <StationSheet state={sheet} live={sheet?.mode === "edit" ? stations.data?.find((s) => s.id === sheet.station.id) : undefined} outletId={outletId} brand={brands.filter((b) => !b.archived).length > 1 ? (brandOf.get(outlets.find((o) => o.id === outletId)?.brand_id ?? "") ?? null) : null} onClose={() => setSheet(null)} /> : null}
     </>
   );
 }
 
-function StationSheet({ state, live, outletId, brandName, onClose }: { state: SheetState; live: Station | undefined; outletId: string; /** The outlet's brand, which every station of the outlet is on; null when the merchant has one brand. */ brandName: string | null; onClose: () => void }) {
+function StationSheet({ state, live, outletId, brand, onClose }: { state: SheetState; live: Station | undefined; outletId: string; /** The outlet's brand, which every station of the outlet is on; null when the merchant has one brand. */ brand: Brand | null; onClose: () => void }) {
   const qc = useQueryClient();
   const station = state?.mode === "edit" ? state.station : null;
   // The subtitle follows the stations list, which the pairing panel refreshes while a code is out, so it says Paired
@@ -241,7 +241,7 @@ function StationSheet({ state, live, outletId, brandName, onClose }: { state: Sh
           <>
             <SheetSection>
               {/* Not a choice: the outlet belongs to one brand, and so does everything under it. */}
-              {brandName ? <FieldText label="Brand">{brandName}</FieldText> : null}
+              {brand ? <FieldText label="Brand"><WithLogo logo={brand.logo_url}>{brand.name}</WithLogo></FieldText> : null}
               <RhfSelect
                 control={form.control}
                 name="home"

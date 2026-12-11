@@ -10,6 +10,7 @@ import { ProductSearch } from "@/components/backoffice/ProductSearch";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
+import { brandLeading } from "@/components/office/parts";
 import type { Brand, CustomerGroup, Outlet, PricingRuleVersion, PricingSimulation, Product } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
 import { useScope } from "@/components/ScopeState";
@@ -97,7 +98,7 @@ export function SimulatorView({ outlets, brands, groups, activeRules, rulesError
           <div className="flex flex-col gap-4 py-2">
             <div className="grid gap-4 sm:grid-cols-2">
               <Select label="Outlet" className="sm:col-span-2" selectedKey={outletId} onSelectionChange={setOutletId} items={outlets.map((o) => ({ id: o.id, label: o.name }))} />
-              <Select label="Brand" selectedKey={brandId} onSelectionChange={setBrandId} items={brands.map((b) => ({ id: b.id, label: b.name }))} />
+              <Select label="Brand" selectedKey={brandId} onSelectionChange={setBrandId} items={brands.map((b) => ({ id: b.id, label: b.name, leading: brandLeading(b.logo_url) }))} />
               <Select label="Order type" selectedKey={orderType} onSelectionChange={(k) => k && setOrderType(k)} items={ORDER_TYPES.map((t) => ({ id: t, label: ORDER_TYPE_LABEL[t]! }))} />
               <Select label="Channel" selectedKey={channel} onSelectionChange={(k) => k && setChannel(k)} items={CHANNELS.map((c) => ({ id: c, label: CHANNEL_LABEL[c]! }))} />
               <Select

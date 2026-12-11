@@ -31,6 +31,13 @@ describe("BrandLogo", () => {
     expect(html).toContain("width:36px;height:36px");
   });
 
+  it("wears one shape for every logo: contained in the square, small rounded corners, a transparent ground", () => {
+    const cls = render(A)!.props as unknown as { className: string };
+    expect(cls.className).toContain("object-contain");
+    expect(cls.className).toContain("[border-radius:min(var(--radius-field),22%)]");
+    expect(cls.className).toContain("bg-transparent");
+  });
+
   it("renders nothing, not even an empty slot, when the image fails to load", () => {
     render(A)!.props.onError();
     expect(render(A)).toBeNull();

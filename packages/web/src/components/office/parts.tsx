@@ -1,3 +1,4 @@
+import { BrandLogo } from "@sail/ui";
 import type { ReactNode } from "react";
 
 /**
@@ -30,6 +31,23 @@ export function TwoLine({ primary, meta, mono, className }: { primary: ReactNode
     </span>
   );
 }
+
+/** A brand's logo beside its name in a list, a cell or a read-only line: small, so it never competes with the name. */
+export const BRAND_LOGO_SIZE = 20;
+
+/** The brand's name with its logo before it; with no logo, the name alone, exactly as it was. */
+export function WithLogo({ logo, children }: { logo: string | null | undefined; children: ReactNode }) {
+  if (!logo) return children;
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2.5">
+      <BrandLogo src={logo} size={BRAND_LOGO_SIZE} />
+      <span className="min-w-0">{children}</span>
+    </span>
+  );
+}
+
+/** A brand's logo before its name in a select's list (`leading` on an item); nothing for a brand without one. */
+export const brandLeading = (logo: string | null | undefined) => (logo ? <BrandLogo src={logo} size={BRAND_LOGO_SIZE} /> : undefined);
 
 /** A quieter single-line cell value that still wraps a long unbroken word. */
 export function Quiet({ children, className }: { children: ReactNode; className?: string }) {

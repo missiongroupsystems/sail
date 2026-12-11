@@ -42,3 +42,30 @@ describe("ScopePicker trigger", () => {
     expect(trigger([harbour, quay], [pier, market, dock], { brandId: "a", outletId: null }, "b1")).toEqual({ text: "Harbour Noodles", name: "Scope: Twin Group ▸ Harbour Noodles ▸ All outlets" });
   });
 });
+
+describe("ScopePicker trigger logo", () => {
+  const LOGO = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+  const html = (brands: ScopeOption[], value: { brandId: string | null; outletId: string | null }) =>
+    renderToStaticMarkup(<ScopePicker merchantName="Twin Group" brands={brands} outlets={[pier, market, dock]} value={value} onChange={() => {}} />);
+  const logos = (markup: string) => [...markup.matchAll(/<img [^>]*src="([^"]+)"[^>]*>/g)].map((m) => ({ src: m[1], tag: m[0] }));
+
+  it("the brand in scope shows its logo beside the name, decorative, in a held 20px slot", () => {
+    const markup = html([{ ...harbour, logoUrl: LOGO }, quay], { brandId: "a", outletId: null });
+    const shown = logos(markup);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]!.src).toBe(LOGO);
+    expect(shown[0]!.tag).toContain('alt=""');
+    expect(markup).toContain('<span data-scope-logo="" class="mr-1 inline-flex size-5 shrink-0">');
+  });
+  it("one of the brand's outlets in scope: still that brand's logo, and the trigger text and name are unchanged", () => {
+    const markup = html([{ ...harbour, logoUrl: LOGO }, { ...quay, logoUrl: "data:image/gif;base64,R0lGODdhAQABAAAAACw=" }], { brandId: "a", outletId: "a2" });
+    expect(logos(markup).map((l) => l.src)).toEqual([LOGO]);
+    expect(trigger([{ ...harbour, logoUrl: LOGO }, quay], [pier, market, dock], { brandId: "a", outletId: "a2" })).toEqual({ text: "Harbour Noodles · Market", name: "Scope: Twin Group ▸ Harbour Noodles ▸ Harbour Noodles · Market" });
+  });
+  it("no logo, and no empty slot, for a brand without one or for the whole merchant", () => {
+    for (const markup of [html([harbour, quay], { brandId: "a", outletId: null }), html([{ ...harbour, logoUrl: LOGO }, quay], { brandId: null, outletId: null })]) {
+      expect(logos(markup)).toHaveLength(0);
+      expect(markup).not.toContain("data-scope-logo");
+    }
+  });
+});

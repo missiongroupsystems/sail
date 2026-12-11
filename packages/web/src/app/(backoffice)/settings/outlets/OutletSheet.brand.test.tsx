@@ -1,28 +1,39 @@
-import { mount, settle } from "../../../../../test/dom";
+import { mount, options, press, settle } from "../../../../../test/dom";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LocaleProvider } from "@sail/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import type { Brand } from "@/lib/api/types";
+import type { Brand, Outlet } from "@/lib/api/types";
 import { merchantLocale } from "@/lib/locale";
 import { SessionProvider, type Session } from "@/lib/session-context";
 import { OutletSheet } from "./OutletSheet";
 
 /**
  * Settings › Outlets, New outlet: the first field is the outlet's name, and the brand the outlet belongs to is always
- * on the sheet. With one brand it is named, as text; with two it is a select to choose from.
+ * on the sheet. With one brand it is named, as text; with two it is a select to choose from. Either way a brand with a
+ * logo wears it beside its name. While the brands load the slot keeps its size; with none (or a list that did not
+ * load) the field still shows, says why, and carries the "Choose a brand" a save gives.
  */
 
 const settings = { currency: "SGD", currency_exponent: 2, locale: "en-GB", timezone: "UTC", business_registration_label: "Company no.", tax_registration_label: "Tax no.", business_day_cutoff: "04:00" };
-const brand = (id: string, name: string) => ({ id, name, accent_color: null, display_font: null, logo_url: null, legacy_id: null, archived: false }) as unknown as Brand;
+const LOGO = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+const brand = (id: string, name: string, logo_url: string | null = null) => ({ id, name, accent_color: null, display_font: null, logo_url, legacy_id: null, archived: false }) as unknown as Brand;
+const outlet = { id: "o-1", brand_id: "b-1", name: "Juniper Kitchen · Quay", address: null, phone: null, legal_name: null, business_registration_no: null, tax_registration_no: null, business_day_cutoff: null, hours: {}, archived: false } as unknown as Outlet;
+/** How the register answers the brand list: the brands, a failure, or not yet. */
+type BrandsAnswer = Brand[] | "fail" | "pending";
 const router = { refresh: () => {}, push: () => {}, replace: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} };
 
-async function open(brands: Brand[]) {
+async function open(answer: BrandsAnswer, state: { mode: "create" } | { mode: "edit"; outlet: Outlet } = { mode: "create" }, orders: unknown[] = []) {
+  const brands = Array.isArray(answer) ? answer : [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(String(input), init);
     const url = new URL(request.url, "http://localhost:3000");
-    const data = url.pathname === "/api/v1/brands" ? brands : [];
+    if (url.pathname === "/api/v1/brands") {
+      if (answer === "pending") return new Promise<Response>(() => {});
+      if (answer === "fail") return new Response(JSON.stringify({ error: { code: "internal", message: "Something failed" } }), { status: 500, headers: { "content-type": "application/json" } });
+    }
+    const data = url.pathname === "/api/v1/brands" ? brands : url.pathname.endsWith("/orders") ? orders : [];
     return new Response(JSON.stringify({ data, next_cursor: null }), { status: 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -32,7 +43,7 @@ async function open(brands: Brand[]) {
       <QueryClientProvider client={qc}>
         <SessionProvider value={session}>
           <LocaleProvider settings={merchantLocale(settings)}>
-            <OutletSheet state={{ mode: "create" }} onClose={() => {}} />
+            <OutletSheet state={state} onClose={() => {}} />
           </LocaleProvider>
         </SessionProvider>
       </QueryClientProvider>
@@ -75,3 +86,80 @@ test("two brands: the sheet offers a select to choose the brand, and names none 
   assert.ok(brandSelect(), "a brand select");
   await view.unmount();
 });
+
+/** The read-only brand line's logo, if any. */
+const shownLogo = () => [...dialog().querySelectorAll("dt")].find((t) => t.textContent?.trim() === "Brand")?.nextElementSibling?.querySelector("img[data-brand-logo]") ?? null;
+/** The brand field's group: its label "Brand", then the select and its lines. */
+const brandField = () => [...dialog().querySelectorAll(".sail-field-label")].find((l) => l.tagName !== "DT" && l.textContent?.trim().startsWith("Brand"))?.parentElement ?? null;
+const submit = async () => {
+  const form = dialog().querySelector<HTMLFormElement>("#outlet-form") ?? document.querySelector<HTMLFormElement>("#outlet-form")!;
+  form.requestSubmit();
+  await settle(50);
+};
+
+test("one brand with a logo: the read-only line shows the logo beside the name, decorative", async () => {
+  const view = await open([brand("b-1", "Juniper Kitchen", LOGO)]);
+  assert.equal(shownBrand(), "Juniper Kitchen");
+  assert.equal(shownLogo()?.getAttribute("src"), LOGO);
+  assert.equal(shownLogo()?.getAttribute("alt"), "");
+  await view.unmount();
+});
+
+test("one brand without a logo: the name alone, with no empty box", async () => {
+  const view = await open([brand("b-1", "Juniper Kitchen")]);
+  assert.equal(shownBrand(), "Juniper Kitchen");
+  assert.equal(dialog().querySelectorAll("img").length, 0);
+  await view.unmount();
+});
+
+test("edit, with the brand fixed by the outlet's orders: the brand is named with its logo, not offered", async () => {
+  const view = await open([brand("b-1", "Juniper Kitchen", LOGO), brand("b-2", "Pebble Coffee")], { mode: "edit", outlet }, [{ id: "order-1" }]);
+  assert.equal(shownBrand(), "Juniper Kitchen");
+  assert.equal(shownLogo()?.getAttribute("src"), LOGO);
+  assert.ok(!brandField(), "no brand select");
+  await view.unmount();
+});
+
+test("two brands: each option in the brand select wears its brand's logo; a brand without one is its name alone", async () => {
+  const view = await open([brand("b-1", "Juniper Kitchen", LOGO), brand("b-2", "Pebble Coffee")]);
+  const trigger = [...dialog().querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.includes("Choose a brand"))!;
+  await press(trigger);
+  const byName = new Map(options().map((o) => [o.textContent?.trim(), o]));
+  assert.equal(byName.get("Juniper Kitchen")?.querySelector("img[data-brand-logo]")?.getAttribute("src"), LOGO);
+  assert.equal(byName.get("Pebble Coffee")?.querySelectorAll("img").length, 0);
+  await view.unmount();
+});
+
+test("while the brands load: the brand slot keeps its place, with nothing to choose and no error yet", async () => {
+  const view = await open("pending");
+  const slot = dialog().querySelector<HTMLElement>("[data-brand-loading]");
+  assert.ok(slot, "a held brand slot");
+  assert.ok(slot.querySelector(".h-11"), "held at the select's height");
+  assert.equal(slot.querySelectorAll("button").length, 0, "nothing to choose yet");
+  assert.equal(shownBrand(), null);
+  assert.ok(!dialog().textContent?.includes("Choose a brand"), "no error yet");
+  await view.unmount();
+});
+
+test("no brands: the brand field shows, says a brand is needed first with a link to Brands, and carries the save's error", async () => {
+  const view = await open([]);
+  const field = brandField();
+  assert.ok(field, "a brand field");
+  assert.ok(field.textContent?.includes("No brands yet"));
+  assert.ok(field.textContent?.includes("An outlet needs a brand first."));
+  assert.equal(field.querySelector("a")?.getAttribute("href"), "/settings/brands");
+  await submit();
+  assert.ok(brandField()?.textContent?.includes("Choose a brand"), `field: ${brandField()?.textContent}`);
+  await view.unmount();
+});
+
+test("the brand list fails to load: the brand field shows and says so, with a way to try again", async () => {
+  const view = await open("fail");
+  const field = brandField();
+  assert.ok(field, "a brand field");
+  assert.ok(field.textContent?.includes("The brands could not be loaded."));
+  assert.ok([...field.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Try again"));
+  assert.equal(dialog().querySelector("[data-brand-loading]"), null);
+  await view.unmount();
+});
+

@@ -2,13 +2,14 @@
 
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button, FieldText, InlineError, Sheet, Switch, TextField, FieldsLocked } from "@sail/ui";
+import { Button, FieldText, fieldLabel, fieldWrap, InlineError, Sheet, Skeleton, Switch, TextField, FieldsLocked } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
-import { greyPill, greyPillAlert, SheetSection } from "@/components/office/parts";
+import { brandLeading, greyPill, greyPillAlert, SheetSection, WithLogo } from "@/components/office/parts";
 import { applyServerErrors } from "@/components/office/server-errors";
 import { RhfSelect, RhfTextField } from "@/components/forms/fields";
 import { req, type ApiError } from "@/lib/api";
@@ -86,8 +87,9 @@ export function OutletSheet({ state, onClose }: { state: OutletSheetState; onClo
   const outlet = state?.mode === "edit" ? state.outlet : null;
   // An outlet belongs to one brand. The list is the merchant's brands; an outlet on an archived brand still names it.
   const brands = useQuery({ queryKey: keys.brands(true), queryFn: () => req(api.GET("/v1/brands", { params: { query: { include_archived: "true" } } })).then((r) => r.data), enabled: state !== null });
-  const brandItems = (brands.data ?? []).filter((b) => !b.archived || b.id === outlet?.brand_id).map((b) => ({ id: b.id, label: b.name }));
-  const onlyBrand = brandItems.length === 1 ? brandItems[0]!.id : null;
+  const brandList = (brands.data ?? []).filter((b) => !b.archived || b.id === outlet?.brand_id);
+  const brandItems = brandList.map((b) => ({ id: b.id, label: b.name, leading: brandLeading(b.logo_url) }));
+  const onlyBrand = brandList.length === 1 ? brandList[0]!.id : null;
   // With one brand there is nothing to choose. An outlet that has orders or channels keeps its brand (the register
   // refuses a change), so its brand is shown, not offered; until that is known it is shown too.
   const brandChoice = brands.isError || brandItems.length > 1;
@@ -103,7 +105,10 @@ export function OutletSheet({ state, onClose }: { state: OutletSheetState; onClo
     },
   });
   // With nothing to choose the brand is still named, so it is plain that the outlet belongs to one.
-  const brandShown = !brandChoice ? (brandItems[0]?.label ?? null) : outlet && !brandLocked.isError && brandLocked.data !== false ? (brands.data?.find((b) => b.id === outlet.brand_id)?.name ?? null) : null;
+  const brandShown = !brandChoice ? (brandList[0] ?? null) : outlet && !brandLocked.isError && brandLocked.data !== false ? (brands.data?.find((b) => b.id === outlet.brand_id) ?? null) : null;
+  // No brand to choose from (none yet, or the list did not load): the field still shows, so the "Choose a brand" a
+  // save gives lands where it can be seen, with what to do about it.
+  const noBrands = brands.isError || (brands.isSuccess && brandList.length === 0);
   // A new outlet opens when the merchant's outlets do, not closed all week.
   const known = qc.getQueryData<Outlet[]>(keys.outlets(true));
   const startHours = useMemo(() => newOutletHours(known ?? [], onlyBrand ?? session.scope.brandId), [known, onlyBrand, session.scope.brandId]);
@@ -195,7 +200,43 @@ export function OutletSheet({ state, onClose }: { state: OutletSheetState; onClo
         <SheetSection>
           <RhfTextField control={form.control} name="name" label="Outlet name" isRequired placeholder="e.g. Harbour Grill Main Street" autoFocus={!outlet} />
           {brandShown ? (
-            <FieldText label="Brand">{brandShown}</FieldText>
+            <FieldText label="Brand">
+              <WithLogo logo={brandShown.logo_url}>{brandShown.name}</WithLogo>
+            </FieldText>
+          ) : brands.isPending ? (
+            // Held at the select's size while the brands load, so the fields under it do not jump.
+            <div data-brand-loading="" className={fieldWrap}>
+              <span className={fieldLabel}>Brand</span>
+              <Skeleton className="h-11 rounded-field" />
+            </div>
+          ) : noBrands ? (
+            <RhfSelect
+              control={form.control}
+              name="brand_id"
+              label="Brand"
+              isRequired
+              isDisabled
+              placeholder={brands.isError ? "Choose a brand" : "No brands yet"}
+              items={[]}
+              description={
+                brands.isError ? (
+                  <>
+                    The brands could not be loaded.{" "}
+                    <button type="button" onClick={() => void brands.refetch()} className="text-ink underline underline-offset-4">
+                      Try again
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    An outlet needs a brand first. Add one in{" "}
+                    <Link href="/settings/brands" className="text-ink underline underline-offset-4">
+                      Settings › Brands
+                    </Link>
+                    .
+                  </>
+                )
+              }
+            />
           ) : brandChoice ? (
             <RhfSelect
               control={form.control}

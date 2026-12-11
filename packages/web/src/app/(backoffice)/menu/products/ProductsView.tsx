@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@sail/ui";
 import { req } from "@/lib/api";
 import { api } from "@/lib/api.browser";
-import { Quiet } from "@/components/office/parts";
+import { Quiet, WithLogo } from "@/components/office/parts";
 import type { Brand, Category, Product, ProductPage } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
 import { useFollowsScope, useScope } from "@/components/ScopeState";
@@ -86,7 +86,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const rows = pages.data?.pages.flatMap((p) => p.data) ?? [];
   const total = pages.data?.pages[0]?.total ?? 0;
   const catLabel = useMemo(() => categoryLabels(categories), [categories]);
-  const brandName = useMemo(() => new Map(brands.map((b) => [b.id, b.name])), [brands]);
+  const brandOf = useMemo(() => new Map(brands.map((b) => [b.id, b])), [brands]);
 
   const toggle = (p: Product) =>
     setSelected((prev) => {
@@ -147,8 +147,8 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
             hideBelow: "xl",
             sortable: true,
             width: 150,
-            sortValue: (p: Product) => (p.brand_id ? brandName.get(p.brand_id) ?? "" : ""),
-            render: (p: Product) => <Quiet className="whitespace-nowrap">{p.brand_id ? brandName.get(p.brand_id) ?? "—" : "Shared"}</Quiet>,
+            sortValue: (p: Product) => (p.brand_id ? brandOf.get(p.brand_id)?.name ?? "" : ""),
+            render: (p: Product) => <Quiet className="whitespace-nowrap">{p.brand_id ? <WithLogo logo={brandOf.get(p.brand_id)?.logo_url}>{brandOf.get(p.brand_id)?.name ?? "—"}</WithLogo> : "Shared"}</Quiet>,
           } satisfies DataTableColumn<Product>,
         ]
       : []),
