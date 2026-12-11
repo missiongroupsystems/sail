@@ -74,6 +74,23 @@ describe("BrandLogo", () => {
     expect(render(B)?.props.src).toBe(B);
   });
 
+  it("an SVG done loading with no width (a viewBox only, as Firefox reports it) stays: only its error event fails it", () => {
+    const svg = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>')}`;
+    for (const src of [svg, "https://images.example.com/mark.SVG?v=2#top"]) {
+      Object.assign(cell, { value: undefined, set: false });
+      const onFail = vi.fn();
+      (BrandLogo({ src, size: 36, onFail }) as Img).props.ref({ complete: true, naturalWidth: 0 });
+      expect(onFail).not.toHaveBeenCalled();
+      expect(render(src)?.props.src).toBe(src);
+    }
+  });
+
+  it("a non-SVG done loading with no width still fails, even with .svg only in its query", () => {
+    const src = "https://images.example.com/mark.png?from=a.svg";
+    render(src)!.props.ref({ complete: true, naturalWidth: 0 });
+    expect(render(src)).toBeNull();
+  });
+
   it("renders nothing without a logo", () => {
     expect(render(null)).toBeNull();
   });

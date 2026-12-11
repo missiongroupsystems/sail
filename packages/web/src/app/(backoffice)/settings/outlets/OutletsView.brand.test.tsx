@@ -51,6 +51,20 @@ test("first paint, one brand: no Brand column", () => {
   assert.ok(!headers.includes("Brand"), `headers: ${headers.join(", ")}`);
 });
 
+const archivedBrand = { ...brands[1]!, name: "Old Harbour", archived: true } as Brand;
+
+test("one live brand and one archived, every outlet on the live one: no Brand column", () => {
+  const headers = headersIn(renderToString(wrap(<OutletsView initialOutlets={outlets.slice(0, 1)} initialBrands={[brands[0]!, archivedBrand]} />)));
+  assert.ok(headers.length > 1, `headers: ${headers.join(", ")}`);
+  assert.ok(!headers.includes("Brand"), `headers: ${headers.join(", ")}`);
+});
+
+test("one live brand and an outlet still on an archived one: the Brand column shows, naming the archived brand", () => {
+  const html = renderToString(wrap(<OutletsView initialOutlets={[outlets[0]!, outlet("o-3", "Harbour · Pier", "b-2")]} initialBrands={[brands[0]!, archivedBrand]} />));
+  assert.equal(headersIn(html)[1], "Brand");
+  assert.match(html, /Old Harbour/);
+});
+
 test("the Brand column shows each brand's logo beside its name, decorative, and nothing for a brand without one", async () => {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(String(input), init);
