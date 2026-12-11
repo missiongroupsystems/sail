@@ -61,6 +61,8 @@ export const backofficeLinks = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /** When the mail server took the emailed link; null when it was only shown. Counted for the merchant's hourly cap. */
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
   },
   (t) => [uniqueIndex("backoffice_links_token_uq").on(t.tokenHash), index("backoffice_links_staff_idx").on(t.staffId)],
 );

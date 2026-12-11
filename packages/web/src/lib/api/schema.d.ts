@@ -5429,7 +5429,7 @@ export interface operations {
                             email: string;
                             url: string | null;
                             expires_at: string | null;
-                            /** @description Whether the link was also emailed to `email`. False when outgoing mail is not set up, when a link for the same person was made in the last 60 seconds, when the merchant has made 60 links in the last hour, or when sending failed or timed out: give the person the link yourself. */
+                            /** @description Whether the link was also emailed to `email`. False when outgoing mail is not set up, when a link for the same person was made in the last 60 seconds, when 60 of the merchant's links were emailed in the last hour, or when sending failed or timed out: give the person the link yourself. */
                             emailed: boolean;
                         };
                         events: {
@@ -5578,7 +5578,7 @@ export interface operations {
                             email: string;
                             url: string | null;
                             expires_at: string | null;
-                            /** @description Whether the link was also emailed to `email`. False when outgoing mail is not set up, when a link for the same person was made in the last 60 seconds, when the merchant has made 60 links in the last hour, or when sending failed or timed out: give the person the link yourself. */
+                            /** @description Whether the link was also emailed to `email`. False when outgoing mail is not set up, when a link for the same person was made in the last 60 seconds, when 60 of the merchant's links were emailed in the last hour, or when sending failed or timed out: give the person the link yourself. */
                             emailed: boolean;
                         };
                         events: {
