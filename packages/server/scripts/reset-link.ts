@@ -1,6 +1,6 @@
 /**
  * A password reset link for one back-office login, made by whoever runs the server: the way in for an owner who is the
- * business's only Admin and has forgotten the password (Sail sends no email).
+ * business's only Admin and has forgotten the password (there is no self-service reset). It prints the link and sends no email.
  *   MIGRATE_DATABASE_URL=postgres://...:5432/... WEB_APP_URL=https://backoffice.example.com \
  *     pnpm --filter @sail/server reset-link owner@example.com
  * Prints the link once; it works for 24 hours, once, and ends the person's other sessions. docs/self-hosting.md.

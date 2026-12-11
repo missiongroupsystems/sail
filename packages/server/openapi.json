@@ -3754,13 +3754,18 @@
                             "kind",
                             "expires_at"
                           ]
+                        },
+                        "email_links": {
+                          "type": "boolean",
+                          "description": "Whether this server emails invitation and reset links to the person (outgoing mail is set up and sign-in is `local`)."
                         }
                       },
                       "required": [
                         "provider",
                         "status",
                         "email",
-                        "link"
+                        "link",
+                        "email_links"
                       ]
                     }
                   },
@@ -4050,7 +4055,7 @@
           "team"
         ],
         "operationId": "staff.invite",
-        "description": "Admin. `local`: returns a single-use link, valid 7 days and shown once, where the person sets a password; any earlier open link stops working. `oidc`: pre-authorises the staff member's email, linked to the identity provider's account on their first sign-in. The staff member needs an email; POS PINs are unaffected.",
+        "description": "Admin. `local`: returns a single-use link, valid 7 days and shown once, where the person sets a password; any earlier open link stops working. With outgoing mail set up, the link is also emailed to the staff member's stored email after it is saved (`emailed`). `oidc`: pre-authorises the staff member's email, linked to the identity provider's account on their first sign-in. The staff member needs an email; POS PINs are unaffected.",
         "summary": "Invite a staff member to the back office",
         "x-sail": {
           "op": "staff.invite",
@@ -4125,13 +4130,18 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "emailed": {
+                          "type": "boolean",
+                          "description": "Whether the link was also emailed to `email`. False when outgoing mail is not set up, or sending failed or timed out: give the person the link yourself."
                         }
                       },
                       "required": [
                         "kind",
                         "email",
                         "url",
-                        "expires_at"
+                        "expires_at",
+                        "emailed"
                       ]
                     },
                     "events": {
@@ -4459,7 +4469,7 @@
           "team"
         ],
         "operationId": "staff.reset_password",
-        "description": "Admin; `local` provider only. Returns a single-use link, valid 24 hours and shown once. Using it sets a new password and ends the person's sessions; any earlier open link stops working.",
+        "description": "Admin; `local` provider only. Returns a single-use link, valid 24 hours and shown once; with outgoing mail set up, it is also emailed to the person's sign-in email after it is saved (`emailed`). Using it sets a new password and ends the person's sessions; any earlier open link stops working.",
         "summary": "Generate a password reset link",
         "x-sail": {
           "op": "staff.reset_password",
@@ -4534,13 +4544,18 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "emailed": {
+                          "type": "boolean",
+                          "description": "Whether the link was also emailed to `email`. False when outgoing mail is not set up, or sending failed or timed out: give the person the link yourself."
                         }
                       },
                       "required": [
                         "kind",
                         "email",
                         "url",
-                        "expires_at"
+                        "expires_at",
+                        "emailed"
                       ]
                     },
                     "events": {
@@ -4963,13 +4978,18 @@
                             "kind",
                             "expires_at"
                           ]
+                        },
+                        "email_links": {
+                          "type": "boolean",
+                          "description": "Whether this server emails invitation and reset links to the person (outgoing mail is set up and sign-in is `local`)."
                         }
                       },
                       "required": [
                         "provider",
                         "status",
                         "email",
-                        "link"
+                        "link",
+                        "email_links"
                       ]
                     },
                     "events": {

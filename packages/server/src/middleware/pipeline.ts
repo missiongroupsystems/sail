@@ -63,6 +63,7 @@ export const requestPipeline: MiddlewareHandler<AppEnv> = async (c, next) => {
   // Only an in-process replay can carry a proposal; the header from outside is ignored.
   const proposalId = nested ? c.req.header("x-proposal-id") : undefined;
   const release = nested ? () => {} : await admissionGate().acquire();
+  let after: (() => Promise<Response>) | undefined;
   try {
     const started = performance.now();
     // A nested replay runs inside the outer request, whose deadline covers it.
@@ -76,6 +77,8 @@ export const requestPipeline: MiddlewareHandler<AppEnv> = async (c, next) => {
       if (c.error) throw c.error;
       if (c.res.status >= 400 || t.dryRun) throw new RollbackSignal(c.res);
     });
+    // An in-process replay has not committed yet (its outer request has not), so it runs no after-commit work.
+    if (!nested) after = c.get("afterCommit");
     logger.debug({ requestId, path, ms: Math.round(performance.now() - started) }, "request");
   } catch (e) {
     if (e instanceof RollbackSignal) {
@@ -90,6 +93,8 @@ export const requestPipeline: MiddlewareHandler<AppEnv> = async (c, next) => {
   } finally {
     release();
   }
+  // Committed, and outside the admission gate: slow work such as an email holds neither a transaction nor a slot.
+  if (after) c.res = await after();
 };
 
 /**

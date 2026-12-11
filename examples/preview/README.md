@@ -337,7 +337,7 @@ A guest link: in the back office, **Floor & QR**, pick an area and a table, pres
 1. **Menu**: mark an item sold out and watch it grey out on the POS and the guest menu.
 2. **Pricing → Simulator**: price a basket against the rules.
 3. **Reports**: sales, items and the Z-report after a shift closes.
-4. **Team**: open a staff member and make an invite link (Sail sends no email; the link is shown once).
+4. **Team**: open a staff member and make an invite link (the preview sends no email; the link is shown once).
 
 Not in this demo: printing (no relay or printer, so "receipt did not print" notices are expected), a real card terminal, paying on the guest's phone, and agents.
 

@@ -73,6 +73,8 @@ Read in `packages/server/src/config.ts`; `packages/server/.env.example` has a te
 | `PIN_SESSION_IDLE_SECONDS` | A PIN session ends after this much inactivity (default 900). | No |
 | `GUEST_APP_URL` | Base URL of the guest app, used in table QR codes and digital receipt links (`/r/<token>`). | No |
 | `WEB_APP_URL` | The back office's address, for example `https://backoffice.example.com`: invite and password-reset links point at it. Required in production: every role refuses to start without it. In development it can be left unset: a link then opens the back office it was made from. | In production |
+| `SMTP_URL` | Outgoing mail, optional: your mail provider's SMTP details as a URL, `smtps://user:password@host:465` (TLS from the start) or `smtp://user:password@host:587` (STARTTLS, which the server must offer; plain text is never used). Percent-encode special characters in the user and password. With it and `MAIL_FROM`, invitation and password-reset links are also emailed ([Adding people](#adding-people)). Set both or neither: every role refuses to start with only one, with a URL that is not `smtp://` or `smtps://`, or without `WEB_APP_URL` (in every environment, since emailed links point only at it). | Yes (holds the password) |
+| `MAIL_FROM` | The sender of those emails: an address, optionally with a name, for example `Sail <no-reply@example.com>`. Use an address your mail provider lets you send from. | No |
 | `SAIL_VERSION` | Reported by `/health` and the spec. The Dockerfile sets it from a build argument. | No |
 | `SAIL_ROLE` | Alternative to `--role`. | No |
 | `PAYMENT_SIMULATOR_URL` | Development, tests and demos: the terminal simulator behind the `simulator` payment provider (`node dist/payment-simulator.js` in a built image). Leave unset in production. | No |
@@ -190,8 +192,13 @@ The address counters use the address the API sees. `X-Forwarded-For` is honoured
 
 Admins manage access in **Team**: open a staff member and use **Back-office access**. It works from a back-office session only, never from an Admin's PIN on the POS. The person needs an email on their staff record; an existing POS PIN is kept.
 
-- **Invite to the back office** gives a link, shown once, that works for 7 days and only once. Send it to the person yourself; they choose a password and are signed in. Generating a new link cancels the old one.
-- **Password reset link** works the same way for someone who already has a password, valid for 24 hours. Using it ends all their earlier sessions. Sail sends no email.
+- **Invite to the back office** gives a link, shown once, that works for 7 days and only once. The person opens it, chooses a password and is signed in. Generating a new link cancels the old one.
+- **Password reset link** works the same way for someone who already has a password, valid for 24 hours. Using it ends all their earlier sessions.
+
+How the link reaches the person depends on whether the server has outgoing mail:
+
+- **Without mail** (`SMTP_URL` and `MAIL_FROM` unset, the default): Sail sends no email. Copy the link and send it to the person yourself.
+- **With mail**: the sheet says "We'll email the link to" the address before you make it, and Sail emails the link once it is saved: an invitation to the email on the staff record, a reset to the email the person signs in with, never to an address typed anywhere else. The email names the business, says what the link does, that it works once and for how long, and to ignore it if unexpected; it has a plain-text and a simple HTML part, with no images and no tracking. The sheet then says "Emailed to" the address. The link is still shown once with its copy button. If the mail server refuses the message or does not answer within 10 seconds, the link is made all the same, and the sheet says the email could not be sent so you send the link yourself; the server's log records the failure without the link, the address or the SMTP password. Sail sends each email once and does not retry; a message the mail server accepts after the 10 seconds may still arrive, though the sheet said it was not sent. A second link for the same person within a minute of the last one is made and shown but not emailed, so the sheet asks you to send it yourself. Emailed links always point at `WEB_APP_URL`, which outgoing mail requires, and the names in the email are kept to one line of at most 80 characters.
 - Deactivating a staff member also ends their sessions and open links; reactivating does not bring them back.
 - **Revoke access** removes the login, ends every session and cancels open links. The staff record and PIN stay, and they can be invited again. You cannot revoke your own access.
 
@@ -199,7 +206,7 @@ One email signs in to one staff record on the whole server, so an invite is refu
 
 ### A forgotten password
 
-**Forgotten your password?** on the sign-in page says how to get a reset link; Sail sends no email, so the page asks for nothing and says nothing about which emails have a login. Anyone with an Admin above them asks that Admin for a **Password reset link** (above). The owner is often the business's only Admin: then whoever runs the server makes the link with the owner connection, as for `bootstrap`:
+**Forgotten your password?** on the sign-in page says how to get a reset link; there is no self-service reset, so the page asks for nothing and says nothing about which emails have a login. Anyone with an Admin above them asks that Admin for a **Password reset link** (above). The owner is often the business's only Admin: then whoever runs the server makes the link with the owner connection, as for `bootstrap`:
 
 ```bash
 MIGRATE_DATABASE_URL=postgres://...:5432/... WEB_APP_URL=https://backoffice.example.com \
