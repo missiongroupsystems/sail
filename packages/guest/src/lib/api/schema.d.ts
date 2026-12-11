@@ -235,7 +235,7 @@ export interface paths {
         put?: never;
         /**
          * Invite a staff member to the back office
-         * @description Admin. `local`: returns a single-use link, valid 7 days and shown once, where the person sets a password; any earlier open link stops working. `oidc`: pre-authorises the staff member's email, linked to the identity provider's account on their first sign-in. The staff member needs an email; POS PINs are unaffected.
+         * @description Admin. `local`: returns a single-use link, valid 7 days and shown once, where the person sets a password; any earlier open link stops working. With outgoing mail set up, the link is also emailed to the staff member's stored email after it is saved (`emailed`). `oidc`: pre-authorises the staff member's email, linked to the identity provider's account on their first sign-in. The staff member needs an email; POS PINs are unaffected.
          */
         post: operations["staff.invite"];
         delete?: never;
@@ -255,7 +255,7 @@ export interface paths {
         put?: never;
         /**
          * Generate a password reset link
-         * @description Admin; `local` provider only. Returns a single-use link, valid 24 hours and shown once. Using it sets a new password and ends the person's sessions; any earlier open link stops working.
+         * @description Admin; `local` provider only. Returns a single-use link, valid 24 hours and shown once; with outgoing mail set up, it is also emailed to the person's sign-in email after it is saved (`emailed`). Using it sets a new password and ends the person's sessions; any earlier open link stops working.
          */
         post: operations["staff.reset_password"];
         delete?: never;
@@ -5288,6 +5288,8 @@ export interface operations {
                                 kind: "invite" | "reset";
                                 expires_at: string;
                             } | null;
+                            /** @description Whether this server emails invitation and reset links to the person (outgoing mail is set up and sign-in is `local`). */
+                            email_links: boolean;
                         };
                     };
                 };
@@ -5427,6 +5429,8 @@ export interface operations {
                             email: string;
                             url: string | null;
                             expires_at: string | null;
+                            /** @description Whether the link was also emailed to `email`. False when outgoing mail is not set up, or sending failed or timed out: give the person the link yourself. */
+                            emailed: boolean;
                         };
                         events: {
                             id: string;
@@ -5574,6 +5578,8 @@ export interface operations {
                             email: string;
                             url: string | null;
                             expires_at: string | null;
+                            /** @description Whether the link was also emailed to `email`. False when outgoing mail is not set up, or sending failed or timed out: give the person the link yourself. */
+                            emailed: boolean;
                         };
                         events: {
                             id: string;
@@ -5726,6 +5732,8 @@ export interface operations {
                                 kind: "invite" | "reset";
                                 expires_at: string;
                             } | null;
+                            /** @description Whether this server emails invitation and reset links to the person (outgoing mail is set up and sign-in is `local`). */
+                            email_links: boolean;
                         };
                         events: {
                             id: string;

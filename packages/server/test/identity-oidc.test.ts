@@ -55,7 +55,7 @@ describe("oidc provider", () => {
     const id = created.body.data.id;
     const invite = await call<{ data: { kind: string; email: string; url: string | null } }>("POST", `/v1/staff/${id}/invite`, { token: adminToken, body: {} });
     expect(invite.status, JSON.stringify(invite.body)).toBe(201);
-    expect(invite.body.data).toEqual({ kind: "pre_authorised", email: "joins.later@alpha.test", url: null, expires_at: null });
+    expect(invite.body.data).toEqual({ kind: "pre_authorised", email: "joins.later@alpha.test", url: null, expires_at: null, emailed: false });
     expect((await call<{ data: { status: string } }>("GET", `/v1/staff/${id}/access`, { token: adminToken })).body.data.status).toBe("invited");
 
     // Only a token that says the email is verified links: false, absent, or a claim the user can edit themselves
