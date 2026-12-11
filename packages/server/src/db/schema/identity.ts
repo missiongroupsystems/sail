@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { merchants } from "./org.js";
 import { staff } from "./staff.js";
@@ -61,6 +62,13 @@ export const backofficeLinks = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /** When the link was claimed to be emailed (cleared if the send failed); null when it was only shown. Counted for the merchant's hourly cap. */
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
   },
-  (t) => [uniqueIndex("backoffice_links_token_uq").on(t.tokenHash), index("backoffice_links_staff_idx").on(t.staffId)],
+  (t) => [
+    uniqueIndex("backoffice_links_token_uq").on(t.tokenHash),
+    index("backoffice_links_staff_idx").on(t.staffId),
+    // The merchant's hourly cap on emailed links counts these.
+    index("backoffice_links_merchant_emailed_idx").on(t.merchantId, t.emailedAt).where(sql`emailed_at is not null`),
+  ],
 );

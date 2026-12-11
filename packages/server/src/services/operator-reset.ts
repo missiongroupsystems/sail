@@ -24,6 +24,8 @@ export async function operatorResetLink(sql: Sql, emailIn: string, webAppUrl: st
   const token = randomToken(32);
   const expiresAt = new Date(Date.now() + OPERATOR_RESET_HOURS * 3600 * 1000);
   await sql.begin(async (tx) => {
+    // The staff row before their links, as on every path that takes both (routes/identity.ts, accept_link).
+    await tx`select id from staff where id = ${row.staff_id} for update`;
     await tx`update backoffice_links set revoked_at = now() where staff_id = ${row.staff_id} and used_at is null and revoked_at is null`;
     await tx`insert into backoffice_links (merchant_id, staff_id, kind, token_hash, created_by, expires_at) values (${row.merchant_id}, ${row.staff_id}, 'reset', ${sha256(token)}, ${row.staff_id}, ${expiresAt})`;
     await tx`insert into audit_log (merchant_id, actor_type, actor_id, actor_name, action, target_kind, target_id, details) values (${row.merchant_id}, 'system', 'operator', 'Server operator', 'staff.reset_password', 'staff', ${row.staff_id}, ${tx.json({ by: "operator" })})`;

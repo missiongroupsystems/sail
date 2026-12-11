@@ -110,15 +110,23 @@ const AccessOut = z.object({
   link: z.object({ kind: z.enum(["invite", "reset"]), expires_at: z.string() }).nullable(),
   email_links: z.boolean().describe("Whether this server emails invitation and reset links to the person (outgoing mail is set up and sign-in is `local`)."),
 });
+/** A second link for the same person within this many seconds is not emailed. */
+const EMAIL_GAP_SECONDS = 60;
+/**
+ * Once this many of a merchant's links were emailed in the last hour (invitations and resets together; a link only
+ * shown does not count), its further links are not emailed, so a signed-in Admin cannot make the server send mail in
+ * bulk across many staff records. Generous for a real business, which invites or resets a handful of people on a busy day.
+ */
+const EMAIL_LINKS_PER_HOUR = 60;
 const LinkOut = z.object({
   kind: z.enum(["link", "pre_authorised"]),
   email: z.string(),
   url: secret(z.string()).nullable(),
   expires_at: z.string().nullable(),
-  emailed: z.boolean().describe("Whether the link was also emailed to `email`. False when outgoing mail is not set up, or sending failed or timed out: give the person the link yourself."),
+  emailed: z
+    .boolean()
+    .describe(`Whether the link was also emailed to \`email\`. False when outgoing mail is not set up, when a link for the same person was made in the last ${EMAIL_GAP_SECONDS} seconds, when ${EMAIL_LINKS_PER_HOUR} of the merchant's links were emailed in the last hour, or when sending failed or timed out: give the person the link yourself.`),
 });
-/** A second link for the same person within this many seconds is not emailed. */
-const EMAIL_GAP_SECONDS = 60;
 const COPY_NOW = "Copy the link now; it is not shown again.";
 const StaffParam = z.object({ id: z.uuid() });
 
@@ -182,6 +190,8 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
     await takePinAttempt(NO_MERCHANT, `password-change:${p.id}`, PASSWORD_CHANGE_LIMITS);
     // Hashes are read and written as the connection owner: request roles have no access to them.
     const ended = await withOwnTransaction(async (sql) => {
+      // The staff row before their login and links, as everywhere (see accept_link).
+      await sql`select id from staff where id = ${p.id} for update`;
       const [row] = await sql<{ password_hash: string | null }[]>`select password_hash from backoffice_logins where staff_id = ${p.id} and merchant_id = ${p.merchantId} for update`;
       if (!verifySecret(body.current_password, row?.password_hash ?? noHash()) || !row?.password_hash) return null;
       await sql`update backoffice_logins set password_hash = ${hashSecret(body.new_password)}, password_changed_at = now() where staff_id = ${p.id}`;
@@ -221,6 +231,12 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
     const body = c.req.valid("json");
     checkPassword(body.password);
     const signedIn = await withTransaction(async (t) => {
+      // Lock order on every path that takes both: the staff row, then their login and links (newLink, revoke_access,
+      // change_password, the operator's reset link). The other way round, an Admin re-sending a link, or the person
+      // changing their password, while this one is used could deadlock.
+      const [found] = await t.sql<{ staff_id: string }[]>`select staff_id from backoffice_links where token_hash = ${sha256(body.token)} limit 1`;
+      if (!found) return null;
+      await t.sql`select id from staff where id = ${found.staff_id} for update`;
       // Single use: the first request to mark the link used wins; a concurrent second one finds nothing.
       const [link] = await t.sql<{ id: string; staff_id: string; merchant_id: string; kind: "invite" | "reset" }[]>`update backoffice_links set used_at = now()
         where token_hash = ${sha256(body.token)} and used_at is null and revoked_at is null and expires_at > now() returning id, staff_id, merchant_id, kind`;
@@ -320,15 +336,21 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
    * once it has committed (never inside the transaction), answering with whether the mail server took it. The recipient
    * is the stored address this answer names, never anything from the request.
    */
-  async function linkResponse(c: AppContext, row: typeof staff.$inferSelect, out: z.infer<typeof LinkOut>, link: { kind: "invite" | "reset"; token: string; recent: boolean } | null) {
+  async function linkResponse(c: AppContext, row: typeof staff.$inferSelect, out: z.infer<typeof LinkOut>, link: { kind: "invite" | "reset"; token: string; emailing: boolean } | null) {
     const respond = (emailed: boolean) => c.json({ data: { ...out, emailed }, events: [], warnings: out.url ? [COPY_NOW] : [] }, 201);
     // The emailed link is built from WEB_APP_URL alone (start-up requires it with mail on), never from request headers.
     const base = config().WEB_APP_URL;
-    if (link && !link.recent && base && mailEnabled()) {
+    if (link?.emailing && base) {
       const [merchant] = await db().select({ name: merchants.name }).from(merchants).where(eq(merchants.id, row.merchantId)).limit(1);
       const url = `${base.replace(/\/+$/, "")}/set-password#token=${link.token}`;
       const message = accessLinkEmail({ kind: link.kind, to: out.email, staffName: row.name, merchantName: merchant?.name ?? "", url, validFor: link.kind === "invite" ? `${INVITE_DAYS} days` : `${RESET_HOURS} hours` });
-      c.set("afterCommit", async () => respond(await sendMail(message, [url, link.token])));
+      c.set("afterCommit", async () => {
+        const emailed = await sendMail(message, [url, link.token]);
+        // A failed send gives back the link's claim on the merchant's hourly cap (newLink). A missed clear only
+        // over-counts it, and never turns the answer into a failure.
+        if (!emailed) await withOwnTransaction((sql) => sql`update backoffice_links set emailed_at = null where token_hash = ${sha256(link.token)}`).catch(() => undefined);
+        return respond(emailed);
+      });
     }
     return respond(false);
   }
@@ -336,15 +358,23 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
   /** A new single-use link for a staff member; earlier open links stop working. Returned once (see the idempotency note in middleware). */
   async function newLink(c: AppContext, row: typeof staff.$inferSelect, kind: "invite" | "reset") {
     const p = c.get("principal");
+    // The person's row is held until the request commits (taken before their links: see accept_link), so of two parallel
+    // requests for them the second waits here and then sees the first one's link below: one email, not two.
+    await tx()`select id from staff where id = ${row.id} for update`;
     await tx()`update backoffice_links set revoked_at = now() where staff_id = ${row.id} and used_at is null and revoked_at is null`;
     // A link made for this person in the last minute (cancelled since or not) means this one is not emailed: a loop of
-    // invitations cannot flood an inbox. The link is still made and shown.
+    // invitations cannot flood an inbox. Nor is one once the merchant's emailed links reach the hourly cap. The link is
+    // still made and shown. A link to be emailed claims its place in the cap here, in this transaction (emailed_at), so
+    // the count sees it once this commits, before the send; requests for different people whose transactions are open
+    // at the same time do not see each other's claims, so they can pass the cap by at most that many.
     const recent = (await tx()`select 1 from backoffice_links where staff_id = ${row.id} and created_at > now() - make_interval(secs => ${EMAIL_GAP_SECONDS}) limit 1`).length > 0;
+    const [hour] = await tx()<{ n: number }[]>`select count(*)::int as n from backoffice_links where merchant_id = ${row.merchantId} and emailed_at > now() - interval '1 hour'`;
+    const emailing = !recent && hour!.n < EMAIL_LINKS_PER_HOUR && !!config().WEB_APP_URL && mailEnabled();
     const token = randomToken(32);
     const expiresAt = new Date(Date.now() + (kind === "invite" ? INVITE_DAYS * 24 : RESET_HOURS) * 3600 * 1000);
-    await db().insert(backofficeLinks).values({ merchantId: row.merchantId, staffId: row.id, kind, tokenHash: sha256(token), createdBy: p.id, expiresAt });
+    await db().insert(backofficeLinks).values({ merchantId: row.merchantId, staffId: row.id, kind, tokenHash: sha256(token), createdBy: p.id, expiresAt, emailedAt: emailing ? new Date() : null });
     // The token travels in the fragment, which browsers never send to a server or put in a Referer header.
-    return { url: `${backOfficeOrigin(c).replace(/\/+$/, "")}/set-password#token=${token}`, expiresAt, token, recent };
+    return { url: `${backOfficeOrigin(c).replace(/\/+$/, "")}/set-password#token=${token}`, expiresAt, token, emailing };
   }
 
   defineOp(app, { op: "staff.access", method: "get", path: "/v1/staff/{id}/access", tags: ["team"], request: { params: StaffParam }, responses: { 200: jsonResponse(dataResponse(AccessOut)), ...errorResponses } }, async (c) => {
@@ -373,7 +403,7 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
       out = { kind: "pre_authorised", email, url: null, expires_at: null, emailed: false };
     }
     await recordAudit(p, { action: "staff.invite", targetKind: "staff", targetId: row.id, details: { kind: out.kind } });
-    return linkResponse(c, row, out, link ? { kind: "invite", token: link.token, recent: link.recent } : null);
+    return linkResponse(c, row, out, link ? { kind: "invite", token: link.token, emailing: link.emailing } : null);
   });
 
   defineOp(app, { op: "staff.reset_password", method: "post", path: "/v1/staff/{id}/password-reset", tags: ["team"], request: { params: StaffParam, body: jsonBody(z.object({}).passthrough()) }, responses: { 201: jsonResponse(mutationResponse(LinkOut)), ...errorResponses } }, async (c) => {
@@ -385,13 +415,15 @@ export function identityRoutes(app: OpenAPIHono<AppEnv>) {
     const [login] = await db().select({ email: backofficeLogins.email }).from(backofficeLogins).where(eq(backofficeLogins.staffId, row.id)).limit(1);
     const link = await newLink(c, row, "reset");
     await recordAudit(p, { action: "staff.reset_password", targetKind: "staff", targetId: row.id });
-    return linkResponse(c, row, { kind: "link", email: login?.email ?? row.email ?? "", url: link.url, expires_at: link.expiresAt.toISOString(), emailed: false }, { kind: "reset", token: link.token, recent: link.recent });
+    return linkResponse(c, row, { kind: "link", email: login?.email ?? row.email ?? "", url: link.url, expires_at: link.expiresAt.toISOString(), emailed: false }, { kind: "reset", token: link.token, emailing: link.emailing });
   });
 
   defineOp(app, { op: "staff.revoke_access", method: "post", path: "/v1/staff/{id}/revoke-access", tags: ["team"], request: { params: StaffParam, body: jsonBody(z.object({}).passthrough()) }, responses: { 200: jsonResponse(mutationResponse(AccessOut)), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
     const row = await memberOf(c, c.req.valid("param").id);
     if (row.id === p.id) throw AppError.invariant("admin_self_revoke", "You cannot revoke your own back-office access", "Ask another Admin.");
+    // The staff row before their login and links, as everywhere (see accept_link).
+    await tx()`select id from staff where id = ${row.id} for update`;
     await db().delete(backofficeLogins).where(and(eq(backofficeLogins.staffId, row.id), eq(backofficeLogins.merchantId, p.merchantId)));
     const [updated] = await db().update(staff).set({ authSubject: null, updatedAt: new Date() }).where(and(eq(staff.id, row.id), eq(staff.merchantId, p.merchantId))).returning();
     await db().update(backofficeSessions).set({ endedAt: new Date() }).where(and(eq(backofficeSessions.staffId, row.id), isNull(backofficeSessions.endedAt)));

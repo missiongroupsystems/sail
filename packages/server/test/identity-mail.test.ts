@@ -48,6 +48,15 @@ const invite = (id: string, body: Record<string, unknown> = {}, opts: { headers?
 /** Move this person's links out of the one-minute window in which a new link is not emailed again. */
 const ageLinks = (id: string) => db.sql`update backoffice_links set created_at = created_at - interval '61 seconds' where staff_id = ${id}`;
 const reset = (id: string) => call<Link>("POST", `/v1/staff/${id}/password-reset`, { token: A.admin.token, body: {} });
+const accept = (token: string) => call("POST", "/v1/auth/links/accept", { body: { token, password: "correct horse battery" }, idempotencyKey: null });
+/** Wait until `n` sessions of this database wait on a lock: requests started together are then in flight together. */
+async function untilWaiting(n: number) {
+  for (const end = Date.now() + 4000; ; await new Promise((r) => setTimeout(r, 20))) {
+    const [w] = await db.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where datname = current_database() and cardinality(pg_blocking_pids(pid)) > 0`;
+    if (w!.n >= n) return;
+    if (Date.now() > end) throw new Error(`${w!.n} of ${n} sessions waiting on a lock`);
+  }
+}
 
 function withoutMail<T>(f: () => Promise<T>): Promise<T> {
   const saved = config();
@@ -151,7 +160,6 @@ describe("mail on", () => {
     expect(sent[1]!.text).toContain(second);
     expect(sent[1]!.text).not.toContain(first);
     expect(sent[1]!.html).not.toContain(first);
-    const accept = (token: string) => call("POST", "/v1/auth/links/accept", { body: { token, password: "correct horse battery" }, idempotencyKey: null });
     expect((await accept(first)).status).toBe(401);
     expect((await accept(second)).status).toBe(201);
   });
@@ -169,13 +177,29 @@ describe("mail on", () => {
 
 describe("what an Admin can put in an email", () => {
   it("the emailed link points at WEB_APP_URL, never at the request's Origin or forwarded host", async () => {
-    const id = await newStaff({ name: "Origin Check", email: "origin.check@alpha.test" });
+    const hostile = { origin: "https://evil.example", "x-forwarded-host": "evil.example", "x-forwarded-proto": "https" };
     setMailTransportForTests(recording);
-    const r = await invite(id, {}, { headers: { origin: "https://evil.example", "x-forwarded-host": "evil.example" } });
+    const id = await newStaff({ name: "Origin Check", email: "origin.check@alpha.test" });
+    const r = await invite(id, {}, { headers: hostile });
     expect(r.body.data.emailed).toBe(true);
+    expect(new URL(/https:\/\/\S+/.exec(sent[0]!.text)![0]).host).toBe("backoffice.test");
     for (const body of [sent[0]!.text, sent[0]!.html]) {
       expect(body).toContain(`https://backoffice.test/set-password#token=${tokenOf(r.body.data.url!)}`);
       expect(body).not.toContain("evil.example");
+    }
+    // Without WEB_APP_URL the shown link follows the request's headers (development only), so the email has no address
+    // to trust and is not sent: an emailed link built from the request would point at the hostile host here.
+    const saved = config();
+    setConfigForTests({ ...saved, WEB_APP_URL: undefined });
+    try {
+      const other = await newStaff({ name: "Origin Check Two", email: "origin.check.two@alpha.test" });
+      const shown = await invite(other, {}, { headers: hostile });
+      expect(shown.status).toBe(201);
+      expect(new URL(shown.body.data.url!).host).toBe("evil.example");
+      expect(shown.body.data.emailed).toBe(false);
+      expect(sent.map((m) => new URL(/https:\/\/\S+/.exec(m.text)![0]).host)).toEqual(["backoffice.test"]);
+    } finally {
+      setConfigForTests(saved);
     }
   });
 
@@ -228,6 +252,127 @@ describe("what an Admin can put in an email", () => {
     await ageLinks(id);
     expect((await invite(id)).body.data.emailed).toBe(true);
     expect(sent).toHaveLength(2);
+  });
+
+  it("two parallel first invitations for one person send one email", async () => {
+    setMailTransportForTests(recording);
+    const id = await newStaff({ name: "Parallel Person", email: "parallel.person@alpha.test" });
+    // The person's row is held here until both requests wait on it, so they are in flight together every run: without
+    // the request's own hold on the row, both find no recent link and both email.
+    const held = await db.sql.reserve();
+    let both: Awaited<ReturnType<typeof invite>>[];
+    try {
+      await held`begin`;
+      await held`select id from staff where id = ${id} for update`;
+      const running = [invite(id), invite(id)];
+      await untilWaiting(2);
+      await held`rollback`;
+      both = await Promise.all(running);
+    } finally {
+      await held`rollback`;
+      held.release();
+    }
+    expect(both.map((r) => r.status)).toEqual([201, 201]);
+    expect(both.map((r) => r.body.data.emailed).sort()).toEqual([false, true]);
+    expect(sent.filter((m) => m.to === "parallel.person@alpha.test")).toHaveLength(1);
+  });
+
+  it("using a link while an Admin sends that person a new one does not deadlock", async () => {
+    setMailTransportForTests(recording);
+    const id = await newStaff({ name: "Lock Order", email: "lock.order@alpha.test" });
+    const token = tokenOf((await invite(id)).body.data.url!);
+    await ageLinks(id);
+    // A login row for the person, not yet committed, holds accept_link just before it writes the staff row; the new
+    // invitation then starts and waits too. Taking the person's links before their staff row, the two would deadlock
+    // here every run once the hold is let go.
+    const held = await db.sql.reserve();
+    let results: { status: number }[];
+    try {
+      await held`begin`;
+      await held`insert into backoffice_logins (staff_id, merchant_id, email) values (${id}, ${A.merchantId}, 'lock.order.hold@alpha.test')`;
+      const accepting = accept(token);
+      await untilWaiting(1);
+      const inviting = invite(id);
+      await untilWaiting(2);
+      await held`rollback`;
+      results = await Promise.all([accepting, inviting]);
+    } finally {
+      await held`rollback`;
+      held.release();
+    }
+    expect(results.map((r) => r.status)).toEqual([201, 201]);
+  });
+
+  it("once 60 of a merchant's links were emailed in an hour, invitations and resets are made and shown but not emailed; links only shown do not count", async () => {
+    setMailTransportForTests(recording);
+    const shown = await newStaff({ name: "Cap Shown", email: "cap.shown@alpha.test" });
+    const last = await newStaff({ name: "Cap Last", email: "cap.last@alpha.test" });
+    const over = await newStaff({ name: "Cap Over", email: "cap.over@alpha.test" });
+    const resetOver = await newStaff({ name: "Cap Reset", email: "cap.reset@alpha.test" });
+    await db.sql.begin((t) => setLocalLogin(t, { id: resetOver, merchantId: A.merchantId }, "cap.reset@alpha.test", "correct horse battery"));
+    // The hour filled to one short of the cap with emailed links for someone else, as if sent to many people, and with
+    // many more links that were only shown.
+    const n = (await db.sql<{ n: number }[]>`select count(*)::int as n from backoffice_links where merchant_id = ${A.merchantId} and emailed_at > now() - interval '1 hour'`)[0]!.n;
+    await db.sql`insert into backoffice_links (merchant_id, staff_id, kind, token_hash, created_by, expires_at, emailed_at) select ${A.merchantId}, ${A.admin.id}, 'reset', md5(random()::text), ${A.admin.id}, now() + interval '1 day', now() from generate_series(1, ${59 - n})`;
+    await db.sql`insert into backoffice_links (merchant_id, staff_id, kind, token_hash, created_by, expires_at) select ${A.merchantId}, ${A.admin.id}, 'reset', md5(random()::text), ${A.admin.id}, now() + interval '1 day' from generate_series(1, 100)`;
+    try {
+      // Links made but not emailed (mail off, held back within a minute, a failed send) leave the cap where it was.
+      expect((await withoutMail(() => invite(shown))).body.data.emailed).toBe(false);
+      expect((await invite(shown)).body.data.emailed).toBe(false);
+      setMailTransportForTests({ send: async () => Promise.reject(new Error("refused")) });
+      await ageLinks(shown);
+      const failed = await invite(shown);
+      expect(failed.body.data.emailed).toBe(false);
+      // The failed send gave back the claim it took on the cap when its link was made.
+      expect((await db.sql`select emailed_at from backoffice_links where token_hash = ${sha256(tokenOf(failed.body.data.url!))}`)[0]!.emailed_at).toBeNull();
+      setMailTransportForTests(recording);
+      expect((await invite(last)).body.data.emailed).toBe(true);
+      const r = await invite(over);
+      expect(r.status).toBe(201);
+      expect(r.body.data).toMatchObject({ kind: "link", email: "cap.over@alpha.test", emailed: false });
+      expect(r.body.data.url).toMatch(/\/set-password#token=/);
+      expect(r.body.warnings).toEqual(["Copy the link now; it is not shown again."]);
+      const rr = await reset(resetOver);
+      expect(rr.status).toBe(201);
+      expect(rr.body.data.emailed).toBe(false);
+      expect(sent.map((m) => m.to)).toEqual(["cap.last@alpha.test"]);
+      // An hour on, links are emailed again.
+      await db.sql`update backoffice_links set created_at = created_at - interval '1 hour', emailed_at = emailed_at - interval '1 hour' where merchant_id = ${A.merchantId}`;
+      expect((await invite(over)).body.data.emailed).toBe(true);
+    } finally {
+      await db.sql`update backoffice_links set created_at = created_at - interval '1 hour', emailed_at = emailed_at - interval '1 hour' where merchant_id = ${A.merchantId}`;
+    }
+  });
+
+  it("parallel invitations for many people with the cap nearly full send one email, not one each", async () => {
+    // One transaction at a time, and every send held until each request is either sending or answered: a cap counting
+    // only links the mail server already took would let all of them through here.
+    const saved = config();
+    setConfigForTests({ ...saved, TX_MAX: 1 });
+    resetGateForTests();
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    setMailTransportForTests({ send: async (m) => (sent.push(m), held) });
+    const ids = await Promise.all(Array.from({ length: 5 }, (_, i) => newStaff({ name: `Burst ${i}`, email: `burst.${i}@alpha.test` })));
+    const n = (await db.sql<{ n: number }[]>`select count(*)::int as n from backoffice_links where merchant_id = ${A.merchantId} and emailed_at > now() - interval '1 hour'`)[0]!.n;
+    await db.sql`insert into backoffice_links (merchant_id, staff_id, kind, token_hash, created_by, expires_at, emailed_at) select ${A.merchantId}, ${A.admin.id}, 'reset', md5(random()::text), ${A.admin.id}, now() + interval '1 day', now() from generate_series(1, ${59 - n})`;
+    try {
+      let answered = 0;
+      const running = ids.map((id) => invite(id).finally(() => answered++));
+      for (const end = Date.now() + 4000; sent.length + answered < ids.length; await new Promise((r) => setTimeout(r, 20))) {
+        if (Date.now() > end) throw new Error(`${sent.length} sending, ${answered} answered`);
+      }
+      release();
+      const results = await Promise.all(running);
+      expect(results.map((r) => r.status)).toEqual(ids.map(() => 201));
+      expect(results.filter((r) => r.body.data.emailed)).toHaveLength(1);
+      expect(sent).toHaveLength(1);
+    } finally {
+      release();
+      setConfigForTests(saved);
+      resetGateForTests();
+      await db.sql`update backoffice_links set created_at = created_at - interval '1 hour', emailed_at = emailed_at - interval '1 hour' where merchant_id = ${A.merchantId}`;
+    }
   });
 
   it("a replay with the same idempotency key sends no second email", async () => {
