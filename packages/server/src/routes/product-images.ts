@@ -7,8 +7,6 @@ import { imageDimensions, PRODUCT_IMAGE_MAX_BYTES, PRODUCT_IMAGE_MAX_SIDE, PRODU
 import { db, withTransaction } from "../db/client.js";
 import { config } from "../config.js";
 import { AdmissionGate } from "../lib/gate.js";
-import { enforceLimit, RATE } from "../services/guest.js";
-import { clientAddress, NO_MERCHANT } from "./identity.js";
 import { productImages, products } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import type { AppEnv } from "../lib/context.js";
@@ -23,13 +21,13 @@ registerOperations({
     op: "products.set_image",
     summary: "Set a product's photo",
     description:
-      "Adds or replaces the product's one photo. The body is the image itself: a JPEG or WebP of at most 400 KB and 4096 pixels a side, cropped and shrunk by the client beforehand. The type is read from the bytes, not from Content-Type: anything else is refused with 400 `validation` (`details.reason` `type`), a larger body with 413 (`details.reason` `size`). The product's `image` then names it by an address that changes with the photo. The event and the audit entry say the photo was added or replaced, never its bytes. Sending the photo it already has changes nothing.",
+      "Adds or replaces the product's one photo. The body is the image itself: a JPEG or WebP of at most 400 KB and 4096 pixels a side, cropped and shrunk by the client beforehand. The type is read from the bytes, not from Content-Type: anything else is refused with 400 `validation` (`details.reason` `type`), a larger body or declared length with 413 (`details.reason` `size`), and one sent without a Content-Length with 411. The product's `image` then names it by an address that changes with the photo. The event and the audit entry say the photo was added or replaced, never its bytes. Sending the photo it already has changes nothing.",
   }),
   "products.remove_image": spec({ op: "products.remove_image", summary: "Remove a product's photo", description: "Removes the product's photo; the guest menu and the back office show the product without one. A product with no photo is left as it is. The event and the audit entry say the photo was removed." }),
   "products.image": spec({
     op: "products.image",
     summary: "A product's photo",
-    description: "Public, by the address a product's or menu item's `image.url` gives: the photo's bytes as JPEG or WebP. The address holds the photo's content hash, so it is cached for good; one for a photo since replaced or removed is 404. An `If-None-Match` naming the photo is answered 304 without it.",
+    description: "Public, by the address a product's or menu item's `image.url` gives: the photo's bytes as JPEG or WebP. The address holds the photo's content hash, so it is cached for good; one for a photo since replaced or removed is 404. An `If-None-Match` naming the photo is answered 304 without it. Reads are not limited per address; when too many wait at once the answer is 503 `overloaded` with a Retry-After.",
     tier: "T0",
     minRole: null,
     principals: [],
@@ -43,37 +41,18 @@ export const ProductImageSchema = z.object({ url: z.string(), width: z.number().
 const tooLarge = () => new AppError("validation", PRODUCT_IMAGE_SIZE_PROBLEM, { status: 413, remedy: "Choose the photo again: the editor makes it small enough.", details: { field: "image", reason: "size", max_bytes: PRODUCT_IMAGE_MAX_BYTES } });
 
 /**
- * The size cap, before any of the body is read: a declared length past it is refused at once, and a body with no
- * length is cut off once it passes it. Registered ahead of the request pipeline and the idempotency store, which reads
- * the whole body, so a slow or endless upload holds no admission slot and no transaction while it is cut off.
+ * The size cap, before any of the body is read: the PUT must declare its length (411 without one) and a length past the
+ * cap is refused at once (413). Registered ahead of the request pipeline, so a refused upload takes no admission slot
+ * and no transaction. An accepted one is read later, by the idempotency store inside its slot: it holds that slot while
+ * its declared length (at most the cap) arrives, so a slow upload can hold one for as long as the request is allowed.
  */
 export const imageBodyLimit: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (c.req.method !== "PUT" || !/^\/v1\/products\/[^/]+\/image$/.test(c.req.path)) return next();
-  const declared = Number(c.req.header("content-length") ?? NaN);
-  if (declared > PRODUCT_IMAGE_MAX_BYTES) throw tooLarge();
-  if (Number.isNaN(declared) && c.req.raw.body) {
-    const bytes = await readCapped(c.req.raw.body);
-    c.req.raw = new Request(c.req.raw, { body: bytes as unknown as BodyInit });
-  }
+  const header = c.req.header("content-length");
+  if (header === undefined || !/^\d+$/.test(header)) throw new AppError("validation", "Send the photo with its length", { status: 411, remedy: "Send a Content-Length header with the photo.", details: { field: "image", reason: "length" } });
+  if (Number(header) > PRODUCT_IMAGE_MAX_BYTES) throw tooLarge();
   return next();
 };
-
-async function readCapped(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
-  const reader = stream.getReader();
-  const parts: Uint8Array[] = [];
-  let n = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    n += value.length;
-    if (n > PRODUCT_IMAGE_MAX_BYTES) {
-      await reader.cancel();
-      throw tooLarge();
-    }
-    parts.push(value);
-  }
-  return Buffer.concat(parts);
-}
 
 /** The product, locked for the change; another merchant's (or brand's, for a brand-scoped person) is not found. */
 async function lockProduct(merchantId: string, id: string) {
@@ -83,13 +62,15 @@ async function lockProduct(merchantId: string, id: string) {
 }
 
 /**
- * Photo reads hold at most 2 database connections at once, apart from the admission gate's request transactions, so a
- * busy menu or a loop of fetches cannot take the connections orders and payments need. More wait in a short queue,
- * then get the gate's 503 `overloaded`.
+ * Photo reads hold at most 4 database connections at once, apart from the admission gate's request transactions, so a
+ * busy menu or a loop of fetches cannot take the connections orders and payments need. Up to 200 more wait (a full
+ * room opening menus at once), then get the gate's 503 `overloaded` with a Retry-After. There is no per-address limit:
+ * guests share an address (the restaurant's wifi, the back office proxy), and the address of a photo never changes,
+ * so a browser asks for it once.
  */
 let gate: AdmissionGate | null = null;
 export function photoGate(): AdmissionGate {
-  if (!gate) gate = new AdmissionGate(2, 16, config().QUEUE_WAIT_MS);
+  if (!gate) gate = new AdmissionGate(4, 200, config().QUEUE_WAIT_MS);
   return gate;
 }
 export function resetPhotoGateForTests() {
@@ -120,7 +101,9 @@ export function productImageRoutes(app: OpenAPIHono<AppEnv>) {
       // Another merchant's product is not found, whatever is sent.
       const product = await lockProduct(p.merchantId, id);
       const bytes = Buffer.from(await c.req.arrayBuffer());
+      // The backstop to imageBodyLimit: a body past the cap, or longer than the length it declared, is not kept.
       if (bytes.length > PRODUCT_IMAGE_MAX_BYTES) throw tooLarge();
+      if (bytes.length > Number(c.req.header("content-length"))) throw new AppError("validation", "The photo is longer than its declared length", { status: 413, details: { field: "image", reason: "length" } });
       const type = sniffImageType(bytes);
       const size = imageDimensions(bytes);
       if (!type || !size) throw AppError.validation(PRODUCT_IMAGE_TYPE_PROBLEM, { remedy: "Choose a photo: the editor saves it as WebP or JPEG.", details: { field: "image", reason: "type" } });
@@ -177,10 +160,15 @@ export function productImageRoutes(app: OpenAPIHono<AppEnv>) {
       const { id, hash } = c.req.valid("param");
       const cache = { "cache-control": "public, max-age=31536000, immutable", etag: `"${hash}"` };
       if (cached(c.req.header("if-none-match"), hash)) return c.body(null, 304, cache);
-      const release = await photoGate().acquire();
+      let release: () => void;
+      try {
+        release = await photoGate().acquire();
+      } catch (err) {
+        if (err instanceof AppError) return c.json(err.toBody(), 503, { "retry-after": "1" });
+        throw err;
+      }
       let row: { contentType: string; bytes: Buffer } | undefined;
       try {
-        await enforceLimit(NO_MERCHANT, `photo:addr:${clientAddress(c)}`, RATE.photosPerAddress, "photos from this address");
         row = await withTransaction(async () => {
           const [r] = await db().select({ contentType: productImages.contentType, bytes: productImages.bytes }).from(productImages).where(and(eq(productImages.productId, id), eq(productImages.hash, hash))).limit(1);
           return r;
