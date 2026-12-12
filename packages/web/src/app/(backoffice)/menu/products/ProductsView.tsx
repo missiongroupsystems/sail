@@ -1,11 +1,11 @@
 "use client";
 
 import { Badge, Button, DataTable, EmptyState, InlineError, Money, Pill, Select, Switch, TextField, type DataTableColumn } from "@sail/ui";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@sail/ui";
-import { req } from "@/lib/api";
+import { idempotencyKey, req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import { CellWithLogo, Quiet } from "@/components/office/parts";
 import type { Brand, Category, Product, ProductPage } from "@/lib/api/types";
@@ -16,6 +16,7 @@ import { keepWithinBrand } from "@/lib/outlet-placeholder";
 import { BulkPriceSheet } from "./BulkPriceSheet";
 import { ProductSheet, type ProductSheetState } from "./ProductSheet";
 import { useCan } from "@/lib/can";
+import { useConfirm } from "@/components/backoffice/Confirm";
 
 const ANY = "__any__";
 const PAGE = 50;
@@ -58,6 +59,22 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Map<string, Product>>(new Map());
   const [bulkOpen, setBulkOpen] = useState(false);
+  const canArchive = useCan("products.bulk_archive");
+  const confirm = useConfirm();
+  const qc = useQueryClient();
+  const endSelecting = () => {
+    setSelecting(false);
+    setSelected(new Map());
+    // A failed archive's error belongs to that selection: it goes with it.
+    archive.reset();
+  };
+  const archive = useMutation<{ data: { archived: number } }, ApiError, string[]>({
+    mutationFn: (ids) => req(api.POST("/v1/products/bulk-archive", { body: { product_ids: ids }, headers: { "Idempotency-Key": idempotencyKey() } })),
+    onSuccess: async () => {
+      endSelecting();
+      await qc.invalidateQueries({ queryKey: ["products"] });
+    },
+  });
 
   const dq = useDebounced(q.trim());
   const dtag = useDebounced(tag.trim());
@@ -88,13 +105,18 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const catLabel = useMemo(() => categoryLabels(categories), [categories]);
   const brandOf = useMemo(() => new Map(brands.map((b) => [b.id, b])), [brands]);
 
-  const toggle = (p: Product) =>
+  // Products already archived are left out of an archive: they are counted and sent only when live.
+  const archivable = Array.from(selected.values()).filter((p) => !p.archived);
+
+  const toggle = (p: Product) => {
+    archive.reset();
     setSelected((prev) => {
       const next = new Map(prev);
       if (next.has(p.id)) next.delete(p.id);
       else next.set(p.id, p);
       return next;
     });
+  };
 
   const columns: DataTableColumn<Product>[] = [
     ...(selecting
@@ -206,7 +228,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
           ]}
         />
         <TextField size="sm" aria-label="Tag" value={tag} onChange={setTag} placeholder="Tag" className="w-[80px] xl:w-[96px]" />
-        {/* "Archived" alone below 1280px keeps Bulk price edit and Add product on the row at 1024. */}
+        {/* "Archived" alone below 1280px keeps Select and Add product on the row at 1024. */}
         <Switch isSelected={showArchived} onChange={setShowArchived} aria-label="Show archived" className="min-h-11 py-0">
           <span className="xl:hidden">Archived</span>
           <span className="max-xl:hidden">Show archived</span>
@@ -215,16 +237,30 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
           {selecting ? (
             <>
               <span className="text-caption text-ink-2 tabular">{selected.size} selected</span>
-              <Button size="sm" variant="quiet" onPress={() => { setSelecting(false); setSelected(new Map()); }}>
+              <Button size="sm" variant="quiet" onPress={endSelecting}>
                 Done selecting
               </Button>
+              {canArchive.ok ? (
+                <Button
+                  size="sm"
+                  isDisabled={archivable.length === 0}
+                  isPending={archive.isPending}
+                  onPress={() => {
+                    const ids = archivable.map((p) => p.id);
+                    const n = ids.length;
+                    confirm.ask({ title: `Archive ${n} ${n === 1 ? "product" : "products"}?`, body: "They stop showing on the POS and the guest menu at once. Past orders and reports keep them. You can restore each one later.", confirmLabel: `Archive ${n} ${n === 1 ? "product" : "products"}`, cancelLabel: "Keep them", onConfirm: () => archive.mutate(ids) });
+                  }}
+                >
+                  Archive {archivable.length}
+                </Button>
+              ) : null}
               <Button size="sm" variant="primary" isDisabled={selected.size === 0} onPress={() => setBulkOpen(true)}>
                 Set prices for {selected.size}
               </Button>
             </>
           ) : (
             <>
-              <Button size="sm" onPress={() => setSelecting(true)}>Bulk price edit</Button>
+              <Button size="sm" onPress={() => setSelecting(true)}>Select</Button>
               {canCreate.ok ? (
                 <Button size="sm" variant="primary" onPress={() => setSheet({ mode: "create" })}>
                 Add product
@@ -247,7 +283,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
         rowClassName={(p) => (p.archived ? "text-ink-2" : undefined)}
         emptyState={<EmptyState variant="centred" title="No products match" hint={rows.length === 0 && total === 0 && isInitial ? "Select Add product, or import a legacy export under Import. A product reaches the POS once it is in a section of a menu (Menu › Menus & sections) and that menu is linked in Settings › Channels." : "Widen the filters or clear the search."} />}
       />
-      <InlineError error={pages.error} className="mt-4" />
+      <InlineError error={archive.error ?? pages.error} className="mt-4" />
 
       <div className="mt-4 flex items-center gap-4">
         {pages.hasNextPage ? (
@@ -270,10 +306,10 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
         onClose={() => setBulkOpen(false)}
         onSaved={() => {
           setBulkOpen(false);
-          setSelecting(false);
-          setSelected(new Map());
+          endSelecting();
         }}
       />
+      {confirm.dialog}
     </>
   );
 }
