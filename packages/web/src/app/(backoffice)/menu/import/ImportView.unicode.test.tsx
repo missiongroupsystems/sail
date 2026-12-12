@@ -15,10 +15,12 @@ const settings = { tax_mode: "exclusive", tax_rounding: "per_line", cash_roundin
 const report = { entities: { products: { creates: 1, updates: 2, unchanged: 0, rejected: [] } }, warnings: [], renamed_products: [{ row: 2, old_name: "Iced lemon tea", new_name: "Beef noodle 牛肉麵" }] };
 const job = { id: "11111111-1111-4111-8111-111111111111", status: "dry_run_complete", dry_run: true, mapping: { files: [] }, file_names: ["products.csv"], report, error: null, created_by: null, created_at: "2026-01-01T00:00:00Z", finished_at: "2026-01-01T00:00:01Z" };
 
-/** `dryRuns`: the jobs successive dry runs queue, in turn (the last one again after that). */
-async function open(dryRuns: (typeof job)[] = [job]) {
+/** `dryRuns`: the jobs successive dry runs queue, in turn (the last one again after that); `more`: other answers. */
+async function open(dryRuns: (typeof job)[] = [job], more: (method: string, path: string) => unknown = () => undefined) {
   let queued = 0;
   const sent = stubRegister((method, path) => {
+    const other = more(method, path);
+    if (other !== undefined) return other;
     if (path === "/v1/merchant") return { data: { id: "m-1", name: "Sample Group", settings } };
     if (method === "GET" && path === "/v1/imports") return { data: [], next_cursor: null };
     if (method === "POST" && path === "/v1/imports") return { data: { ...dryRuns[Math.min(queued++, dryRuns.length - 1)]!, report: null, status: "queued" }, events: [], warnings: [] };
@@ -48,6 +50,10 @@ async function open(dryRuns: (typeof job)[] = [job]) {
   return { view, drop, sent };
 }
 
+/** Wait until `ready` holds (each request answers after a few turns of the event loop), at most two seconds. */
+async function until(ready: () => boolean) {
+  for (let waited = 0; !ready() && waited < 2000; waited += 10) await settle(10);
+}
 const mappedTo = (field: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="Column for ${field}"]`)?.textContent?.trim() ?? null;
 const dryRunButton = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith("Run a dry run"))!;
 
@@ -106,6 +112,42 @@ test("a dry run that would rename products lists them and asks for one tick befo
   await press(button("Apply 3 changes"));
   const applied = f.sent.find((s) => s.method === "POST" && s.path === `/v1/imports/${job.id}/apply`);
   assert.deepEqual(applied?.body, { confirm_renames: true }, "the tick goes to the server, which refuses renames without it");
+  await f.view.unmount();
+});
+
+test("an apply the server refuses over renames shows its message alone and offers the dry run again", async () => {
+  // Its own id: an identical apply of the test above, sent within a second, would share that one's answer (lib/api.ts).
+  const twoFiles = { ...job, id: "55555555-5555-4555-8555-555555555555", file_names: ["a.csv", "b.csv"], report: { ...report, renamed_products: [{ file: "a.csv", row: 2, old_name: "Iced lemon tea", new_name: "Teh" }, { file: "b.csv", row: 2, old_name: "Kopi", new_name: "Kopi O" }] } };
+  const refused = { ...twoFiles, id: "33333333-3333-4333-8333-333333333333", status: "failed", dry_run: false, report: { ...twoFiles.report, entities: { products: { creates: 0, updates: 0, unchanged: 0, rejected: [] } } }, error: 'Nothing was applied: the import would rename a product the dry run did not list, so a product changed since the dry run (b.csv row 3: "Kopi O" → "Kopi"). Run a dry run again, check the renames, tick to confirm them and apply.' };
+  const f = await open([twoFiles, { ...twoFiles, id: "44444444-4444-4444-8444-444444444444" }], (method, path) => {
+    if (method === "POST" && path === `/v1/imports/${twoFiles.id}/apply`) return { data: { ...refused, status: "queued", report: null, error: null }, events: [], warnings: [] };
+    if (path === `/v1/imports/${refused.id}`) return { data: refused };
+    return undefined;
+  });
+  await f.drop("products.csv", "sku,name,price\n0001,Teh,4.00\n");
+  await press(dryRunButton());
+  await settle(50);
+  // Two products files: each rename says which file its row is in.
+  const rows = [...document.querySelectorAll('ul[aria-label="Renamed products"] li')].map((li) => li.textContent);
+  assert.deepEqual(rows, ["a.csv · Row 2Iced lemon tea→Teh", "b.csv · Row 2Kopi→Kopi O"]);
+  await press(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
+  await press(button("Apply 3 changes"));
+  const refusal = () => [...document.querySelectorAll('[role="alert"]')].find((a) => a.textContent!.includes("Nothing was applied"));
+  await until(() => !!refusal());
+  const alert = refusal()!;
+  assert.ok(alert, "the server's message is shown");
+  assert.match(alert.textContent!, /b\.csv row 3: "Kopi O" → "Kopi"/);
+  assert.doesNotMatch(document.body.textContent!, /Fix the export or the mapping/);
+  const posts = () => f.sent.filter((s) => s.method === "POST" && s.path === "/v1/imports").length;
+  const before = posts();
+  // Over a second after the first dry run, as a person reads the message (the client shares the answer of an identical
+  // request within a second, lib/api.ts).
+  await settle(1100);
+  await press(button("Run the dry run again"));
+  await until(() => posts() > before && !refusal());
+  assert.equal(posts(), before + 1, "a new dry run of the same files is queued");
+  assert.equal(refusal(), undefined, "its report takes the refusal's place");
+  assert.ok(button("Apply 3 changes"));
   await f.view.unmount();
 });
 

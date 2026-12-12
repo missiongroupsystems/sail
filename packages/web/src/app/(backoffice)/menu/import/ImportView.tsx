@@ -294,6 +294,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
                 job={job.data}
                 canApply={me.role === "admin"}
                 onApply={(confirmRenames) => apply.mutate({ id: job.data!.id, confirmRenames })}
+                onDryRun={uploads.length && problems.length === 0 && canImport.ok ? () => dryRun.mutate() : undefined}
                 applying={apply.isPending}
                 applyError={apply.error}
               />
@@ -351,7 +352,10 @@ function summarise(report: ImportReport): string {
   return `${c} new · ${u} updated · ${r} rejected`;
 }
 
-function JobReport({ job, canApply, onApply, applying, applyError }: { job: ImportJob; canApply: boolean; onApply: (confirmRenames: boolean) => void; applying: boolean; applyError: ApiError | null }) {
+/** The start of the error of an apply the server refused over renames (not confirmed, or not in the dry run it applies). */
+const RENAMES_REFUSED = "Nothing was applied: the import would rename";
+
+function JobReport({ job, canApply, onApply, onDryRun, applying, applyError }: { job: ImportJob; canApply: boolean; onApply: (confirmRenames: boolean) => void; onDryRun?: () => void; applying: boolean; applyError: ApiError | null }) {
   const { dayClock } = useLocale();
   const [entityFilter, setEntityFilter] = useState<string>(ANY);
   const report = job.report;
@@ -412,7 +416,15 @@ function JobReport({ job, canApply, onApply, applying, applyError }: { job: Impo
         ]}
       />
       {RUNNING.has(job.status) ? <p className="text-ink-2">The worker is processing the files. This page refreshes every few seconds.</p> : null}
-      {job.error ? <InlineError error={{ message: job.error, remedy: "Fix the export or the mapping and run the dry run again." }} /> : null}
+      {job.error?.startsWith(RENAMES_REFUSED) ? (
+        // The server's message says what to do: a fresh dry run lists the renames as they are now.
+        <div className="flex flex-col items-start gap-3">
+          <InlineError error={{ message: job.error }} />
+          {onDryRun ? <Button onPress={onDryRun}>Run the dry run again</Button> : <p className="text-[13px] text-ink-2">Choose the files again to run the dry run again.</p>}
+        </div>
+      ) : job.error ? (
+        <InlineError error={{ message: job.error, remedy: "Fix the export or the mapping and run the dry run again." }} />
+      ) : null}
 
       {report ? (
         <>
@@ -482,8 +494,10 @@ function JobReport({ job, canApply, onApply, applying, applyError }: { job: Impo
                   <SectionLabel>Renamed products</SectionLabel>
                   <ul aria-label="Renamed products" className="flex max-h-60 flex-col overflow-y-auto text-[14px]">
                     {renames.map((r) => (
-                      <li key={r.row} className="flex flex-wrap gap-x-2 border-b border-rule-subtle py-1.5 last:border-b-0">
-                        <span className="w-14 shrink-0 text-ink-3 tabular">Row {r.row}</span>
+                      <li key={`${r.file ?? ""}:${r.row}`} className="flex flex-wrap gap-x-2 border-b border-rule-subtle py-1.5 last:border-b-0">
+                        <span className="min-w-14 shrink-0 text-ink-3 tabular">
+                          {r.file ? `${r.file} · ` : ""}Row {r.row}
+                        </span>
                         <span className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{r.old_name}</span>
                         <span aria-hidden className="text-ink-3">→</span>
                         <span className="min-w-0 text-ink [overflow-wrap:anywhere]">{r.new_name}</span>
