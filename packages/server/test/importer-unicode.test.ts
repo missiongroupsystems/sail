@@ -24,7 +24,7 @@ afterAll(async () => {
   await db.drop();
 });
 
-type Report = { entities: Record<string, { creates: number; updates: number; unchanged: number; rejected: { row: number; reason: string }[] }>; warnings: string[]; renamed_products?: { row: number; old_name: string; new_name: string }[] };
+type Report = { entities: Record<string, { creates: number; updates: number; unchanged: number; rejected: { row: number; reason: string }[] }>; warnings: string[]; renamed_products?: { file?: string; row: number; old_name: string; new_name: string }[] };
 type Job = { id: string; status: string; error: string | null; report: Report | null };
 
 async function importProducts(m: SeededMerchant, csv: string, dryRun = true, columns?: Record<string, string>) {
@@ -125,7 +125,34 @@ describe("a dry run lists rows that would rename a product", () => {
     const csv = "sku,name,price\n0001,Beef noodle 牛肉麵,12.00\n0002,Kopi,3.90\nNEW-1,Teh,3.20\n";
     const report = await importProducts(m, csv);
     expect(report.entities.products).toMatchObject({ creates: 1, updates: 2 });
-    expect(report.renamed_products).toEqual([{ row: 2, old_name: "Iced lemon tea", new_name: "Beef noodle 牛肉麵" }]);
+    expect(report.renamed_products).toEqual([{ file: "products.csv", row: 2, old_name: "Iced lemon tea", new_name: "Beef noodle 牛肉麵" }]);
+  });
+
+  it("names the file of each rename, so two products files in one import are told apart", async () => {
+    const m = await seedMerchant(db.sql, "RenamesTwoFiles");
+    await createProduct(m, { name: "Iced lemon tea", price: 400 });
+    await createProduct(m, { name: "Kopi", price: 380 });
+    const job = await runFiles(m, [
+      { name: "a.csv", entity: "products", csv: "sku,name,price\n0001,Teh,4.00\n" },
+      { name: "b.csv", entity: "products", csv: "sku,name,price\n0002,Kopi O,3.80\n" },
+    ]);
+    expect(job.report!.renamed_products).toEqual([
+      { file: "a.csv", row: 2, old_name: "Iced lemon tea", new_name: "Teh" },
+      { file: "b.csv", row: 2, old_name: "Kopi", new_name: "Kopi O" },
+    ]);
+    const refused = await applyJob(m, job.id);
+    expect(refused.error).toContain('a.csv row 2: "Iced lemon tea" → "Teh"; b.csv row 2: "Kopi" → "Kopi O"');
+  });
+
+  it("compares names trimmed and in NFC on both sides: a stored trailing space or another Unicode form is not a rename", async () => {
+    const m = await seedMerchant(db.sql, "RenameSpace");
+    await createProduct(m, { name: "Laksa", price: 1600 });
+    await createProduct(m, { name: "Crème", price: 900 });
+    // As older data stored them.
+    await db.sql`update products set name = 'Laksa ' where merchant_id = ${m.merchantId} and sku = '0001'`;
+    await db.sql`update products set name = ${"Crème".normalize("NFD")} where merchant_id = ${m.merchantId} and sku = '0002'`;
+    const report = await importProducts(m, "sku,name,price\n0001,Laksa,16.00\n0002,Crème,9.00\n");
+    expect(report.renamed_products).toEqual([]);
   });
 
   it("leaves out a row the database refuses", async () => {
@@ -253,11 +280,11 @@ describe("an apply that renames a product", () => {
     const m = await seedMerchant(db.sql, "ConfirmRenames");
     await createProduct(m, { name: "Iced lemon tea", price: 400 });
     const dry = await runFiles(m, [renaming]);
-    expect(dry.report!.renamed_products).toEqual([{ row: 2, old_name: "Iced lemon tea", new_name: "Beef noodle 牛肉麵" }]);
+    expect(dry.report!.renamed_products).toEqual([{ file: "products.csv", row: 2, old_name: "Iced lemon tea", new_name: "Beef noodle 牛肉麵" }]);
 
     const refused = await applyJob(m, dry.id);
     expect(refused.status).toBe("failed");
-    expect(refused.error).toContain('row 2: "Iced lemon tea" → "Beef noodle 牛肉麵"');
+    expect(refused.error).toContain('products.csv row 2: "Iced lemon tea" → "Beef noodle 牛肉麵"');
     expect(refused.error).toMatch(/^Nothing was applied: the import would rename a product and the renames were not confirmed/);
     expect(refused.report!.renamed_products).toEqual(dry.report!.renamed_products);
     expect(await skus(m)).toEqual({ "Iced lemon tea": "0001" });
@@ -276,6 +303,25 @@ describe("an apply that renames a product", () => {
     const refused = await applyJob(m, dry.id);
     expect(refused.status).toBe("failed");
     expect(await skus(m)).toEqual({ "Iced lemon tea": "0001" });
+  });
+
+  it("with the tick, is refused and rolled back when it would rename a product the dry run did not list", async () => {
+    const m = await seedMerchant(db.sql, "RenameUnlisted");
+    await createProduct(m, { name: "Iced lemon tea", price: 400 });
+    await createProduct(m, { name: "Kopi", price: 380 });
+    const file = { name: "products.csv", entity: "products", csv: "sku,name,price\n0001,Beef noodle 牛肉麵,12.00\n0002,Kopi,3.90\nNEW-1,Teh,3.20\n" };
+    const dry = await runFiles(m, [file]);
+    expect(dry.report!.renamed_products).toEqual([{ file: "products.csv", row: 2, old_name: "Iced lemon tea", new_name: "Beef noodle 牛肉麵" }]);
+    // Renamed by hand after the dry run: the file now renames it back, which the Admin never saw.
+    await db.sql`update products set name = 'Kopi O' where merchant_id = ${m.merchantId} and sku = '0002'`;
+    const refused = await applyJob(m, dry.id, { confirm_renames: true });
+    expect(refused.status).toBe("failed");
+    expect(refused.error).toMatch(/^Nothing was applied: the import would rename a product the dry run did not list/);
+    expect(refused.error).toContain('products.csv row 3: "Kopi O" → "Kopi"');
+    expect(refused.error).not.toContain("Iced lemon tea");
+    expect(await skus(m)).toEqual({ "Iced lemon tea": "0001", "Kopi O": "0002" });
+    const prices = await db.sql<{ price: number }[]>`select price from products where merchant_id = ${m.merchantId} and sku = '0002'`;
+    expect(prices[0]!.price).toBe(380);
   });
 
   it("a SKU given twice in one file under two names is not a rename of the product its first row creates", async () => {
@@ -304,6 +350,17 @@ describe("a product row with no key named as a live product", () => {
     ]);
     // The warning counts only the row that creates.
     expect(again.warnings).toEqual(["products.csv: 1 row has no sku, legacy_id or sail_id, so it creates a new product with a made-up SKU"]);
+  });
+
+  it("matches the live name in any case, as rows in the file match each other", async () => {
+    const m = await seedMerchant(db.sql, "KeylessCase");
+    await importProducts(m, "name,price\nLaksa,16.00\nCrème brûlée,9.00\n", false);
+    const again = await importProducts(m, "name,price\nLAKSA,16.00\ncrème BRÛLÉE,9.00\n");
+    expect(again.entities.products!.creates).toBe(0);
+    expect(again.entities.products!.rejected.map((r) => [r.row, r.reason])).toEqual([
+      [2, 'a product named "LAKSA" is already there: add its sku 0001 to this row to update it'],
+      [3, 'a product named "crème BRÛLÉE" is already there: add its sku 0002 to this row to update it'],
+    ]);
   });
 });
 
@@ -339,10 +396,13 @@ describe("made-up SKUs", () => {
 });
 
 describe("a file with replacement characters", () => {
-  it("is refused on upload with the save-as-UTF-8 message", async () => {
+  it("is refused on upload, naming the character and the first rows that have it", async () => {
     const m = await seedMerchant(db.sql, "Fffd");
-    const r = await call("POST", "/v1/imports", { token: m.admin.token, body: { mapping: { files: [{ name: "products.csv", entity: "products", columns: { name: "name", price: "price" } }] }, files: { "products.csv": "name,price\nCr\uFFFDme,9.00\n" }, dry_run: true } });
+    const csv = `name,price\nCr\uFFFDme,9.00\nLaksa,16.00\n${Array.from({ length: 6 }, (_, i) => `Caf\uFFFD ${i},3.00`).join("\n")}\n`;
+    const r = await call<{ message: string; remedy?: string }>("POST", "/v1/imports", { token: m.admin.token, body: { mapping: { files: [{ name: "products.csv", entity: "products", columns: { name: "name", price: "price" } }] }, files: { "products.csv": csv }, dry_run: true } });
     expect(r.status).toBe(400);
-    expect(JSON.stringify(r.body)).toContain("products.csv is not UTF-8. Save as CSV UTF-8 and choose again.");
+    const body = JSON.stringify(r.body);
+    expect(body).toContain("products.csv has the unreadable character \uFFFD (U+FFFD) in rows 2, 4, 5, 6, 7 and 2 more.");
+    expect(body).not.toContain("is not UTF-8");
   });
 });

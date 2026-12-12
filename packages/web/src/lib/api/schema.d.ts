@@ -1583,7 +1583,7 @@ export interface paths {
         put?: never;
         /**
          * Apply a dry-run import
-         * @description Queues the same files and mapping for real. The approver must be a human Admin. An apply that would rename any product is refused, with nothing changed, unless confirm_renames is true.
+         * @description Queues the same files and mapping for real. The approver must be a human Admin. An apply that would rename any product is refused, with nothing changed, unless confirm_renames is true; with it, an apply that would rename a product the dry run did not list (one changed since) is refused too.
          */
         post: operations["imports.apply"];
         delete?: never;
@@ -19458,6 +19458,8 @@ export interface operations {
                                 };
                                 warnings: string[];
                                 renamed_products?: {
+                                    /** @description The file the row is in (absent in reports made before it was added). */
+                                    file?: string;
                                     row: number;
                                     old_name: string;
                                     new_name: string;
@@ -19679,6 +19681,8 @@ export interface operations {
                                 };
                                 warnings: string[];
                                 renamed_products?: {
+                                    /** @description The file the row is in (absent in reports made before it was added). */
+                                    file?: string;
                                     row: number;
                                     old_name: string;
                                     new_name: string;
@@ -19865,6 +19869,8 @@ export interface operations {
                                 };
                                 warnings: string[];
                                 renamed_products?: {
+                                    /** @description The file the row is in (absent in reports made before it was added). */
+                                    file?: string;
                                     row: number;
                                     old_name: string;
                                     new_name: string;
@@ -19996,7 +20002,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description Allows the rows that rename a product, as the dry run listed them. Without it an apply that renames any product is refused, with nothing changed.
+                     * @description Allows the rows that rename a product, as the dry run listed them: a rename it did not list refuses the apply, with nothing changed. Without it an apply that renames any product is refused, with nothing changed.
                      * @default false
                      */
                     confirm_renames?: boolean;
@@ -20056,6 +20062,8 @@ export interface operations {
                                 };
                                 warnings: string[];
                                 renamed_products?: {
+                                    /** @description The file the row is in (absent in reports made before it was added). */
+                                    file?: string;
                                     row: number;
                                     old_name: string;
                                     new_name: string;

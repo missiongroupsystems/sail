@@ -46076,6 +46076,10 @@
                               "items": {
                                 "type": "object",
                                 "properties": {
+                                  "file": {
+                                    "type": "string",
+                                    "description": "The file the row is in (absent in reports made before it was added)."
+                                  },
                                   "row": {
                                     "type": "integer"
                                   },
@@ -46576,6 +46580,10 @@
                                 "items": {
                                   "type": "object",
                                   "properties": {
+                                    "file": {
+                                      "type": "string",
+                                      "description": "The file the row is in (absent in reports made before it was added)."
+                                    },
                                     "row": {
                                       "type": "integer"
                                     },
@@ -47162,6 +47170,10 @@
                               "items": {
                                 "type": "object",
                                 "properties": {
+                                  "file": {
+                                    "type": "string",
+                                    "description": "The file the row is in (absent in reports made before it was added)."
+                                  },
                                   "row": {
                                     "type": "integer"
                                   },
@@ -47507,7 +47519,7 @@
           "imports"
         ],
         "operationId": "imports.apply",
-        "description": "Queues the same files and mapping for real. The approver must be a human Admin. An apply that would rename any product is refused, with nothing changed, unless confirm_renames is true.",
+        "description": "Queues the same files and mapping for real. The approver must be a human Admin. An apply that would rename any product is refused, with nothing changed, unless confirm_renames is true; with it, an apply that would rename a product the dry run did not list (one changed since) is refused too.",
         "summary": "Apply a dry-run import",
         "x-sail": {
           "op": "imports.apply",
@@ -47553,7 +47565,7 @@
                   "confirm_renames": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Allows the rows that rename a product, as the dry run listed them. Without it an apply that renames any product is refused, with nothing changed."
+                    "description": "Allows the rows that rename a product, as the dry run listed them: a rename it did not list refuses the apply, with nothing changed. Without it an apply that renames any product is refused, with nothing changed."
                   }
                 },
                 "additionalProperties": {}
@@ -47736,6 +47748,10 @@
                               "items": {
                                 "type": "object",
                                 "properties": {
+                                  "file": {
+                                    "type": "string",
+                                    "description": "The file the row is in (absent in reports made before it was added)."
+                                  },
                                   "row": {
                                     "type": "integer"
                                   },
