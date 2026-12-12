@@ -14,6 +14,7 @@ let A: SeededMerchant;
 let call: ReturnType<typeof api>["call"];
 let serverPin: string;
 let cashierPin: string;
+let stationToken: string;
 const ids = { laksa: randomUUID(), kopi: randomUUID(), prawn: randomUUID(), protein: randomUUID(), menu: randomUUID(), posLink: randomUUID(), qrLink: randomUUID(), area: randomUUID(), table12: randomUUID(), table13: randomUUID(), station: randomUUID(), kitchen: randomUUID(), slipPrinter: randomUUID(), cash: randomUUID() };
 let qrUrl12: string;
 let qrUrl13: string;
@@ -50,6 +51,7 @@ beforeAll(async () => {
   const code = await call<{ data: { code: string } }>("POST", `/v1/stations/${ids.station}/pairing-code`, { token: t, body: {} });
   const paired = await call<{ data: { station_token: string } }>("POST", "/v1/stations/pair", { body: { code: code.body.data.code, device_label: "iPad" }, idempotencyKey: null });
   const signIn = async (pin: string) => (await call<{ data: { session_token: string } }>("POST", "/v1/stations/sessions", { token: paired.body.data.station_token, body: { pin } })).body.data.session_token;
+  stationToken = paired.body.data.station_token;
   serverPin = await signIn("444444");
   cashierPin = await signIn("333333");
   qrUrl12 = (await call<{ data: { url: string } }>("POST", `/v1/tables/${ids.table12}/qr/rotate`, { token: t, body: {} })).body.data.url;
@@ -270,6 +272,32 @@ describe("Scan to Order", () => {
       if (r.status === 429) limited++;
     }
     expect(limited).toBe(2);
+    await resetGuestRateLimitsForTests();
+  });
+
+  it("a locked station reads its own outlet's open requests with only the table, the type and the time; another outlet's station reads none", async () => {
+    const s = await call<{ data: Session }>("POST", "/v1/guest/sessions", { body: { token: tokenFrom(qrUrl13), device_id: "device-lock-0010" }, idempotencyKey: null });
+    const cutlery = await guestCall<{ data: { id: string } }>("POST", "/v1/guest/requests", s.body.data.guest_token, { type: "Cutlery", guest_name: "Ana" });
+    expect(cutlery.status, JSON.stringify(cutlery.body)).toBe(201);
+    const waiting = await call<{ data: Record<string, unknown>[] }>("GET", "/v1/stations/service-requests", { token: stationToken });
+    expect(waiting.status, JSON.stringify(waiting.body)).toBe(200);
+    // Newest first; the acknowledged water from the test above is not there.
+    expect(waiting.body.data.map((r) => [r.table_name, r.type])).toEqual([["13", "Cutlery"], ["12", "call_for_bill"]]);
+    for (const r of waiting.body.data) expect(Object.keys(r).sort()).toEqual(["created_at", "id", "table_name", "type"]);
+    expect(JSON.stringify(waiting.body)).not.toContain("Ana");
+    // The full list and acknowledging stay with signed-in staff; a signed-in token does not read the station's list.
+    expect((await call("GET", `/v1/outlets/${A.outletId}/service-requests?status=open`, { token: stationToken })).status).toBe(403);
+    expect((await call("POST", `/v1/service-requests/${cutlery.body.data.id}/acknowledge`, { token: stationToken, body: {} })).status).toBe(403);
+    expect((await call("GET", "/v1/stations/service-requests", { token: serverPin })).status).toBe(403);
+    // A station of the merchant's other outlet sees nothing of this one.
+    const other = randomUUID();
+    await call("POST", "/v1/stations", { token: A.admin.token, body: { id: other, outlet_id: A.outlet2Id, brand_id: A.brandId, name: "Outlet 2 till" } });
+    const code = await call<{ data: { code: string } }>("POST", `/v1/stations/${other}/pairing-code`, { token: A.admin.token, body: {} });
+    const paired = await call<{ data: { station_token: string } }>("POST", "/v1/stations/pair", { body: { code: code.body.data.code, device_label: "iPad 2" }, idempotencyKey: null });
+    const elsewhere = await call<{ data: unknown[] }>("GET", "/v1/stations/service-requests", { token: paired.body.data.station_token });
+    expect(elsewhere.status).toBe(200);
+    expect(elsewhere.body.data).toEqual([]);
+    await call("POST", `/v1/service-requests/${cutlery.body.data.id}/acknowledge`, { token: serverPin, body: {} });
     await resetGuestRateLimitsForTests();
   });
 

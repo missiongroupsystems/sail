@@ -1,5 +1,5 @@
 import type { Browser, BrowserContext, Page } from "@playwright/test";
-import { devLocal, enterPairingCode, expect, freeTable, keyIn, register, settleOrder, SG_ADMIN, signInBackOffice, test, WEB } from "./fixtures";
+import { devLocal, enterPairingCode, expect, freeTable, keyIn, pairAndSignIn, register, settleOrder, SG_ADMIN, shot, signInBackOffice, test, WEB } from "./fixtures";
 
 /**
  * Defects a downstream capture run reported on stock Sail, each rebuilt here on the demo seed with that run's sequence:
@@ -154,6 +154,39 @@ test("a table request's Done takes its card off the Now rail, after QR rounds we
     await ipad.context.close();
     await register("PATCH", `/v1/channel-links/${sto.id}`, { hold_orders: before.hold, service_requests: before.requests });
     if (orderId) await settleOrder(orderId);
+  }
+});
+
+test("a guest's call shows on the locked iPad within its 10 s poll, newest first, with nothing to press", async ({ browser, page }) => {
+  test.setTimeout(300_000);
+  const { outletId } = devLocal();
+  const sto = await stoLink();
+  const before = sto.service_requests;
+  await register("PATCH", `/v1/channel-links/${sto.id}`, { service_requests: ["Water"] });
+  const table = await freeTable();
+  const url = (await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {})).data.url;
+  let phone: BrowserContext | null = null;
+  try {
+    await pairAndSignIn(page, SERVER_PIN);
+    await page.getByRole("banner").getByRole("button", { name: "Lock", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+    const list = page.getByRole("list", { name: "Table requests" });
+    const row = list.getByRole("listitem").filter({ hasText: new RegExp(`^Table ${table.name} · Water · \\d{1,2}:\\d{2}`) });
+    await expect(row).toHaveCount(0);
+    const guest = await guestPhone(browser, url);
+    phone = guest.context;
+    await guest.page.getByRole("button", { name: "Call staff", exact: true }).click();
+    await guest.page.getByRole("dialog", { name: "Call staff" }).getByRole("list", { name: "Table requests" }).getByRole("button").first().click();
+    // No reload and no sign-in: the locked screen's own poll brings it.
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await expect(list.getByRole("listitem").first()).toHaveText(new RegExp(`^Table ${table.name} · `));
+    await expect(list.getByRole("button")).toHaveCount(0);
+    await shot(page, test.info().outputPath("lock-screen-requests.png"));
+  } finally {
+    if (phone) await phone.close();
+    const open = (await register<{ data: { id: string; table_id: string }[] }>("GET", `/v1/outlets/${outletId}/service-requests?status=open`)).data;
+    for (const r of open.filter((q) => q.table_id === table.id)) await register("POST", `/v1/service-requests/${r.id}/acknowledge`, {});
+    await register("PATCH", `/v1/channel-links/${sto.id}`, { service_requests: before });
   }
 });
 

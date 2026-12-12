@@ -35,6 +35,7 @@ import type {
   RefundResult,
   Relay,
   ServiceRequest,
+  WaitingServiceRequest,
   SessionStart,
   Shift,
   ShiftCloseResult,
@@ -569,6 +570,11 @@ export async function afterLostDecision(api: PosApi, e: unknown, outletId: strin
 
 export async function listOpenServiceRequests(api: PosApi, outletId: string): Promise<ServiceRequest[]> {
   return (await req(api.GET("/v1/outlets/{id}/service-requests", { params: { path: { id: outletId }, query: { status: "open" } } }))).data as unknown as ServiceRequest[];
+}
+
+/** The lock screen's list: the station's own outlet's open requests, newest first, with only the table, the type and the time. */
+export async function listWaitingServiceRequests(api: PosApi): Promise<WaitingServiceRequest[]> {
+  return (await req(api.GET("/v1/stations/service-requests"))).data;
 }
 
 export async function acknowledgeServiceRequest(api: PosApi, requestId: string, opts?: MutationOpts): Promise<ServiceRequest> {

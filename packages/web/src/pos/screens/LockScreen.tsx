@@ -1,21 +1,25 @@
 "use client";
 
-import { BrandLogo, Button, PinPad, useLocale } from "@sail/ui";
+import { BrandLogo, Button, PinPad, brandAccentStyle, useLocale } from "@sail/ui";
 import { ProductLogo } from "@/components/ProductLogo";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { toApiError } from "@/lib/api";
 import { startSession, unpairStation } from "../api/register";
-import { useChannelLink, useLayout, useMenu } from "../hooks/queries";
+import { useChannelLink, useLayout, useMenu, useWaitingServiceRequests } from "../hooks/queries";
 import { useApi } from "../hooks/useApi";
 import { useNow } from "../lib/device";
+import { requestLabel } from "../lib/format";
 import { useSessionStore } from "../state/session";
 import { useStationStore } from "../state/station";
 import { GREY_PILL } from "../components/styles";
 
+/** Requests listed on the lock screen before "+N more". */
+const WAITING_SHOWN = 4;
+
 /**
- * The lock screen: outlet and station, a clock, a big PIN pad that
- * unlocks on the 6th digit. Wrong PIN shakes; a lockout shows the register's
- * countdown. The menu and layout load here so the floor is instant after sign-in.
+ * The lock screen: the station's name first, the outlet under it, a quiet clock, the tables waiting on staff, and a
+ * big PIN pad that unlocks on the 6th digit. Wrong PIN shakes; a lockout shows the register's countdown. The menu and
+ * layout load here so the floor is instant after sign-in.
  */
 export function LockScreen() {
   const { clock, businessDay, isoDate } = useLocale();
@@ -31,6 +35,8 @@ export function LockScreen() {
   const link = useChannelLink(station.outlet_id, station.brand_id);
   const menu = useMenu(link.data?.id);
   useLayout(station.layout_id);
+  // Guests' calls show while the till is locked; answering them needs a PIN.
+  const requests = useWaitingServiceRequests(station.outlet_id);
 
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -89,25 +95,41 @@ export function LockScreen() {
 
   const outletName = menu.data?.outlet.name ?? "";
   const logo = menu.data?.brand.logo_url ?? null;
+  // The brand's accent colours the filled PIN dots only; without one the screen is as it always was.
+  const accent = brandAccentStyle(menu.data?.brand.accent_color);
+  const waiting = requests.data ?? [];
 
   return (
-    <main className="flex h-dvh w-full items-center justify-center bg-bg px-8">
+    <main className="flex h-dvh w-full items-center justify-center bg-bg px-8" style={accent as CSSProperties}>
       <div className="grid w-full max-w-[880px] grid-cols-[1fr_auto] items-center gap-16">
         <section className="flex flex-col">
           <ProductLogo size="card" />
-          {/* The brand's logo, when it has one, sits before the outlet's name; without one the name is placed as it always was. */}
-          {logo && outletName ? (
-            <div className="mt-5 flex items-center gap-3">
-              <BrandLogo src={logo} size={36} />
-              <h1 className="min-w-0 font-heading text-[30px] leading-tight font-semibold tracking-[-0.02em] text-ink">{outletName}</h1>
-            </div>
-          ) : (
-            <h1 className="mt-5 font-heading text-[30px] leading-tight font-semibold tracking-[-0.02em] text-ink">{outletName || "Station locked"}</h1>
-          )}
-          <p className="mt-1 text-[16px] text-ink-2">{station.name}</p>
-          <p className="mt-7 font-heading text-[56px] leading-none font-semibold tracking-[-0.02em] tabular text-ink">{clock(new Date(now))}</p>
-          <p className="mt-2 text-[14.5px] text-ink-2">{/* Today in the outlet's zone, written as every other date on the till ("Fri, 13 Nov 2026"). */}
-            {businessDay(isoDate(new Date(now)))}</p>
+          {/* Staff look for which till this is first; the outlet is second, with the brand's logo before it when it has one. */}
+          <h1 className="mt-5 font-heading text-[34px] leading-tight font-semibold tracking-[-0.02em] text-ink">{station.name}</h1>
+          {outletName ? (
+            logo ? (
+              <div className="mt-1.5 flex items-center gap-2.5">
+                <BrandLogo src={logo} size={24} />
+                <p className="min-w-0 text-[18px] text-ink-2">{outletName}</p>
+              </div>
+            ) : (
+              <p className="mt-1.5 text-[18px] text-ink-2">{outletName}</p>
+            )
+          ) : null}
+          {/* Today in the outlet's zone, written as every other date on the till ("Fri, 13 Nov 2026"). */}
+          <p className="mt-6 text-[14.5px] tabular text-ink-2">
+            {clock(new Date(now))} · {businessDay(isoDate(new Date(now)))}
+          </p>
+          {waiting.length > 0 ? (
+            <ul className="mt-6 flex flex-col gap-1.5" aria-label="Table requests">
+              {waiting.slice(0, WAITING_SHOWN).map((q) => (
+                <li key={q.id} className="text-[16px] text-ink">
+                  Table {q.table_name ?? "?"} · {requestLabel(q.type)} <span className="tabular text-ink-2">· {clock(q.created_at)}</span>
+                </li>
+              ))}
+              {waiting.length > WAITING_SHOWN ? <li className="text-[14.5px] text-ink-2">+{waiting.length - WAITING_SHOWN} more</li> : null}
+            </ul>
+          ) : null}
           {lockNote ? <p className="mt-6 text-body text-ink-2">{lockNote}</p> : null}
           {/* Unpairing stops this iPad working as the station until a new code is entered, so one tap only asks. */}
           {confirmUnpair ? (
@@ -144,6 +166,7 @@ export function LockScreen() {
             error={error}
             lockedForSeconds={lockedFor || null}
             isPending={pending}
+            accent={"--brand-accent" in accent}
           />
         </div>
       </div>
