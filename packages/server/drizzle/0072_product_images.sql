@@ -6,7 +6,8 @@
 -- 2. The product must be of the row's own merchant (as migration 0051 does for every reference), and the row says what
 --    the register checked: a JPEG or WebP of at most 400 KB whose stored size is its bytes' size.
 -- 3. Row-level security with the tenant policy for staff. The guest and agent roles may read every column but the
---    bytes (the compiled menu and products.list name the photo by its address); neither may write. The photo itself is
+--    bytes (the compiled menu and products.list name the photo by its address); neither may write. An agent sees a
+--    photo only when it sees the product, so a brand-scoped agent (0044) sees none of another brand's. The photo itself is
 --    served by products.image, a public read outside the request transaction, which reads one row by product and hash.
 SET LOCAL lock_timeout = '2s';--> statement-breakpoint
 CREATE TABLE "product_images" (
@@ -32,4 +33,4 @@ ALTER TABLE "product_images" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE POLICY product_images_tenant ON "product_images" FOR ALL TO app_authenticated USING (merchant_id = sail.merchant_id()) WITH CHECK (merchant_id = sail.merchant_id());--> statement-breakpoint
 GRANT SELECT ("product_id", "merchant_id", "content_type", "hash", "width", "height", "byte_size", "updated_at") ON "product_images" TO app_guest, app_agent;--> statement-breakpoint
 CREATE POLICY product_images_guest ON "product_images" FOR SELECT TO app_guest USING (merchant_id = sail.merchant_id());--> statement-breakpoint
-CREATE POLICY product_images_agent ON "product_images" FOR SELECT TO app_agent USING (merchant_id = sail.merchant_id());
+CREATE POLICY product_images_agent ON "product_images" FOR SELECT TO app_agent USING (merchant_id = sail.merchant_id() AND EXISTS (SELECT 1 FROM products p WHERE p.id = product_id));

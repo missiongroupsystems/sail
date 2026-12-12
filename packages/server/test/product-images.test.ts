@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
+import { admissionGate } from "../src/middleware/pipeline.js";
+import { photoGate } from "../src/routes/product-images.js";
 import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /**
@@ -134,6 +136,102 @@ describe("a product's photo", () => {
     expect((await read(A, p.id)).image).not.toBeNull();
   });
 
+  it("an endless upload is cut off at the cap, before it holds an admission slot; a large declared length is refused unread", async () => {
+    const p = await newProduct(A, "Lontong");
+    let sent = 0;
+    let cancelled = false;
+    const slotsWhileReading: number[] = [];
+    const endless = new ReadableStream<Uint8Array>({
+      pull(c) {
+        slotsWhileReading.push(admissionGate().inFlight);
+        sent += 65536;
+        c.enqueue(new Uint8Array(65536).fill(0x41));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const res = await app.request(`/v1/products/${p.id}/image`, { method: "PUT", headers: { authorization: `Bearer ${A.admin.token}`, "content-type": "image/jpeg", "idempotency-key": randomUUID() }, body: endless, duplex: "half" } as RequestInit);
+    expect(res.status).toBe(413);
+    expect(((await res.json()) as Changed).details).toMatchObject({ reason: "size" });
+    expect(cancelled, "the stream is cancelled, not read to its end").toBe(true);
+    expect(sent).toBeLessThan(409600 + 4 * 65536);
+    expect(slotsWhileReading.every((n) => n === 0), "no request slot is held while the body is read").toBe(true);
+
+    // A short body declaring a large length is refused before it is read.
+    const short = await put(A.admin.token, p.id, jpeg(10, 10), "image/jpeg", { "content-length": String(10 * 1024 * 1024) });
+    expect(short.status).toBe(413);
+    expect((await read(A, p.id)).image).toBeNull();
+  });
+
+  it("setting a photo does not wait for a row that refers to the product, such as an order line being added", async () => {
+    const p = await newProduct(A, "Lemang");
+    let release!: () => void;
+    const holding = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    // A foreign key check takes FOR KEY SHARE on the product row.
+    const tx = db.sql.begin(async (t) => {
+      await t`select id from products where id = ${p.id} for key share`;
+      locked();
+      await holding;
+    });
+    await isLocked;
+    try {
+      const r = await put(A.admin.token, p.id, jpeg(200, 200));
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    } finally {
+      release();
+      await tx;
+    }
+  });
+
+  it("a fetch naming the photo it already has gets 304 without the bytes", async () => {
+    const p = await newProduct(A, "Putu mayam");
+    const set = await put(A.admin.token, p.id, jpeg(300, 300));
+    const url = set.body.data.image!.url;
+    const tag = `"${url.split("/").at(-1)}"`;
+    const res = await fetchPhoto(url, { "if-none-match": tag });
+    expect(res.status).toBe(304);
+    expect(res.headers.get("etag")).toBe(tag);
+    expect((await res.arrayBuffer()).byteLength).toBe(0);
+    expect((await fetchPhoto(url, { "if-none-match": `W/"0000000000000000", ${tag}` })).status).toBe(304);
+    expect((await fetchPhoto(url, { "if-none-match": `"0000000000000000"` })).status).toBe(200);
+  });
+
+  it("reads wait for one of two photo slots, and past a short queue get the gate's 503", async () => {
+    const p = await newProduct(A, "Apam balik");
+    const url = (await put(A.admin.token, p.id, jpeg(300, 300))).body.data.image!.url;
+    const gate = photoGate();
+    const held = [await gate.acquire(), await gate.acquire()];
+    // With both slots taken, a read waits; once one is free, it is answered.
+    const waiting = fetchPhoto(url);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(gate.waiting).toBe(1);
+    held.pop()!();
+    expect((await waiting).status).toBe(200);
+    // With both slots and the queue taken, a read is refused at once as the admission gate refuses one.
+    held.push(await gate.acquire());
+    const queued = Array.from({ length: 16 }, () => gate.acquire());
+    const refused = await fetchPhoto(url);
+    expect(refused.status).toBe(503);
+    expect(((await refused.json()) as { code: string }).code).toBe("overloaded");
+    for (const r of held) r();
+    for (const q of queued) (await q)();
+    expect(gate.inFlight).toBe(0);
+  });
+
+  it("reads are limited per address, as the other public routes are", async () => {
+    const p = await newProduct(A, "Kuih lapis");
+    const url = (await put(A.admin.token, p.id, jpeg(300, 300))).body.data.image!.url;
+    await db.sql`insert into guest_rate_hits (merchant_id, key, hits) values ('00000000-0000-0000-0000-000000000000', 'photo:addr:unknown', array(select now() from generate_series(1, 600))) on conflict (merchant_id, key) do update set hits = excluded.hits`;
+    const res = await fetchPhoto(url);
+    expect(res.status).toBe(429);
+    expect(((await res.json()) as { code: string }).code).toBe("rate_limited");
+    await db.sql`delete from guest_rate_hits where key = 'photo:addr:unknown'`;
+    expect((await fetchPhoto(url)).status).toBe(200);
+  });
+
   it("is removed with one call, and the address stops answering; removing none changes nothing", async () => {
     const p = await newProduct(A, "Chendol");
     const set = await put(A.admin.token, p.id, jpeg(600, 600));
@@ -236,6 +334,23 @@ describe("a product's photo", () => {
       await expect(as("select bytes from product_images"), `${role} reads no bytes`).rejects.toMatchObject({ code: "42501" });
       await expect(as(`delete from product_images where product_id = '${p.id}'`), `${role} removes nothing`).rejects.toMatchObject({ code: "42501" });
     }
+  });
+
+  it("a brand-scoped agent sees no photo of another brand's product", async () => {
+    const other = randomUUID();
+    await db.sql`insert into brands (id, merchant_id, name) values (${other}, ${A.merchantId}, 'Alpha Other')`;
+    const ours = await newProduct(A, "Mee rebus");
+    const theirs = await newProduct(A, "Mee siam");
+    await db.sql`update products set brand_id = ${A.brandId} where id = ${ours.id}`;
+    await db.sql`update products set brand_id = ${other} where id = ${theirs.id}`;
+    await put(A.admin.token, ours.id, jpeg(100, 100));
+    await put(A.admin.token, theirs.id, jpeg(100, 100));
+    const rows = await db.sql.begin(async (tx) => {
+      await tx`select set_config('app.current_merchant', ${A.merchantId}, true), set_config('app.current_outlets', '*', true), set_config('app.current_principal', ${A.admin.id}, true), set_config('app.current_brands', ${A.brandId}, true), set_config('app.current_order', '', true)`;
+      await tx.unsafe("set local role app_agent");
+      return tx<{ product_id: string }[]>`select product_id from product_images where product_id in (${ours.id}, ${theirs.id})`;
+    });
+    expect(rows.map((r) => r.product_id)).toEqual([ours.id]);
   });
 
   it("the products export has no photo column", async () => {

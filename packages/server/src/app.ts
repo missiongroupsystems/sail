@@ -85,9 +85,9 @@ export function buildApp() {
   });
 
   app.use("*", slowRequests);
-  app.use("*", requestPipeline);
-  // A product photo's size is checked before the idempotency store reads its body.
+  // A product photo's size is checked before anything reads its body, and before it holds a slot or a transaction.
   app.use("/v1/products/*", imageBodyLimit);
+  app.use("*", requestPipeline);
   app.use("/v1/*", idempotency);
 
   healthRoutes(app);

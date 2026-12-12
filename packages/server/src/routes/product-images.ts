@@ -5,6 +5,10 @@ import { and, eq } from "drizzle-orm";
 import { imageUrl as urlFor } from "../services/product-images.js";
 import { imageDimensions, PRODUCT_IMAGE_MAX_BYTES, PRODUCT_IMAGE_MAX_SIDE, PRODUCT_IMAGE_SIZE_PROBLEM, PRODUCT_IMAGE_TYPE_PROBLEM, registerOperations, sniffImageType, type OperationSpec } from "@sail/shared";
 import { db, withTransaction } from "../db/client.js";
+import { config } from "../config.js";
+import { AdmissionGate } from "../lib/gate.js";
+import { enforceLimit, RATE } from "../services/guest.js";
+import { clientAddress, NO_MERCHANT } from "./identity.js";
 import { productImages, products } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import type { AppEnv } from "../lib/context.js";
@@ -25,7 +29,7 @@ registerOperations({
   "products.image": spec({
     op: "products.image",
     summary: "A product's photo",
-    description: "Public, by the address a product's or menu item's `image.url` gives: the photo's bytes as JPEG or WebP. The address holds the photo's content hash, so it is cached for good; one for a photo since replaced or removed is 404.",
+    description: "Public, by the address a product's or menu item's `image.url` gives: the photo's bytes as JPEG or WebP. The address holds the photo's content hash, so it is cached for good; one for a photo since replaced or removed is 404. An `If-None-Match` naming the photo is answered 304 without it.",
     tier: "T0",
     minRole: null,
     principals: [],
@@ -40,7 +44,8 @@ const tooLarge = () => new AppError("validation", PRODUCT_IMAGE_SIZE_PROBLEM, { 
 
 /**
  * The size cap, before any of the body is read: a declared length past it is refused at once, and a body with no
- * length is cut off once it passes it. Registered ahead of the idempotency store, which reads the whole body.
+ * length is cut off once it passes it. Registered ahead of the request pipeline and the idempotency store, which reads
+ * the whole body, so a slow or endless upload holds no admission slot and no transaction while it is cut off.
  */
 export const imageBodyLimit: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (c.req.method !== "PUT" || !/^\/v1\/products\/[^/]+\/image$/.test(c.req.path)) return next();
@@ -72,10 +77,27 @@ async function readCapped(stream: ReadableStream<Uint8Array>): Promise<Uint8Arra
 
 /** The product, locked for the change; another merchant's (or brand's, for a brand-scoped person) is not found. */
 async function lockProduct(merchantId: string, id: string) {
-  const [row] = await db().select({ id: products.id, name: products.name }).from(products).where(and(eq(products.id, id), eq(products.merchantId, merchantId))).for("update");
+  const [row] = await db().select({ id: products.id, name: products.name }).from(products).where(and(eq(products.id, id), eq(products.merchantId, merchantId))).for("no key update");
   if (!row) throw AppError.notFound("product", id);
   return row;
 }
+
+/**
+ * Photo reads hold at most 2 database connections at once, apart from the admission gate's request transactions, so a
+ * busy menu or a loop of fetches cannot take the connections orders and payments need. More wait in a short queue,
+ * then get the gate's 503 `overloaded`.
+ */
+let gate: AdmissionGate | null = null;
+export function photoGate(): AdmissionGate {
+  if (!gate) gate = new AdmissionGate(2, 16, config().QUEUE_WAIT_MS);
+  return gate;
+}
+export function resetPhotoGateForTests() {
+  gate = null;
+}
+
+/** Whether If-None-Match names this photo: its address holds its content hash, so the copy the client has is it. */
+const cached = (ifNoneMatch: string | undefined, hash: string) => !!ifNoneMatch && ifNoneMatch.split(",").some((t) => t.trim().replace(/^W\//, "") === `"${hash}"`);
 
 const Changed = z.object({ product_id: z.string(), image: ProductImageSchema.nullable(), photo: z.enum(["added", "replaced", "removed", "unchanged"]) });
 
@@ -149,22 +171,25 @@ export function productImageRoutes(app: OpenAPIHono<AppEnv>) {
       path: "/v1/products/{id}/image/{hash}",
       tags: ["catalogue"],
       request: { params: z.object({ id: z.uuid(), hash: z.string().regex(/^[0-9a-f]{16}$/) }) },
-      responses: { 200: { description: "The photo", content: { "image/jpeg": binary, "image/webp": binary } }, ...errorResponses },
+      responses: { 200: { description: "The photo", content: { "image/jpeg": binary, "image/webp": binary } }, 304: { description: "The copy named by If-None-Match is this photo" }, ...errorResponses },
     },
     async (c) => {
       const { id, hash } = c.req.valid("param");
-      const row = await withTransaction(async () => {
-        const [r] = await db().select({ contentType: productImages.contentType, bytes: productImages.bytes }).from(productImages).where(and(eq(productImages.productId, id), eq(productImages.hash, hash))).limit(1);
-        return r;
-      });
+      const cache = { "cache-control": "public, max-age=31536000, immutable", etag: `"${hash}"` };
+      if (cached(c.req.header("if-none-match"), hash)) return c.body(null, 304, cache);
+      const release = await photoGate().acquire();
+      let row: { contentType: string; bytes: Buffer } | undefined;
+      try {
+        await enforceLimit(NO_MERCHANT, `photo:addr:${clientAddress(c)}`, RATE.photosPerAddress, "photos from this address");
+        row = await withTransaction(async () => {
+          const [r] = await db().select({ contentType: productImages.contentType, bytes: productImages.bytes }).from(productImages).where(and(eq(productImages.productId, id), eq(productImages.hash, hash))).limit(1);
+          return r;
+        });
+      } finally {
+        release();
+      }
       if (!row) throw AppError.notFound("photo");
-      return c.body(new Uint8Array(row.bytes), 200, {
-        "content-type": row.contentType,
-        "cache-control": "public, max-age=31536000, immutable",
-        etag: `"${hash}"`,
-        "x-content-type-options": "nosniff",
-        "content-security-policy": "default-src 'none'",
-      });
+      return c.body(new Uint8Array(row.bytes), 200, { "content-type": row.contentType, ...cache, "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" });
     },
   );
 }
