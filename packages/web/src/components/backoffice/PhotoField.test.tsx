@@ -143,4 +143,5 @@ test("a stored photo shows from the register, with Replace and Remove one press 
 test("locked: nothing can be added", async () => {
   const { view } = await render(null, { isDisabled: true });
   assert.equal(button("Add photo", view.container).disabled, true);
+  assert.equal(document.querySelector('input[type="file"]'), null, "no file input to choose with");
 });
