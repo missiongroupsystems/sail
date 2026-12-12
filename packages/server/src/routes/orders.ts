@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
 import { AmountSchema, CourseNoSchema, MAX_COURSES, toE164, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
 import { db, markDryRun, settleInvariants, tx } from "../db/client.js";
 import { areas, channelLinks, customerGroupMembers, customers, guestRounds, kitchenTickets, orderLines, orderManualApplications, orders, outlets, stations, tables, voidReasons } from "../db/schema/index.js";
@@ -31,7 +31,7 @@ const op = (o: Partial<OperationSpec> & { op: string; summary: string; descripti
 registerOperations({
   "orders.open": op({ op: "orders.open", summary: "Open an order", description: "Opens an order of one type (dine-in with a table and pax; takeaway with an optional name; pickup with a customer reference and ready-by; delivery with address). Returns the priced snapshot. At most one open dine-in order per table.", emits: ["order.opened"] }),
   "orders.get": op({ op: "orders.get", summary: "Get an order snapshot", description: "The priced order: lines, adjustments, totals, checks, payments and balance. Amounts come from the register; never recompute them. While the merchant has course names, each line has `course_no` and a dine-in order has `courses` (`OrderCourse` in @sail/shared: `state`, `fired_at`, `ready_at` and `counts`). A course's `sent` and `ready` states, its counts and `ready_at` follow the kitchen display, so they change on `kitchen_ticket.bumped`, `kitchen_ticket.recalled` and `order.kitchen_progress` without a new order version (a bump or recall changes the version only when it moves the order between fired and ready): a client that shows courses refetches the order on those events.", tier: "T0", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
-  "orders.list": op({ op: "orders.list", summary: "List orders", description: "Orders of an outlet by status, type, table, business date or search; takeaway/pickup/delivery sorted by ready-by.", tier: "T0", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "reports"] } }),
+  "orders.list": op({ op: "orders.list", summary: "List orders", description: "Orders of an outlet by status, type, table, business date or search; takeaway/pickup/delivery sorted by ready-by. `business_date_from` and `business_date_to` select an inclusive range of business dates (either may be left out; `business_date_from` must not be after `business_date_to`) and list the newest first, so a range larger than `limit` drops its oldest orders.", tier: "T0", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "reports"] } }),
   "orders.quote": op({ op: "orders.quote", summary: "Quote an order with the full pricing trace", description: "Re-runs the pricing pipeline on the order's current lines (optionally with hypothetical extra lines) and returns totals with every step. Pure: writes nothing. An extra line's `course_no` is checked as lines.add checks it (400, `details.reason` `courses_off`, `no_such_course` or `not_dine_in`) and never changes a price.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
   "orders.update_details": op({ op: "orders.update_details", summary: "Update order details", description: "Pax, customer reference, ready-by, delivery address, notes. Fields must be valid for the order type.", emits: ["order.details_updated"] }),
   "orders.change_type": op({ op: "orders.change_type", summary: "Change the order type", description: "Re-prices with the new type's prices and fees. Blocked after the first payment.", emits: ["order.type_changed", "order.repriced"] }),
@@ -277,7 +277,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       method: "get",
       path: "/v1/outlets/{id}/orders",
       tags: ["orders"],
-      request: { params: z.object({ id: z.uuid() }), query: z.object({ status: z.string().optional(), order_type: OrderTypeSchema.optional(), business_date: z.string().optional(), table_id: z.uuid().optional(), open_only: z.enum(["true", "false"]).optional(), q: z.string().optional(), limit: z.coerce.number().int().min(1).max(500).default(200) }) },
+      request: { params: z.object({ id: z.uuid() }), query: z.object({ status: z.string().optional(), order_type: OrderTypeSchema.optional(), business_date: z.string().optional(), business_date_from: z.iso.date().optional(), business_date_to: z.iso.date().optional(), table_id: z.uuid().optional(), open_only: z.enum(["true", "false"]).optional(), q: z.string().optional(), limit: z.coerce.number().int().min(1).max(500).default(200) }) },
       responses: { 200: jsonResponse(listResponse(SnapshotSchema)), ...errorResponses },
     },
     async (c) => {
@@ -285,18 +285,23 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       const { id } = c.req.valid("param");
       const q = c.req.valid("query");
       if (!(await outletVisible(p, id))) throw AppError.notFound("outlet", id);
+      if (q.business_date_from && q.business_date_to && q.business_date_from > q.business_date_to) throw AppError.validation("business_date_from is after business_date_to", { remedy: "Send a from date on or before the to date." });
+      const ranged = q.business_date_from !== undefined || q.business_date_to !== undefined;
       const conds: SQL[] = [eq(orders.outletId, id)];
       if (q.status) conds.push(inArray(orders.status, q.status.split(",").filter((s) => (ORDER_STATUSES as readonly string[]).includes(s)) as (typeof ORDER_STATUSES)[number][]));
       if (q.open_only === "true") conds.push(inArray(orders.status, [...OPEN_STATUSES]));
       if (q.order_type) conds.push(eq(orders.orderType, q.order_type));
       if (q.business_date) conds.push(eq(orders.businessDate, q.business_date));
+      if (q.business_date_from) conds.push(gte(orders.businessDate, q.business_date_from));
+      if (q.business_date_to) conds.push(lte(orders.businessDate, q.business_date_to));
       if (q.table_id) conds.push(eq(orders.tableId, q.table_id));
       if (q.q) conds.push(sql`(${orders.orderNo} ilike ${"%" + q.q + "%"} or ${orders.customerRef}::text ilike ${"%" + q.q + "%"})`);
       const rows = await db()
         .select({ id: orders.id })
         .from(orders)
         .where(and(...conds))
-        .orderBy(sql`${orders.readyBy} asc nulls last`, desc(orders.openedAt))
+        // A range is history: newest first, so the limit drops the oldest. Otherwise the live order, by ready-by.
+        .orderBy(...(ranged ? [desc(orders.businessDate), desc(orders.openedAt), desc(orders.id)] : [sql`${orders.readyBy} asc nulls last`, desc(orders.openedAt)]))
         .limit(q.limit);
       const snaps: OrderSnapshot[] = [];
       for (const r of rows) snaps.push(await loadSnapshot(r.id));

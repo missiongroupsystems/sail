@@ -38,7 +38,7 @@ export function describeValue(b: RuleBody): string {
   if (b.value.type === "open") {
     const lo = b.value.min;
     const hi = b.value.max;
-    return b.calc === "percent" ? `${formatBps(lo)}–${formatBps(hi)}, keyed in` : `keyed in`;
+    return b.calc === "percent" ? `${formatBps(lo)}–${formatBps(hi)}, open` : "Open";
   }
   const amt = b.value.amount;
   if (b.calc === "percent") return unit(amt)!;
@@ -66,7 +66,7 @@ export function describeScope(b: RuleBody, categories: Category[]): string {
     case "deposit":
       return "Deposit items";
     case "tags":
-      return `Tags: ${b.scope.tags.join(", ")}`;
+      return b.scope.tags.length === 1 ? `Tag: ${b.scope.tags[0]}` : `${b.scope.match === "all" ? "All tags" : "Any tag"}: ${b.scope.tags.join(", ")}`;
     case "products":
       return `${b.scope.product_ids.length} ${b.scope.product_ids.length === 1 ? "product" : "products"}`;
     case "categories": {

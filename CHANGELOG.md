@@ -4,6 +4,13 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Pricing rules in plainer words, a tag scope that can need every tag, and a date range on Orders
+In Pricing > Rules, the rule sheet's "Key" is now "Internal ID" (the rule's permanent id for versions and reports, filled from the name), placed after Kind and Reports as since most people never change it; its message reads "Enter an internal ID". A value staff enter when applying the rule, within a range, is now "Open" in the sheet and in the list ("5%–10%, open", or "Open"), where it read "Keyed in". "Priority (lower runs first)" is now "Runs in order (lowest first)".
+
+A rule scoped to products with a tag can now match any of its tags (as before) or all of them: "Matches" beside Tags offers "Any of these tags" and "All of these tags", and the list says "Any tag: …" or "All tags: …" ("Tag: …" for one). Exclusions by tag still match any tag. **Pricing:** the tags scope takes an optional `match` (`"any"` or `"all"`); left out it is `any`, so stored rules price as before and need no migration. Reference case R163 covers all.
+
+Orders > All orders now takes a From and To business date (the reports' range fields) in place of a single date, kept in the address as `from` and `to`; an old link with `date` opens as that one day. Either end may be left empty, From after To is said under To and nothing is fetched, and the list is newest first. When it reaches the 200 shown, one line says so and asks to narrow the dates. **API:** `orders.list` takes `business_date_from` and `business_date_to` (inclusive, YYYY-MM-DD; 400 `validation` when from is after to) and with either lists newest first, so `limit` drops the oldest; `business_date` and the order without a range are unchanged.
+
 ### Products: tags explained, where an item prints, a SKU when none is typed, and typed input kept
 In Menu > Products, the product sheet now says what tags and categories are for: tags send items to kitchen printers and can target pricing rules, while reports group by category. Under Tags it reads "Prints to: ..." for the product's current tags, by the same routing the register uses (by outlet when kitchen printers are at more than one), and offers the kitchen printers' tags as one-click additions. A printer limited to some orders is named with its limit, followed by the printer that takes the rest, e.g. "Delivery kitchen (delivery only), otherwise Pass". Nothing about printers or products is stored differently.
 

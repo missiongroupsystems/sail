@@ -258,6 +258,105 @@ test.describe("back office, as an Admin", () => {
     }
   });
 
+  test("pricing: the rule sheet's Internal ID comes last, Open and run-order labels, and a tag scope that needs all of its tags", async ({ page }) => {
+    test.setTimeout(300_000);
+    const name = `All tags ${stamp()}`;
+    try {
+      await signIn(page, SG_ADMIN, "/pricing/rules");
+      await page.getByRole("button", { name: "Add discount" }).click();
+      const sheet = page.getByRole("dialog", { name: "New discount" });
+      await sheet.getByRole("textbox", { name: "Name" }).fill(name);
+      // The internal ID follows the name, after Kind and Reports as: most people never touch it.
+      const id = sheet.getByRole("textbox", { name: "Internal ID" });
+      await expect(id).toHaveValue(/^all[_-]tags[_-]\d+$/);
+      const reportsAs = await sheet.getByRole("button", { name: /Reports as/ }).boundingBox();
+      expect((await id.boundingBox())!.y).toBeGreaterThan(reportsAs!.y);
+      await expect(sheet.getByRole("textbox", { name: "Runs in order (lowest first)" })).toHaveValue("50");
+      await sheet.getByRole("button", { name: /Value/ }).click();
+      await expect(page.getByRole("option", { name: /^Open/ })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await sheet.getByRole("textbox", { name: "Percentage" }).fill("10");
+      await sheet.getByRole("button", { name: /Scope/ }).click();
+      await page.getByRole("option", { name: "Products with a tag" }).click();
+      const tags = sheet.getByRole("textbox", { name: "Tags" });
+      await tags.fill("vegan");
+      await tags.press("Enter");
+      await tags.fill("spicy");
+      await tags.press("Enter");
+      await expect(sheet.getByRole("button", { name: /Matches/ })).toContainText("Any of these tags");
+      await sheet.getByRole("button", { name: /Matches/ }).click();
+      await page.getByRole("option", { name: "All of these tags" }).click();
+      await snap(page, "pricing-rule-all-tags");
+      const saved = page.waitForResponse((r) => r.url().endsWith("/v1/pricing-rules") && r.request().method() === "POST");
+      await sheet.getByRole("button", { name: "Add rule, effective now" }).click();
+      const body = (await (await saved).json()) as { data: { rule_key: string; body: { scope: unknown } } };
+      expect(body.data.body.scope).toEqual({ type: "tags", tags: ["vegan", "spicy"], match: "all" });
+      await page.getByRole("button", { name: "Done" }).click().catch(() => {});
+      await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("All tags: vegan, spicy");
+    } finally {
+      const rules = await register<{ data: { rule_key: string; body: { name: string } }[] }>("GET", "/v1/pricing-rules");
+      for (const r of rules.data.filter((x) => x.body.name === name)) await register("POST", `/v1/pricing-rules/${r.rule_key}/archive`, {}).catch(() => {});
+    }
+  });
+
+  test("orders: All orders takes a range of business dates kept in the address, refuses a backwards range, and says when the list is cut", async ({ page }) => {
+    test.setTimeout(300_000);
+    const { outletId, brandId } = devLocal();
+    const ref = `Range ${stamp()}`;
+    const order = await register<{ data: { id: string } }>("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "takeaway", takeaway_ref: ref, outlet_id: outletId, brand_id: brandId });
+    const today = (await register<{ data: { business_date: string } }>("GET", `/v1/outlets/${outletId}/floor`)).data.business_date;
+    const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    const listed = (from: string, to: string) => page.waitForRequest((r) => /\/v1\/outlets\/[^/]+\/orders\?/.test(r.url()) && r.url().includes(`business_date_from=${from}`) && r.url().includes(`business_date_to=${to}`));
+    try {
+      await signIn(page);
+      await test.step("today's range lists the order, and a reload keeps the range", async () => {
+        const asked = listed(today, today);
+        await page.goto(`${WEB}/orders?range=all&from=${today}&to=${today}`);
+        await asked;
+        await expect(page.getByRole("main")).toContainText(ref);
+        await expect(page.getByRole("textbox", { name: "From" })).toBeVisible();
+        await page.reload();
+        await expect(page).toHaveURL(new RegExp(`from=${today}&to=${today}|to=${today}&from=${today}`));
+        await expect(page.getByRole("main")).toContainText(ref);
+        await snap(page, "orders-range");
+      });
+      await test.step("an older range leaves it out", async () => {
+        const asked = listed(yesterday, yesterday);
+        await page.goto(`${WEB}/orders?range=all&from=${yesterday}&to=${yesterday}`);
+        await asked;
+        await expect(page.getByRole("main")).not.toContainText(ref);
+      });
+      await test.step("a link with the old single date opens as that day", async () => {
+        await page.goto(`${WEB}/orders?range=all&date=${today}`);
+        await expect(page).toHaveURL(/from=/);
+        await expect(page.getByRole("main")).toContainText(ref);
+      });
+      await test.step("From after To is said under To, and nothing is asked of the register", async () => {
+        let asked = false;
+        page.on("request", (r) => {
+          if (r.url().includes(`business_date_from=${today}&business_date_to=${yesterday}`)) asked = true;
+        });
+        await page.goto(`${WEB}/orders?range=all&from=${today}&to=${yesterday}`);
+        await expect(page.getByText("From must be on or before To")).toBeVisible();
+        expect(asked).toBe(false);
+      });
+      await test.step("a list cut at 200 says so in one line", async () => {
+        // The register answers with 200 copies of the order, as it would for a busy range.
+        await page.route(/\/v1\/outlets\/[^/]+\/orders\?/, async (route) => {
+          const answer = await route.fetch();
+          const json = (await answer.json()) as { data: { id: string }[]; next_cursor: null };
+          const one = json.data[0]!;
+          await route.fulfill({ response: answer, json: { ...json, data: Array.from({ length: 200 }, (_, i) => ({ ...one, id: `${one.id.slice(0, -3)}${String(i).padStart(3, "0")}` })) } });
+        });
+        await page.goto(`${WEB}/orders?range=all&from=${today}&to=${today}`);
+        await expect(page.getByText("Showing the newest 200. Narrow the dates to see older orders.")).toBeVisible();
+        await page.unroute(/\/v1\/outlets\/[^/]+\/orders\?/);
+      });
+    } finally {
+      await register("POST", `/v1/orders/${order.data.id}/cancel`, { reason: "e2e" }).catch(() => {});
+    }
+  });
+
   test("channel link: a sixth table request label says Up to 5, not nothing", async ({ page }) => {
     test.setTimeout(300_000);
     await signIn(page, SG_ADMIN, "/settings/channels");

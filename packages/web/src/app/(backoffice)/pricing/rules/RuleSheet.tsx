@@ -209,11 +209,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
           ) : null}
 
           <FormSection>
-            {/* The key is set once, when the rule is made; an existing rule shows its name alone (final2 A P-A8). */}
-            <div className={row ? "grid gap-4" : "grid gap-4 sm:grid-cols-[1fr_220px]"}>
-              <RhfTextField control={form.control} name="name" label="Name" placeholder={kind === "fee" ? "Service charge" : "Staff meal"} autoFocus={!row} />
-              {row ? null : <RhfTextField control={form.control} name="rule_key" label="Key" mono />}
-            </div>
+            <RhfTextField control={form.control} name="name" label="Name" placeholder={kind === "fee" ? "Service charge" : "Staff meal"} autoFocus={!row} />
             <div className="grid gap-4 sm:grid-cols-2">
               <RhfSelect
                 control={form.control}
@@ -231,6 +227,9 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
                 label="Reports as"
                 items={REPORT_CLASSES.map((c) => ({ id: c, label: REPORT_CLASS_LABEL[c]! }))}
               />
+              {/* The rule's permanent id for versions and reports, filled from the name: set once, when the rule is made, and
+                  last in its group since most people never change it; an existing rule shows its name alone (final2 A P-A8). */}
+              {row ? null : <RhfTextField control={form.control} name="rule_key" label="Internal ID" mono />}
             </div>
           </FormSection>
 
@@ -252,7 +251,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
                 label="Value"
                 items={[
                   { id: "fixed", label: "Fixed", description: "The same every time." },
-                  { id: "open", label: "Keyed in within a range", description: "Staff enter the value when applying it." },
+                  { id: "open", label: "Open", description: "Staff enter the value when applying it, within a range." },
                 ]}
               />
             </div>
@@ -313,7 +312,20 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
             />
             {scopeType === "categories" ? <RhfCheckboxGroup control={form.control} name="scope_category_ids" aria-label="Categories in scope" options={categoryOptions} columns={2} emptyHint="No categories yet. Add them under Menu › Categories." /> : null}
             {scopeType === "products" ? <ProductList control={form} name="scope_product_ids" byId={byId} label="Products in scope" /> : null}
-            {scopeType === "tags" ? <Controller control={form.control} name="scope_tags" render={({ field, fieldState }) => <TagsField label="Tags" value={field.value} onChange={field.onChange} isInvalid={!!fieldState.error} errorMessage={fieldState.error?.message} />} /> : null}
+            {scopeType === "tags" ? (
+              <div className="grid items-start gap-4 sm:grid-cols-[1fr_220px]">
+                <Controller control={form.control} name="scope_tags" render={({ field, fieldState }) => <TagsField label="Tags" value={field.value} onChange={field.onChange} isInvalid={!!fieldState.error} errorMessage={fieldState.error?.message} />} />
+                <RhfSelect
+                  control={form.control}
+                  name="scope_tag_match"
+                  label="Matches"
+                  items={[
+                    { id: "any", label: "Any of these tags" },
+                    { id: "all", label: "All of these tags" },
+                  ]}
+                />
+              </div>
+            ) : null}
 
             <details className="group">
               <summary className="cursor-default text-body text-ink-2 underline-offset-4 hover:underline">Exclusions</summary>
@@ -367,7 +379,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
             />
             {/* Stacking is about discounts: a fee's form leaves it out (live-test E-L21). */}
             <div className="grid gap-4 sm:grid-cols-2">
-              <RhfTextField control={form.control} name="priority" label="Priority (lower runs first)" numeric inputMode="numeric" />
+              <RhfTextField control={form.control} name="priority" label="Runs in order (lowest first)" numeric inputMode="numeric" />
               {kind === "fee" ? null : (
                 <RhfSelect
                   control={form.control}

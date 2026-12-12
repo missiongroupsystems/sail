@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChefHat, Circle, CircleX, Inbox, Send, Truck, type LucideIcon } from "lucide-react";
-import { Badge, DataTable, FilterTabs, EmptyState, InlineError, Money, Select, TextField, type DataTableColumn, useLocale, DateField } from "@sail/ui";
+import { Badge, DataTable, FilterTabs, EmptyState, InlineError, Money, Select, TextField, type DataTableColumn, useLocale } from "@sail/ui";
 import { useQuery } from "@tanstack/react-query";
 import { keepWithinOutlet } from "@/lib/outlet-placeholder";
 import { useEffect, useMemo, useState } from "react";
@@ -16,10 +16,12 @@ import { keys } from "@/lib/query";
 import { StatTile, StatTiles } from "@/components/backoffice/StatTiles";
 import { OrderDrawer } from "./OrderDrawer";
 import { useUrlState } from "@/lib/url-state";
+import { DateRangeFields } from "../reports/ReportRange";
 
 const OPEN_STATUSES = new Set(["open", "fired", "ready", "out_for_delivery"]);
 
 const ANY = "__any__";
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 type Range = "today" | "all";
 
 export function statusTone(status: string): "neutral" | "seated" | "sent" | "bill" | "paid" | "alert" {
@@ -66,7 +68,7 @@ export function whoFor(o: OrderSnapshot, tableName: (id: string | null) => strin
 }
 
 /** Orders: today and all, per outlet, with a read-only detail drawer. Amounts are the register's. */
-export function OrdersView({ outlets, scope, initialOutletId, initial }: { outlets: Outlet[]; scope: Scope; initialOutletId: string | null; initial?: { orderId: string | null; range: Range | null; date: string | null } }) {
+export function OrdersView({ outlets, scope, initialOutletId, initial }: { outlets: Outlet[]; scope: Scope; initialOutletId: string | null; initial?: { orderId: string | null; range: Range | null; from: string | null; to: string | null } }) {
   const { clock, dayClock } = useLocale();
   const { outletId, setOutletId, scoped } = useOutletChoice(outlets, scope, initialOutletId);
   const today = useBusinessDate(outletId);
@@ -74,11 +76,14 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
   // Status is a tab the register filters by; the chosen tab shows how many rows came back.
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
   const [orderType, setOrderType] = useState<string | null>(null);
-  const [date, setDate] = useState(initial?.date ?? "");
+  // All orders: a range of business dates; either end may be left empty (a link with the old `?date=` opens as that one day).
+  const [from, setFrom] = useState(initial?.from ?? "");
+  const [to, setTo] = useState(initial?.to ?? "");
+  const rangeValid = !(DATE.test(from) && DATE.test(to)) || from <= to;
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(initial?.orderId ?? null);
   // The open order and the range live in the address, so a refresh keeps them and an order can be linked (A P14).
-  useUrlState({ outlet: scoped ? null : outletId, order: openId, range: range === "all" ? "all" : null, date: range === "all" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null });
+  useUrlState({ outlet: scoped ? null : outletId, order: openId, range: range === "all" ? "all" : null, from: range === "all" && DATE.test(from) ? from : null, to: range === "all" && DATE.test(to) ? to : null });
   const dq = useDebounced(q.trim());
 
   const filters = useMemo(
@@ -86,17 +91,19 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
       // The tab is a filter the register applies, so it covers every order, not only the 200 returned.
       ...(statusTab === "open" ? { open_only: "true" as const } : statusTab === "all" ? {} : { status: statusTab }),
       order_type: orderType ?? undefined,
-      business_date: range === "today" ? (today ?? undefined) : date || undefined,
+      // All orders always asks for a range, so the register lists the newest first and the cap drops the oldest: an empty
+      // To is today, as no order has a later business date.
+      ...(range === "today" ? { business_date: today ?? undefined } : { business_date_from: from || undefined, business_date_to: to || (today ?? undefined) }),
       q: dq || undefined,
     }),
-    [statusTab, orderType, range, date, dq, today],
+    [statusTab, orderType, range, from, to, dq, today],
   );
 
   const orders = useQuery({
     queryKey: keys.orders(outletId ?? "", filters),
     queryFn: () =>
       req(api.GET("/v1/outlets/{id}/orders", { params: { path: { id: outletId! }, query: { ...filters, order_type: filters.order_type as (typeof ORDER_TYPES)[number] | undefined, limit: LIMIT } } })).then((r) => r.data as unknown as OrderSnapshot[]),
-    enabled: outletId !== null && (range !== "today" || today !== null),
+    enabled: outletId !== null && (range === "today" ? today !== null : rangeValid && (to !== "" || today !== null)),
     placeholderData: keepWithinOutlet(outletId),
     refetchInterval: range === "today" ? 15_000 : false,
   });
@@ -146,11 +153,11 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
           <StatTile label="Covers" value={orders.data ? covers : "—"} />
         </StatTiles>
       ) : null}
-      <div className="mb-3 flex flex-wrap items-center gap-3">
+      {/* Top-aligned, so a message under To leaves the row's fields in line. */}
+      <div className="mb-3 flex flex-wrap items-start gap-3">
         <OutletChoice outlets={outlets} scope={scope} outletId={outletId} onChange={setOutletId} />
         <FilterTabs<Range>
           aria-label="Range"
-          className="self-center"
           selectedId={range}
           onSelect={setRange}
           options={[
@@ -158,7 +165,13 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
             { id: "all", label: "All orders" },
           ]}
         />
-        {range === "all" ? <DateField aria-label="Business date" value={date} onChange={setDate} className="w-[200px]" /> : null}
+        {range === "all" ? (
+          <>
+            <DateRangeFields from={from} to={to} setFrom={setFrom} setTo={setTo} isInvalid={!rangeValid} />
+            {/* The dates and the filters are a row each, rather than wrapping wherever the width runs out. */}
+            <div className="basis-full" aria-hidden />
+          </>
+        ) : null}
         <FilterTabs<StatusTab>
           aria-label="Status"
           className="self-center"
@@ -178,15 +191,16 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
           columns={columns}
           rows={shown}
           rowKey={(o) => o.id}
-          isLoading={orders.isPending}
+          // A backwards range asks the register nothing, so it is not loading: the table says nothing matches.
+          isLoading={orders.isPending && rangeValid}
           className={orders.isPlaceholderData ? "opacity-60" : undefined}
           onRowAction={(o) => setOpenId(o.id)}
-          emptyState={<EmptyState variant="centred" icon={Inbox} title={range === "today" ? "No orders today" : "No orders match"} hint={range === "today" ? "Orders appear here as stations open them." : "Try another date or clear the filters."} />}
+          emptyState={<EmptyState variant="centred" icon={Inbox} title={range === "today" ? "No orders today" : "No orders match"} hint={range === "today" ? "Orders appear here as stations open them." : "Try other dates or clear the filters."} />}
         />
       )}
       <InlineError error={orders.error} className="mt-4" />
       {/* The count is on the status tab; the cap is said only when the list reaches it. */}
-      {shown.length >= LIMIT ? <p className="mt-4 text-caption text-ink-2 tabular">Up to {LIMIT} shown</p> : null}
+      {shown.length >= LIMIT ? <p className="mt-4 text-caption text-ink-2 tabular">{range === "all" ? `Showing the newest ${LIMIT}. Narrow the dates to see older orders.` : `Showing the first ${LIMIT}. Filter by status or type to see the rest.`}</p> : null}
 
       <OrderDrawer orderId={openId} outletId={outletId} tableName={tableName} onClose={() => setOpenId(null)} />
     </>
