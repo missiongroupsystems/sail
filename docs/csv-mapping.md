@@ -52,3 +52,4 @@ Values: prices are in the merchant's currency with its own decimals and `.` as t
 - A product that exists in the export under the same SKU twice: the second row updates the first (last wins).
 - Sail's own **Export products CSV** (Menu, top right) writes this format, so it re-imports with no edits as "0 changes": `sail_id` is the product's own id (the key for a product with no SKU or legacy id), a category or brand without a legacy id is written by its name (the importer looks a name up when no legacy id matches, and refuses a name two records share), and the per-order-type prices are included.
 - Products referenced by menu items or modifier options but missing from the products file are rejected rows on the referencing file, never silently created.
+- Product photos are not part of an import or the products export: the CSV has no photo column, an import leaves a product's photo as it is, and photos are added on the product form (Menu › Products).

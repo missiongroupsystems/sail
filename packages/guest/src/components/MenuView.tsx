@@ -11,6 +11,7 @@ import { stagePill } from "./StatusView";
 import { priceNote } from "./priceNote";
 import type { Quote } from "./useQuote";
 import { BasketBar } from "./BasketBar";
+import { photoSrc } from "@/lib/api";
 import { StaffBanner } from "./StaffBanner";
 
 export type MenuViewProps = {
@@ -64,6 +65,9 @@ function itemState(product: CompiledProduct, section: CompiledSection, canOrder:
 function guestOrderable(p: CompiledProduct | undefined): p is CompiledProduct {
   return p !== undefined && !p.open_price;
 }
+
+/** A row's photo, when the dish has one. */
+const thumb = (p: CompiledProduct) => (p.image ? { src: photoSrc(p.image.url) } : null);
 
 /** The price a menu row shows: its own, or "from" the lowest its required choices allow when it has none of its own. */
 function listedPrice(menu: CompiledMenu, p: CompiledProduct): { price: number; priceFrom: boolean } {
@@ -206,7 +210,7 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
       .map((p) => {
         const { state, reason } = itemState(p, section, canOrder);
         const note = p.cap_remaining != null && p.cap_remaining > 0 && p.cap_remaining <= 5 ? `Only ${p.cap_remaining} left today` : null;
-        return <MenuItemRow key={p.id} name={p.name} description={p.description} {...listedPrice(menu, p)} state={state} reason={reason} note={note} inBasket={inBasket.get(p.id)} onPress={() => onOpenItem(p.id)} />;
+        return <MenuItemRow key={p.id} name={p.name} description={p.description} {...listedPrice(menu, p)} state={state} reason={reason} note={note} inBasket={inBasket.get(p.id)} image={thumb(p)} onPress={() => onOpenItem(p.id)} />;
       });
 
   const brandRow = (
@@ -302,7 +306,7 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
             <div className="flex flex-col divide-y divide-rule-subtle">
               {found.map(({ p, section }) => {
                 const { state, reason } = itemState(p, section, canOrder);
-                return <MenuItemRow key={p.id} name={p.name} description={p.description} {...listedPrice(menu, p)} state={state} reason={reason} inBasket={inBasket.get(p.id)} onPress={() => onOpenItem(p.id)} />;
+                return <MenuItemRow key={p.id} name={p.name} description={p.description} {...listedPrice(menu, p)} state={state} reason={reason} inBasket={inBasket.get(p.id)} image={thumb(p)} onPress={() => onOpenItem(p.id)} />;
               })}
             </div>
           </section>

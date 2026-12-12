@@ -1,8 +1,8 @@
 "use client";
 
-import { BottomSheet, BrandButton, ChoiceGroup, containsText, cx, GuestStepper, Money, type ChoiceValue, useLocale } from "@sail/ui";
+import { BottomSheet, BrandButton, ChoiceGroup, containsText, cx, GuestStepper, Money, type ChoiceValue, useLocale, usePhotoLoad } from "@sail/ui";
 import { useId, useMemo, useState } from "react";
-import { uuid, type GuestApi } from "@/lib/api";
+import { photoSrc, uuid, type GuestApi } from "@/lib/api";
 import { Label, TextArea, TextField as AriaTextField } from "react-aria-components";
 import type { BasketItem } from "@/lib/basket";
 import { itemButtonText } from "@/lib/item-button";
@@ -122,12 +122,21 @@ export function ItemSheet({ isOpen, onOpenChange, menu, product, editing, groupE
   const button = itemButtonText({ unmet, editing: Boolean(editing), quantity, price: priceLine });
   const buttonDescription = useId();
   const contains = containsText(product.allergens);
+  // A photo that does not load, tried twice (replaced since this menu was read), leaves the sheet as a dish without one.
+  const load = usePhotoLoad(product.image?.url);
+  const image = product.image && !load.failed ? product.image : null;
 
   return (
     <BottomSheet
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       title={product.name}
+      media={
+        image ? (
+          // Its own shape, held before it loads, and never taller than a third of the screen.
+          <img key={load.key} src={photoSrc(image.url)} alt="" width={image.width} height={image.height} decoding="async" onError={load.onError} className="block max-h-[34dvh] w-full bg-surface-2 object-cover" style={{ aspectRatio: `${image.width} / ${image.height}` }} />
+        ) : undefined
+      }
       description={
         product.description || contains ? (
           <>

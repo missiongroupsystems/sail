@@ -1,4 +1,4 @@
-import { bigint, boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, customType, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { brands, merchants, outlets, stations } from "./org.js";
 import { taxClasses } from "./tax.js";
 
@@ -65,6 +65,37 @@ export const products = pgTable(
     index("products_name_idx").on(t.merchantId, t.name),
     index("products_category_idx").on(t.categoryId),
   ],
+);
+
+/** Raw bytes (bytea): postgres.js reads and writes them as a Buffer. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+/**
+ * A product's photo, at most one, in a table of its own so that reading products never reads image bytes. Written and
+ * removed with the product form (products.set_image, products.remove_image); served to anyone by its content hash
+ * (products.image), so the address changes whenever the photo does and can be cached for good. Archiving a product
+ * keeps its photo for when it is restored; a product deleted with its merchant takes it with it.
+ */
+export const productImages = pgTable(
+  "product_images",
+  {
+    productId: uuid("product_id")
+      .primaryKey()
+      .references(() => products.id, { onDelete: "cascade" }),
+    merchantId: uuid("merchant_id")
+      .notNull()
+      .references(() => merchants.id, { onDelete: "cascade" }),
+    /** image/jpeg or image/webp, as read from the bytes. */
+    contentType: text("content_type").notNull(),
+    /** The first 16 hex digits of the bytes' SHA-256: the address's last part. */
+    hash: text("hash").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    bytes: bytea("bytes").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("product_images_merchant_idx").on(t.merchantId)],
 );
 
 export const orderTypeEnum = pgEnum("order_type", ["dine_in", "takeaway", "pickup", "delivery"]);

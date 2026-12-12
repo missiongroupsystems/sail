@@ -12,6 +12,8 @@ export type BottomSheetProps = {
   /** A noun: the item's name, "Call staff". */
   title: ReactNode;
   description?: ReactNode;
+  /** A picture across the top of the sheet, above the title (a dish's photo). It holds its own height. */
+  media?: ReactNode;
   children: ReactNode;
   /** The one primary action, in a fixed footer so it is always reachable. */
   footer?: ReactNode;
@@ -70,7 +72,7 @@ function useBackCloses(isOpen: boolean, onOpenChange: (isOpen: boolean) => void)
  * scrolls on its own and a footer that stays under the thumb. React Aria moves focus
  * into the dialog on open and back to the trigger on close (section 10).
  */
-export function BottomSheet({ isOpen, onOpenChange, title, description, children, footer, isDismissable = true, className }: BottomSheetProps) {
+export function BottomSheet({ isOpen, onOpenChange, title, description, media, children, footer, isDismissable = true, className }: BottomSheetProps) {
   useBackCloses(isOpen, onOpenChange);
   return (
     <ModalOverlay
@@ -83,6 +85,7 @@ export function BottomSheet({ isOpen, onOpenChange, title, description, children
       <Modal
         className={cx(
           "relative flex max-h-[92dvh] w-full max-w-[480px] flex-col rounded-t-3xl bg-surface shadow-sheet outline-none",
+          media ? "overflow-hidden" : null,
           "data-[entering]:animate-sheet-up data-[exiting]:animate-sheet-down",
           className,
         )}
@@ -90,7 +93,16 @@ export function BottomSheet({ isOpen, onOpenChange, title, description, children
         <AriaDialog className="flex min-h-0 flex-1 flex-col outline-none">
           {({ close }) => (
             <>
-              <span aria-hidden className="mt-2 h-[5px] w-9 shrink-0 self-center rounded-[3px] bg-surface-3" />
+              {media ? (
+                <div className="relative shrink-0">
+                  {media}
+                  {/* The grabber, on the picture: a band of the scrim behind it and a scrim edge keep it seen on a bright photo. */}
+                  <span aria-hidden data-grabber-band className="pointer-events-none absolute inset-x-0 top-0 h-8 bg-linear-to-b from-(--scrim) to-transparent" />
+                  <span aria-hidden data-grabber className="absolute top-2 left-1/2 h-[5px] w-9 -translate-x-1/2 rounded-[3px] bg-white/80 shadow-[0_0_2px_rgb(0_0_0/0.25)] ring-1 ring-(--scrim)" />
+                </div>
+              ) : (
+                <span aria-hidden className="mt-2 h-[5px] w-9 shrink-0 self-center rounded-[3px] bg-surface-3" />
+              )}
               <header className="flex items-start justify-between gap-3 py-2 pr-2 pl-5">
                 <div className="flex min-w-0 flex-col gap-1 py-2">
                   <Heading slot="title" className="font-display text-[20px] leading-snug font-semibold tracking-tight text-balance text-ink wrap-anywhere">

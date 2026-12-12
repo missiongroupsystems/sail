@@ -154,7 +154,9 @@ describe("merchant B cannot reach merchant A's records through the API", () => {
         if (!token) continue;
         routes++;
         const schema = o.requestBody?.content?.["application/json"]?.schema;
-        const res = await call<{ code?: string }>(method.toUpperCase(), url, { token, body: schema ? sample(schema, method === "patch") : undefined });
+        // A body of another type (a product photo) is sent as a few bytes, with its length, so tenancy decides the answer.
+        const body = schema ? sample(schema, method === "patch") : o.requestBody?.content ? "x" : undefined;
+        const res = await call<{ code?: string }>(method.toUpperCase(), url, { token, body });
         results.push({ route: `${method.toUpperCase()} ${path}`, status: res.status, code: typeof res.body === "object" && res.body ? res.body.code : undefined });
         if (method === "get" && principals.includes("staff") && !path.endsWith("/stream")) {
           const own = await call("GET", url, { token: w.m.admin.token });
