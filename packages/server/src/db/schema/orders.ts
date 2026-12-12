@@ -148,6 +148,8 @@ export const orderLines = pgTable(
     sort: integer("sort").notNull().default(0),
     addedBy: uuid("added_by"),
     addedByName: text("added_by_name"),
+    /** The requested line_ids that `lines.add` with `merge` put on this line instead of adding a line of their own. */
+    mergedLineIds: uuid("merged_line_ids").array().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

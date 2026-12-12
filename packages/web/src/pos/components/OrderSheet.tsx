@@ -117,7 +117,8 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
     for (const l of order.lines) seen.current.add(l.id);
   });
 
-  const sendable = live.filter((l) => l.status === "pending" && !l.optimistic && !pendingLineIds.has(l.id)).length;
+  // Items, not lines: a line of 5 sends 5.
+  const sendable = live.filter((l) => l.status === "pending" && !l.optimistic && !pendingLineIds.has(l.id)).reduce((n, l) => n + l.quantity, 0);
   // Lines tapped in that the register has not answered for yet: the total and the Send count would be behind, so both
   // show as updating until they land (round 8, 4).
   const unpriced = live.some((l) => l.optimistic);
