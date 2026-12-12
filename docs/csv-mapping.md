@@ -6,8 +6,8 @@ The importer (`packages/server/src/services/importer.ts`) loads data exported fr
 
 1. An Admin uploads one or more CSV files with a mapping (`POST /v1/imports`, `dry_run: true`). Each file names its **entity** and maps Sail field → their column name. Missing fields can take a `defaults` value.
 2. The worker runs the job: files are processed in dependency order (brands → outlets → categories → products → modifier groups → modifier options → menus → sections → items → areas → tables → tender types → void reasons → staff → customers → layouts). Rows are matched by **`legacy_id`** (or **SKU** for products, **mobile** for customers) and classified as *create*, *update*, *unchanged* or *rejected (with a reason)*. A dry run rolls everything back and stores the report.
-3. The Admin reviews the report (counts per entity, every rejected row with its reason and data, and `renamed_products`: every row that would update a product whose name differs from the row's, with the old and new name; the back office asks for one tick to confirm these before Apply) in the back office or via `GET /v1/imports/{id}`, fixes the export or mapping, and re-runs. When satisfied, `POST /v1/imports/{id}/apply` queues the same files for real.
-4. Re-running an unchanged export produces zero creates and updates. Re-running after an edit updates only the changed rows.
+3. The Admin reviews the report (counts per entity, every rejected row with its reason and data, and `renamed_products`: every row that would update a product whose name differs from the row's, with the old and new name; the back office asks for one tick to confirm these before Apply) in the back office or via `GET /v1/imports/{id}`, fixes the export or mapping, and re-runs. When satisfied, `POST /v1/imports/{id}/apply` queues the same files for real. The apply works the renames out again on the data as it is then: if it would rename any product and the request did not send `confirm_renames: true` (the tick), the whole apply is refused, nothing is changed, and the job's error lists the renames. An import queued with `dry_run: false` takes `confirm_renames` the same way.
+4. Re-running an unchanged export produces zero creates and updates, except that a product row with no key named as a product already there is refused (see below). Re-running after an edit updates only the changed rows.
 
 **What an update changes.** When a row matches a record already there, a column the file does not have (not mapped, or mapped to a header the file lacks, with no `defaults` value) leaves that field as stored. A column the file has with a blank cell clears the field or sets its default (for example no description, no tags, not archived, no parent, no email, 4 seats, every outlet), as it does when a row creates a record.
 
@@ -38,14 +38,14 @@ Values: prices are in the merchant's currency with its own decimals and `.` as t
 
 ## Encoding and names
 
-- Files are UTF-8. The back office refuses a file in another encoding rather than read it with replacement characters: save it from the spreadsheet as **CSV UTF-8**. A byte-order mark is fine.
+- Files are UTF-8. The back office refuses a file in another encoding rather than read it with replacement characters, and the server refuses a file that holds one (U+FFFD): save it from the spreadsheet as **CSV UTF-8**. A byte-order mark is fine.
 - Headers map to fields by name ignoring case, accents, spaces and punctuation (`Name`, `NAME` and `Námé` all map to `name`; `Category ID` maps to `category_legacy_id`).
-- Names (`name`, `kitchen_name`, `layout_name`, `label`, `folder`) are stored in Unicode NFC, so an accent written as a separate mark matches the same name typed as one character.
+- Every cell is read in Unicode NFC, so an accent written as a separate mark matches the same name or key typed as one character. Names are stored in NFC. Legacy ids and SKUs already stored match in either form and are kept as stored.
 - Sail's export and the templates on the import page start with a UTF-8 byte-order mark, so a spreadsheet app opens accented and Chinese names as written.
 
 ## Rules for deep or messy exports
 
-- A product row with no `sku`, `legacy_id` or `sail_id` creates a new product with a SKU made up as the register makes one (after the merchant's highest numeric SKU of up to 6 digits, skipping any SKU the file gives). It creates a new product on every run, and the report's warnings say how many rows do. Two such rows with the same name (in any case) are both refused: give each a SKU.
+- A product row with no `sku`, `legacy_id` or `sail_id` creates a new product with a SKU made up as the register makes one (after the merchant's highest numeric SKU of up to 6 digits, skipping any SKU the file gives). The report's warnings say how many rows create a product this way. Two such rows with the same name (in any case) are both refused: give each a SKU. A row named as a product already there (not archived; spaces around the name and the Unicode form aside) is refused with that product's SKU: add it to the row to update the product. So running the same file again refuses those rows instead of making copies.
 
 - Modifier groups nested deeper than two levels are rejected with a reason; the row is listed for manual re-keying (the database also refuses depth > 2).
 - Legacy tile colours are mapped to the nearest of the 12 curated colours; `options.tile_colour_map` overrides the mapping per legacy value.
