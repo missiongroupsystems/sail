@@ -76,11 +76,11 @@ test("a guest's waiting round stays in its block above the course headers, its l
   assert.deepEqual(outline(root), ["[QR order waiting]", "Canned drink", "~ Starters", "Popiah", "~ Mains", "Hokkien Mee", "[/QR]", "# Starters", "Popiah", "# Mains", "Laksa"]);
 });
 
-test("unsent lines with no course keep the New header, held ones Held with Release all; sent ones sit above, as before", async () => {
+test("unsent lines with no course keep the New header, held ones Held with Fire all; sent ones sit above, as before", async () => {
   const lines = [line("drink-sent", "Canned drink", "fired", null), line("drink-new", "Teh", "pending", null), line("drink-held", "Kopi", "held", null), line("s1", "Popiah", "pending", 1)];
   const root = await render(order(lines, [course(1, { pending: 1 })]));
   assert.deepEqual(outline(root), ["Canned drink", "# New", "Teh", "# Held", "Kopi (Held)", "# Starters", "Popiah"]);
-  assert.ok([...root.querySelectorAll("button")].some((b) => b.textContent === "Release all"));
+  assert.ok([...root.querySelectorAll("button")].some((b) => b.textContent === "Fire all"));
 });
 
 test("a line added to a course already sent is marked New; Held and ready show only where they differ from the pill", async () => {
