@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { LineRow, LocaleProvider } from "@sail/ui";
-import type { CompiledMenu, CompiledProduct, KitchenTicket, OrderSnapshot, SnapshotLine } from "../api/types";
+import { LineRow, LocaleProvider, NowRail } from "@sail/ui";
+import { ALLERGEN_CODES, allergenNames } from "@sail/shared";
+import type { CompiledMenu, CompiledProduct, GuestRound, KitchenTicket, OrderSnapshot, SnapshotLine } from "../api/types";
+import { roundPreview } from "../screens/FloorScreen";
 import { TicketCard } from "../../kds/TicketCard";
 import { ModifierSheet } from "./Catalogue";
 import { LineSheet } from "./LineSheet";
 import { PosProvider, type PosContextValue } from "./PosContext";
+import { QUICK_NOTES } from "./QuickNotes";
 
 /**
  * A guest's allergy flagged on a line: the add sheet and an unsent line's sheet offer the 14 allergen pills under
@@ -85,11 +88,39 @@ test("a sent line's sheet reads its flags and offers no pills to change them", a
 const LOCALE = { currency: "SGD", currencyExponent: 2, locale: "en-SG", timeZone: "Asia/Singapore" };
 const staticRow = (ui: React.ReactNode) => renderToStaticMarkup(<LocaleProvider settings={LOCALE}>{ui}</LocaleProvider>);
 
+test("a snapshot refetched mid-edit (a new object for the same line) keeps the pills just tapped; another line resets them", async () => {
+  const l = line({ allergy_flags: ["milk"] });
+  const actions = { role: "manager", patchLine: async () => order(l) } as never;
+  const sheet = (x: SnapshotLine) => (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } })}>
+      <LocaleProvider settings={LOCALE}>
+        <PosProvider value={pos}>
+          <LineSheet order={order(x)} line={x} onClose={() => {}} actions={actions} />
+        </PosProvider>
+      </LocaleProvider>
+    </QueryClientProvider>
+  );
+  const { rerender } = await mount(sheet(l));
+  await press(button("Peanuts", pills()!));
+  assert.deepEqual(pressed(), ["Peanuts", "Milk"]);
+  await rerender(sheet({ ...l, amounts: { ...l.amounts } } as SnapshotLine));
+  assert.deepEqual(pressed(), ["Peanuts", "Milk"]);
+  await rerender(sheet(line({ id: "line-2", allergy_flags: ["soy"] })));
+  assert.deepEqual(pressed(), ["Soy"]);
+});
+
+test("the quick notes no longer offer an allergy note: the Allergy pills say it", () => {
+  assert.ok(!QUICK_NOTES.some((n) => /allerg/i.test(n)), QUICK_NOTES.join(", "));
+});
+
 test("the order line shows its flags as small pills, and nothing for a line with none", () => {
   const flagged = staticRow(<LineRow quantity={1} name="Otah" allergies={["milk", "peanuts"]} amountCents={900} status="new" onPress={() => {}} />);
   assert.match(flagged, /role="group" aria-label="Allergy: Peanuts, Milk"/);
   assert.match(flagged, />Peanuts<\/span>.*>Milk<\/span>/);
-  assert.match(flagged, /bg-surface-2 text-ink-2/);
+  // In the alert tone, led by the warning sign, as on the kitchen display; small.
+  const group = flagged.match(/<span role="group" aria-label="Allergy: Peanuts, Milk"[^>]*>(.*?)<\/span><\/span>/)?.[1] ?? "";
+  assert.match(group, /^<svg[^>]*lucide-triangle-alert/);
+  assert.match(group, /text-\[11\.5px\][^"]*bg-status-alert-tint text-status-alert[^>]*>Peanuts</);
   // The row's own name says it too: the button's label replaces what is inside it.
   assert.match(flagged, /aria-label="1 Otah, allergy: Peanuts, Milk"/);
   const plain = staticRow(<LineRow quantity={1} name="Otah" allergies={[]} amountCents={900} status="new" />);
@@ -108,4 +139,57 @@ test("the kitchen display shows the flags in the alert tone, led by the warning 
   assert.match(group, /^<svg[^>]*lucide-triangle-alert/);
   assert.match(group, /bg-status-alert-tint text-status-alert[^>]*>Peanuts</);
   assert.equal(html.match(/data-allergy/g)?.length, 1);
+});
+
+const kline = (over: Partial<KitchenTicket["lines"][number]>): KitchenTicket["lines"][number] => ({ id: "l1", order_line_id: "ol1", product_id: "p1", name: "Laksa", quantity: 1, voided_quantity: 0, modifiers: [], notes: null, allergy_flags: [], seat_no: null, source: "pos", ...over });
+const kticket = (lines: KitchenTicket["lines"]) => ({ id: "t1", outlet_id: "o1", destination_id: "d1", destination_name: "Hot", order_id: "ord1", order_no: "P-0007", order_type: "dine_in", table_name: "4", customer_name: null, ready_by: null, pax: 2, round_no: 1, server_name: "Sam", status: "new", changed: false, fired_at: "2026-11-29T14:20:00.000Z", started_at: null, bumped_at: null, recalled_at: null, cancelled_at: null, lines }) as unknown as KitchenTicket;
+const card = (t: KitchenTicket) => staticRow(<TicketCard ticket={t} now={Date.parse("2026-11-29T14:22:00.000Z")} warn={8} late={15} pending={false} onBump={() => {}} />);
+const pillClasses = (html: string) => [...html.matchAll(/<span aria-hidden="true" class="([^"]*bg-status-alert-tint[^"]*)">([^<]*)</g)].map((m) => ({ cls: m[1]!, text: m[2]! }));
+
+test("on the kitchen display the flags are at the modifier lines' size, and grow on a wide screen as the line text does", () => {
+  const html = card(kticket([kline({ allergy_flags: ["peanuts"], modifiers: ["Less spicy"] })]));
+  const [pill] = pillClasses(html);
+  assert.ok(pill, html);
+  assert.match(pill.cls, /\btext-\[14\.5px\]/);
+  assert.match(pill.cls, /min-\[1600px\]:text-\[17px\]/);
+  assert.doesNotMatch(pill.cls, /text-\[11\.5px\]/);
+  assert.match(html, /class="[^"]*\btext-\[14\.5px\][^"]*min-\[1600px\]:text-\[17px\][^"]*">Less spicy</);
+});
+
+test("the ticket's name says each flagged line's allergies, so a screen reader hears them; a voided line's are left out", () => {
+  const html = card(kticket([kline({ allergy_flags: ["peanuts", "milk"] }), kline({ id: "l2", name: "Kopi" }), kline({ id: "l3", name: "Otah", allergy_flags: ["fish"], voided_quantity: 1 })]));
+  const label = html.match(/aria-label="([^"]*)"/)?.[1] ?? "";
+  assert.match(label, /^Bump Table 4, 2 items, Laksa, allergy: Peanuts, Milk$/);
+});
+
+test("a kitchen line with all 14 flags shows every one, wrapping", () => {
+  const html = card(kticket([kline({ allergy_flags: [...ALLERGEN_CODES] })]));
+  assert.deepEqual(pillClasses(html).map((p) => p.text), allergenNames([...ALLERGEN_CODES]));
+  assert.match(html, /<span role="group" aria-label="Allergy: [^"]*" data-allergy="true" class="[^"]*\bflex-wrap\b/);
+  assert.match(html.match(/aria-label="([^"]*)"/)?.[1] ?? "", /Laksa, allergy: Gluten, .*, Molluscs$/);
+});
+
+const gline = (name: string, over: Partial<GuestRound["lines"][number]> = {}) => ({ id: name, product_id: "p", name, quantity: 1, modifiers: [], notes: null, allergy_flags: [], status: "held", ...over }) as GuestRound["lines"][number];
+
+test("a waiting QR order on the Now rail: flagged lines come first so each flag sits under its dish; the +N more row carries none", () => {
+  const preview = roundPreview([gline("A"), gline("B"), gline("C"), gline("D"), gline("E", { allergy_flags: ["peanuts"], notes: "No ice" }), gline("F", { notes: "Hot" })]);
+  assert.deepEqual(preview.map((l) => [l.text, l.allergies ?? null, l.note ?? null]), [
+    ["1 E", ["peanuts"], "No ice"],
+    ["1 A", [], null],
+    ["1 B", [], null],
+    ["1 C", [], null],
+    ["+2 more", null, "F: Hot"],
+  ]);
+  // More flagged lines than four: every one of them is shown.
+  const many = roundPreview(["A", "B", "C", "D", "E", "F"].map((n) => gline(n, { allergy_flags: ["milk"] })));
+  assert.deepEqual(many.map((l) => l.text), ["1 A", "1 B", "1 C", "1 D", "1 E", "1 F"]);
+  // None flagged: as before, in the order taken.
+  assert.deepEqual(roundPreview(["A", "B", "C", "D", "E"].map((n) => gline(n))).map((l) => l.text), ["1 A", "1 B", "1 C", "1 D", "+1 more"]);
+});
+
+test("the Now rail shows a QR order's flags in the alert tone, led by the warning sign", () => {
+  const html = staticRow(<NowRail items={[{ id: "r", title: "Table 4 · QR order", lines: [{ text: "1 Laksa", allergies: ["peanuts"] }] }]} />);
+  const group = html.match(/<span role="group" aria-label="Allergy: Peanuts"[^>]*>(.*?)<\/span><\/span>/)?.[1] ?? "";
+  assert.match(group, /^<svg[^>]*lucide-triangle-alert/);
+  assert.match(group, /bg-status-alert-tint text-status-alert">Peanuts$/);
 });

@@ -57,7 +57,7 @@ export function NowRail({ items, footer, className }: NowRailProps) {
                       return (
                         <li key={i} className="break-words">
                           {line.text}
-                          <AllergyPills codes={line.allergies} className="my-0.5" />
+                          <AllergyPills codes={line.allergies} tone="alert" className="my-0.5" />
                           {line.note ? <span className={cx("block", mentionsAllergy(line.note) ? ALLERGY_NOTE_CLASS : "italic")}>Note: {line.note}</span> : null}
                         </li>
                       );

@@ -87,3 +87,17 @@ describe("the round's lines", () => {
     expect(plain).not.toHaveProperty("allergy_flags");
   });
 });
+
+describe("a basket kept from before flags existed", () => {
+  it("loads, opens with no pill chosen, and sends no flags", async () => {
+    const { createBasketStore } = await import("@/lib/basket");
+    const old = { key: "k-old", product_id: product.id, name: product.name, unit_price: 450, quantity: 2, modifiers: [], notes: "No sugar" };
+    sessionStorage.setItem("sail.guest.basket.t-old", JSON.stringify({ state: { items: [old], guestName: "Ana", pending: null, lastRoundId: null }, version: 1 }));
+    const store = createBasketStore("t-old");
+    await store.persist.rehydrate();
+    const items = store.getState().items;
+    expect(items).toEqual([old]);
+    expect(open(items[0]!).pressed()).toEqual([]);
+    expect(roundLines(items)[0]).not.toHaveProperty("allergy_flags");
+  });
+});

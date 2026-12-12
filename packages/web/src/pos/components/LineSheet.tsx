@@ -105,7 +105,10 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
     setSelection(selectionFromLine(line));
     setAllergies(line.allergy_flags ?? []);
     setRemoving(false);
-  }, [line]);
+    // Reset when another line opens, not when a refetched snapshot hands over a new object for the same line: that would
+    // drop what was just tapped.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lineId]);
 
   if (!line) return <Sheet labelledClose isOpen={false} onOpenChange={() => undefined} title="" children={null} />;
 

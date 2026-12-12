@@ -3,9 +3,9 @@
 import { Button, TextField } from "@sail/ui";
 import { GREY_PILL } from "./styles";
 
-export const QUICK_NOTES = ["No ice", "Less sugar", "Less spicy", "Extra spicy", "No chilli", "No onion", "Takeaway pack", "Allergy: see note"];
+export const QUICK_NOTES = ["No ice", "Less sugar", "Less spicy", "Extra spicy", "No chilli", "No onion", "Takeaway pack"];
 
-/** Between the parts of a line's note, as saved and as every screen shows it: "Allergy: see note · Peanut allergy". */
+/** Between the parts of a line's note, as saved and as every screen shows it: "No ice · Less sugar". */
 export const NOTE_SEPARATOR = " · ";
 const NOTE_MAX = 200;
 

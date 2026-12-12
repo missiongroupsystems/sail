@@ -19,7 +19,7 @@ export type LineRowProps = {
   modifiers?: string[];
   /** Kitchen note, in italics. */
   notes?: string | null;
-  /** A guest's allergies flagged on the line (allergen codes): small pills under the name. */
+  /** A guest's allergies flagged on the line (allergen codes): small alert pills under the name, led by the warning sign. */
   allergies?: readonly string[] | null;
   seat?: number | null;
   /** Register amount in cents; `null` while the line is optimistic and the register has not priced it. */
@@ -68,7 +68,7 @@ export function LineRow({ quantity, name, modifiers = [], notes, allergies, seat
             </span>
           ) : null}
         </span>
-        <AllergyPills codes={allergies} className="mt-1" />
+        <AllergyPills codes={allergies} tone="alert" className="mt-1" />
         {modifiers.map((m, i) => (
           <span key={i} className="mt-0.5 block truncate text-[13.5px] leading-[1.35] text-ink-2">
             · {m}

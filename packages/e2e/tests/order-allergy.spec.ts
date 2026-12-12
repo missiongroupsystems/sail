@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { devLocal, expect, freeTable, GUEST, pairAndSignIn, pairedDisplay, register, settleOrder, shot, test } from "./fixtures";
+import { devLocal, expect, freeTable, GUEST, pairAndSignIn, pairedDisplay, register, settleOrder, SG_ADMIN, shot, signInBackOffice, test, WEB } from "./fixtures";
 
 /**
  * A guest's allergy flagged on an order line, from the POS and from the guest's phone: the "Allergy" pills on the sheet
@@ -7,7 +7,7 @@ import { devLocal, expect, freeTable, GUEST, pairAndSignIn, pairedDisplay, regis
  * the kitchen display's line; and `ALLERGY: ...` under the item on the printed kitchen ticket.
  */
 const MANAGER_PIN = "222222";
-const { outletId, brandId } = devLocal();
+const { outletId, brandId, admin_password } = devLocal();
 
 /** Wait for a sheet to finish sliding in, so the shot shows it as a person sees it. */
 const still = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
@@ -73,6 +73,8 @@ test("an allergy flagged on the POS and from the guest's phone reaches the kitch
       const laksa = order.getByRole("button", { name: /^1 Laksa, allergy: Peanuts, Milk/ });
       await expect(laksa).toBeVisible();
       await expect(laksa.locator("[data-allergy]")).toHaveText("PeanutsMilk");
+      // The kitchen's alert tone and warning sign, small.
+      await expect(laksa.locator("[data-allergy] svg")).toHaveCount(1);
       await expect(order.getByRole("button", { name: /^1 Kopi/ }).locator("[data-allergy]")).toHaveCount(0);
       await still(page);
       await themed(page, order, "pos-order-line");
@@ -86,11 +88,31 @@ test("an allergy flagged on the POS and from the guest's phone reaches the kitch
       const flags = ticket.locator('[data-allergy][aria-label="Allergy: Peanuts, Milk"]');
       await expect(flags).toBeVisible();
       await expect(ticket.locator("[data-allergy]")).toHaveCount(1);
+      // Read from across the kitchen: no smaller than the line's modifier text. And said by the ticket's name.
+      expect(parseFloat(await flags.locator("span").first().evaluate((el) => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(14.5);
+      await expect(ticket).toHaveAttribute("aria-label", /laksa, allergy: Peanuts, Milk/i);
       await themed(kds, ticket, "kds-line");
       await expect.poll(() => kitchenText(orders[0]!), { timeout: 30_000 }).toContain("ALLERGY: PEANUTS, MILK");
       const rows = (await kitchenText(orders[0]!)).split("\n");
       const at = rows.findIndex((r) => r.includes("ALLERGY: PEANUTS, MILK"));
       expect(rows[at - 1]).toMatch(/laksa/i);
+    });
+
+    await test.step("the back office's order shows the flags under the line", async () => {
+      const office = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      watch.attach(office);
+      try {
+        await signInBackOffice(office, SG_ADMIN, admin_password);
+        await office.goto(`${WEB}/orders?order=${orders[0]!}`);
+        const drawer = office.getByRole("dialog");
+        const line = drawer.locator("li").filter({ hasText: "Laksa" }).first();
+        await expect(line.locator('[data-allergy][aria-label="Allergy: Peanuts, Milk"]')).toBeVisible({ timeout: 120_000 });
+        await expect(drawer.locator("li").filter({ hasText: "Kopi" }).first().locator("[data-allergy]")).toHaveCount(0);
+        await still(office);
+        await shot(line, test.info().outputPath("office-order-line.png"));
+      } finally {
+        await office.close();
+      }
     });
 
     await test.step("the guest flags Sesame on their dish; staff accept the round; the kitchen sees it", async () => {

@@ -131,6 +131,8 @@ export type OrderLine = {
   open_price: number | null;
   modifiers: { modifier_id: string; product_id: string; name: string; quantity: number; price: number; group_id: string }[];
   notes: string | null;
+  /** A guest's allergies flagged on the line (allergen codes); empty when none. */
+  allergy_flags: string[];
   seat_no: number | null;
   /** Present only while the merchant has courses (absent is courses off); null is no course. */
   course_no?: number | null;
