@@ -317,7 +317,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
             ) : null}
             {looseHeld.length ? (
               <>
-                <GroupHeader label="Held" action={closed ? undefined : { label: "Fire all", onPress: () => void actions.fireHeld(pendingLineIds), isDisabled: offline }} />
+                <GroupHeader label="Held" action={closed ? undefined : { label: "Fire all", onPress: () => void actions.fireHeld(pendingLineIds, { ids: looseHeld.map((l) => l.id) }), isDisabled: offline }} />
                 {looseHeld.map((l) => row(l, "held"))}
               </>
             ) : null}
@@ -363,7 +363,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
             ) : null}
             {held.length ? (
               <>
-                <GroupHeader label="Held" action={closed ? undefined : { label: "Fire all", onPress: () => void actions.fireHeld(pendingLineIds), isDisabled: offline }} />
+                <GroupHeader label="Held" action={closed ? undefined : { label: "Fire all", onPress: () => void actions.fireHeld(pendingLineIds, { ids: held.map((l) => l.id) }), isDisabled: offline }} />
                 {held.map((l) => row(l, "held"))}
               </>
             ) : null}

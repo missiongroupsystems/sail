@@ -1,4 +1,4 @@
-import { mount } from "../../../test/dom";
+import { button, mount, press } from "../../../test/dom";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { courseState, type OrderCourse } from "@sail/shared";
@@ -81,6 +81,27 @@ test("unsent lines with no course keep the New header, held ones Held with Fire 
   const root = await render(order(lines, [course(1, { pending: 1 })]));
   assert.deepEqual(outline(root), ["Canned drink", "# New", "Teh", "# Held", "Kopi (Held)", "# Starters", "Popiah"]);
   assert.ok([...root.querySelectorAll("button")].some((b) => b.textContent === "Fire all"));
+});
+
+test("Fire all on the uncoursed Held group sends only its own lines, never a held course's", async () => {
+  const calls: unknown[][] = [];
+  const actions = { fireHeld: async (...args: unknown[]) => (calls.push(args), null) } as never;
+  const lines = [line("drink-held", "Kopi", "held", null), line("tea-held", "Teh", "held", null), line("m1", "Laksa", "held", 2), line("d1", "Chendol", "held", 3)];
+  await render(order(lines, [course(2, { held: 1 }), course(3, { held: 1 })]), { actions });
+  await press(button("Fire all"));
+  assert.equal(calls.length, 1);
+  assert.deepEqual((calls[0]![1] as { ids: string[] }).ids.sort(), ["drink-held", "tea-held"]);
+});
+
+test("Fire all without courses sends the held lines shown under it, not a waiting QR round's", async () => {
+  const calls: unknown[][] = [];
+  const actions = { fireHeld: async (...args: unknown[]) => (calls.push(args), null) } as never;
+  const lines = [line("k", "Kopi", "held", null), line("t", "Teh", "pending", null), line("g", "Popiah", "held", null, { source: "guest" })];
+  const round = { id: "r1", order_id: "order-1", line_ids: ["g"], submitted_at: "2026-11-30T11:05:00.000Z", guest_name: null, notes: null, lines: [] } as unknown as GuestRound;
+  await render(order(lines, undefined, "takeaway"), { actions, pendingRounds: [round] });
+  await press(button("Fire all"));
+  assert.equal(calls.length, 1);
+  assert.deepEqual((calls[0]![1] as { ids: string[] }).ids, ["k"]);
 });
 
 test("a line added to a course already sent is marked New; Held and ready show only where they differ from the pill", async () => {
