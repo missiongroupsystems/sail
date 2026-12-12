@@ -299,8 +299,12 @@ test.describe("back office, as an Admin", () => {
     }
   });
 
-  test("orders: All orders takes a range of business dates kept in the address, refuses a backwards range, and says when the list is cut", async ({ page }) => {
+  test("orders: All orders takes a range of business dates kept in the address, refuses a backwards range, and says when the list is cut", async ({ page, watch }) => {
     test.setTimeout(300_000);
+    // The test moves between addresses quickly; WebKit reports the side menu's route prefetches each move cuts short.
+    // Only those: a read of the register cut short or refused still fails the test.
+    watch.allowConsole(/Failed to fetch RSC payload for [^ ]+\. Falling back to browser navigation\. TypeError: Load failed/);
+    watch.allowConsole(/\?_rsc=[^ ]* due to access control checks/);
     const { outletId, brandId } = devLocal();
     const ref = `Range ${stamp()}`;
     const order = await register<{ data: { id: string } }>("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "takeaway", takeaway_ref: ref, outlet_id: outletId, brand_id: brandId });
