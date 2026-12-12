@@ -394,6 +394,13 @@
   padding: 2px;
 }
 
+/* ---- Brand accent on the POS ------------------------------------------ */
+/* The lock screen's filled PIN dots take the brand's accent as text, which reads on the Day card. On Service's dark
+   card a dark accent would vanish, so there they stay ink. Unlayered, so it wins over the utility. */
+[data-theme="service"] [data-accent-dot] {
+  background-color: var(--ink);
+}
+
 /* ---- Back-office fields ---------------------------------------------- */
 /* The back-office text field: white with a 1px border and a 14px ink label. Unlayered, so it wins over the POS
    grey fill the utilities draw; sheets render outside the shell, so the page also carries data-surface="office". */
