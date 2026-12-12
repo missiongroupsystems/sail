@@ -667,7 +667,7 @@ export interface paths {
         head?: never;
         /**
          * Update a product
-         * @description Changes a product, its prices per order type, tags, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).
+         * @description Changes a product, its prices per order type, tags, allergens, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).
          */
         patch: operations["products.update"];
         trace?: never;
@@ -686,6 +686,26 @@ export interface paths {
          * @description Changes base prices for many products at once. Send either `changes` (each product's new price) or `product_ids` with one `change` that the register applies to each product's stored price: `set` one price, `add` a signed amount, or `percent` a signed change in basis points (-500 lowers each price by 5%, rounded to the nearest minor unit; a percentage that would make a price zero is refused with 400, set the price instead). Send `expected`, the prices the change was worked out from: a stored price that differs refuses the whole edit with 409 `state_conflict`, `details.reason` `prices_changed` and `details.current`, so a change sent twice is not applied twice. Prices are integers in the currency's minor units.
          */
         post: operations["products.bulk_price"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/products/bulk-archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk archive
+         * @description Archives many products at once, as archiving each one does: they stop showing on the POS and the guest menu, and past orders and reports keep them. All or nothing: one unknown product refuses the whole call with 404. A product already archived is left as it is, so the same call sent twice archives nothing the second time.
+         */
+        post: operations["products.bulk_archive"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1765,7 +1785,7 @@ export interface paths {
         };
         /**
          * List orders
-         * @description Orders of an outlet by status, type, table, business date or search; takeaway/pickup/delivery sorted by ready-by.
+         * @description Orders of an outlet by status, type, table, business date or search; takeaway/pickup/delivery sorted by ready-by. `business_date_from` and `business_date_to` select an inclusive range of business dates (either may be left out; `business_date_from` must not be after `business_date_to`) and list the newest first, so a range larger than `limit` drops its oldest orders.
          */
         get: operations["orders.list"];
         put?: never;
@@ -1871,7 +1891,7 @@ export interface paths {
         put?: never;
         /**
          * Add lines to an order
-         * @description All-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). A dine-in line takes a course: the one given, else the product's default course, else its menu section's, else none. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A line whose course already has a held unsent line (a guest's QR round waiting for staff aside) starts held with it, unless the line says `hold`. The lines of one request are taken in order: a line held earlier in the same request counts. Returns the re-priced snapshot.
+         * @description All-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). A dine-in line takes a course: the one given, else the product's default course, else its menu section's, else none. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A line whose course already has a held unsent line (a guest's QR round waiting for staff aside) starts held with it, unless the line says `hold`. The lines of one request are taken in order: a line held earlier in the same request counts. With `merge` (the POS sends it), a line that is the same item as an unsent line already on the order raises that line's quantity (`line.updated`) instead of adding one, and `merged` in the reply names the line it joined; the daily cap is taken as for a new line. Returns the re-priced snapshot.
          */
         post: operations["lines.add"];
         delete?: never;
@@ -9200,6 +9220,7 @@ export interface operations {
                             };
                             category_id: string | null;
                             tags: string[];
+                            allergens: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                             has_deposit: boolean;
                             tax_class_id: string | null;
                             open_price: boolean;
@@ -9349,6 +9370,8 @@ export interface operations {
                     /** Format: uuid */
                     category_id?: string | null;
                     tags?: string[];
+                    /** @description Allergen codes from the shared list (gluten, crustaceans, eggs, fish, peanuts, soy, milk, tree_nuts, celery, mustard, sesame, sulphites, lupin, molluscs). Stored once each, in the list's order; an empty list clears them. */
+                    allergens?: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                     has_deposit?: boolean;
                     /** Format: uuid */
                     tax_class_id?: string | null;
@@ -9385,6 +9408,7 @@ export interface operations {
                             };
                             category_id: string | null;
                             tags: string[];
+                            allergens: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                             has_deposit: boolean;
                             tax_class_id: string | null;
                             open_price: boolean;
@@ -9545,6 +9569,7 @@ export interface operations {
                             };
                             category_id: string | null;
                             tags: string[];
+                            allergens: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                             has_deposit: boolean;
                             tax_class_id: string | null;
                             open_price: boolean;
@@ -9692,6 +9717,8 @@ export interface operations {
                     /** Format: uuid */
                     category_id?: string | null;
                     tags?: string[];
+                    /** @description Allergen codes from the shared list (gluten, crustaceans, eggs, fish, peanuts, soy, milk, tree_nuts, celery, mustard, sesame, sulphites, lupin, molluscs). Stored once each, in the list's order; an empty list clears them. */
+                    allergens?: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                     has_deposit?: boolean;
                     /** Format: uuid */
                     tax_class_id?: string | null;
@@ -9729,6 +9756,7 @@ export interface operations {
                             };
                             category_id: string | null;
                             tags: string[];
+                            allergens: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                             has_deposit: boolean;
                             tax_class_id: string | null;
                             open_price: boolean;
@@ -9922,6 +9950,147 @@ export interface operations {
                     "application/json": {
                         data: {
                             updated: number;
+                        };
+                        events: {
+                            id: string;
+                            seq: number;
+                            type: string;
+                            occurredAt: string;
+                            businessDate: string;
+                        }[];
+                        warnings: string[];
+                    };
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Conflict (state, version or idempotency) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Invariant violation or unavailable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "products.bulk_archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Request body */
+        requestBody: {
+            content: {
+                "application/json": {
+                    product_ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            archived: number;
                         };
                         events: {
                             id: string;
@@ -21597,6 +21766,8 @@ export interface operations {
                 status?: string;
                 order_type?: "dine_in" | "takeaway" | "pickup" | "delivery";
                 business_date?: string;
+                business_date_from?: string;
+                business_date_to?: string;
                 table_id?: string;
                 open_only?: "true" | "false";
                 q?: string;
@@ -22524,6 +22695,8 @@ export interface operations {
                         hold?: boolean;
                         open_price?: number | null;
                     }[];
+                    /** @description Add a line to the same item already on the order, unsent, by raising its quantity, instead of as a new line. The same item: same product, pending or held as the new line would be, same seat, course, notes and choices, at the same price and the same choice prices, added by the same staff member; never an open price, a guest's QR item, a line on an order with a payment, a line named by a discount or comp applied to chosen lines, or a line of an order split into more than one bill. Lines of one request merge with each other too. Each line lists the line_ids merged into it (`merged_line_ids`). A request naming a line_id already on the order, or already merged into one of its lines, is a repeat: sent again exactly as before, it is answered as the first time, with nothing changed and no new version; otherwise it is refused with 409 `state_conflict`, `details.reason: "lines_already_added"`. Left out: every line is a new line. */
+                    merge?: boolean;
                 };
             };
         };
@@ -22546,6 +22719,10 @@ export interface operations {
                             businessDate: string;
                         }[];
                         warnings: string[];
+                        /** @description With `merge`: each requested `line_id` that joined another line, and the line it joined. A line_id not named here is a new line. */
+                        merged?: {
+                            [key: string]: string;
+                        };
                     };
                 };
             };

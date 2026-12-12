@@ -1,6 +1,6 @@
 "use client";
 
-import { AmountPad, Button, FolderTile, fromPrice, QuantityStepper, Sheet, SearchField, SectionRail, Skeleton, Tile, useLocale } from "@sail/ui";
+import { AmountPad, Button, containsText, FolderTile, fromPrice, QuantityStepper, Sheet, SearchField, SectionRail, Skeleton, Tile, useLocale } from "@sail/ui";
 import { useMemo, useState } from "react";
 import type { CompiledProduct, FolderTile as FolderTileData, OrderSnapshot, ProductTile } from "../api/types";
 import type { useOrderActions } from "../hooks/useOrderActions";
@@ -134,7 +134,7 @@ export function Catalogue({ order, actions, activeSeat, waitingLineIds }: Catalo
 type AddInput = { product: CompiledProduct; quantity: number; modifiers: ReturnType<typeof toModifiers>; notes: string | null };
 
 /** The modifier sheet: over the catalogue, required groups first; Add stays disabled with the reason on the button. */
-function ModifierSheet({ product, orderType, onClose, onAdd }: { product: CompiledProduct; orderType: Parameters<typeof priceFor>[1]; onClose: () => void; onAdd: (input: AddInput) => Promise<void> }) {
+export function ModifierSheet({ product, orderType, onClose, onAdd }: { product: CompiledProduct; orderType: Parameters<typeof priceFor>[1]; onClose: () => void; onAdd: (input: AddInput) => Promise<void> }) {
   const { menu } = usePos();
   const { money } = useLocale();
   const [selection, setSelection] = useState<Selection>(() => (menu ? defaultSelection(menu, product) : {}));
@@ -142,12 +142,20 @@ function ModifierSheet({ product, orderType, onClose, onAdd }: { product: Compil
   const [noteParts, setNoteParts] = useState<NoteParts>(NO_NOTE);
   if (!menu) return null;
   const unmet = unmetRequirement(menu, product, selection);
+  const contains = containsText(product.allergens);
   return (
     <Sheet labelledClose
       isOpen
       onOpenChange={(o) => (!o ? onClose() : undefined)}
       title={product.name}
-      description={product.description ?? undefined}
+      description={
+        product.description || contains ? (
+          <>
+            {product.description}
+            {contains ? <span className="block">{contains}</span> : null}
+          </>
+        ) : undefined
+      }
       footer={
         <>
           <QuantityStepper value={quantity} onChange={setQuantity} />

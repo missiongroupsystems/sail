@@ -1,6 +1,6 @@
 "use client";
 
-import { BottomSheet, BrandButton, ChoiceGroup, cx, GuestStepper, Money, type ChoiceValue, useLocale } from "@sail/ui";
+import { BottomSheet, BrandButton, ChoiceGroup, containsText, cx, GuestStepper, Money, type ChoiceValue, useLocale } from "@sail/ui";
 import { useId, useMemo, useState } from "react";
 import { uuid, type GuestApi } from "@/lib/api";
 import { Label, TextArea, TextField as AriaTextField } from "react-aria-components";
@@ -121,13 +121,21 @@ export function ItemSheet({ isOpen, onOpenChange, menu, product, editing, groupE
   // lines at 390 wide (review 4 U7, T10 B4). The accessible name starts with exactly that; the sentence is its description.
   const button = itemButtonText({ unmet, editing: Boolean(editing), quantity, price: priceLine });
   const buttonDescription = useId();
+  const contains = containsText(product.allergens);
 
   return (
     <BottomSheet
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       title={product.name}
-      description={product.description ? <span className="wrap-anywhere">{product.description}</span> : undefined}
+      description={
+        product.description || contains ? (
+          <>
+            {product.description ? <span className="wrap-anywhere">{product.description}</span> : null}
+            {contains ? <p className={product.description ? "mt-1" : undefined}>{contains}</p> : null}
+          </>
+        ) : undefined
+      }
       className={groups.length ? "h-[92dvh]" : undefined}
       footer={
         <div className="flex items-center gap-3">

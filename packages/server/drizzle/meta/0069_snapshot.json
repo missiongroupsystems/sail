@@ -1,5 +1,5 @@
 {
-  "id": "ee80fbc4-38f5-47f8-8c3a-dfbbb49eac32",
+  "id": "20df68bc-4bc8-4b60-a86f-d61f7b8f4d71",
   "prevId": "b69e13f2-3370-4592-a329-b1f7755eceea",
   "version": "7",
   "dialect": "postgresql",
@@ -4625,13 +4625,6 @@
           "notNull": true,
           "default": true
         },
-        "confirm_renames": {
-          "name": "confirm_renames",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "mapping": {
           "name": "mapping",
           "type": "jsonb",
@@ -5308,6 +5301,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "merged_line_ids": {
+          "name": "merged_line_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
         },
         "created_at": {
           "name": "created_at",

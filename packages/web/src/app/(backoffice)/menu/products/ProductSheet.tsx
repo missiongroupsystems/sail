@@ -2,7 +2,8 @@
 
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button, InlineError, MoneyField, Select, Sheet, TagsField, FieldsLocked } from "@sail/ui";
+import { ALLERGENS, AllergenCodeSchema } from "@sail/shared";
+import { Button, InlineError, MoneyField, Select, Sheet, TagsField, TogglePills, FieldsLocked } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -33,6 +34,7 @@ import { GroupSheet, type GroupSheetState } from "../modifiers/ModifierGroupsVie
 export type ProductSheetState = { mode: "create" } | { mode: "edit"; product: Product } | null;
 
 const NONE = "__none__";
+const ALLERGEN_OPTIONS = ALLERGENS.map((a) => ({ id: a.code, label: a.name }));
 const cents = z.number().int().min(0, "Amounts cannot be negative");
 
 const Schema = z.object({
@@ -46,6 +48,7 @@ const Schema = z.object({
   price: cents.nullable().refine((v): boolean => v !== null, "Enter a base price"),
   prices: z.object({ dine_in: cents.nullable(), takeaway: cents.nullable(), pickup: cents.nullable(), delivery: cents.nullable() }),
   tags: z.array(z.string()),
+  allergens: z.array(AllergenCodeSchema),
   tax_class_id: z.string(),
   has_deposit: z.boolean(),
   open_price: z.boolean(),
@@ -68,6 +71,7 @@ function defaults(p: Product | null): Values {
     price: p?.price ?? null,
     prices: { dine_in: by.dine_in ?? null, takeaway: by.takeaway ?? null, pickup: by.pickup ?? null, delivery: by.delivery ?? null },
     tags: p?.tags ?? [],
+    allergens: p?.allergens ?? [],
     tax_class_id: p?.tax_class_id ?? NONE,
     has_deposit: p?.has_deposit ?? false,
     open_price: p?.open_price ?? false,
@@ -93,6 +97,7 @@ function toBody(v: Values, courseTouched: boolean): Omit<ProductCreate, "id"> {
     price: v.price ?? 0,
     prices_by_order_type: by,
     tags: v.tags,
+    allergens: v.allergens,
     tax_class_id: v.tax_class_id === NONE ? null : v.tax_class_id,
     has_deposit: v.has_deposit,
     open_price: v.open_price,
@@ -221,6 +226,7 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
             <RhfTextField control={form.control} name="kitchen_name" label="Kitchen name" placeholder="Same as name" />
           </div>
           <RhfTextField control={form.control} name="description" label="Description for guests" multiline rows={2} />
+          <Controller control={form.control} name="allergens" render={({ field }) => <TogglePills label="Allergens" options={ALLERGEN_OPTIONS} value={field.value} onChange={field.onChange} />} />
           <div className="grid gap-4 sm:grid-cols-2">
             {/* One brand has nothing to share a product across: the choice shows only when there are brands to tell apart. */}
             {brands.length > 1 ? <RhfSelect control={form.control} name="brand_id" label="Brand" items={[{ id: NONE, label: "Shared by all brands" }, ...brands.map((b) => ({ id: b.id, label: b.name, leading: brandLeading(b.logo_url) }))]} description="A shared product is on every brand's list." /> : null}

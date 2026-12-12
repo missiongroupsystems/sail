@@ -83,6 +83,8 @@ export type CompiledProduct = {
   category_id: string | null;
   parent_category_id: string | null;
   tags: string[];
+  /** Allergen codes from the shared list, in its order. */
+  allergens: string[];
   /** The course a new line of it takes on a dine-in order (its own, else its menu section's); absent while courses are off. */
   default_course_no?: number | null;
   has_deposit: boolean;
@@ -182,9 +184,15 @@ export type SnapshotLine = {
   category_id: string | null;
   sort: number;
   added_by: string | null;
+  /** The staff id of who added the line (`added_by` is their name). */
+  added_by_id?: string | null;
+  /** The line_ids an add with `merge` put on this line: a tap listed here is already counted in its quantity. */
+  merged_line_ids?: string[];
   created_at: string;
   /** Client only: the line is on its way to the register and has no amounts yet. */
   optimistic?: boolean;
+  /** Client only: the line as the register has it, before this station's adds on the wire raised its quantity. */
+  unraised?: SnapshotLine;
 };
 export type SnapshotAdjustment = {
   id: string;

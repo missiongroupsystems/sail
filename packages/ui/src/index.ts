@@ -36,6 +36,7 @@ export { modifierLabel } from "./lib/modifier-label";
 export { outletOwnName } from "./lib/outlet-name";
 export { FieldText } from "./components/FieldText";
 export { mentionsAllergy, ALLERGY_NOTE_CLASS } from "./lib/allergy";
+export { containsText } from "./lib/allergens";
 export { makeLocaleFormat, localeFromAcceptLanguage, deviceLocale, deviceTimeZone, type LocaleFormat, type LocaleSettings, type MoneyFormatOptions } from "./lib/locale-format";
 export { StatusDot, type StatusDotProps, type Status } from "./components/StatusDot";
 export { Badge, KIND_TONE, kindTone, type BadgeProps, type BadgeTone } from "./components/Badge";
@@ -53,6 +54,7 @@ export { SectionHead, type SectionHeadProps } from "./components/SectionHead";
 export { MoneyField, type MoneyFieldProps } from "./backoffice/MoneyField";
 export { PercentField, parsePercent, percentText, type PercentFieldProps } from "./backoffice/PercentField";
 export { TagsField, type TagsFieldProps } from "./backoffice/TagsField";
+export { TogglePills, type TogglePillsProps } from "./backoffice/TogglePills";
 export { SectionTabs, type SectionTabsProps, type SectionTab } from "./backoffice/SectionTabs";
 export { DescriptionList, Stat, type DescriptionListProps, type DescriptionItem, type StatProps } from "./backoffice/DescriptionList";
 

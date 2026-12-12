@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Money, QuantityStepper, ReasonPicker, Sheet, sortTaxes, modifierLabel } from "@sail/ui";
+import { Button, containsText, Money, QuantityStepper, ReasonPicker, Sheet, sortTaxes, modifierLabel } from "@sail/ui";
 import { Fragment, useEffect, useState } from "react";
 import type { OrderSnapshot, SnapshotLine } from "../api/types";
 import { updateLine } from "../api/register";
@@ -108,6 +108,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
   const sent = line.status === "fired";
   const canEditModifiers = !sent && menu && product && product.modifier_groups.length > 0;
   const unmet = canEditModifiers ? unmetRequirement(menu, product, selection) : null;
+  const contains = containsText(product?.allergens);
   const seats = Math.max(order.pax ?? 0, ...order.lines.map((l) => l.seat_no ?? 0), seat ?? 0, 1);
 
   // The saved note as these parts would write it: an old "No ice, Less sugar" opened and not touched is not a change.
@@ -159,9 +160,12 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
       onOpenChange={(o) => (!o ? onClose() : undefined)}
       title={line.name}
       description={
-        <span className="inline-flex items-center gap-2">
-          Order {order.order_no}
-        </span>
+        <>
+          <span className="inline-flex items-center gap-2">
+            Order {order.order_no}
+          </span>
+          {contains ? <span className="block">{contains}</span> : null}
+        </>
       }
       isDismissable={!busy}
       footer={
