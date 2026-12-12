@@ -4,6 +4,9 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Menu lists: new categories at the bottom, bulk archive, and products edited from the menu
+A category added without a place (`categories.create` with `sort` left out, as the Add category sheet sends it) now goes after its live siblings, at the bottom of its level, where it used to land at the top. A `sort` that is sent is kept as before. In Menu > Products, the button that starts selecting rows now reads Select, and select mode has Archive N beside Set prices for N: one question naming the count, then the products are archived, as archiving each one does. In Menu > Menus & sections, a product's name opens the product sheet; once saved its row shows the change, and the menu's unsaved order and its question before leaving stay as they were. **API:** new `products.bulk_archive` (`POST /v1/products/bulk-archive` with `product_ids`), Admin like archiving one product: all or nothing (one unknown product refuses the call with 404), one audit entry with the count, and a product already archived is left as it is, so a repeat archives nothing and records nothing.
+
 ### Products: tags explained, where an item prints, a SKU when none is typed, and typed input kept
 In Menu > Products, the product sheet now says what tags and categories are for: tags send items to kitchen printers and can target pricing rules, while reports group by category. Under Tags it reads "Prints to: ..." for the product's current tags, by the same routing the register uses (by outlet when kitchen printers are at more than one), and offers the kitchen printers' tags as one-click additions. A printer limited to some orders is named with its limit, followed by the printer that takes the rest, e.g. "Delivery kitchen (delivery only), otherwise Pass". Nothing about printers or products is stored differently.
 

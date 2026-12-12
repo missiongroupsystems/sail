@@ -64,7 +64,7 @@ test.describe("Menu pages as an Admin", () => {
       await page.getByRole("searchbox", { name: "Search products" }).fill(`BD-${id}`);
       await expect(page.getByRole("row")).toHaveCount(3, { timeout: 3_000 });
     }).toPass({ timeout: 30_000 });
-    await page.getByRole("button", { name: "Bulk price edit" }).click();
+    await page.getByRole("button", { name: "Select", exact: true }).click();
     await page.getByRole("row", { name: new RegExp(a.name) }).click();
     await page.getByRole("row", { name: new RegExp(b.name) }).click();
     await page.getByRole("button", { name: "Set prices for 2" }).click();
@@ -94,7 +94,7 @@ test.describe("Menu pages as an Admin", () => {
       await page.getByRole("searchbox", { name: "Search products" }).fill(`BS-${id}`);
       await expect(page.getByRole("row")).toHaveCount(2, { timeout: 3_000 });
     }).toPass({ timeout: 30_000 });
-    await page.getByRole("button", { name: "Bulk price edit" }).click();
+    await page.getByRole("button", { name: "Select", exact: true }).click();
     await page.getByRole("row", { name: new RegExp(a.name) }).click();
     await page.getByRole("button", { name: "Set prices for 1" }).click();
     const sheet = page.getByRole("dialog", { name: "Set prices for 1 product" });
@@ -125,7 +125,7 @@ test.describe("Menu pages as an Admin", () => {
       await page.getByRole("searchbox", { name: "Search products" }).fill(`BF-${id}`);
       await expect(page.getByRole("row")).toHaveCount(2, { timeout: 3_000 });
     }).toPass({ timeout: 30_000 });
-    await page.getByRole("button", { name: "Bulk price edit" }).click();
+    await page.getByRole("button", { name: "Select", exact: true }).click();
     await page.getByRole("row", { name: new RegExp(`zz Bulk free ${id}`) }).click();
     await page.getByRole("button", { name: "Set prices for 1" }).click();
     const sheet = page.getByRole("dialog", { name: "Set prices for 1 product" });
@@ -149,7 +149,7 @@ test.describe("Menu pages as an Admin", () => {
       await page.getByRole("searchbox", { name: "Search products" }).fill(`BB-${id}`);
       await expect(page.getByRole("row")).toHaveCount(2, { timeout: 3_000 });
     }).toPass({ timeout: 30_000 });
-    await page.getByRole("button", { name: "Bulk price edit" }).click();
+    await page.getByRole("button", { name: "Select", exact: true }).click();
     await page.getByRole("row", { name: new RegExp(`zz Bulk bad ${id}`) }).click();
     await page.getByRole("button", { name: "Set prices for 1" }).click();
     const sheet = page.getByRole("dialog");
@@ -476,5 +476,68 @@ test.describe("Menu pages as an Admin", () => {
     const saved = (await register<{ data: (Product & { modifier_group_ids: string[] })[] }>("GET", `/v1/products?q=${encodeURIComponent(`zz With group ${id}`)}`)).data[0]!;
     const groups = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/modifier-groups?limit=500")).data;
     expect(saved.modifier_group_ids).toEqual([groups.find((g) => g.name === `zz Group ${id}`)!.id]);
+  });
+
+  test("Products: Select, two rows, Archive 2 asks once and archives both", async ({ page }) => {
+    const id = run();
+    const a = await product(`zz Archive ${id} A`, 300, `AR-${id}-A`);
+    const b = await product(`zz Archive ${id} B`, 400, `AR-${id}-B`);
+    const kept = await product(`zz Archive ${id} C`, 500, `AR-${id}-C`);
+    await signIn(page, "/menu/products");
+    await expect(async () => {
+      await page.getByRole("searchbox", { name: "Search products" }).fill(`AR-${id}`);
+      await expect(page.getByRole("row")).toHaveCount(4, { timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Archive 0" })).toBeDisabled();
+    await page.getByRole("row", { name: new RegExp(a.name) }).click();
+    await page.getByRole("row", { name: new RegExp(b.name) }).click();
+    await shot(page, shotPath("products-select-archive"));
+    await page.getByRole("button", { name: "Archive 2" }).click();
+    const confirm = page.getByRole("alertdialog", { name: "Archive 2 products?" });
+    await shot(confirm, shotPath("products-archive-confirm"));
+    await confirm.getByRole("button", { name: "Archive 2 products" }).click();
+    await expect(confirm).toBeHidden();
+    // The list leaves select mode and shows only the one left.
+    await expect(page.getByRole("button", { name: "Select", exact: true })).toBeVisible();
+    await expect(page.getByRole("row")).toHaveCount(2);
+    await expect(page.getByRole("row", { name: new RegExp(kept.name) })).toBeVisible();
+    const after = (await register<{ data: (Product & { archived: boolean })[] }>("GET", `/v1/products?q=AR-${id}&include_archived=true&limit=10`)).data;
+    expect(Object.fromEntries(after.map((p) => [p.id, p.archived]))).toEqual({ [a.id]: true, [b.id]: true, [kept.id]: false });
+  });
+
+  test("Menus: a product's name opens its sheet; saved, the row changes and the unsaved order stays", async ({ page }) => {
+    const id = run();
+    const p1 = await product(`zz Edit ${id} one`, 300, `ED-${id}-1`);
+    const p2 = await product(`zz Edit ${id} two`, 400, `ED-${id}-2`);
+    const name = `zz Edit ${id}`;
+    const menu = (await register<{ data: Menu }>("POST", "/v1/menus", { brand_id: devLocal().brandId, name, sections: [{ name: "Section A", items: [{ product_id: p1.id }, { product_id: p2.id }] }] })).data;
+    await signIn(page, "/menu/menus");
+    await chooseMenu(page, name);
+    const items = () => page.getByRole("button", { name: /^Reorder zz Edit / }).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+    // An unsaved change first: the two products swapped.
+    await keyboardMove(page, page.getByRole("button", { name: `Reorder ${p1.name}` }), "ArrowDown");
+    await expect.poll(items).toEqual([`Reorder ${p2.name}`, `Reorder ${p1.name}`]);
+    await expect(page.getByRole("button", { name: "Save menu order" })).toBeEnabled();
+
+    await page.getByRole("button", { name: `Edit ${p1.name}` }).click();
+    const sheet = page.getByRole("dialog", { name: p1.name });
+    await expect(sheet.getByRole("textbox", { name: "Name", exact: true })).toHaveValue(p1.name);
+    await shot(page, shotPath("menus-product-sheet"));
+    const renamed = `zz Edit ${id} renamed`;
+    await sheet.getByRole("textbox", { name: "Name", exact: true }).fill(renamed);
+    await sheet.getByRole("button", { name: "Save changes" }).click();
+    await expect(sheet).toBeHidden();
+
+    await expect(page.getByRole("button", { name: `Edit ${renamed}` })).toBeVisible();
+    await expect.poll(items).toEqual([`Reorder ${p2.name}`, `Reorder ${renamed}`]);
+    await expect(page.getByRole("button", { name: "Save menu order" })).toBeEnabled();
+    await shot(page, shotPath("menus-product-renamed"));
+    expect((await register<{ data: Product }>("GET", `/v1/products/${p1.id}`)).data.name).toBe(renamed);
+    // The menu itself is as it was until the order is saved.
+    const stored = (await register<{ data: Menu }>("GET", `/v1/menus/${menu.id}`)).data;
+    expect(stored.sections[0]!.items.slice().sort((x, y) => x.sort - y.sort).map((i) => i.product_id)).toEqual([p1.id, p2.id]);
+    await page.getByRole("button", { name: "Save menu order" }).click();
+    await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
   });
 });

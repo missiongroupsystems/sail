@@ -16,7 +16,7 @@ import { Warnings } from "@/components/backoffice/Warnings";
 import { useAllProducts } from "@/components/backoffice/products";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
-import type { Brand, Menu, MenuSection, MenuSectionInput, MenuSummary } from "@/lib/api/types";
+import type { Brand, Category, Menu, MenuSection, MenuSectionInput, MenuSummary, Product } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
 import { useFollowsScope, useScope } from "@/components/ScopeState";
 import { keys } from "@/lib/query";
@@ -26,6 +26,7 @@ import { useFreshErrors } from "@/lib/fresh-errors";
 import { SectionCourseSelect } from "@/components/backoffice/CourseList";
 import { coursePick, defaultCoursePatch, inheritedCourseName } from "@/components/backoffice/courses";
 import { useCourseNames } from "@/components/backoffice/use-course-names";
+import { ProductSheet, type ProductSheetState } from "../products/ProductSheet";
 
 /**
  * Local editing shape: one level of sub-sections, items in order. `stored_course` is the default course as read;
@@ -68,7 +69,7 @@ const unsavedMenu = { current: false };
 const LEAVE_UNSAVED = "This menu has changes that are not saved. Leave without saving them?";
 const leaveOk = () => !unsavedMenu.current || window.confirm(LEAVE_UNSAVED);
 
-export function MenusView({ initialMenus, brands, scope: rendered }: { initialMenus: MenuSummary[]; brands: Brand[]; scope: Scope }) {
+export function MenusView({ initialMenus, brands, categories, scope: rendered }: { initialMenus: MenuSummary[]; brands: Brand[]; categories: Category[]; scope: Scope }) {
   const scope = useScope(rendered);
   useFollowsScope();
   const canCreate = useCan("menus.create");
@@ -134,7 +135,7 @@ export function MenusView({ initialMenus, brands, scope: rendered }: { initialMe
       {!brandId ? (
         <EmptyState title="No brand yet" hint="Menus belong to a brand. Add a brand under Settings first." />
       ) : current ? (
-        <MenuEditor key={current.id} summary={current} />
+        <MenuEditor key={current.id} summary={current} brands={brands} categories={categories} />
       ) : (
         <EmptyState title="No menus for this brand" hint={`${canCreate.ok ? "Select Add menu. " : ""}A menu has sections (and one level of sub-sections) with products in order.`} />
       )}
@@ -178,7 +179,7 @@ export const archiveItem = (archived: boolean) =>
     </MenuItem>
   );
 
-function MenuEditor({ summary }: { summary: MenuSummary }) {
+function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; brands: Brand[]; categories: Category[] }) {
   // A role below Admin reads the menu; what it cannot save is turned off with the reason (R new 1).
   const mayEdit = useCan("menus.update");
   const qc = useQueryClient();
@@ -226,6 +227,9 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
   }, [menu.data, dirty, locale]);
 
   const products = useAllProducts({ brand_id: undefined, include_archived: "true" });
+  // A product opens in its own sheet over the menu; the menu's draft and its unsaved question stay as they are.
+  const canEditProduct = useCan("products.update");
+  const [productSheet, setProductSheet] = useState<ProductSheetState>(null);
   const courseNames = useCourseNames();
   const confirm = useConfirm();
   const sections = draft ?? [];
@@ -394,6 +398,7 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
       {confirm.dialog}
 
       <ReadOnly.Provider value={!mayEdit.ok}>
+      <EditProduct.Provider value={canEditProduct.ok ? (product) => setProductSheet({ mode: "edit", product }) : null}>
       {tops.length === 0 ? (
         <EmptyState variant="quiet" title="No sections yet" hint="Select Add section, then search products to add them. The POS and the guest app show only products in a section. Drag the handle to reorder, then Save menu order." />
       ) : (
@@ -450,7 +455,9 @@ function MenuEditor({ summary }: { summary: MenuSummary }) {
           </SortList>
         </DragEnd.Provider>
       )}
+      </EditProduct.Provider>
       </ReadOnly.Provider>
+      <ProductSheet state={productSheet} onClose={() => setProductSheet(null)} categories={categories} brands={brands} />
     </div>
   );
 }
@@ -461,6 +468,9 @@ type Handle = { attributes: DraggableAttributes; listeners: SyntheticListenerMap
 const ReadOnly = createContext(false);
 
 const DragEnd = createContext<(e: DragEndEvent) => void>(() => undefined);
+
+/** Opens a product of the menu in the product sheet; null for a role that cannot change products. */
+const EditProduct = createContext<((product: Product) => void) | null>(null);
 
 /**
  * The drag library's keyboard sensor starts listening for the arrow keys on a timer after Space picks the row up. A key
@@ -565,6 +575,7 @@ function SectionBlock({
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState(section.name);
   const readOnly = useContext(ReadOnly);
+  const editProduct = useContext(EditProduct);
 
   return (
     <div className="flex flex-col gap-2 p-3">
@@ -632,9 +643,15 @@ function SectionBlock({
                   {(h) => (
                     <div className="flex items-center gap-2 py-0.5">
                       <DragHandle handle={h} label={`Reorder ${p?.name ?? "item"}`} />
-                      <span className="min-w-0 flex-1 truncate text-[14px] text-ink">
-                        {p?.name ?? `Product ${pid.slice(0, 8)}`}
-                        {p?.archived ? <span className="ml-2 text-[12px] text-ink-3">archived</span> : null}
+                      <span className="flex min-w-0 flex-1 items-center text-[14px] text-ink">
+                        {p && editProduct ? (
+                          <Button variant="quiet" size="sm" aria-label={`Edit ${p.name}`} onPress={() => editProduct(p)} className="-ml-2 min-w-0 justify-start px-2 font-normal!">
+                            <span className="truncate">{p.name}</span>
+                          </Button>
+                        ) : (
+                          <span className="truncate">{p?.name ?? `Product ${pid.slice(0, 8)}`}</span>
+                        )}
+                        {p?.archived ? <span className="ml-2 shrink-0 text-[12px] text-ink-3">archived</span> : null}
                       </span>
                       {p ? <Money cents={p.price} className="text-[14px] text-ink-2" /> : null}
                       {readOnly ? null : (

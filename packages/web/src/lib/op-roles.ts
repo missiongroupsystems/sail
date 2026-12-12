@@ -116,6 +116,7 @@ export const OP_MIN_ROLE: Record<string, Role> = {
   "printers.get": "server",
   "printers.list": "server",
   "printers.update": "admin",
+  "products.bulk_archive": "admin",
   "products.bulk_price": "admin",
   "products.create": "admin",
   "products.get": "server",

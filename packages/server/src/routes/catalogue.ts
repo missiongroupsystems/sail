@@ -32,6 +32,7 @@ ops({
   "products.create": { op: "products.create", summary: "Create a product", description: "Creates a product. With no `sku` (or a blank one) it gets the next free number: at least four digits, after the highest all-numeric SKU of up to 6 digits; past 999999 it is refused with 409 `state_conflict` (type a SKU). A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["product.created"] },
   "products.update": { op: "products.update", summary: "Update a product", description: "Changes a product, its prices per order type, tags, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["product.updated"] },
   "products.bulk_price": { op: "products.bulk_price", summary: "Bulk price edit", description: "Changes base prices for many products at once. Send either `changes` (each product's new price) or `product_ids` with one `change` that the register applies to each product's stored price: `set` one price, `add` a signed amount, or `percent` a signed change in basis points (-500 lowers each price by 5%, rounded to the nearest minor unit; a percentage that would make a price zero is refused with 400, set the price instead). Send `expected`, the prices the change was worked out from: a stored price that differs refuses the whole edit with 409 `state_conflict`, `details.reason` `prices_changed` and `details.current`, so a change sent twice is not applied twice. Prices are integers in the currency's minor units.", emits: ["product.updated"] },
+  "products.bulk_archive": { op: "products.bulk_archive", summary: "Bulk archive", description: "Archives many products at once, as archiving each one does: they stop showing on the POS and the guest menu, and past orders and reports keep them. All or nothing: one unknown product refuses the whole call with 404. A product already archived is left as it is, so the same call sent twice archives nothing the second time.", emits: ["product.updated"] },
   "modifier_groups.list": { op: "modifier_groups.list", summary: "List modifier groups", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "modifier_groups.get": { op: "modifier_groups.get", summary: "Get a modifier group with its options", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "modifier_groups.create": { op: "modifier_groups.create", summary: "Create a modifier group", emits: ["modifier_group.created"] },
@@ -309,8 +310,18 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
     patch: CategoryPatch,
     aggregateKind: "report_category",
     toApi: (r) => ({ id: r.id, name: r.name, parent_id: r.parentId, sort: r.sort, legacy_id: r.legacyId, archived: r.archivedAt != null }),
-    fromCreate: (b) => ({ id: b.id, merchantId: "", name: b.name, parentId: b.parent_id ?? null, sort: b.sort ?? 0, legacyId: b.legacy_id ?? null }),
+    fromCreate: (b) => ({ id: b.id, merchantId: "", name: b.name, parentId: b.parent_id ?? null, sort: b.sort, legacyId: b.legacy_id ?? null }),
     fromPatch: (b) => compact({ name: b.name, parentId: b.parent_id, sort: b.sort, legacyId: b.legacy_id }),
+    // A new category with no place sent goes after its live siblings, so it shows where it was added: at the bottom.
+    prepareCreate: async (values, p) => {
+      if (values["sort"] !== undefined) return;
+      const parentId = values["parentId"] as string | null;
+      const [last] = await db()
+        .select({ sort: sql<number | null>`max(${reportCategories.sort})` })
+        .from(reportCategories)
+        .where(and(eq(reportCategories.merchantId, p.merchantId), parentId ? eq(reportCategories.parentId, parentId) : isNull(reportCategories.parentId), isNull(reportCategories.archivedAt)));
+      values["sort"] = last?.sort == null ? 0 : last.sort + 1;
+    },
   });
 
   /* Products */
@@ -432,6 +443,36 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
       const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "product.updated", aggregate: { kind: "catalogue", id: p.merchantId }, operationId: "products.bulk_price", payload: { count: updated }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
       await recordAudit(p, { action: "products.bulk_price", targetKind: "catalogue", targetId: p.merchantId, details: { count: updated } });
       return c.json({ data: { updated }, events: [ev], warnings: [] }, 200);
+    },
+  );
+
+  defineOp(
+    app,
+    { op: "products.bulk_archive", method: "post", path: "/v1/products/bulk-archive", tags: ["catalogue"], request: { body: jsonBody(z.object({ product_ids: z.array(z.uuid()).min(1).max(5000) })) }, responses: { 200: jsonResponse(mutationResponse(z.object({ archived: z.number().int() }))), ...errorResponses } },
+    async (c) => {
+      const p = c.get("principal");
+      const ids = [...new Set(c.req.valid("json").product_ids)];
+      const found = await db()
+        .select({ id: products.id })
+        .from(products)
+        .where(and(inArray(products.id, ids), eq(products.merchantId, p.merchantId)))
+        .for("update");
+      // One unknown id refuses the whole call, so nothing is half-archived.
+      const known = new Set(found.map((r) => r.id));
+      const missing = ids.find((id) => !known.has(id));
+      if (missing) throw AppError.notFound("product", missing);
+      // Already archived ones keep the time they were archived; a repeat archives nothing and records nothing.
+      const now = new Date();
+      const rows = await db()
+        .update(products)
+        .set({ archivedAt: now, updatedAt: now })
+        .where(and(inArray(products.id, ids), eq(products.merchantId, p.merchantId), isNull(products.archivedAt)))
+        .returning({ id: products.id });
+      const archived = rows.length;
+      if (!archived) return c.json({ data: { archived }, events: [], warnings: [] }, 200);
+      const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "product.updated", aggregate: { kind: "catalogue", id: p.merchantId }, operationId: "products.bulk_archive", payload: { product_ids: rows.map((r) => r.id), archived: true }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
+      await recordAudit(p, { action: "products.bulk_archive", targetKind: "catalogue", targetId: p.merchantId, details: { count: archived } });
+      return c.json({ data: { archived }, events: [ev], warnings: [] }, 200);
     },
   );
 
