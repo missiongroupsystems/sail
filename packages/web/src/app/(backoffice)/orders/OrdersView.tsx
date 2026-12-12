@@ -17,6 +17,7 @@ import { StatTile, StatTiles } from "@/components/backoffice/StatTiles";
 import { OrderDrawer } from "./OrderDrawer";
 import { useUrlState } from "@/lib/url-state";
 import { DateRangeFields } from "../reports/ReportRange";
+import { rangeValid as isRangeValid, shownOrders } from "./orders-range";
 
 const OPEN_STATUSES = new Set(["open", "fired", "ready", "out_for_delivery"]);
 
@@ -49,7 +50,7 @@ export function statusIcon(status: string): LucideIcon | undefined {
 
 type StatusTab = "all" | "open" | "completed" | "cancelled";
 
-/** The most orders one list asks the register for. */
+/** The most orders one list shows; it asks the register for one more, to know whether there are others. */
 const LIMIT = 200;
 
 function useDebounced(value: string, ms = 250): string {
@@ -79,11 +80,12 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
   // All orders: a range of business dates; either end may be left empty (a link with the old `?date=` opens as that one day).
   const [from, setFrom] = useState(initial?.from ?? "");
   const [to, setTo] = useState(initial?.to ?? "");
-  const rangeValid = !(DATE.test(from) && DATE.test(to)) || from <= to;
+  const rangeValid = isRangeValid(from, to, today);
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(initial?.orderId ?? null);
-  // The open order and the range live in the address, so a refresh keeps them and an order can be linked (A P14).
-  useUrlState({ outlet: scoped ? null : outletId, order: openId, range: range === "all" ? "all" : null, from: range === "all" && DATE.test(from) ? from : null, to: range === "all" && DATE.test(to) ? to : null });
+  // The open order and the range live in the address, so a refresh keeps them and an order can be linked (A P14). An old
+  // `?date=` was read into From and To, so it leaves the address.
+  useUrlState({ outlet: scoped ? null : outletId, order: openId, range: range === "all" ? "all" : null, from: range === "all" && DATE.test(from) ? from : null, to: range === "all" && DATE.test(to) ? to : null, date: null });
   const dq = useDebounced(q.trim());
 
   const filters = useMemo(
@@ -102,7 +104,7 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
   const orders = useQuery({
     queryKey: keys.orders(outletId ?? "", filters),
     queryFn: () =>
-      req(api.GET("/v1/outlets/{id}/orders", { params: { path: { id: outletId! }, query: { ...filters, order_type: filters.order_type as (typeof ORDER_TYPES)[number] | undefined, limit: LIMIT } } })).then((r) => r.data as unknown as OrderSnapshot[]),
+      req(api.GET("/v1/outlets/{id}/orders", { params: { path: { id: outletId! }, query: { ...filters, order_type: filters.order_type as (typeof ORDER_TYPES)[number] | undefined, limit: LIMIT + 1 } } })).then((r) => r.data as unknown as OrderSnapshot[]),
     enabled: outletId !== null && (range === "today" ? today !== null : rangeValid && (to !== "" || today !== null)),
     placeholderData: keepWithinOutlet(outletId),
     refetchInterval: range === "today" ? 15_000 : false,
@@ -138,7 +140,9 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
     { key: "balance", header: "Balance", numeric: true, render: (o) => (o.status === "cancelled" ? <span className="text-ink-2">Cancelled</span> : o.balance !== 0 ? <Money cents={o.balance} className="font-medium text-status-sent" /> : o.paid_total > 0 ? <span className="text-ink-2">Paid</span> : <span className="text-ink-2">—</span>) },
   ];
 
-  const shown = orders.data ?? [];
+  // One more than is shown, so the cap line says so only when there is an older order.
+  const list = shownOrders(orders.data, range === "today" || rangeValid, LIMIT);
+  const shown = list?.rows ?? [];
   // Counts of the rows on screen; no amount is worked out here.
   const openCount = shown.filter((o) => OPEN_STATUSES.has(o.status)).length;
   const completedCount = shown.filter((o) => o.status === "completed").length;
@@ -148,9 +152,9 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
     <>
       {outlets.length > 0 ? (
         <StatTiles className="mb-6">
-          <StatTile label="Open" value={orders.data ? openCount : "—"} />
-          <StatTile label="Completed" value={orders.data ? completedCount : "—"} />
-          <StatTile label="Covers" value={orders.data ? covers : "—"} />
+          <StatTile label="Open" value={list ? openCount : "—"} />
+          <StatTile label="Completed" value={list ? completedCount : "—"} />
+          <StatTile label="Covers" value={list ? covers : "—"} />
         </StatTiles>
       ) : null}
       {/* Top-aligned, so a message under To leaves the row's fields in line. */}
@@ -177,7 +181,7 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
           className="self-center"
           selectedId={statusTab}
           onSelect={setStatusTab}
-          options={(["all", "open", "completed", "cancelled"] as const).map((id) => ({ id, label: id === "all" ? "All" : id === "open" ? "Open" : id === "completed" ? "Completed" : "Cancelled", count: id === statusTab && orders.data ? shown.length : undefined }))}
+          options={(["all", "open", "completed", "cancelled"] as const).map((id) => ({ id, label: id === "all" ? "All" : id === "open" ? "Open" : id === "completed" ? "Completed" : "Cancelled", count: id === statusTab && list ? shown.length : undefined }))}
         />
         <Select aria-label="Order type" variant="toolbar" size="sm" selectedKey={orderType ?? ANY} onSelectionChange={(k) => setOrderType(k === ANY ? null : k)} items={[{ id: ANY, label: "Any type" }, ...ORDER_TYPES.map((t) => ({ id: t, label: ORDER_TYPE_LABEL[t]! }))]} />
         <TextField size="sm" aria-label="Search orders" type="search" value={q} onChange={setQ} placeholder="Order number or customer" className="w-[240px]" />
@@ -192,15 +196,15 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
           rows={shown}
           rowKey={(o) => o.id}
           // A backwards range asks the register nothing, so it is not loading: the table says nothing matches.
-          isLoading={orders.isPending && rangeValid}
+          isLoading={orders.isPending && (range === "today" || rangeValid)}
           className={orders.isPlaceholderData ? "opacity-60" : undefined}
           onRowAction={(o) => setOpenId(o.id)}
           emptyState={<EmptyState variant="centred" icon={Inbox} title={range === "today" ? "No orders today" : "No orders match"} hint={range === "today" ? "Orders appear here as stations open them." : "Try other dates or clear the filters."} />}
         />
       )}
       <InlineError error={orders.error} className="mt-4" />
-      {/* The count is on the status tab; the cap is said only when the list reaches it. */}
-      {shown.length >= LIMIT ? <p className="mt-4 text-caption text-ink-2 tabular">{range === "all" ? `Showing the newest ${LIMIT}. Narrow the dates to see older orders.` : `Showing the first ${LIMIT}. Filter by status or type to see the rest.`}</p> : null}
+      {/* The count is on the status tab; the cap is said only when there are more. */}
+      {list?.more ? <p className="mt-4 text-caption text-ink-2 tabular">{range === "all" ? `Showing the newest ${LIMIT}. Narrow the dates to see older orders.` : `Showing the first ${LIMIT}. Filter by status or type to see the rest.`}</p> : null}
 
       <OrderDrawer orderId={openId} outletId={outletId} tableName={tableName} onClose={() => setOpenId(null)} />
     </>

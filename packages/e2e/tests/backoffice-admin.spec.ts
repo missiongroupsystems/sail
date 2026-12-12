@@ -306,6 +306,9 @@ test.describe("back office, as an Admin", () => {
     const order = await register<{ data: { id: string } }>("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "takeaway", takeaway_ref: ref, outlet_id: outletId, brand_id: brandId });
     const today = (await register<{ data: { business_date: string } }>("GET", `/v1/outlets/${outletId}/floor`)).data.business_date;
     const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    // The status tab "All" carries the count of the rows shown.
+    const statusAll = page.getByRole("group", { name: "Status" }).getByRole("button").first();
+    const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
     const listed = (from: string, to: string) => page.waitForRequest((r) => /\/v1\/outlets\/[^/]+\/orders\?/.test(r.url()) && r.url().includes(`business_date_from=${from}`) && r.url().includes(`business_date_to=${to}`));
     try {
       await signIn(page);
@@ -330,26 +333,56 @@ test.describe("back office, as an Admin", () => {
         await page.goto(`${WEB}/orders?range=all&date=${today}`);
         await expect(page).toHaveURL(/from=/);
         await expect(page.getByRole("main")).toContainText(ref);
+        // The old date leaves the address once read, so a cleared To stays cleared after a reload.
+        await expect(page).not.toHaveURL(/[?&]date=/);
+        await page.getByRole("button", { name: "Clear To" }).click();
+        await expect(page).not.toHaveURL(/[?&]to=/);
+        await page.reload();
+        await expect(page.getByRole("textbox", { name: "To" })).toHaveValue("");
       });
       await test.step("From after To is said under To, and nothing is asked of the register", async () => {
         let asked = false;
         page.on("request", (r) => {
           if (r.url().includes(`business_date_from=${today}&business_date_to=${yesterday}`)) asked = true;
         });
-        await page.goto(`${WEB}/orders?range=all&from=${today}&to=${yesterday}`);
+        await page.goto(`${WEB}/orders?range=all&from=${yesterday}&to=${yesterday}`);
+        await expect(statusAll).toContainText(/\d/);
+        // Moving From past To leaves no rows, counts or cap line from the range before.
+        await page.getByRole("textbox", { name: "From" }).fill(today);
         await expect(page.getByText("From must be on or before To")).toBeVisible();
+        await expect(statusAll).not.toContainText(/\d/);
+        await expect(page.getByRole("main")).toContainText("No orders match");
         expect(asked).toBe(false);
       });
-      await test.step("a list cut at 200 says so in one line", async () => {
-        // The register answers with 200 copies of the order, as it would for a busy range.
+      await test.step("From after today with To empty is refused the same way, and nothing is asked", async () => {
+        let asked = false;
+        page.on("request", (r) => {
+          if (r.url().includes(`business_date_from=${tomorrow}`)) asked = true;
+        });
+        await page.goto(`${WEB}/orders?range=all&from=${tomorrow}`);
+        await expect(page.getByText("From must be on or before To")).toBeVisible();
+        await expect(page.getByRole("main")).not.toContainText("business_date_from");
+        expect(asked).toBe(false);
+      });
+      await test.step("a list cut at 200 says so in one line, and a list of exactly 200 does not", async () => {
+        // The page asks for one more than it shows; the register answers with that many copies of the order, then with
+        // exactly 200, as it would for a busy range.
+        let length = 201;
         await page.route(/\/v1\/outlets\/[^/]+\/orders\?/, async (route) => {
           const answer = await route.fetch();
           const json = (await answer.json()) as { data: { id: string }[]; next_cursor: null };
           const one = json.data[0]!;
-          await route.fulfill({ response: answer, json: { ...json, data: Array.from({ length: 200 }, (_, i) => ({ ...one, id: `${one.id.slice(0, -3)}${String(i).padStart(3, "0")}` })) } });
+          await route.fulfill({ response: answer, json: { ...json, data: Array.from({ length }, (_, i) => ({ ...one, id: `${one.id.slice(0, -3)}${String(i).padStart(3, "0")}` })) } });
         });
+        const asked = page.waitForRequest((r) => /\/v1\/outlets\/[^/]+\/orders\?/.test(r.url()) && r.url().includes("limit=201"));
         await page.goto(`${WEB}/orders?range=all&from=${today}&to=${today}`);
+        await asked;
         await expect(page.getByText("Showing the newest 200. Narrow the dates to see older orders.")).toBeVisible();
+        await expect(statusAll).toContainText("200");
+        length = 200;
+        await page.reload();
+        await expect(statusAll).toContainText("200");
+        await expect(page.getByText("Showing the newest 200.")).toHaveCount(0);
         await page.unroute(/\/v1\/outlets\/[^/]+\/orders\?/);
       });
     } finally {
