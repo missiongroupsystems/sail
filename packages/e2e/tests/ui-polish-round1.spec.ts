@@ -117,16 +117,35 @@ test.describe("back office", () => {
     expect(await described.count()).toBeGreaterThan(1);
     for (const select of await described.all()) expect(await shown(await noteOf(select))).toBe(false);
     await expect(sku).toHaveAccessibleDescription("Made up when blank");
-    const skuRow = page.locator("div.group").filter({ has: sku });
-    const unfocused = await skuRow.boundingBox();
+    // Every row is as tall as a row without a note, and each field's name sits on its select's centre line.
+    const rows = page.locator("div.group").filter({ has: page.locator("button[aria-label^='Column for ']") });
+    const heights = await rows.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+    expect(heights.length).toBeGreaterThan(4);
+    for (const h of heights) expect(h).toBe(heights[0]);
+    const centred = async (field: string) => {
+      const select = page.locator(`button[aria-label="Column for ${field}"]`);
+      const name = page.locator("div.group").filter({ has: select }).locator("span.font-mono");
+      const [n, s] = [await name.boundingBox(), await select.boundingBox()];
+      expect(Math.abs(n!.y + n!.height / 2 - (s!.y + s!.height / 2))).toBeLessThanOrEqual(1);
+    };
+    for (const field of ["name", "sku", "price"]) await centred(field);
     // Required fields stay marked.
     await expect(page.getByText("required", { exact: true })).toHaveCount(2);
+    // Showing a note moves nothing: every element but the note (and the out-of-flow line that holds it) keeps its box.
+    const noteId = await sku.getAttribute("aria-describedby");
+    const boxes = () =>
+      page.evaluate((id) => {
+        const note = document.getElementById(id!)!;
+        return Array.from(document.body.querySelectorAll("*")).filter((e) => e !== note && e !== note.parentElement).map((e) => JSON.stringify(e.getBoundingClientRect()));
+      }, noteId);
+    const before = await boxes();
     await sku.focus();
     expect(await shown(await noteOf(sku))).toBe(true);
     await expect(sku).toHaveAccessibleDescription("Made up when blank");
-    // The note's place is kept, so neither its row nor the rows after it move when it shows.
-    expect((await skuRow.boundingBox())?.height).toBe(unfocused?.height);
-    expect((await skuRow.boundingBox())?.y).toBe(unfocused?.y);
+    const after = await boxes();
+    expect(after.length).toBe(before.length);
+    after.forEach((box, i) => expect(box, `element ${i}`).toBe(before[i]));
+    for (const field of ["name", "sku", "price"]) await centred(field);
     await bothThemes(page, "8-import-mapping-sku-focused");
     const tags = page.getByRole("button", { name: "Column for tags" });
     await tags.click();

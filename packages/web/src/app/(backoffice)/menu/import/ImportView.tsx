@@ -237,14 +237,13 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
               <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
                 {fieldsFor(u.entity, hasCourses).map((f) => (
                   // A field's format note shows only while its select is in use (focused or open), so the grid stays light. It is
-                  // always the select's description, and an invisible copy holds its place so nothing moves when it shows.
+                  // always the select's description, and sits out of flow under the name (one line), so nothing moves when it shows.
                   <div key={f.name} className="group grid grid-cols-[minmax(120px,1fr)_minmax(140px,1.2fr)] items-center gap-3 py-1">
-                    <span className="min-w-0">
+                    <span className="relative min-w-0">
                       <span className="font-mono text-[12.5px] text-ink">{f.name}</span>
                       {f.required ? <span className="ml-1 text-[12px] text-status-alert">required</span> : null}
                       {f.hint ? (
-                        <span className="grid text-[12px] text-ink-3 *:[grid-area:1/1]">
-                          <span aria-hidden className="invisible">{f.hint}</span>
+                        <span title={f.hint} className="absolute inset-x-0 top-full truncate text-[12px] text-ink-3">
                           <span id={`${noteId}-${ui}-${f.name}`} className="sr-only group-focus-within:not-sr-only group-has-[[aria-expanded=true]]:not-sr-only">{f.hint}</span>
                         </span>
                       ) : null}
