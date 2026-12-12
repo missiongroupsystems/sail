@@ -185,8 +185,12 @@ test("After each order locks on leaving the paid screen for an order that stays 
     await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
     await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
     await keyIn(page, "PIN keys", CASHIER_PIN);
-    await expect(page.getByRole("navigation", { name: "Destinations" })).toBeVisible();
+    // The next sign-in starts on the floor, not on the order just sent.
+    await expect(page.getByRole("region", { name: "Floor plan" })).toBeVisible();
     const token = await pinToken(page);
+    const { data } = await register<{ data: { order_no: string } }>("GET", `/v1/orders/${orderId}`);
+    await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Orders", exact: true }).click();
+    await page.getByRole("button", { name: new RegExp(`^Takeaway ${data.order_no}\\b`) }).click();
     await page.getByRole("button", { name: /^Pay \$/ }).click();
     const methods = page.getByRole("group", { name: "Payment method" });
     await methods.getByRole("button", { name: /^More payment methods/ }).click();

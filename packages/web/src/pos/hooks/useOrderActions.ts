@@ -11,7 +11,7 @@ import { reportUnreachable } from "../events/stream";
 import type { CheckPayment, CheckSnapshot, CompiledProduct, ManualRule, MutationResult, OrderSnapshot, OrderType, OverrideAction, OverrideSubject, PaymentIntent, PaymentResult, ReceiptChannel, RefundRequest, RefundResult, Role, SnapshotLine } from "../api/types";
 import { acceptHoldLaterBody, courseRefusal, courseWriteStep, fireCourseBody, fireHoldLaterBody, joinsHeldCourse, SENT_LINE } from "../lib/courses";
 import { needsSignedIn } from "../lib/format";
-import { lockAfterOrder } from "../lib/lock";
+import { lockAfterOrder, noteOrderWorked } from "../lib/lock";
 import { releasableHeldIds } from "../lib/waiting-lines";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
@@ -130,6 +130,7 @@ export function landHeldWrite(orderId: string): Promise<boolean> {
  * and goes on its own merits.
  */
 export function inTurn<T>(orderId: string, write: () => Promise<T>, opts: { held?: boolean } = {}): Promise<T> {
+  noteOrderWorked(orderId);
   flushHeldWrite(orderId);
   const held = opts.held ? undefined : landing.get(orderId);
   const previous = writes.get(orderId) ?? Promise.resolve();

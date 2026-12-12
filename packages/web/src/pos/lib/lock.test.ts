@@ -6,7 +6,7 @@ import { useNavStore } from "../state/nav";
 import { useSessionStore } from "../state/session";
 import { useStationStore } from "../state/station";
 import { useUiStore } from "../state/ui";
-import { lockOnLeavingOrders } from "./lock";
+import { lockAfterOrder, lockOnLeavingOrders, noteOrderWorked } from "./lock";
 
 /**
  * "After each order" checks every way off an order in one place, the nav store: the order's own back, a top tab
@@ -73,5 +73,45 @@ test("a card payment on the terminal keeps the station open when its order is le
 test("a station on a timer does not lock on leaving an order", () => {
   useStationStore.getState().setPaired("station-token", { id: "s-1", auto_lock_seconds: 60 } as unknown as Station, "iPad");
   useNavStore.getState().go({ kind: "floor" });
+  assert.equal(locked(), false);
+});
+
+test("a lock after the order sends the station back to the floor, so the next sign-in is not on the old order", () => {
+  const paid = { lines: [{ status: "fired" }], checks: [{ status: "paid", paid_total: 1200, balance: 0 }] } as unknown as OrderSnapshot;
+  for (const [event, snap] of [["sent", sent], ["paid", paid]] as const) {
+    useSessionStore.getState().signIn("pin-token", { id: "staff-1" } as unknown as Staff, 900);
+    useNavStore.setState({ screen: { kind: "order", orderId: ORDER, from: "orders" } });
+    lockAfterOrder(posApi(), event, snap);
+    assert.equal(locked(), true, event);
+    assert.equal(useNavStore.getState().screen.kind, "floor", event);
+    // The next person signs in on the floor: going to Orders leaves no order and keeps the station open.
+    useSessionStore.getState().signIn("pin-token-2", { id: "staff-2" } as unknown as Staff, 900);
+    useNavStore.getState().go({ kind: "orders" });
+    assert.equal(locked(), false, event);
+  }
+});
+
+test("a person signed in (or switched to) on an order already open does not lock by leaving it untouched", () => {
+  // Switch user keeps the order on screen; the next person signs in on it.
+  useSessionStore.getState().lock(null);
+  useSessionStore.getState().signIn("pin-token-2", { id: "staff-2" } as unknown as Staff, 900);
+  useNavStore.getState().go({ kind: "floor" });
+  assert.equal(locked(), false);
+});
+
+test("the person signed in now locks by leaving an order they worked on", () => {
+  useSessionStore.getState().lock(null);
+  useSessionStore.getState().signIn("pin-token-2", { id: "staff-2" } as unknown as Staff, 900);
+  noteOrderWorked(ORDER);
+  useNavStore.getState().go({ kind: "orders" });
+  assert.equal(locked(), true);
+});
+
+test("leaving Pay with a card payment still pending does not lock later either", () => {
+  useNavStore.setState({ screen: { kind: "pay", orderId: ORDER, checkId: "c-1", from: "floor", returnTo: "order" } });
+  useUiStore.getState().setTerminalWaiting(true);
+  useNavStore.getState().go({ kind: "floor" });
+  useUiStore.getState().setTerminalWaiting(false);
+  useNavStore.getState().go({ kind: "orders" });
   assert.equal(locked(), false);
 });
