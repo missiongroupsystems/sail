@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clampCrop, cropRect, cropSize, encodeAttempts, initialCrop, MAX_ZOOM, outputSize, panBy, placement, previewSize, ratioOf, zoomTo, type Rect, type Size } from "./photo-crop";
+import { clampCrop, cropRect, cropSize, encodeAttempts, initialCrop, MAX_ZOOM, outputSize, panBy, placement, previewSize, ratioOf, sameShape, zoomTo, type Rect, type Size } from "./photo-crop";
 
 const landscape: Size = { width: 4000, height: 3000 };
 const portrait: Size = { width: 3000, height: 4000 };
@@ -13,6 +13,16 @@ test("the editor shows a 48 MP photo as a copy 2000 pixels on its longest side, 
   assert.deepEqual(previewSize({ width: 9000, height: 1 }), { width: 2000, height: 1 }, "never thinner than a pixel");
   assert.equal(previewSize({ width: 2000, height: 1500 }), null);
   assert.equal(previewSize({ width: 1600, height: 1200 }), null);
+});
+
+test("a preview copy turned on its side (the camera's orientation ignored) is not the photo's shape; a rounded one is", () => {
+  const photo = { width: 8000, height: 6000 };
+  assert.equal(sameShape(photo, { width: 2000, height: 1500 }), true);
+  assert.equal(sameShape(photo, { width: 2000, height: 1501 }), true, "a pixel of rounding");
+  assert.equal(sameShape({ width: 6001, height: 8000 }, { width: 1500, height: 2000 }), true);
+  assert.equal(sameShape(photo, { width: 2000, height: 2667 }), false, "decoded as it lies, 6000 by 8000");
+  assert.equal(sameShape(photo, { width: 6000, height: 8000 }), false, "the resize ignored too");
+  assert.equal(sameShape(photo, { width: 8000, height: 6000 }), true, "the resize ignored, the right way up");
 });
 
 test("at zoom 1 the crop is the largest of its shape inside the photo, centred", () => {

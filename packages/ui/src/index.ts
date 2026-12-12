@@ -21,6 +21,7 @@ export { Dialog, type DialogProps } from "./components/Dialog";
 export { Menu, MenuItem, MenuSeparator, MenuTrigger, type MenuProps, type MenuItemProps } from "./components/Menu";
 export { DataTable, type DataTableProps, type DataTableColumn, type DataTableSort, type SortValue } from "./components/DataTable";
 export { BrandLogo } from "./components/BrandLogo";
+export { usePhotoLoad, PHOTO_RETRY_MS } from "./lib/use-photo-load";
 export { ScopePicker, ALL as SCOPE_ALL, type ScopePickerProps, type ScopeOption, type ScopeValue } from "./components/ScopePicker";
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState";
 export { Skeleton, type SkeletonProps } from "./components/Skeleton";

@@ -1,5 +1,5 @@
 import { PRODUCT_IMAGE_LONG_SIDE, PRODUCT_IMAGE_MAX_BYTES } from "@sail/shared";
-import { encodeAttempts, outputSize, previewSize, type Rect, type Size } from "./photo-crop";
+import { encodeAttempts, outputSize, previewSize, sameShape, type Rect, type Size } from "./photo-crop";
 
 /**
  * A chosen photo, opened in the browser, and the crop saved from it. Only the saved crop is ever sent: a WebP (or a
@@ -49,7 +49,7 @@ export async function openPhoto(file: Blob): Promise<OpenedPhoto> {
       return { source: img, url, size };
     }
     // Where the browser cannot make the copy, the editor shows the original, as long as the browser can decode it.
-    const preview = await previewCopy(file, small).catch(() => img.decode().then(() => undefined));
+    const preview = await previewCopy(file, size, small).catch(() => img.decode().then(() => undefined));
     return { source: img, url, size, ...(preview ? { preview } : {}) };
   } catch {
     URL.revokeObjectURL(url);
@@ -57,10 +57,15 @@ export async function openPhoto(file: Blob): Promise<OpenedPhoto> {
   }
 }
 
-/** A smaller copy of the photo for the editor, as an address; resized while decoding where the browser can. */
-async function previewCopy(file: Blob, size: Size): Promise<string> {
-  const bitmap = await createImageBitmap(file, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: "high", imageOrientation: "from-image" });
+/**
+ * A smaller copy of the photo for the editor, as an address; resized while decoding where the browser can. Only its
+ * width is asked for, so the copy keeps the shape the browser decoded: one not the photo's shape (the orientation
+ * ignored) is refused, and the editor shows the original.
+ */
+async function previewCopy(file: Blob, photo: Size, size: Size): Promise<string> {
+  const bitmap = await createImageBitmap(file, { resizeWidth: size.width, resizeQuality: "high", imageOrientation: "from-image" });
   try {
+    if (!sameShape(photo, bitmap)) throw new Error(PHOTO_OPEN_PROBLEM);
     const canvas = document.createElement("canvas");
     canvas.width = size.width;
     canvas.height = size.height;

@@ -17,7 +17,7 @@ import { taxClassItems, useTaxClasses } from "@/components/backoffice/tax-classe
 import { RhfSelect, RhfSwitch, RhfTextField } from "@/components/forms/fields";
 import { brandLeading, greyPill, greyPillAlert, SheetSection } from "@/components/office/parts";
 import { applyServerErrors } from "@/components/office/server-errors";
-import { req, type ApiError } from "@/lib/api";
+import { ApiError, req } from "@/lib/api";
 import type { Printer } from "@/components/backoffice/register";
 import { api } from "@/lib/api.browser";
 import type { Brand, Category, Outlet, PricesByOrderType, Product, ProductCreate } from "@/lib/api/types";
@@ -34,13 +34,21 @@ import { PhotoField, storedPhoto, type PhotoFieldProps, type PhotoValue } from "
 
 export type ProductSheetState = { mode: "create" } | { mode: "edit"; product: Product } | null;
 
-/** The product was saved and its photo then refused or not sent: the sheet stays on the saved product. */
+/**
+ * The product was saved and its photo then refused or not sent: the sheet stays on the saved product, with the save's
+ * warnings and the register's reason for the photo (too large, say), so a retry is not blind.
+ */
 class PhotoNotSaved extends Error {
-  constructor(readonly product: Product) {
+  constructor(
+    readonly product: Product,
+    readonly warnings: string[],
+    readonly reason: string | null,
+  ) {
     super(PHOTO_NOT_SAVED);
   }
 }
 const PHOTO_NOT_SAVED = "The product was saved, but its photo was not.";
+const photoNotSaved = (reason: string | null) => (reason ? `${PHOTO_NOT_SAVED} ${reason}${/[.!?]$/.test(reason) ? "" : "."}` : PHOTO_NOT_SAVED);
 
 const NONE = "__none__";
 const ALLERGEN_OPTIONS = ALLERGENS.map((a) => ({ id: a.code, label: a.name }));
@@ -121,8 +129,9 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
   const qc = useQueryClient();
   // A product saved here whose photo then failed: the sheet goes on with it, so a retry changes it instead of adding another.
   const [saved, setSaved] = useState<Product | null>(null);
-  // Kept apart from the save's error, which editing the form clears: the photo is still unsaved until it is sent.
-  const [photoFailed, setPhotoFailed] = useState(false);
+  // Kept apart from the save's error, which editing the form clears: the photo is still unsaved until it is sent. What
+  // the sheet says, with the register's reason when it gave one; null while nothing failed.
+  const [photoFailed, setPhotoFailed] = useState<string | null>(null);
   const product = saved ?? (state?.mode === "edit" ? state.product : null);
   // The form holds the stored course as stored, so names that arrive after the sheet opens only label the picker: they
   // never reset the form.
@@ -147,7 +156,7 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
       reset(defaults(state.mode === "edit" ? state.product : null));
       setPhoto(storedPhoto(state.mode === "edit" ? state.product.image : null));
       setSaved(null);
-      setPhotoFailed(false);
+      setPhotoFailed(null);
       setWarnings([]);
       setGroupSheet(null);
     }
@@ -194,12 +203,12 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
         } else if (photo === null && product?.image) {
           await req(api.DELETE("/v1/products/{id}/image", { params: { path: { id: res.data.id } }, body: {} }));
         }
-      } catch {
-        throw new PhotoNotSaved(res.data);
+      } catch (e) {
+        throw new PhotoNotSaved(res.data, res.warnings, e instanceof ApiError ? e.message : null);
       }
       return res;
     },
-    onMutate: () => setPhotoFailed(false),
+    onMutate: () => setPhotoFailed(null),
     onSuccess: (res) => settle(res.warnings),
     // A refusal that names a field shows under it; the message also stays at the foot of the form. The register names
     // the course `default_course_no`; the sheet's field is `course`.
@@ -207,7 +216,8 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
       if (!(e instanceof PhotoNotSaved)) return applyServerErrors(form.setError, e, Object.keys(form.getValues()), { default_course_no: "course" });
       // The product is saved: the sheet now shows it as saved, with the photo still to send.
       setSaved(e.product);
-      setPhotoFailed(true);
+      setPhotoFailed(photoNotSaved(e.reason));
+      if (e.warnings.length) setWarnings(e.warnings);
       reset(defaults(e.product));
       await qc.invalidateQueries({ queryKey: ["products"] });
       await qc.invalidateQueries({ queryKey: keys.product(e.product.id) });
@@ -361,7 +371,7 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
 
         <Warnings warnings={warnings} />
         {mayEdit.reason ? <p className="text-body text-ink-2">{mayEdit.reason}</p> : null}
-        <InlineError error={photoFailed ? PHOTO_NOT_SAVED : save.error instanceof PhotoNotSaved ? null : (save.error ?? archive.error)} />
+        <InlineError error={photoFailed ?? (save.error instanceof PhotoNotSaved ? null : (save.error ?? archive.error))} />
       </form>
       {confirm.dialog}
       {/* Inside this sheet, so it stacks over it: Escape and the scrim close the new group's sheet alone. */}

@@ -89,6 +89,14 @@ export function previewSize(img: Size, longSide = PREVIEW_LONG_SIDE): Size | nul
   return outputSize(img, longSide);
 }
 
+/**
+ * Whether a preview copy has the photo's shape, to within a pixel of rounding. A browser that ignores the camera's
+ * orientation while making the copy gives one turned on its side: the editor then shows the original instead.
+ */
+export function sameShape(photo: Size, preview: Size): boolean {
+  return Math.abs(preview.width * photo.height - preview.height * photo.width) <= Math.max(photo.width, photo.height);
+}
+
 /** The tries, in order, for a saved photo under the size cap: a lower quality first, then a smaller picture. */
 export function encodeAttempts(longSide: number): { longSide: number; quality: number }[] {
   const out: { longSide: number; quality: number }[] = [];

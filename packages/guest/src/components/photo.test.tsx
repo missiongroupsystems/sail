@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import { LocaleProvider } from "@sail/ui";
+import { LocaleProvider, PHOTO_RETRY_MS } from "@sail/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { API_URL, type GuestApi } from "@/lib/api";
 import type { CompiledMenu, CompiledProduct, GuestSession } from "@/lib/types";
 import { ItemSheet } from "./ItemSheet";
@@ -38,7 +38,19 @@ let unmount: (() => void) | null = null;
 afterEach(() => {
   act(() => unmount?.());
   unmount = null;
+  vi.useRealTimers();
 });
+/** The photo's load fails, is asked for once more after a moment, and fails again. */
+function failTwice(within: () => HTMLElement) {
+  const first = within().querySelector("img")!;
+  act(() => void first.dispatchEvent(new Event("error")));
+  expect(within().querySelector("img"), "kept while it waits to be asked for again").toBe(first);
+  act(() => void vi.advanceTimersByTime(PHOTO_RETRY_MS));
+  const again = within().querySelector("img")!;
+  expect(again, "a new request for the same address").not.toBe(first);
+  expect(again.getAttribute("src")).toBe(first.getAttribute("src"));
+  act(() => void again.dispatchEvent(new Event("error")));
+}
 function sheet(p: CompiledProduct): HTMLElement {
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   unmount = () => root.unmount();
@@ -78,7 +90,8 @@ describe("a dish's photo on the guest menu", () => {
     expect(img.compareDocumentPosition(dialog.querySelector("h2, [slot=title], h1, h3")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("a row whose photo does not load (replaced since the menu was read) is the row of a dish without one", () => {
+  it("a row whose photo does not load, asked for twice (replaced since the menu was read), is the row of a dish without one", () => {
+    vi.useFakeTimers();
     const rows = (p: CompiledProduct) => {
       const root = createRoot(document.body.appendChild(document.createElement("div")));
       unmount = () => root.unmount();
@@ -95,14 +108,15 @@ describe("a dish's photo on the guest menu", () => {
     const html = (el: HTMLElement) => el.outerHTML.replace(/"[^"]*(react-aria|«|:r)[^"]*"/g, '"id"');
     const plain = html(rows(product("p-1")));
     act(() => unmount?.());
-    const shown = rows(product("p-1", { image: IMAGE }));
-    act(() => void shown.querySelector("img")!.dispatchEvent(new Event("error")));
-    expect(html(shown)).toBe(plain);
+    rows(product("p-1", { image: IMAGE }));
+    failTwice(() => document.querySelector<HTMLElement>('button[aria-label^="Dish p-1,"]')!);
+    expect(html(document.querySelector<HTMLElement>('button[aria-label^="Dish p-1,"]')!)).toBe(plain);
   });
 
-  it("a sheet whose photo does not load is the sheet of a dish without one", () => {
+  it("a sheet whose photo does not load, asked for twice, is the sheet of a dish without one", () => {
+    vi.useFakeTimers();
     const dialog = sheet(product("p-1", { image: IMAGE }));
-    act(() => void dialog.querySelector("img")!.dispatchEvent(new Event("error")));
+    failTwice(() => dialog);
     expect(dialog.querySelector("img")).toBeNull();
     expect(dialog.querySelector("[data-grabber]"), "the usual grabber, not the one on a picture").toBeNull();
   });

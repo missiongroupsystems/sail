@@ -17,12 +17,12 @@ const soup = { id: "p-soup", brand_id: null, kind: "product", name: "Soup", kitc
 
 async function open(state: ProductSheetState, { printers = usual as unknown[], outlets = [] as unknown[], role = "admin" } = {}) {
   const closed: number[] = [];
-  // While set, the register refuses the photo (the product itself is saved).
-  const photo = { fails: false };
+  // While set, the register refuses the photo (the product itself is saved), as too large. `warnings` go with a saved product.
+  const photo = { fails: false, warnings: [] as string[] };
   const sent = stubRegister((method, path, body) => {
-    if (/^\/v1\/products\/[^/]+\/image$/.test(path) && photo.fails) return undefined;
-    if (method === "POST" && path === "/v1/products") return { data: { ...soup, ...(body as object), id: "p-new", image: null }, events: [], warnings: [] };
-    if (method === "PATCH" && path.startsWith("/v1/products/")) return { data: { ...(state?.mode === "edit" ? state.product : soup), ...(body as object) }, events: [], warnings: [] };
+    if (/^\/v1\/products\/[^/]+\/image$/.test(path) && photo.fails) return Response.json({ code: "validation", message: "Use a photo of 400 KB or less", details: { field: "image", reason: "size" } }, { status: 413 });
+    if (method === "POST" && path === "/v1/products") return { data: { ...soup, ...(body as object), id: "p-new", image: null }, events: [], warnings: photo.warnings };
+    if (method === "PATCH" && path.startsWith("/v1/products/")) return { data: { ...(state?.mode === "edit" ? state.product : soup), ...(body as object) }, events: [], warnings: photo.warnings };
     if (method === "PUT" && /^\/v1\/products\/[^/]+\/image$/.test(path)) return { data: { product_id: path.split("/")[3], image: { url: `${path}/0123456789abcdef`, width: 1600, height: 1200 }, photo: "added" }, events: [], warnings: [] };
     if (method === "DELETE" && /^\/v1\/products\/[^/]+\/image$/.test(path)) return { data: { product_id: soup.id, image: null, photo: "removed" }, events: [], warnings: [] };
     if (path === "/v1/merchant") return { data: { settings: { ...settings, course_names: [] } } };
@@ -236,7 +236,7 @@ test("a new product saved whose photo is then refused: the sheet stays on it, sa
   assert.deepEqual(writes(s), ["POST /v1/products", "PUT /v1/products/p-new/image"]);
   assert.equal(s.closed.length, 0, "the sheet stays open");
   assert.equal(sheet().querySelectorAll('[role="alert"]').length, 1);
-  assert.match(sheet().querySelector('[role="alert"]')!.textContent ?? "", /^The product was saved, but its photo was not\.$/);
+  assert.match(sheet().querySelector('[role="alert"]')!.textContent ?? "", /^The product was saved, but its photo was not\. Use a photo of 400 KB or less\.$/);
   assert.ok(listReads(s) > reads, "the products list is read again");
   assert.match(sheet().textContent ?? "", /Laksa/);
   s.photo.fails = false;
@@ -246,6 +246,20 @@ test("a new product saved whose photo is then refused: the sheet stays on it, sa
   await settle(80);
   assert.deepEqual(writes(s), ["POST /v1/products", "PUT /v1/products/p-new/image", "PUT /v1/products/p-new/image"], "no second product, and the saved product is not sent again");
   assert.equal(s.closed.length, 1);
+});
+
+test("a saved product whose photo is refused keeps the save's warnings and says why the photo was refused", async () => {
+  const s = await open({ mode: "edit", product: soup });
+  await typeName("Pepper soup");
+  await choosePhoto();
+  s.photo.fails = true;
+  s.photo.warnings = ["Another product is already called Pepper soup."];
+  await press(button("Save changes", sheet()));
+  await settle(80);
+  assert.deepEqual(writes(s), ["PATCH /v1/products/p-soup", "PUT /v1/products/p-soup/image"]);
+  assert.equal(s.closed.length, 0);
+  assert.match(text(), /Another product is already called Pepper soup\./, "the save's warning is shown");
+  assert.equal(sheet().querySelector('[role="alert"]')?.textContent, "The product was saved, but its photo was not. Use a photo of 400 KB or less.");
 });
 
 test("an edited product saved whose photo removal is then refused: the sheet stays, says so, and a retry sends only the removal", async () => {
@@ -258,7 +272,7 @@ test("an edited product saved whose photo removal is then refused: the sheet sta
   await settle(80);
   assert.deepEqual(writes(s), ["PATCH /v1/products/p-soup", "DELETE /v1/products/p-soup/image"]);
   assert.equal(s.closed.length, 0);
-  assert.match(sheet().querySelector('[role="alert"]')?.textContent ?? "", /^The product was saved, but its photo was not\.$/);
+  assert.match(sheet().querySelector('[role="alert"]')?.textContent ?? "", /^The product was saved, but its photo was not\. Use a photo of 400 KB or less\.$/);
   assert.ok(listReads(s) > reads, "the products list is read again");
   assert.ok(button("Add photo", sheet()), "the photo is still shown as removed");
   s.photo.fails = false;

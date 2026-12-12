@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, Button, DataTable, EmptyState, InlineError, Money, Pill, Select, Switch, TextField, type DataTableColumn } from "@sail/ui";
+import { Badge, Button, DataTable, EmptyState, InlineError, Money, Pill, Select, Switch, TextField, usePhotoLoad, type DataTableColumn } from "@sail/ui";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -320,9 +320,9 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   );
 }
 
-/** A row's photo in the list; a row without one, or whose photo does not load (replaced since the list was read), keeps the space empty. */
+/** A row's photo in the list; a row without one, or whose photo does not load when tried twice (replaced since the list was read), keeps the space empty. */
 function Thumb({ url }: { url: string | null }) {
-  const [broken, setBroken] = useState<string | null>(null);
-  if (!url || url === broken) return <span aria-hidden className="size-9 shrink-0" />;
-  return <img src={photoSrc(url)} alt="" width={36} height={36} loading="lazy" decoding="async" onError={() => setBroken(url)} className="size-9 shrink-0 rounded-[8px] bg-surface-2 object-cover" />;
+  const load = usePhotoLoad(url);
+  if (!url || load.failed) return <span aria-hidden className="size-9 shrink-0" />;
+  return <img key={load.key} src={photoSrc(url)} alt="" width={36} height={36} loading="lazy" decoding="async" onError={load.onError} className="size-9 shrink-0 rounded-[8px] bg-surface-2 object-cover" />;
 }
