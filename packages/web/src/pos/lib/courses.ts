@@ -105,15 +105,15 @@ export function heldRemainder(course: Pick<OrderCourse, "state" | "counts">): st
   return (course.state === "sent" || course.state === "ready") && course.counts.held > 0 ? `${course.counts.held} held` : null;
 }
 
-export type CourseActions = { send: boolean; hold: boolean; release: boolean };
+export type CourseActions = { send: boolean; hold: boolean };
 
-/** Send when it has something to send (pending or held); Hold when something is pending; Release when something is held. */
+/** Send when it has something to send (pending or held: Send fires a held course too); Hold when something is pending. */
 export function courseActions(course: Pick<OrderCourse, "counts">, closed = false): CourseActions {
-  if (closed) return { send: false, hold: false, release: false };
-  return { send: courseHasUnsent(course), hold: course.counts.pending > 0, release: course.counts.held > 0 };
+  if (closed) return { send: false, hold: false };
+  return { send: courseHasUnsent(course), hold: course.counts.pending > 0 };
 }
 
-export type CourseMenuItem = { id: "hold-rest" | "hold" | "release"; label: string };
+export type CourseMenuItem = { id: "hold-rest" | "hold"; label: string };
 
 /**
  * The header's ⋯ menu, only what applies (empty: no menu button). "Send and hold the rest" sends this course and holds
@@ -127,7 +127,6 @@ export function courseMenu(course: OrderCourse, courses: readonly OrderCourse[],
     if (unsent[0]?.course_no === course.course_no && unsent.length > 1) items.push({ id: "hold-rest", label: "Send and hold the rest" });
   }
   if (can.hold) items.push({ id: "hold", label: "Hold" });
-  if (can.release) items.push({ id: "release", label: "Release" });
   return items;
 }
 

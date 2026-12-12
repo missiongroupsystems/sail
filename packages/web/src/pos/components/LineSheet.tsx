@@ -33,7 +33,7 @@ const choiceSet = (ms: readonly { group_id: string; product_id: string; quantity
 
 /**
  * The line sheet: quantity, quick notes, seat, hold, and Remove
- * (before sending) or Void (after sending, which needs manager approval).
+ * (before sending: one tap, no reason) or Void (after sending: a reason, and manager approval).
  */
 export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
   const { menu, station, offline } = usePos();
@@ -137,15 +137,15 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
     if (snap) onClose();
   };
 
-  const toggleHold = async () => {
+  // Hold a pending line; Fire a held one: it goes to the kitchen now.
+  const holdOrFire = async () => {
     setBusy(true);
-    const toHeld = line.status !== "held";
-    const snap = await actions.patchLine(line.id, { hold: toHeld }, toHeld ? `Held ${line.name}` : `Released ${line.name}`);
+    const snap = line.status === "held" ? await actions.fireHeld(new Set(), { id: line.id, name: line.name }) : await actions.patchLine(line.id, { hold: true }, `Held ${line.name}`);
     setBusy(false);
     if (snap) onClose();
   };
 
-  const remove = async (reason: { id?: string; text: string }) => {
+  const remove = async (reason?: { id?: string; text: string }) => {
     setBusy(true);
     const snap = await actions.removeLine(line, reason, quantity < line.quantity ? quantity : undefined);
     setBusy(false);
@@ -167,7 +167,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
       footer={
         removing ? (
           <>
-            <span className="mr-auto text-body text-ink-2">{sent ? `Sent · round ${line.fire_round}. Tap a reason to void it.` : "Not sent yet. Tap a reason to remove it."}</span>
+            <span className="mr-auto text-body text-ink-2">{`Sent · round ${line.fire_round}. Tap a reason to void it.`}</span>
             <Button variant="quiet" size="lg" onPress={() => setRemoving(false)} isDisabled={busy} className={GREY_PILL}>
               Keep the line
             </Button>
@@ -176,14 +176,14 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
           <>
             <span className="mr-auto text-body text-ink-2">{sent ? `Sent · round ${line.fire_round}.` : line.status === "held" ? "Held." : "Not sent yet."}</span>
             {!offline ? (
-              <Button variant="quiet" size="lg" isDisabled={busy} onPress={() => setRemoving(true)} className={GREY_PILL + (sent && !["manager", "finance", "admin"].includes(actions.role ?? "") ? " flex-col gap-0! py-1" : "")}>
+              <Button variant="quiet" size="lg" isDisabled={busy} onPress={() => (sent ? setRemoving(true) : void remove())} className={GREY_PILL + (sent && !["manager", "finance", "admin"].includes(actions.role ?? "") ? " flex-col gap-0! py-1" : "")}>
                 <span>{sent ? "Void item" : "Remove item"}</span>
                 {sent && !["manager", "finance", "admin"].includes(actions.role ?? "") ? <span className="rounded-chip bg-status-bill-tint px-2 text-[12px] leading-[18px] text-status-bill">Manager approval</span> : null}
               </Button>
             ) : null}
             {!sent ? (
-              <Button variant="secondary" size="lg" isDisabled={busy || offline} onPress={toggleHold}>
-                {line.status === "held" ? "Release" : "Hold"}
+              <Button variant="secondary" size="lg" isDisabled={busy || offline} onPress={holdOrFire}>
+                {line.status === "held" ? "Fire" : "Hold"}
               </Button>
             ) : null}
             {!sent ? (
@@ -199,10 +199,10 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
         <div className="flex flex-col gap-4">
           {/* The line's figures first, then the reasons; one tap on a reason removes it. */}
           <LineTotal line={line} taxMode={order.totals.tax_mode} />
-          <p className="text-line font-medium text-ink">{sent ? "Reason for voiding it" : "Reason for removing it"}</p>
+          <p className="text-line font-medium text-ink">Reason for voiding it</p>
           {quantity < line.quantity ? (
             <p className="text-body text-ink-2">
-              {sent ? "Voiding" : "Removing"} {quantity} of {line.quantity}.
+              Voiding {quantity} of {line.quantity}.
             </p>
           ) : null}
           <ReasonPicker reasons={(reasons.data ?? []).map((r) => ({ id: r.id, name: r.name }))} onPick={(r) => void remove(r)} isDisabled={busy} />

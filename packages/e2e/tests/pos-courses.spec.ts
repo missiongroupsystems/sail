@@ -209,7 +209,7 @@ test.describe("courses on the POS order screen", () => {
       await expect(course("Starters")).toContainText("Sent");
       await expect(course("Mains")).toContainText("Held");
       await expect(course("Desserts")).toContainText("Held");
-      // A sent course has nothing to send, hold or release: no Send and no ⋯.
+      // A sent course has nothing to send or hold: no Send and no ⋯.
       await expect(course("Starters").getByRole("button", { name: /^(Send|More for) / })).toHaveCount(0);
       const snap = (await register<{ data: Snapshot }>("GET", `/v1/orders/${orderId}`)).data;
       expect(Object.fromEntries(snap.lines.map((l) => [l.name, l.status]))).toEqual({ Popiah: "fired", "Hokkien Mee": "held", Otah: "held", "Canned drink": "fired" });
@@ -217,10 +217,10 @@ test.describe("courses on the POS order screen", () => {
       await expect(course("Mains").getByText("Held", { exact: true })).toHaveCount(1);
       await fits(page);
       await shots(page, "grouped-sent-held");
-      // A held course that is now the first to send: send it and hold the rest, or release it.
+      // A held course that is now the first to send: send it and hold the rest. No Release: its own Send fires it.
       await shots(page, "menu-held-course", async () => {
         await more("Mains").click();
-        await expect(menuItems()).toHaveText(["Send and hold the rest", "Release"]);
+        await expect(menuItems()).toHaveText(["Send and hold the rest"]);
       });
     });
 
@@ -289,11 +289,11 @@ test.describe("courses on the POS order screen", () => {
       await expect(order.getByRole("button", { name: "Send Mains" })).toHaveCount(0);
     });
 
-    await test.step("another dessert lands under Desserts; its header holds it and releases it", async () => {
+    await test.step("another dessert lands under Desserts; its header holds it, and held alone it has Send and no ⋯", async () => {
       await add(PRODUCTS.dessert);
       await expect(course("Desserts")).toContainText("Not sent");
       const posted = (path: string) => page.waitForRequest((r) => r.url().endsWith(`/v1/orders/${orderId}/courses/3/${path}`) && r.method() === "POST");
-      let req = posted("hold");
+      const req = posted("hold");
       await more("Desserts").click();
       await expect(menuItems()).toHaveText(["Hold"]);
       await page.getByRole("menuitem", { name: "Hold" }).click();
@@ -301,13 +301,13 @@ test.describe("courses on the POS order screen", () => {
       await expect(course("Desserts")).toContainText("Held");
       await fits(page);
       await shots(page, "grouped-held-course");
-      req = posted("release");
-      await more("Desserts").click();
-      await expect(menuItems()).toHaveText(["Release"]);
-      await page.getByRole("menuitem", { name: "Release" }).click();
-      await req;
+      // Held alone: its Send fires it, so there is no ⋯ and no Release.
+      await expect(more("Desserts")).toHaveCount(0);
+      await expect(order.getByRole("button", { name: "Send Desserts" })).toBeVisible();
+      // Back to not sent through the register, for the steps that follow.
+      await register("POST", `/v1/orders/${orderId}/courses/3/release`, {});
       await expect(course("Desserts")).toContainText("Not sent");
-      // Sent courses have nothing to hold or release: no menu.
+      // Sent courses have nothing to hold: no menu.
       await expect(more("Starters")).toHaveCount(0);
     });
 

@@ -216,3 +216,22 @@ test("a course move refused as sent says a sent item keeps its course", async ()
   assert.deepEqual(remedies(), [{ text: "That item was sent meanwhile", remedy: "A sent item keeps its course." }]);
   assert.equal(qc.getQueryState(posKeys.order(ORDER))?.isInvalidated, true, "the order is read again");
 });
+
+test("a group's Fire all sends its lines as line_ids; a second tap while it is on the wire joins it, with no error", async () => {
+  const qc = await mountActions();
+  qc.setQueryData(posKeys.order(ORDER), { ...snap(1), lines: [{ id: "kopi", status: "held" }, { id: "teh", status: "held" }, { id: "laksa", status: "held", course_no: 2 }] } as unknown as OrderSnapshot);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let n = 0;
+  const calls = stubRegister(async () => {
+    await gate;
+    return n++ === 0 ? ok(2) : refused(409, "state_conflict", "Nothing to send");
+  });
+  const first = actions.fireHeld(new Set(), { ids: ["kopi", "teh"] });
+  const second = actions.fireHeld(new Set(), { ids: ["teh", "kopi"] });
+  release();
+  await Promise.all([first, second]);
+  await settle();
+  assert.deepEqual(fires(calls).map((c) => c.body), [{ line_ids: ["kopi", "teh"], expected_version: 1 }]);
+  assert.deepEqual(notices(), [{ text: "Sent to the kitchen", tone: "success" }]);
+});

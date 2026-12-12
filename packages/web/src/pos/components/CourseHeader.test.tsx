@@ -44,16 +44,19 @@ test("the ⋯ menu holds only what applies to each course", async () => {
   for (const [c, items] of [
     [starters, ["Send and hold the rest", "Hold"]],
     [mains, ["Hold"]],
-    [desserts, ["Release"]],
   ] as const) {
     const { view } = await render(c, { courses: all });
     assert.deepEqual(await menuItems(view.container, c.name), items, c.name);
     await view.unmount();
   }
-  // Pending and held: Hold and Release.
+  // Held only: Send fires it, so there is no ⋯ (no Release).
+  const r0 = await render(desserts, { courses: all });
+  assert.deepEqual(buttons(r0.view.container), ["Send Desserts"]);
+  await r0.view.unmount();
+  // Pending and held: Hold.
   const both = course({ pending: 1, held: 1 }, "Mains", 2);
   const r = await render(both, { courses: [course({ sent: 1 }), both] });
-  assert.deepEqual(await menuItems(r.view.container, "Mains"), ["Hold", "Release"]);
+  assert.deepEqual(await menuItems(r.view.container, "Mains"), ["Hold"]);
 });
 
 test("a menu item sends what it says", async () => {
@@ -82,10 +85,10 @@ test("a sent or ready course has no Send and no ⋯; Late takes the pill's place
   assert.equal(r.view.container.textContent?.includes("Not sent"), false);
 });
 
-test("a sent course with a held remainder says how many are held and offers Send and Release", async () => {
+test("a sent course with a held remainder says how many are held and offers Send alone", async () => {
   const r = await render(course({ sent: 1, held: 2 }));
   assert.equal(r.text, "Starters Sent 2 held Send");
-  assert.deepEqual(await menuItems(r.view.container, "Starters"), ["Release"]);
+  assert.deepEqual(buttons(r.view.container), ["Send Starters"]);
   await r.view.unmount();
   assert.equal((await render(course({ ready: 1, held: 1 }))).text, "Starters Ready 1 held Send");
 });
