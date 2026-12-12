@@ -314,6 +314,7 @@ describe("A5, A6: no proposal or idempotency record holds a secret", () => {
       pdf_url: "a path the caller fetches with its own token",
       credential_rotated_at: "a timestamp",
       channel_link_id: "an id",
+      error_code: "why an import job stopped, one of a fixed list",
       "pricing_rules.validate code": "a validation issue code",
       "staff.access link": "the state of the open link, never its token",
       "staff.revoke_access link": "the state of the open link, never its token",
