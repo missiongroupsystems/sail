@@ -83,6 +83,11 @@ test("prints to the default kitchen printer until a tag routes it, and a printer
   assert.match(text(), /Prints to: Kitchen, Bar|Prints to: Bar, Kitchen/);
 });
 
+test("a printer limited to some orders is named with its limit, and the printer that takes the rest", async () => {
+  await open({ mode: "edit", product: soup }, { printers: [printer("p-del", "Delivery kitchen", { include_tags: ["kitchen"], order_types: ["delivery"] }), printer("p-pass", "Pass", { is_default_kitchen: true })] });
+  assert.match(text(), /Prints to: Delivery kitchen \(delivery only\), otherwise Pass/);
+});
+
 test("with printers at two outlets, it says where it prints at each", async () => {
   await open({ mode: "edit", product: soup }, { printers: [...usual, printer("p-2", "Line", { outlet_id: "o-2", is_default_kitchen: true })], outlets: [{ id: "o-1", name: "Harbour" }, { id: "o-2", name: "Market" }] });
   assert.match(text(), /Harbour: Kitchen/);

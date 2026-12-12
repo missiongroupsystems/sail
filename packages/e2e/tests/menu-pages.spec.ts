@@ -378,7 +378,7 @@ test.describe("Menu pages as an Admin", () => {
     const { outletId } = devLocal();
     const printer = (pid: string, name: string, over: Record<string, unknown>) => ({ id: pid, outlet_id: outletId, name, ip: "10.0.0.1", port: 9100, paper_width: "80mm", role: "kitchen", station_id: null, include_tags: [], exclude_tags: [], order_types: [], sources: [], copies: 1, backup_printer_id: null, is_default_kitchen: false, supports_status: true, code_page_cjk: false, cut: true, beep: false, archived: false, ...over });
     // The demo outlet has no printers: these answer the sheet's read of them, and print nothing.
-    const printers = [printer("00000000-0000-4000-8000-0000000000a1", "Grill", { include_tags: ["grill"] }), printer("00000000-0000-4000-8000-0000000000a2", "Bar", { include_tags: ["bar"] }), printer("00000000-0000-4000-8000-0000000000a3", "Pass", { is_default_kitchen: true })];
+    const printers = [printer("00000000-0000-4000-8000-0000000000a1", "Grill", { include_tags: ["grill"] }), printer("00000000-0000-4000-8000-0000000000a2", "Bar", { include_tags: ["bar"], order_types: ["delivery"] }), printer("00000000-0000-4000-8000-0000000000a3", "Pass", { is_default_kitchen: true })];
     await page.route(/\/api\/v1\/printers(\?|$)/, (route) => (route.request().method() === "GET" ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: printers, next_cursor: null }) }) : route.fallback()));
     await signIn(page, "/menu/products");
     await page.getByRole("button", { name: "Add product" }).click();
@@ -389,6 +389,10 @@ test.describe("Menu pages as an Admin", () => {
     await expect(sheet.getByText("Prints to: Grill")).toBeVisible();
     await expect(sheet.getByRole("button", { name: "Remove grill" })).toBeVisible();
     await expect(sheet.getByRole("button", { name: "Add tag grill" })).toHaveCount(0);
+    // A printer for some orders is named with its limit, and the printer that takes the rest.
+    await sheet.getByRole("button", { name: "Remove grill" }).click();
+    await sheet.getByRole("button", { name: "Add tag bar" }).click();
+    await expect(sheet.getByText("Prints to: Bar (delivery only), otherwise Pass")).toBeVisible();
     await shot(sheet, shotPath("product-prints-to"));
   });
 

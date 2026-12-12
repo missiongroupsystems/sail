@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
+import { runQueuedImports } from "../src/services/importer.js";
 import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /** A product created without a SKU gets the next free number; a typed one is kept. */
+
+let C: SeededMerchant;
 
 let db: TestDb;
 let app: App;
@@ -12,11 +15,13 @@ let B: SeededMerchant;
 let call: ReturnType<typeof api>["call"];
 
 beforeAll(async () => {
-  db = await freshDb();
+  // Enough transactions at once for the parallel creates below to really run in parallel.
+  db = await freshDb({ TX_MAX: "30", QUEUE_MAX: "64", DB_POOL_MAX: "40" });
   app = buildApp();
   call = api(app).call;
   A = await seedMerchant(db.sql, "Alpha");
   B = await seedMerchant(db.sql, "Bravo");
+  C = await seedMerchant(db.sql, "Charlie");
 });
 afterAll(async () => {
   await db.drop();
@@ -55,5 +60,44 @@ describe("products.create without a SKU", () => {
     const skus = await Promise.all(Array.from({ length: 6 }, (_, i) => create(B, { name: `Parallel ${i}` })));
     expect(new Set(skus).size).toBe(6);
     expect([...skus].sort()).toEqual(["0002", "0003", "0004", "0005", "0006", "0007"]);
+  });
+
+  it("gives 25 parallel creates 25 numbers, and every one succeeds", async () => {
+    const skus = await Promise.all(Array.from({ length: 25 }, (_, i) => create(C, { name: `Rush ${i}` })));
+    expect([...skus].sort()).toEqual(Array.from({ length: 25 }, (_, i) => String(i + 1).padStart(4, "0")));
+  });
+
+  it("is not steered by a barcode used as a SKU: numbers longer than 8 digits are left out", async () => {
+    const D = await seedMerchant(db.sql, "Delta");
+    expect(await create(D, { name: "Water", sku: "4006381333931" })).toBe("4006381333931");
+    expect(await create(D, { name: "Tea" })).toBe("0001");
+    await create(D, { name: "Crate", sku: "12345678" });
+    expect(await create(D, { name: "Coffee" })).toBe("12345679");
+  });
+
+  it("a taken SKU it did not make up is still refused with 409", async () => {
+    const D = await seedMerchant(db.sql, "Echo");
+    await create(D, { name: "Tea", sku: "0001" });
+    const r = await call<{ code: string }>("POST", "/v1/products", { token: D.admin.token, body: { price: 100, name: "Coffee", sku: "0001" } });
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe("state_conflict");
+  });
+});
+
+describe("a CSV import after a made-up SKU", () => {
+  // Documents today's behaviour, not a decision: a row with a SKU and no legacy id is matched by SKU (services/importer.ts).
+  it("a row with the same SKU and another name updates the hand-made product instead of adding one", async () => {
+    const M = await seedMerchant(db.sql, "Foxtrot");
+    const made = await call<{ data: { id: string; sku: string } }>("POST", "/v1/products", { token: M.admin.token, body: { price: 100, name: "Tea" } });
+    expect(made.body.data.sku).toBe("0001");
+    const files = [{ name: "products.csv", entity: "products", columns: { sku: "SKU", name: "Name", price: "Price" } }];
+    const q = await call<{ data: { id: string } }>("POST", "/v1/imports", { token: M.admin.token, body: { mapping: { files }, files: { "products.csv": "SKU,Name,Price\n0001,Green tea,2.50\n" }, dry_run: false } });
+    expect(q.status, JSON.stringify(q.body)).toBe(201);
+    await runQueuedImports();
+    const job = (await call<{ data: { status: string; error: string | null; report: { entities: Record<string, { creates: number; updates: number }> } } }>("GET", `/v1/imports/${q.body.data.id}`, { token: M.admin.token })).body.data;
+    expect(job.status, job.error ?? "").toBe("applied");
+    expect(job.report.entities.products).toMatchObject({ creates: 0, updates: 1 });
+    const rows = await db.sql<{ id: string; name: string; sku: string; price: number }[]>`select id, name, sku, price from products where merchant_id = ${M.merchantId}`;
+    expect(rows).toEqual([{ id: made.body.data.id, name: "Green tea", sku: "0001", price: 250 }]);
   });
 });

@@ -27,7 +27,7 @@ import { useCan } from "@/lib/can";
 import { courseItems, courseValue, defaultCoursePatch } from "@/components/backoffice/courses";
 import { useCourseNames } from "@/components/backoffice/use-course-names";
 import { useGuardedClose } from "@/components/backoffice/use-guarded-close";
-import { printsTo, routedTags } from "@/components/backoffice/kitchen-routing";
+import { printsToText, routedTags } from "@/components/backoffice/kitchen-routing";
 import { GroupSheet, type GroupSheetState } from "../modifiers/ModifierGroupsView";
 
 export type ProductSheetState = { mode: "create" } | { mode: "edit"; product: Product } | null;
@@ -329,7 +329,7 @@ function PrintsTo({ printers, outlets, tags, onAdd }: { printers: Printer[]; out
   if (!printers.length) return null;
   const byOutlet = new Map<string, Printer[]>();
   for (const p of printers) byOutlet.set(p.outlet_id, [...(byOutlet.get(p.outlet_id) ?? []), p]);
-  const names = (list: Printer[]) => printsTo(list, { tags }).map((p) => p.name).join(", ") || "no printer";
+  const names = (list: Printer[]) => printsToText(list, tags);
   const offered = routedTags(printers).filter((t) => !tags.includes(t));
   return (
     <div className="flex flex-col gap-2 text-[13px] text-ink-2">
