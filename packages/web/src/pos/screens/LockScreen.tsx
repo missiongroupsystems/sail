@@ -9,8 +9,10 @@ import { useChannelLink, useLayout, useMenu, useWaitingServiceRequests } from ".
 import { useApi } from "../hooks/useApi";
 import { useNow, useOnline } from "../lib/device";
 import { requestLabel } from "../lib/format";
+import { useThemeScheduler } from "../lib/theme";
 import { useSessionStore } from "../state/session";
 import { useStationStore } from "../state/station";
+import { useThemeStore } from "../state/ui";
 import { GREY_PILL } from "../components/styles";
 
 /** Requests listed on the lock screen before "+N more". */
@@ -38,6 +40,8 @@ export function LockScreen() {
   // Guests' calls show while the till is locked; answering them needs a PIN.
   const requests = useWaitingServiceRequests(station.outlet_id);
   const online = useOnline();
+  // The station's own theme rule, as when signed in: a freshly paired till and one just locked look the same.
+  useThemeScheduler(useThemeStore((s) => s.serviceFrom));
 
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);

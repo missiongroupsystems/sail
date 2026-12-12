@@ -20,16 +20,19 @@ export type CourseHeaderProps = {
 /**
  * A course's header in the order sheet, in `GroupHeader`'s type and height: the name (on two lines when it is long), its
  * state pill ("2 held" beside a sent course with a held remainder), then on the right, unfilled, Send when it has
- * something to send and ⋯ with only what applies to it (no ⋯ when nothing does).
+ * something to send (Fire when all it has left is held, as the Held group says) and ⋯ with only what applies to it
+ * (no ⋯ when nothing does).
  */
 export function CourseHeader({ course, courses, late, closed, offline, onSend, onMenu }: CourseHeaderProps) {
   const chip = courseChip(course, late);
   const held = heldRemainder(course);
   const can = courseActions(course, closed);
   const menu = courseMenu(course, courses, closed);
+  // Only held lines left to send: firing them, in the Held group's own verb.
+  const verb = course.counts.pending === 0 && course.counts.held > 0 ? "Fire" : "Send";
   // When the ⋯ menu empties while its button has the focus (after "Send and hold the rest", say, the register's answer
   // leaves nothing to hold), the button goes and the focus would fall to the page: it goes to the course's
-  // Send, or to the header itself.
+  // Send (or Fire), or to the header itself.
   const root = useRef<HTMLDivElement>(null);
   // Whether the ⋯ button was the last thing focused. Kept by focusin alone: a browser may or may not send blur for a
   // focused button that is taken away, and no focusin comes then.
@@ -49,8 +52,8 @@ export function CourseHeader({ course, courses, late, closed, offline, onSend, o
     triggerFocused.current = false;
     const active = document.activeElement;
     if (active && active !== document.body && active.isConnected) return;
-    (root.current?.querySelector<HTMLElement>(`[aria-label="Send ${CSS.escape(course.name)}"]`) ?? root.current)?.focus();
-  }, [menu.length, course.name]);
+    (root.current?.querySelector<HTMLElement>(`[aria-label="${verb} ${CSS.escape(course.name)}"]`) ?? root.current)?.focus();
+  }, [menu.length, course.name, verb]);
   return (
     <div ref={root} tabIndex={-1} className="flex min-h-11 items-center justify-between gap-2 px-2.5 pt-2 pb-1 outline-none">
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
@@ -65,8 +68,8 @@ export function CourseHeader({ course, courses, late, closed, offline, onSend, o
       {can.send || menu.length ? (
         <span className="flex shrink-0 items-center gap-2">
           {can.send ? (
-            <Button size="md" variant="quiet" aria-label={`Send ${course.name}`} isDisabled={offline} onPress={onSend}>
-              Send
+            <Button size="md" variant="quiet" aria-label={`${verb} ${course.name}`} isDisabled={offline} onPress={onSend}>
+              {verb}
             </Button>
           ) : null}
           {menu.length ? (

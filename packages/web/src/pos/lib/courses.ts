@@ -131,11 +131,12 @@ export function courseMenu(course: OrderCourse, courses: readonly OrderCourse[],
 }
 
 /**
- * A line's own Held or "ready" mark under a course header: only where it says something the course's pill (`chip`)
- * does not. With no pill (a line with no course), the marks are as they are without courses.
+ * A line's own Held or "ready" mark under a course header. A held line always says Held on the line, as a held line
+ * with no course does; "ready" only where the course's pill (`chip`) does not already say Ready. With no pill (a line
+ * with no course), the marks are as they are without courses.
  */
 export function lineMark(line: { status: string }, ready: boolean, chip: CourseChip | null): { held: boolean; ready: boolean } {
-  return { held: line.status === "held" && chip?.label !== "Held", ready: ready && chip?.label !== "Ready" };
+  return { held: line.status === "held", ready: ready && chip?.label !== "Ready" };
 }
 
 /**

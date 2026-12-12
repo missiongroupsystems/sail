@@ -156,7 +156,8 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
   /** ✓ printed, ◷ waiting or ⚠ not printed for a round, from the register's jobs. */
   const printStatusFor = (firedAt: string | null) => roundPrintStatus(jobsForRound(jobs, firedAt), lateJobIds, jobs);
 
-  // `marks`: under a course header, the line's Held and ready marks only where they differ from the course's pill.
+  // `marks`: under a course header, the line's Held mark (always, as a held line with no course has) and its ready mark
+  // where the course's pill does not say it.
   const row = (l: SnapshotLine, status: "new" | "held" | "sent" | "voided" | "removed", printStatus: "printed" | "waiting" | "late" | null = null, noAmount = false, marks?: { held: boolean; ready: boolean }) => (
     <LineRow
       key={l.id}
@@ -265,10 +266,17 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
               {/* With a second way to accept, the words take their own line above the buttons, so neither is cut. */}
               <div className={cx("flex min-h-9 items-center justify-between gap-2 px-3 pt-2 pb-1", acceptFirst && "flex-wrap gap-y-1")}>
                 {/* One line next to the buttons (review 4 U7): what it is and when; the full name is in its title. */}
-                {/* Short of room, the label gives way first: the guest's name and the time stay (review 5 W5). */}
+                {/* Short of room, the label gives way first, then the time: the guest's name stays whole at any time of day
+                    (review 5 W5); only a name wider than the whole row is cut. */}
                 <span className={cx("flex min-w-0 items-baseline text-caption", acceptFirst && "basis-full")} title={`QR order waiting · ${clock(r.submitted_at)}${r.guest_name ? ` · ${r.guest_name}` : ""}`}>
-                  <span className="min-w-[3ch] truncate text-status-seated uppercase tracking-[0.04em]">QR order waiting</span>
-                  <span className="max-w-[calc(100%-3ch)] shrink-0 truncate whitespace-pre text-ink-2"> · {clock(r.submitted_at)}{r.guest_name ? ` · ${r.guest_name}` : ""}</span>
+                  <span className="min-w-0 truncate whitespace-pre">
+                    <span className="text-status-seated uppercase tracking-[0.04em]">QR order waiting</span>
+                    <span className="text-ink-2"> · </span>
+                  </span>
+                  <span className="flex max-w-full shrink-0 items-baseline whitespace-pre text-ink-2">
+                    <span className="min-w-0 truncate whitespace-pre">{clock(r.submitted_at)}</span>
+                    {r.guest_name ? <span className="max-w-full shrink-0 truncate whitespace-pre"> · {r.guest_name}</span> : null}
+                  </span>
                 </span>
                 <span className={cx("flex shrink-0 gap-1", acceptFirst && "ml-auto")}>
                   <Button size="md" variant="quiet" isDisabled={offline} onPress={() => onRejectRound(r)} className="text-ink-2">

@@ -188,7 +188,6 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
           <Button onPress={() => fileInput.current?.click()}>
             <Icon icon={Upload} size={16} /> Choose CSV files
           </Button>
-          <span className="min-w-0 flex-1 basis-[240px] text-[13px] text-ink-2">Re-running is safe.</span>
         </div>
         <InlineError error={readError} />
 
@@ -236,11 +235,12 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
             {u.entity ? (
               <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
                 {fieldsFor(u.entity, hasCourses).map((f) => (
-                  <div key={f.name} className="grid grid-cols-[minmax(120px,1fr)_minmax(140px,1.2fr)] items-center gap-3 py-1">
+                  // A field's format note shows only while its select is in use (focused or open), so the grid stays light.
+                  <div key={f.name} className="group grid grid-cols-[minmax(120px,1fr)_minmax(140px,1.2fr)] items-center gap-3 py-1">
                     <span className="min-w-0">
                       <span className="font-mono text-[12.5px] text-ink">{f.name}</span>
                       {f.required ? <span className="ml-1 text-[12px] text-status-alert">required</span> : null}
-                      {f.hint ? <span className="block text-[12px] text-ink-3">{f.hint}</span> : null}
+                      {f.hint ? <span className="hidden text-[12px] text-ink-3 group-focus-within:block group-has-[[aria-expanded=true]]:block">{f.hint}</span> : null}
                     </span>
                     <Select
                       aria-label={`Column for ${f.name}`}
@@ -264,12 +264,12 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
         {uploads.length ? (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
-              <TextField label="Brand legacy ID (option)" value={brandLegacyId} onChange={setBrandLegacyId} mono description="Used when a menus or layouts file has no brand column." />
-              <TextField label="Outlet legacy ID (option)" value={outletLegacyId} onChange={setOutletLegacyId} mono description="Used when an areas file has no outlet column." />
+              <TextField label="Brand legacy ID (option)" value={brandLegacyId} onChange={setBrandLegacyId} mono />
+              <TextField label="Outlet legacy ID (option)" value={outletLegacyId} onChange={setOutletLegacyId} mono />
             </div>
             <Warnings warnings={problems} tone="blocking" />
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-[13px] text-ink-2">A dry run changes nothing. You read the report, then apply.</span>
+              <span className="text-[13px] text-ink-2">A dry run changes nothing.</span>
               {/* Once a report offers Apply, that is the page's one primary action and a new dry run steps back. */}
               <Button variant={job.data?.dry_run && job.data.status === "dry_run_complete" ? undefined : "primary"} isDisabled={problems.length > 0 || !canImport.ok} isPending={dryRun.isPending} onPress={() => dryRun.mutate()}>
                 Run a dry run on {uploads.length} {uploads.length === 1 ? "file" : "files"}

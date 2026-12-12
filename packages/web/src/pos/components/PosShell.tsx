@@ -18,7 +18,7 @@ import { useThemeScheduler } from "../lib/theme";
 import { useNavStore } from "../state/nav";
 import { useSessionStore } from "../state/session";
 import { useStationStore } from "../state/station";
-import { useConnectionStore, useUiStore } from "../state/ui";
+import { useConnectionStore, useThemeStore, useUiStore } from "../state/ui";
 import { BillScreen } from "../screens/BillScreen";
 import { FloorScreen } from "../screens/FloorScreen";
 import { OrderScreen } from "../screens/OrderScreen";
@@ -86,7 +86,13 @@ function SignedInShell() {
   }, [freshBrand, freshLock, station]);
 
   useOutletStream(station.outlet_id, true, stationNames);
-  useThemeScheduler(outlet.data?.service_theme_from);
+  // The outlet's schedule is kept on the station, so the lock screen (which cannot read the outlet) follows it too.
+  const keptServiceFrom = useThemeStore((s) => s.serviceFrom);
+  const serviceFrom = outlet.data ? outlet.data.service_theme_from : keptServiceFrom;
+  useEffect(() => {
+    if (outlet.data && outlet.data.service_theme_from !== keptServiceFrom) useThemeStore.getState().setServiceFrom(outlet.data.service_theme_from);
+  }, [outlet.data, keptServiceFrom]);
+  useThemeScheduler(serviceFrom);
   useWakeLock(true);
   // The timer follows the person's own input; locking ends the session on the register too, so background reads stop using it.
   // The station's own timer, when shorter than the register's limit, locks first. A guest at the card terminal is not

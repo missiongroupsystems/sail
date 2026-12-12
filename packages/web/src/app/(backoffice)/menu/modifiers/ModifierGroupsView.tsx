@@ -135,8 +135,11 @@ export function ModifierGroupsView({ initialGroups }: { initialGroups: ModifierG
   );
 }
 
-/** The modifier group form. `onCreated` hears the id of a group it adds (the product sheet attaches it). */
-export function GroupSheet({ state, groups, onClose, onCreated }: { state: GroupSheetState; groups: ModifierGroup[]; onClose: () => void; onCreated?: (id: string) => void }) {
+/**
+ * The modifier group form. `onCreated` hears the id of a group it adds (the product sheet attaches it). `nested`: opened
+ * over another sheet (the product's), so it is narrower and that sheet's edge shows beside it.
+ */
+export function GroupSheet({ state, groups, onClose, onCreated, nested = false }: { state: GroupSheetState; groups: ModifierGroup[]; onClose: () => void; onCreated?: (id: string) => void; nested?: boolean }) {
   const confirm = useConfirm();
   const qc = useQueryClient();
   const group = state?.mode === "edit" ? state.group : null;
@@ -184,7 +187,8 @@ export function GroupSheet({ state, groups, onClose, onCreated }: { state: Group
       isOpen={state !== null}
       onOpenChange={(open) => !open && close()}
       isDismissable={!busy}
-      width="lg"
+      width={nested ? "md" : "lg"}
+      className={nested ? "sm:max-w-[500px]!" : undefined}
       title={group ? group.name : "New modifier group"}
       footer={
         <>
@@ -205,7 +209,8 @@ export function GroupSheet({ state, groups, onClose, onCreated }: { state: Group
       <form id="group-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} className="flex flex-col gap-8">
         <SheetSection>
           <RhfTextField control={form.control} name="name" label="Name" placeholder="Milk" autoFocus={!group} />
-          <div className="grid gap-4 sm:grid-cols-3">
+          {/* Bottom-aligned: in the narrower sheet over a product, the first label takes two lines. */}
+          <div className="grid items-end gap-4 sm:grid-cols-3">
             <RhfTextField control={form.control} name="min_select" label="Minimum choices (0 = optional)" numeric inputMode="numeric" />
             <RhfTextField control={form.control} name="max_select" label="Maximum choices" numeric inputMode="numeric" placeholder="No limit" />
             <RhfTextField control={form.control} name="max_per_modifier" label="Max per option" numeric inputMode="numeric" />
