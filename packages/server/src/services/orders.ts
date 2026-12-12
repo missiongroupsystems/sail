@@ -93,6 +93,10 @@ export type SnapshotLine = {
   category_id: string | null;
   sort: number;
   added_by: string | null;
+  /** The staff member who added the line (their id); `added_by` is their name. */
+  added_by_id: string | null;
+  /** The requested line_ids that an add with `merge` put on this line instead of a line of their own. */
+  merged_line_ids: string[];
   created_at: string;
 };
 export type SnapshotAdjustment = {
@@ -518,6 +522,8 @@ export async function loadSnapshot(orderId: string): Promise<OrderSnapshot> {
       category_id: l.categoryId,
       sort: l.sort,
       added_by: l.addedByName,
+      added_by_id: l.addedBy,
+      merged_line_ids: l.mergedLineIds,
       created_at: l.createdAt.toISOString(),
     })),
     ...(coursesOn && { courses: orderCourses(lines, courseNames, courseTickets, { orderType: o.orderType, waiting }) }),

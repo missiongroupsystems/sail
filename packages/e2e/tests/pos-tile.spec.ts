@@ -75,6 +75,9 @@ test("POS tile: the count badge never covers the item's name, and only the line 
     await tile.click();
     await expect(page.getByRole("button", { name: `Send ${i} to kitchen` })).toBeVisible();
   }
+  // Twelve taps of one item are one line of 12 on the order, not twelve lines.
+  await expect(page.getByRole("button", { name: "12 Mee Goreng", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "1 Mee Goreng", exact: true })).toHaveCount(0);
   const folder = page.getByRole("button", { name: /^Hot, folder/ });
   for (const theme of ["day", "service"] as const) {
     await page.evaluate((t) => (t === "service" ? (document.documentElement.dataset.theme = "service") : delete document.documentElement.dataset.theme), theme);
