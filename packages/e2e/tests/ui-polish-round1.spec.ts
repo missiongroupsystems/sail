@@ -109,15 +109,29 @@ test.describe("back office", () => {
     await expect(page.getByRole("button", { name: "Column for name" })).toHaveText("name");
     await page.waitForTimeout(300);
     await bothThemes(page, "8-import-mapping");
-    await expect(page.getByText("Made up when blank")).toBeHidden();
-    for (const note of await page.getByText("1/true/yes").all()) await expect(note).toBeHidden();
+    // A note is the select's description and stays in the page, visually hidden (1px, sr-only) until its row is in use.
+    const sku = page.getByRole("button", { name: "Column for sku" });
+    const noteOf = async (select: typeof sku) => page.locator(`[id="${await select.getAttribute("aria-describedby")}"]`);
+    const shown = async (note: Awaited<ReturnType<typeof noteOf>>) => ((await note.boundingBox())?.width ?? 0) > 1;
+    const described = page.locator("button[aria-describedby]");
+    expect(await described.count()).toBeGreaterThan(1);
+    for (const select of await described.all()) expect(await shown(await noteOf(select))).toBe(false);
+    await expect(sku).toHaveAccessibleDescription("Made up when blank");
+    const skuRow = page.locator("div.group").filter({ has: sku });
+    const unfocused = await skuRow.boundingBox();
     // Required fields stay marked.
     await expect(page.getByText("required", { exact: true })).toHaveCount(2);
-    await page.getByRole("button", { name: "Column for sku" }).focus();
-    await expect(page.getByText("Made up when blank")).toBeVisible();
+    await sku.focus();
+    expect(await shown(await noteOf(sku))).toBe(true);
+    await expect(sku).toHaveAccessibleDescription("Made up when blank");
+    // The note's place is kept, so neither its row nor the rows after it move when it shows.
+    expect((await skuRow.boundingBox())?.height).toBe(unfocused?.height);
+    expect((await skuRow.boundingBox())?.y).toBe(unfocused?.y);
     await bothThemes(page, "8-import-mapping-sku-focused");
-    await page.getByRole("button", { name: "Column for tags" }).click();
-    await expect(page.getByText("Separated by ; or |")).toBeVisible();
+    const tags = page.getByRole("button", { name: "Column for tags" });
+    await tags.click();
+    expect(await shown(await noteOf(tags))).toBe(true);
+    await expect(tags).toHaveAccessibleDescription("Separated by ; or |");
     await page.keyboard.press("Escape");
     await expect(page.getByText("Re-running is safe.")).toHaveCount(0);
     await expect(page.getByText("Used when a menus or layouts file has no brand column.")).toHaveCount(0);

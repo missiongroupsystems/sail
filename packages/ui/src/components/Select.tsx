@@ -44,6 +44,8 @@ export type SelectProps = {
   isInvalid?: boolean;
   /** Accessible name when there is no visible label. */
   "aria-label"?: string;
+  /** Ids of text elsewhere that describes the trigger (a format note beside it). */
+  "aria-describedby"?: string;
   className?: string;
   /** Compact trigger for toolbars and filters (still 44px tall). */
   variant?: "field" | "toolbar";

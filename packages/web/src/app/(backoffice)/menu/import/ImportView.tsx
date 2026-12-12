@@ -3,7 +3,7 @@
 import { Button, Checkbox, DataTable, DescriptionList, EmptyState, Icon, InlineError, LinkButton, Select, Stat, TextField, type DataTableColumn, useLocale, Pill } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload, X } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { Group, Quiet, SectionLabel } from "@/components/office/parts";
 import { req, type ApiError } from "@/lib/api";
@@ -43,6 +43,7 @@ function statusDot(j: { status: ImportJob["status"]; dry_run: boolean }) {
  * page comes from the register's report.
  */
 export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] }) {
+  const noteId = useId();
   const { dayClock } = useLocale();
   const { me } = useSession();
   // An import (even its dry run) is an Admin's: a role below sees the reason by the button (R new 1).
@@ -210,7 +211,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
           </div>
         ) : null}
 
-        {uploads.map((u) => (
+        {uploads.map((u, ui) => (
           <div key={u.name} className="flex flex-col gap-4 rounded-panel border border-rule-subtle bg-surface-2/40 p-4">
             <div className="flex flex-wrap items-center gap-3">
               <span className="min-w-0 font-mono text-[13px] text-ink [overflow-wrap:anywhere]">{u.name}</span>
@@ -235,15 +236,22 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
             {u.entity ? (
               <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
                 {fieldsFor(u.entity, hasCourses).map((f) => (
-                  // A field's format note shows only while its select is in use (focused or open), so the grid stays light.
+                  // A field's format note shows only while its select is in use (focused or open), so the grid stays light. It is
+                  // always the select's description, and an invisible copy holds its place so nothing moves when it shows.
                   <div key={f.name} className="group grid grid-cols-[minmax(120px,1fr)_minmax(140px,1.2fr)] items-center gap-3 py-1">
                     <span className="min-w-0">
                       <span className="font-mono text-[12.5px] text-ink">{f.name}</span>
                       {f.required ? <span className="ml-1 text-[12px] text-status-alert">required</span> : null}
-                      {f.hint ? <span className="hidden text-[12px] text-ink-3 group-focus-within:block group-has-[[aria-expanded=true]]:block">{f.hint}</span> : null}
+                      {f.hint ? (
+                        <span className="grid text-[12px] text-ink-3 *:[grid-area:1/1]">
+                          <span aria-hidden className="invisible">{f.hint}</span>
+                          <span id={`${noteId}-${ui}-${f.name}`} className="sr-only group-focus-within:not-sr-only group-has-[[aria-expanded=true]]:not-sr-only">{f.hint}</span>
+                        </span>
+                      ) : null}
                     </span>
                     <Select
                       aria-label={`Column for ${f.name}`}
+                      aria-describedby={f.hint ? `${noteId}-${ui}-${f.name}` : undefined}
                       selectedKey={u.columns[f.name] ?? NONE}
                       onSelectionChange={(k) => {
                         const columns = { ...u.columns };
