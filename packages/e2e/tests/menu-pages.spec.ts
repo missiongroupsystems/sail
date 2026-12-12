@@ -353,4 +353,124 @@ test.describe("Menu pages as an Admin", () => {
       await register("PATCH", `/v1/tables/${table.id}`, { archived: true });
     }
   });
+  test("Add product: a blank SKU gets the next number, shown once saved", async ({ page }) => {
+    const id = run();
+    const name = `zz Auto sku ${id}`;
+    await signIn(page, "/menu/products");
+    await page.getByRole("button", { name: "Add product" }).click();
+    const sheet = page.getByRole("dialog", { name: "New product" });
+    await expect(sheet.getByRole("textbox", { name: "SKU" })).toHaveAccessibleDescription("Leave blank to get the next number.");
+    await sheet.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+    await sheet.getByRole("textbox", { name: /Base price|Price/ }).first().fill("3");
+    await sheet.getByRole("button", { name: "Add product" }).click();
+    await expect(sheet).toBeHidden();
+    const saved = (await register<{ data: Product[] }>("GET", `/v1/products?q=${encodeURIComponent(name)}`)).data[0]!;
+    expect(saved.sku).toMatch(/^\d{4,}$/);
+    await page.getByRole("searchbox", { name: "Search products" }).fill(name);
+    const row = page.getByRole("row", { name: new RegExp(name) });
+    await expect(row).toContainText(saved.sku!);
+    await row.click();
+    await expect(page.getByRole("dialog", { name })).toBeVisible();
+    await expect(page.getByRole("dialog", { name }).getByRole("textbox", { name: "SKU" })).toHaveValue(saved.sku!);
+  });
+
+  test("Product sheet: says which printers its tags reach, and adds a printer's tag in one click", async ({ page }) => {
+    const { outletId } = devLocal();
+    const printer = (pid: string, name: string, over: Record<string, unknown>) => ({ id: pid, outlet_id: outletId, name, ip: "10.0.0.1", port: 9100, paper_width: "80mm", role: "kitchen", station_id: null, include_tags: [], exclude_tags: [], order_types: [], sources: [], copies: 1, backup_printer_id: null, is_default_kitchen: false, supports_status: true, code_page_cjk: false, cut: true, beep: false, archived: false, ...over });
+    // The demo outlet has no printers: these answer the sheet's read of them, and print nothing.
+    const printers = [printer("00000000-0000-4000-8000-0000000000a1", "Grill", { include_tags: ["grill"] }), printer("00000000-0000-4000-8000-0000000000a2", "Bar", { include_tags: ["bar"] }), printer("00000000-0000-4000-8000-0000000000a3", "Pass", { is_default_kitchen: true })];
+    await page.route(/\/api\/v1\/printers(\?|$)/, (route) => (route.request().method() === "GET" ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: printers, next_cursor: null }) }) : route.fallback()));
+    await signIn(page, "/menu/products");
+    await page.getByRole("button", { name: "Add product" }).click();
+    const sheet = page.getByRole("dialog", { name: "New product" });
+    await expect(sheet.getByRole("textbox", { name: "Tags" })).toHaveAccessibleDescription(/Tags send items to printers and can target pricing rules/);
+    await expect(sheet.getByText("Prints to: Pass")).toBeVisible();
+    await sheet.getByRole("button", { name: "Add tag grill" }).click();
+    await expect(sheet.getByText("Prints to: Grill")).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Remove grill" })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Add tag grill" })).toHaveCount(0);
+    await shot(sheet, shotPath("product-prints-to"));
+  });
+
+  test("Product, category and modifier group sheets ask before typed input is dropped", async ({ page }) => {
+    await signIn(page, "/menu/products");
+    await page.getByRole("button", { name: "Add product" }).click();
+    const sheet = page.getByRole("dialog", { name: "New product" });
+    const name = sheet.getByRole("textbox", { name: "Name", exact: true });
+    await name.fill("Half typed");
+    const discard = page.getByRole("alertdialog", { name: "Discard changes?" });
+    // Escape, the scrim, the × and Cancel all ask.
+    await page.keyboard.press("Escape");
+    await expect(discard).toBeVisible();
+    await shot(page, shotPath("product-discard"));
+    await discard.getByRole("button", { name: "Keep editing" }).click();
+    await expect(discard).toBeHidden();
+    await expect(name).toHaveValue("Half typed");
+    await page.mouse.click(20, 450);
+    await expect(discard).toBeVisible();
+    await discard.getByRole("button", { name: "Keep editing" }).click();
+    await expect(discard).toBeHidden();
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(discard).toBeVisible();
+    await discard.getByRole("button", { name: "Keep editing" }).click();
+    await expect(discard).toBeHidden();
+    await sheet.getByRole("button", { name: "Cancel" }).click();
+    await discard.getByRole("button", { name: "Discard changes" }).click();
+    await expect(sheet).toBeHidden();
+    // Untouched, it closes at once.
+    await page.getByRole("button", { name: "Add product" }).click();
+    await expect(name).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(discard).toHaveCount(0);
+
+    for (const [path, add, title] of [["/menu/categories", "Add category", "New category"], ["/menu/modifiers", "Add modifier group", "New modifier group"]] as const) {
+      await page.goto(page.url().replace(/\/menu\/.*/, path));
+      await page.getByRole("button", { name: add }).click();
+      const other = page.getByRole("dialog", { name: title });
+      await other.getByRole("textbox", { name: "Name", exact: true }).fill("Half typed");
+      await other.getByRole("button", { name: "Cancel" }).click();
+      await discard.getByRole("button", { name: "Keep editing" }).click();
+      // The focus is back on Cancel once the question has gone, and Escape asks again.
+      await expect(other.getByRole("button", { name: "Cancel" })).toBeFocused();
+      await expect(other.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Half typed");
+      await page.keyboard.press("Escape");
+      await discard.getByRole("button", { name: "Discard changes" }).click();
+      await expect(other).toBeHidden();
+    }
+  });
+
+  test("Product sheet: New modifier group opens over it and attaches the group it adds", async ({ page }) => {
+    const id = run();
+    const option = await product(`zz Option ${id}`, 0, `OPT-${id}`);
+    await signIn(page, "/menu/products");
+    await page.getByRole("button", { name: "Add product" }).click();
+    const sheet = page.getByRole("dialog", { name: "New product" });
+    await sheet.getByRole("textbox", { name: "Name", exact: true }).fill(`zz With group ${id}`);
+    await sheet.getByRole("textbox", { name: /Base price|Price/ }).first().fill("4");
+    const opener = sheet.getByRole("button", { name: "New modifier group" });
+    await opener.click();
+    const group = page.getByRole("dialog", { name: "New modifier group" });
+    await expect(group).toBeVisible();
+    await expect(group.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+    // Escape with nothing typed closes the group's sheet alone, and the focus goes back to the button.
+    await page.keyboard.press("Escape");
+    await expect(group).toBeHidden();
+    await expect(sheet).toBeVisible();
+    await expect(opener).toBeFocused();
+    await opener.click();
+    await group.getByRole("textbox", { name: "Name", exact: true }).fill(`zz Group ${id}`);
+    const search = group.getByRole("searchbox", { name: "Add an option" });
+    await search.fill(option.name);
+    await group.getByRole("list", { name: "Results" }).getByRole("button", { name: new RegExp(option.name) }).first().click();
+    await shot(page, shotPath("product-new-group-stacked"));
+    await group.getByRole("button", { name: "Add modifier group" }).click();
+    await expect(group).toBeHidden();
+    await expect(sheet).toContainText(`zz Group ${id}`);
+    await sheet.getByRole("button", { name: "Add product" }).click();
+    await expect(sheet).toBeHidden();
+    const saved = (await register<{ data: (Product & { modifier_group_ids: string[] })[] }>("GET", `/v1/products?q=${encodeURIComponent(`zz With group ${id}`)}`)).data[0]!;
+    const groups = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/modifier-groups?limit=500")).data;
+    expect(saved.modifier_group_ids).toEqual([groups.find((g) => g.name === `zz Group ${id}`)!.id]);
+  });
 });

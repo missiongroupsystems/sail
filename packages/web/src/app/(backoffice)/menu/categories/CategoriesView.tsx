@@ -1,6 +1,7 @@
 "use client";
 
 import { useConfirm } from "@/components/backoffice/Confirm";
+import { useGuardedClose } from "@/components/backoffice/use-guarded-close";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button, EmptyState, Icon, InlineError, Sheet, Switch, useLocale, Pill, FieldsLocked } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -161,6 +162,7 @@ function CategorySheet({ state, all, parents, parentIds, onClose }: { state: She
     onSuccess: settle,
   });
   const busy = save.isPending || archive.isPending;
+  const close = useGuardedClose(confirm, form.formState.isDirty, onClose);
   // A second category of one name under the same parent is allowed but said, as on the product sheet (T2 bug 6).
   const typedName = (useWatch({ control: form.control, name: "name" }) ?? "").trim().toLowerCase();
   const typedParent = useWatch({ control: form.control, name: "parent_id" });
@@ -174,7 +176,7 @@ function CategorySheet({ state, all, parents, parentIds, onClose }: { state: She
     <FieldsLocked locked={!mayEdit.ok}>
     <Sheet
       isOpen={state !== null}
-      onOpenChange={(open) => !open && onClose()}
+      onOpenChange={(open) => !open && close()}
       isDismissable={!busy}
       title={category ? category.name : "New category"}
       description={category?.archived ? "Archived" : undefined}
@@ -185,7 +187,7 @@ function CategorySheet({ state, all, parents, parentIds, onClose }: { state: She
               {category.archived ? "Restore category" : "Archive category"}
             </Button>
           ) : null}
-          <Button variant="secondary" className={greyPill} onPress={onClose} isDisabled={busy}>
+          <Button variant="secondary" className={greyPill} onPress={close} isDisabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" type="submit" form="category-form" isPending={save.isPending} isDisabled={!mayEdit.ok || archive.isPending}>

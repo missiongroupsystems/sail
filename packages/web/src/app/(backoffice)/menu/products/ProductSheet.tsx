@@ -17,14 +17,18 @@ import { RhfSelect, RhfSwitch, RhfTextField } from "@/components/forms/fields";
 import { brandLeading, greyPill, greyPillAlert, SheetSection } from "@/components/office/parts";
 import { applyServerErrors } from "@/components/office/server-errors";
 import { req, type ApiError } from "@/lib/api";
+import type { Printer } from "@/components/backoffice/register";
 import { api } from "@/lib/api.browser";
-import type { Brand, Category, PricesByOrderType, Product, ProductCreate } from "@/lib/api/types";
+import type { Brand, Category, Outlet, PricesByOrderType, Product, ProductCreate } from "@/lib/api/types";
 import { keys } from "@/lib/query";
 import { categoryLabels } from "./ProductsView";
 import { useFreshErrors } from "@/lib/fresh-errors";
 import { useCan } from "@/lib/can";
 import { courseItems, courseValue, defaultCoursePatch } from "@/components/backoffice/courses";
 import { useCourseNames } from "@/components/backoffice/use-course-names";
+import { useGuardedClose } from "@/components/backoffice/use-guarded-close";
+import { printsTo, routedTags } from "@/components/backoffice/kitchen-routing";
+import { GroupSheet, type GroupSheetState } from "../modifiers/ModifierGroupsView";
 
 export type ProductSheetState = { mode: "create" } | { mode: "edit"; product: Product } | null;
 
@@ -114,11 +118,14 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
   const typedName = (useWatch({ control: form.control, name: "name" }) ?? "").trim();
   const sameName = typedName ? ((all.data ?? []).find((p) => p.id !== product?.id && p.name.trim().toLowerCase() === typedName.toLowerCase())?.name ?? null) : null;
   const [warnings, setWarnings] = useState<string[]>([]);
+  // A modifier group made from here opens over this sheet and is attached once added.
+  const [groupSheet, setGroupSheet] = useState<GroupSheetState>(null);
   const reset = form.reset;
   useEffect(() => {
     if (state) {
       reset(defaults(state.mode === "edit" ? state.product : null));
       setWarnings([]);
+      setGroupSheet(null);
     }
   }, [state, reset]);
 
@@ -128,6 +135,16 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
     enabled: state !== null,
     staleTime: 60_000,
   });
+  // Kitchen printers route by tag: the sheet says where the product prints, as the register would send it.
+  const printers = useQuery({
+    queryKey: ["printers", { all: true }],
+    queryFn: () => req(api.GET("/v1/printers", { params: { query: {} } })).then((r) => r.data.filter((p) => p.role === "kitchen")),
+    enabled: state !== null,
+    staleTime: 60_000,
+  });
+  const outletIds = [...new Set((printers.data ?? []).map((p) => p.outlet_id))];
+  const outlets = useQuery({ queryKey: keys.outlets(false), queryFn: () => req(api.GET("/v1/outlets", { params: { query: {} } })).then((r) => r.data), enabled: outletIds.length > 1 });
+  const tags = useWatch({ control: form.control, name: "tags" }) ?? [];
   const taxClasses = useTaxClasses(state !== null);
   const defaultClass = taxClasses.data?.find((c) => c.is_default);
   // How many options a group has and the first of them: what tells two groups with one name apart.
@@ -156,14 +173,16 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
     onSuccess: (res) => settle(res.warnings),
   });
   const busy = save.isPending || archive.isPending;
+  const close = useGuardedClose(confirm, form.formState.isDirty, onClose);
 
   const mayEdit = useCan("products.update");
+  const mayAddGroup = useCan("modifier_groups.create");
   useFreshErrors(state, form.watch(), save, archive);
   return (
     <FieldsLocked locked={!mayEdit.ok}>
     <Sheet
       isOpen={state !== null}
-      onOpenChange={(open) => !open && onClose()}
+      onOpenChange={(open) => !open && close()}
       isDismissable={!busy}
       title={product ? product.name : "New product"}
       description={product?.archived ? "Archived. Restore it to sell it again." : undefined}
@@ -174,7 +193,7 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
               {product.archived ? "Restore product" : "Archive product"}
             </Button>
           ) : null}
-          <Button variant="secondary" className={greyPill} onPress={onClose} isDisabled={busy}>
+          <Button variant="secondary" className={greyPill} onPress={close} isDisabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" type="submit" form="product-form" isPending={save.isPending} isDisabled={!mayEdit.ok || archive.isPending}>
@@ -187,7 +206,7 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
         <SheetSection title="Details">
           <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
             <RhfTextField control={form.control} name="name" label="Name" isRequired placeholder="Iced tea" autoFocus={!product} description={sameName ? `Another product is already called ${sameName}. Two items of one name are hard to tell apart on the POS.` : undefined} />
-            <RhfTextField control={form.control} name="sku" label="SKU" />
+            <RhfTextField control={form.control} name="sku" label="SKU" description={product ? undefined : "Leave blank to get the next number."} />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <RhfSelect
@@ -209,6 +228,7 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
               control={form.control}
               name="category_id"
               label="Category"
+              description="Groups products in reports and pricing."
               items={[{ id: NONE, label: "No category" }, ...categories.filter((c) => !c.archived).map((c) => ({ id: c.id, label: catLabel.get(c.id) ?? c.name }))]}
             />
             {/* Only for a merchant with course names: otherwise there is nothing to choose. Unset, a product takes the
@@ -258,7 +278,8 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
         </SheetSection>
 
         <SheetSection title="Tags">
-          <Controller control={form.control} name="tags" render={({ field }) => <TagsField aria-label="Tags" value={field.value} onChange={field.onChange} />} />
+          <Controller control={form.control} name="tags" render={({ field }) => <TagsField aria-label="Tags" description="Tags send items to printers and can target pricing rules. Reports group by category, not tags." value={field.value} onChange={field.onChange} />} />
+          <PrintsTo printers={printers.data ?? []} outlets={outlets.data ?? []} tags={tags} onAdd={mayEdit.ok ? (t) => form.setValue("tags", [...tags, t], { shouldDirty: true }) : undefined} />
         </SheetSection>
 
         <SheetSection flat title="Modifier groups">
@@ -270,14 +291,21 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
               return (
                 <div className="flex flex-col gap-3">
                   <AttachedGroups ids={ids} groups={groups.data ?? []} productName={(id) => all.byId.get(id)?.name} disabled={!mayEdit.ok} onChange={field.onChange} />
-                  <Select
-                    aria-label="Attach a modifier group"
-                    placeholder="Attach a modifier group…"
-                    selectedKey={null}
-                    onSelectionChange={(k) => k && !ids.includes(k) && field.onChange([...ids, k])}
-                    items={(groups.data ?? []).filter((g) => !g.archived && !ids.includes(g.id)).map((g) => ({ id: g.id, label: g.name, description: detail.get(g.id) }))}
-                    className="sm:max-w-[360px]"
-                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Select
+                      aria-label="Attach a modifier group"
+                      placeholder="Attach a modifier group…"
+                      selectedKey={null}
+                      onSelectionChange={(k) => k && !ids.includes(k) && field.onChange([...ids, k])}
+                      items={(groups.data ?? []).filter((g) => !g.archived && !ids.includes(g.id)).map((g) => ({ id: g.id, label: g.name, description: detail.get(g.id) }))}
+                      className="min-w-[200px] flex-1 sm:max-w-[360px]"
+                    />
+                    {mayEdit.ok && mayAddGroup.ok ? (
+                      <Button variant="quiet" onPress={() => setGroupSheet({ mode: "create" })}>
+                        New modifier group
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
               );
             }}
@@ -289,7 +317,46 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
         <InlineError error={save.error ?? archive.error} />
       </form>
       {confirm.dialog}
+      {/* Inside this sheet, so it stacks over it: Escape and the scrim close the new group's sheet alone. */}
+      <GroupSheet state={groupSheet} groups={groups.data ?? []} onClose={() => setGroupSheet(null)} onCreated={(id) => form.setValue("modifier_group_ids", [...form.getValues("modifier_group_ids"), id], { shouldDirty: true })} />
     </Sheet>
     </FieldsLocked>
+  );
+}
+
+/** Where the product's tags send it, by outlet when printers are at more than one, and the printers' tags to add. */
+function PrintsTo({ printers, outlets, tags, onAdd }: { printers: Printer[]; outlets: Outlet[]; tags: string[]; onAdd?: (tag: string) => void }) {
+  if (!printers.length) return null;
+  const byOutlet = new Map<string, Printer[]>();
+  for (const p of printers) byOutlet.set(p.outlet_id, [...(byOutlet.get(p.outlet_id) ?? []), p]);
+  const names = (list: Printer[]) => printsTo(list, { tags }).map((p) => p.name).join(", ") || "no printer";
+  const offered = routedTags(printers).filter((t) => !tags.includes(t));
+  return (
+    <div className="flex flex-col gap-2 text-[13px] text-ink-2">
+      {byOutlet.size === 1 ? (
+        <p>Prints to: {names(printers)}</p>
+      ) : (
+        <div>
+          <p>Prints to:</p>
+          <ul>
+            {[...byOutlet].map(([id, list]) => (
+              <li key={id}>
+                {outlets.find((o) => o.id === id)?.name ?? "Another outlet"}: {names(list)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {onAdd && offered.length ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span>Printer tags:</span>
+          {offered.map((t) => (
+            <Button key={t} size="sm" variant="secondary" className={greyPill} aria-label={`Add tag ${t}`} onPress={() => onAdd(t)}>
+              {t}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }
