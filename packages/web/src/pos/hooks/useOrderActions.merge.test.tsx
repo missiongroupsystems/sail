@@ -19,7 +19,7 @@ const ORDER = "00000000-0000-4000-8000-0000000000e1";
 const KOPI = "00000000-0000-4000-8000-00000000000a";
 const LINE = "00000000-0000-4000-8000-0000000000f1";
 const kopi = { id: KOPI, name: "Kopi", kitchen_name: null, sku: null, tax_class_id: "tax", tags: [], category_id: null } as unknown as CompiledProduct;
-const line = (id: string, quantity: number, more: Partial<SnapshotLine> = {}) => ({ id, product_id: KOPI, name: "Kopi", quantity, status: "pending", seat_no: null, notes: null, modifiers: [], open_price: null, round_id: null, added_by: "Mia", amounts: { base: 180 * quantity }, ...more }) as unknown as SnapshotLine;
+const line = (id: string, quantity: number, more: Partial<SnapshotLine> = {}) => ({ id, product_id: KOPI, name: "Kopi", quantity, status: "pending", seat_no: null, notes: null, modifiers: [], open_price: null, round_id: null, added_by: "Mia", added_by_id: "s1", amounts: { base: 180 * quantity }, ...more }) as unknown as SnapshotLine;
 const snap = (version: number, lines: SnapshotLine[]): OrderSnapshot => ({ id: ORDER, outlet_id: "outlet-1", version, order_type: "takeaway", status: "open", pricing_status: "live", lines }) as unknown as OrderSnapshot;
 
 type Call = { path: string; body: Record<string, unknown> };
@@ -166,7 +166,8 @@ async function heldTap(start: OrderSnapshot, modifiers?: { group_id: string; pro
 }
 
 test("a tap is not guessed onto a line another person added, a line named by a comp on chosen lines, a line of a split order, or choices at another price", async () => {
-  const theirs = line("00000000-0000-4000-8000-0000000000f3", 1, { added_by: "Sam" });
+  // Who added a line is told by staff id: another "Mia" is another person.
+  const theirs = line("00000000-0000-4000-8000-0000000000f3", 1, { added_by_id: "s2" });
   const comped = line("00000000-0000-4000-8000-0000000000f4", 1);
   const start = { ...snap(1, [theirs, comped]), manual_applications: [{ id: "a1", rule_key: "seed:comp", entered_value: null, line_ids: [comped.id], applied_by: "Mia", reason: null }] } as OrderSnapshot;
   const a = await heldTap(start);
@@ -189,22 +190,90 @@ test("a tap is not guessed onto a line another person added, a line named by a c
   assert.deepEqual(d, [[LINE, 2]], "the same choice at the same price is");
 });
 
-test("a snapshot that already counts a sent tap's raise, arriving before the tap's reply, is not raised again", async () => {
+const OTHER = "00000000-0000-4000-8000-0000000000f5";
+const theirs = line(OTHER, 1, { added_by: "Sam", added_by_id: "s2" });
+const tapOf = (c: Call) => (c.body.lines as { line_id: string }[])[0]!.line_id;
+
+test("a newer snapshot keeps a sent tap's raise unless its line lists the tap: another till's change does not hide it, the register's count is not doubled", async () => {
   const qc = await mountActions(snap(1, [line(LINE, 1)]));
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
-  stubRegister(async (c) => {
+  const calls = stubRegister(async (c) => {
     await gate;
-    const tap = (c.body.lines as { line_id: string }[])[0]!.line_id;
-    return { status: 200, body: { data: snap(2, [line(LINE, 2)]), events: [], warnings: [], merged: { [tap]: LINE } } };
+    return { status: 200, body: { data: snap(4, [line(LINE, 2, { merged_line_ids: [tapOf(c)] }), theirs]), events: [], warnings: [], merged: { [tapOf(c)]: LINE } } };
   });
   const added = actions.addLine({ product: kopi, quantity: 1, orderType: "takeaway" });
   await settle(5);
-  assert.deepEqual(shown(qc), [[LINE, 2]]);
-  // The register's event stream (or a refetch) brings the order with the tap counted before the add's own reply.
-  applySnapshot(qc, snap(2, [line(LINE, 2)]));
-  assert.deepEqual(shown(qc), [[LINE, 2]], "the tap is counted once");
+  const tap = tapOf(adds(calls)[0]!);
+  // Another till adds to the order meanwhile: a newer order, without this tap.
+  applySnapshot(qc, snap(2, [line(LINE, 1), theirs]));
+  assert.deepEqual(shown(qc), [[LINE, 2], [OTHER, 1]], "the tap stays on screen");
+  // The register's stream brings the order with the tap counted before the add's own reply.
+  applySnapshot(qc, snap(3, [line(LINE, 2, { merged_line_ids: [tap] }), theirs]));
+  assert.deepEqual(shown(qc), [[LINE, 2], [OTHER, 1]], "the tap is counted once");
   release();
   await added;
+  assert.deepEqual(shown(qc), [[LINE, 2], [OTHER, 1]]);
+});
+
+test("offline: a refetch while the tap waits to be sent again keeps it on its line, and the reply after reconnect counts it once", async () => {
+  const qc = await mountActions(snap(1, [line(LINE, 1)]));
+  const calls = stubRegister((c) => {
+    if (useConnectionStore.getState().status !== "online") throw new TypeError("fetch failed");
+    return { status: 200, body: { data: snap(3, [line(LINE, 2, { merged_line_ids: [tapOf(c)] })]), events: [], warnings: [], merged: { [tapOf(c)]: LINE } } };
+  });
+  useConnectionStore.setState({ status: "offline" });
+  const added = actions.addLine({ product: kopi, quantity: 1, orderType: "takeaway" });
+  await settle(5);
+  applySnapshot(qc, snap(2, [line(LINE, 1), theirs]));
+  assert.deepEqual(shown(qc), [[LINE, 2], [OTHER, 1]], "the waiting tap is still on screen");
+  useConnectionStore.setState({ status: "online" });
+  await added;
+  await settle(5);
+  assert.equal(new Set(adds(calls).map(tapOf)).size, 1, "every send is the same tap");
   assert.deepEqual(shown(qc), [[LINE, 2]]);
+});
+
+test("Undo is offered for a tap that joined a line only while that line is unsent with at least the tap on it", async () => {
+  for (const since of [{ status: "fired" }, { status: "voided" }, { quantity: 1 }] as Partial<SnapshotLine>[]) {
+    const qc = await mountActions(snap(1, [line(LINE, 1)]));
+    stubRegister((c) => ({ status: 200, body: { data: snap(5, [line(LINE, 2, since)]), events: [], warnings: [], merged: { [tapOf(c)]: LINE } } }));
+    useUiStore.setState({ undo: null });
+    const res = await actions.addLine({ product: kopi, quantity: 2, orderType: "takeaway" });
+    assert.ok(res, JSON.stringify(since));
+    assert.equal(useUiStore.getState().undo, null, `no Undo against a line that is now ${JSON.stringify(since)}`);
+    qc.clear();
+  }
+});
+
+test("a batch refused as already added goes again line by line with merge, each tap once, and is not counted twice on screen", async () => {
+  const qc = await mountActions(snap(1, [line(LINE, 1)]));
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let n = 0;
+  const calls = stubRegister(async (c) => {
+    const i = n++;
+    if (i === 0) {
+      await gate;
+      return { status: 200, body: { data: snap(2, [line(LINE, 2, { merged_line_ids: [tapOf(c)] })]), events: [], warnings: [], merged: { [tapOf(c)]: LINE } } };
+    }
+    if (i === 1) return { status: 409, body: { code: "state_conflict", message: "Some of these lines are already on the order", details: { reason: "lines_already_added" } } };
+    // Each tap sent alone lands on the line: the first add's tap and the singles so far are counted in it.
+    const counted = [adds(calls)[0]!, ...adds(calls).slice(2, i + 1)].map(tapOf);
+    return { status: 200, body: { data: snap(2 + i, [line(LINE, 1 + counted.length, { merged_line_ids: counted })]), events: [], warnings: [], merged: { [tapOf(c)]: LINE } } };
+  });
+  const taps = [actions.addLine({ product: kopi, quantity: 1, orderType: "takeaway" })];
+  await settle(5);
+  // Two more taps while the first is on its way: they go together, as one batch.
+  taps.push(actions.addLine({ product: kopi, quantity: 1, orderType: "takeaway" }), actions.addLine({ product: kopi, quantity: 1, orderType: "takeaway" }));
+  await settle(5);
+  assert.deepEqual(shown(qc), [[LINE, 4]]);
+  release();
+  await Promise.all(taps);
+  await settle(5);
+  const sent = adds(calls);
+  assert.equal(sent.length, 4, "the first add, the refused batch of two, then each of its taps alone");
+  assert.deepEqual((sent[1]!.body.lines as { line_id: string }[]).map((l) => l.line_id), [tapOf(sent[2]!), tapOf(sent[3]!)]);
+  assert.ok(sent.every((c) => c.body.merge === true));
+  assert.deepEqual(shown(qc), [[LINE, 4]], "each tap is counted once");
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { modifierChoiceKey, plural } from "@sail/shared";
+import { canMergeInto, plural } from "@sail/shared";
 import { formatBpsText, useLocale } from "@sail/ui";
 import { useCallback, useMemo } from "react";
 import { ApiError, idempotencyKey, toApiError } from "@/lib/api";
@@ -15,7 +15,7 @@ import { needsSignedIn } from "../lib/format";
 import { releasableHeldIds } from "../lib/waiting-lines";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
-import { applySnapshot, dropPendingLine, holdPendingLine, markPendingSent, posKeys, refreshStock, releasePendingLine, withPendingLines } from "./queries";
+import { applySnapshot, dropPendingLine, holdPendingLine, posKeys, refreshStock, releasePendingLine, withPendingLines } from "./queries";
 import { useApi } from "./useApi";
 
 /**
@@ -364,19 +364,14 @@ export function useOrderActions(orderId: string) {
         category_id: input.product.category_id,
         sort: Number.MAX_SAFE_INTEGER,
         added_by: useSessionStore.getState().staff?.name ?? null,
+        added_by_id: useSessionStore.getState().staff?.id ?? null,
         created_at: now,
         optimistic: true,
       };
-      // The same item as an unsent line on the order raises that line, as the register will (`merge`): same product, seat,
-      // course, notes and choices, pending or held as this one. Its price and the rest are the register's to judge.
-      // When in doubt, a line of its own: never a line another staff member added, a line named by a discount or comp on
-      // chosen lines, a line of an order split into bills, or choices at other prices.
-      const choices = modifierChoiceKey(optimistic.modifiers, { prices: true });
-      const notes = optimistic.notes?.trim() || null;
+      // The same item as an unsent line on the order raises that line, as the register will (`merge`), by the register's
+      // own rules (`canMergeInto`). Its price is the register's to judge: a line of another price comes back as its own.
       const s0 = snapshot();
-      const me = optimistic.added_by;
-      const named = new Set((s0?.manual_applications ?? []).flatMap((a) => a.line_ids ?? []));
-      const same = input.openPrice == null && s0 && s0.pricing_status !== "frozen" && me && (s0.checks?.length ?? 0) <= 1 ? s0.lines.find((l) => l.product_id === optimistic.product_id && l.status === optimistic.status && l.round_id == null && l.open_price == null && l.added_by === me && !named.has(l.id) && (l.seat_no ?? null) === optimistic.seat_no && (l.course_no ?? null) === (courseNo ?? null) && (l.notes?.trim() || null) === notes && modifierChoiceKey(l.modifiers, { prices: true }) === choices) : undefined;
+      const same = s0 && input.openPrice == null ? s0.lines.find((l) => canMergeInto(l, { ...optimistic, unit_price: undefined }, { frozen: s0.pricing_status === "frozen", bills: s0.checks?.length ?? 0, named: new Set((s0.manual_applications ?? []).flatMap((a) => a.line_ids ?? [])) })) : undefined;
       holdPendingLine(orderId, optimistic, same?.id ?? null);
       qc.setQueryData<OrderSnapshot>(key, (s) => (s ? withPendingLines(s) : s));
       const body: reg.LineInput = {
@@ -421,7 +416,6 @@ export function useOrderActions(orderId: string) {
                 b.open = false;
                 // A version conflict proves the request did not land, so its unversioned retry (expected null) goes as it is.
                 sent = b.maybeLanded && expected !== null ? sent : expected;
-                markPendingSent(orderId, b.bodies.map((one) => one.line_id), snapshot()?.version ?? null);
                 return reg.addLines(api, orderId, b.bodies, { key: b.key, expectedVersion: sent, overrideId, merge: true }).then((res) => landed(b.bodies, res));
               },
               {
@@ -444,7 +438,7 @@ export function useOrderActions(orderId: string) {
             let snap: OrderSnapshot | null = null;
             for (const one of b.bodies) {
               try {
-                snap = (await run((expected) => (markPendingSent(orderId, [one.line_id], snapshot()?.version ?? null), reg.addLines(api, orderId, [one], { expectedVersion: expected, overrideId, merge: true }).then((res) => landed([one], res))), { onConflict: "retry-unversioned" })) ?? snap;
+                snap = (await run((expected) => reg.addLines(api, orderId, [one], { expectedVersion: expected, overrideId, merge: true }).then((res) => landed([one], res)), { onConflict: "retry-unversioned" })) ?? snap;
               } catch (err) {
                 refused.set(one.line_id, err);
               }
@@ -494,8 +488,12 @@ export function useOrderActions(orderId: string) {
           dropPendingLine(qc, orderId, lineId);
           return null;
         }
-        // Undo takes off what this tap added: the line goes when nothing else is on it.
+        // Undo takes off what this tap added: the line goes when nothing else is on it. A line the tap joined is undone
+        // only while it is still unsent with at least the tap on it: a replayed answer may name a line since sent,
+        // voided or lowered, and Undo must not take items off it that are not this tap's.
         const undone = joined;
+        const target = snap.lines.find((l) => l.id === undone);
+        if (undone !== lineId && !(target && (target.status === "pending" || target.status === "held") && target.quantity >= input.quantity)) return snap;
         showUndo(label, async () => {
           try {
             await run((expected) => reg.voidLine(api, orderId, undone, { reason_text: "Undo", quantity: input.quantity }, { expectedVersion: expected }));

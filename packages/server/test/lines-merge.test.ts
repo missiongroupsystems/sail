@@ -303,14 +303,69 @@ describe("lines.add with merge", () => {
       expect(r.body.data.version).toBe(once.body.data.version);
       expect(live(r).map((l) => [l.id, l.quantity])).toEqual([[first.ids[0], 2]]);
     }
-    // The rest of a request still goes on.
+    // A request partly new is not a repeat: refused, nothing added; each line sent again on its own lands once.
     const fresh = randomUUID();
     const mixed = await call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.cashier, body: { merge: true, lines: [...body.lines, { line_id: fresh, product_id: w.ids.laksa, quantity: 1 }] } });
-    expect(mixed.status, JSON.stringify(mixed.body)).toBe(200);
-    expect(mixed.body.merged).toEqual(once.body.merged);
-    expect(live(mixed).map((l) => [l.id, l.quantity])).toEqual([
+    expect(mixed.status, JSON.stringify(mixed.body)).toBe(409);
+    expect(mixed.body).toMatchObject({ code: "state_conflict", details: { reason: "lines_already_added" } });
+    expect((await snap(id)).lines.map((l) => [l.id, l.quantity])).toEqual([[first.ids[0], 2]]);
+  });
+
+  // A replay with no stored answer: another signed-in user, or a new idempotency key.
+  const replays = () => [{ token: w.pins.cashier }, { token: w.pins.server, idempotencyKey: randomUUID() }];
+
+  it("a request whose lines merged with each other, sent again, adds nothing and answers as the first time", async () => {
+    const id = await takeaway();
+    const body = { merge: true, lines: [{ line_id: randomUUID(), product_id: w.ids.kopi, quantity: 1 }, { line_id: randomUUID(), product_id: w.ids.kopi, quantity: 2 }] };
+    const once = await call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.server, body });
+    expect(once.body.merged).toEqual({ [body.lines[1]!.line_id]: body.lines[0]!.line_id });
+    expect(live(once).map((l) => [l.id, l.quantity])).toEqual([[body.lines[0]!.line_id, 3]]);
+    expect((once.body.data.lines[0] as Line & { merged_line_ids: string[] }).merged_line_ids).toEqual([body.lines[1]!.line_id]);
+    for (const replay of replays()) {
+      const r = await call<Res>("POST", `/v1/orders/${id}/lines`, { ...replay, body });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.merged).toEqual(once.body.merged);
+      expect(r.body.events).toEqual([]);
+      expect(r.body.data.version).toBe(once.body.data.version);
+      expect(live(r).map((l) => [l.id, l.quantity])).toEqual([[body.lines[0]!.line_id, 3]]);
+    }
+  });
+
+  it("a request that added a line and merged another, sent again, adds nothing; another product or quantity is refused", async () => {
+    const id = await takeaway();
+    const first = await add(id, [{ product_id: w.ids.kopi }]);
+    const body = { merge: true, lines: [{ line_id: randomUUID(), product_id: w.ids.laksa, quantity: 1 }, { line_id: randomUUID(), product_id: w.ids.kopi, quantity: 1 }] };
+    const once = await call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.server, body });
+    expect(once.body.merged).toEqual({ [body.lines[1]!.line_id]: first.ids[0] });
+    const after = [
       [first.ids[0], 2],
-      [fresh, 1],
-    ]);
+      [body.lines[0]!.line_id, 1],
+    ];
+    for (const replay of replays()) {
+      const r = await call<Res>("POST", `/v1/orders/${id}/lines`, { ...replay, body });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.merged).toEqual(once.body.merged);
+      expect(r.body.data.version).toBe(once.body.data.version);
+      expect(live(r).map((l) => [l.id, l.quantity])).toEqual(after);
+    }
+    for (const changed of [{ ...body, lines: [body.lines[0]!, { ...body.lines[1]!, quantity: 2 }] }, { ...body, lines: [{ ...body.lines[0]!, product_id: w.ids.kopi }, body.lines[1]!] }]) {
+      const r = await call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.cashier, body: changed });
+      expect(r.status, JSON.stringify(r.body)).toBe(409);
+      expect(r.body).toMatchObject({ code: "state_conflict", details: { reason: "lines_already_added" } });
+    }
+    expect((await snap(id)).lines.map((l) => [l.id, l.quantity])).toEqual(after);
+  });
+
+  it("a refused repeat sent again line by line (as a till splits a refused batch) adds each item once", async () => {
+    const id = await takeaway();
+    const x = randomUUID();
+    const y = randomUUID();
+    await must("POST", `/v1/orders/${id}/lines`, w.pins.server, { merge: true, lines: [{ line_id: x, product_id: w.ids.kopi, quantity: 1 }, { line_id: y, product_id: w.ids.kopi, quantity: 1 }] });
+    const z = randomUUID();
+    const batch = [{ line_id: x, product_id: w.ids.kopi, quantity: 1 }, { line_id: y, product_id: w.ids.kopi, quantity: 1 }, { line_id: z, product_id: w.ids.kopi, quantity: 1 }];
+    const r = await call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.server, body: { merge: true, lines: batch } });
+    expect(r.status).toBe(409);
+    for (const one of batch) expect((await call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.server, body: { merge: true, lines: [one] } })).status).toBe(200);
+    expect((await snap(id)).lines.map((l) => [l.id, l.quantity])).toEqual([[x, 3]]);
   });
 });

@@ -130,25 +130,13 @@ export function useOpenOrders(outletId: string | null) {
  * the count on its tile, away again while its own add is still on the wire. A tap of the same item as a line already
  * on the order (`into`) raises that line's quantity on screen instead, as the register will.
  */
-type PendingLine = { line: SnapshotLine; into: string | null; sentAt: number | null };
+type PendingLine = { line: SnapshotLine; into: string | null };
 const pendingLines = new Map<string, Map<string, PendingLine>>();
 
 export function holdPendingLine(orderId: string, line: SnapshotLine, into: string | null = null) {
   const lines = pendingLines.get(orderId) ?? new Map<string, PendingLine>();
-  lines.set(line.id, { line, into, sentAt: null });
+  lines.set(line.id, { line, into });
   pendingLines.set(orderId, lines);
-}
-
-/**
- * These taps' add goes to the register now, while the station has the order at `version`. From here a snapshot newer
- * than that may already count a raise, so it is not raised again on screen (the first send counts, not a resend).
- */
-export function markPendingSent(orderId: string, lineIds: readonly string[], version: number | null) {
-  const lines = pendingLines.get(orderId);
-  for (const id of lineIds) {
-    const p = lines?.get(id);
-    if (p && p.sentAt == null) p.sentAt = version ?? -1;
-  }
 }
 
 export function releasePendingLine(orderId: string, lineId: string) {
@@ -170,7 +158,7 @@ export function withPendingLines(snapshot: OrderSnapshot): OrderSnapshot {
   if (!pending?.size && !raisedBefore) return snapshot;
   const lines = raisedBefore ? snapshot.lines.map((l) => l.unraised ?? l) : [...snapshot.lines];
   const known = new Set(lines.map((l) => l.id));
-  for (const { line, into, sentAt } of pending?.values() ?? []) {
+  for (const { line, into } of pending?.values() ?? []) {
     // The register's own line for this tap is already here: nothing to add.
     if (known.has(line.id)) continue;
     const i = into ? lines.findIndex((l) => l.id === into && (l.status === "pending" || l.status === "held")) : -1;
@@ -179,8 +167,9 @@ export function withPendingLines(snapshot: OrderSnapshot): OrderSnapshot {
       lines.push(line);
       continue;
     }
-    // A snapshot newer than the order the add was sent on may have the raise in it already: its quantity stands as it is.
-    if (sentAt != null && snapshot.version > sentAt) continue;
+    // The register lists on the line each tap it merged into it: that tap is already in its quantity. Any other snapshot
+    // (another till's change, a refetch before the add lands) does not have it yet.
+    if (target.merged_line_ids?.includes(line.id)) continue;
     lines[i] = { ...target, quantity: target.quantity + line.quantity, optimistic: true, unraised: target.unraised ?? target };
   }
   return { ...snapshot, lines };

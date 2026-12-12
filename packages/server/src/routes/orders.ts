@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
-import { AmountSchema, CourseNoSchema, MAX_COURSES, modifierChoiceKey, toE164, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
+import { AmountSchema, canMergeInto, CourseNoSchema, MAX_COURSES, toE164, type MergeLine, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
 import { db, markDryRun, settleInvariants, tx } from "../db/client.js";
 import { areas, channelLinks, checks, customerGroupMembers, customers, events, guestRounds, kitchenTickets, orderLines, orderManualApplications, orders, outlets, stations, tables, voidReasons } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -89,6 +89,34 @@ const OrderMutationResponse = z.object({ data: SnapshotSchema, events: z.array(z
 const LinesAddResponse = OrderMutationResponse.extend({ merged: z.record(z.string(), z.uuid()).optional().describe("With `merge`: each requested `line_id` that joined another line, and the line it joined. A line_id not named here is a new line.") });
 
 /* ---- Helpers ------------------------------------------------------------ */
+
+/** A line row, or a line about to be added, as `canMergeInto` sees it. */
+function mergeView(l: BuiltLine | typeof orderLines.$inferSelect): MergeLine {
+  return { id: l.id, product_id: l.productId, status: l.status ?? "pending", seat_no: l.seatNo, course_no: l.courseNo, notes: l.notes, open_price: l.openPrice, added_by_id: l.addedBy, round_id: l.roundId, unit_price: l.unitPrice, modifiers: l.modifiers };
+}
+
+/**
+ * The requested line_ids already added to this order: as a line of their own (its line.added event, less what merged into
+ * it) or merged into another line (the `merged` entry on that line's event; `into` is the line). A row of the order with
+ * no event to say what it was added as is still a repeat, with no quantity to match.
+ */
+async function priorAdds(orderId: string, requested: string[]): Promise<Map<string, { productId: string; quantity: number; into: string | null }>> {
+  const ids = sql.join(requested.map((r) => sql`${r}`), sql`, `);
+  const found = await db()
+    .select({ type: events.type, payload: events.payload })
+    .from(events)
+    .where(and(eq(events.aggregateKind, "order"), eq(events.aggregateId, orderId), inArray(events.type, ["line.added", "line.updated"]), sql`((${events.type} = 'line.added' and ${events.payload}->>'line_id' in (${ids})) or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(${events.payload}->'merged') = 'array' then ${events.payload}->'merged' else '[]'::jsonb end) m where m->>'line_id' in (${ids})))`));
+  const out = new Map<string, { productId: string; quantity: number; into: string | null }>();
+  for (const { type, payload } of found) {
+    const ev = payload as { line_id: string; product_id?: string; quantity: number; merged?: { line_id: string; product_id: string; quantity: number }[] };
+    const merged = Array.isArray(ev.merged) ? ev.merged : [];
+    if (type === "line.added" && requested.includes(ev.line_id)) out.set(ev.line_id, { productId: ev.product_id!, quantity: ev.quantity - merged.reduce((n, m) => n + m.quantity, 0), into: null });
+    for (const m of merged) if (requested.includes(m.line_id)) out.set(m.line_id, { productId: m.product_id, quantity: m.quantity, into: ev.line_id });
+  }
+  const rows = await db().select({ id: orderLines.id, productId: orderLines.productId }).from(orderLines).where(and(eq(orderLines.orderId, orderId), inArray(orderLines.id, requested)));
+  for (const r of rows) if (!out.has(r.id)) out.set(r.id, { productId: r.productId, quantity: -1, into: null });
+  return out;
+}
 
 type Ctx = AppContext;
 
@@ -437,29 +465,30 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     return finish(c, p, id, [() => emit(c, p, o, "order.moved", { from_table_id: o.tableId, to_table_id: b.table_id })]);
   });
 
-  defineOp(app, { op: "lines.add", method: "post", path: "/v1/orders/{id}/lines", tags: ["orders"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(Mutation.extend({ lines: z.array(LineInputSchema).min(1).max(100), merge: z.boolean().optional().describe("Add a line to the same item already on the order, unsent, by raising its quantity, instead of as a new line. The same item: same product, pending or held as the new line would be, same seat, course, notes and choices, at the same price and the same choice prices, added by the same staff member; never an open price, a guest's QR item, a line on an order with a payment, a line named by a discount or comp applied to chosen lines, or a line of an order split into more than one bill. Lines of one request merge with each other too. A line_id already merged into a line of the order is not added again: the request answers as the first time, with no new version. Left out: every line is a new line.") })) }, responses: { 200: jsonResponse(LinesAddResponse), ...errorResponses } }, async (c) => {
+  defineOp(app, { op: "lines.add", method: "post", path: "/v1/orders/{id}/lines", tags: ["orders"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(Mutation.extend({ lines: z.array(LineInputSchema).min(1).max(100), merge: z.boolean().optional().describe("Add a line to the same item already on the order, unsent, by raising its quantity, instead of as a new line. The same item: same product, pending or held as the new line would be, same seat, course, notes and choices, at the same price and the same choice prices, added by the same staff member; never an open price, a guest's QR item, a line on an order with a payment, a line named by a discount or comp applied to chosen lines, or a line of an order split into more than one bill. Lines of one request merge with each other too. Each line lists the line_ids merged into it (`merged_line_ids`). A request naming a line_id already on the order, or already merged into one of its lines, is a repeat: sent again exactly as before, it is answered as the first time, with nothing changed and no new version; otherwise it is refused with 409 `state_conflict`, `details.reason: \"lines_already_added\"`. Left out: every line is a new line.") })) }, responses: { 200: jsonResponse(LinesAddResponse), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
     const { id } = c.req.valid("param");
     const b = c.req.valid("json");
     dryRunFrom(c, b);
     const o = await lockOrder(id, b.expected_version);
     assertOpen(o);
-    // A line_id merged into a line of this order before has no row of its own for the primary key to refuse: a replay
-    // (another signed-in user, or a new idempotency key) adds nothing again and answers as the first time. Merges are
-    // recorded in their line.updated events.
-    const requested = b.lines.map((l) => l.line_id);
-    const mergedBefore = await db()
-      .select({ payload: events.payload })
-      .from(events)
-      .where(and(eq(events.aggregateKind, "order"), eq(events.aggregateId, id), eq(events.type, "line.updated"), sql`exists (select 1 from jsonb_array_elements(case when jsonb_typeof(${events.payload}->'merged') = 'array' then ${events.payload}->'merged' else '[]'::jsonb end) m where m->>'line_id' in (${sql.join(requested.map((r) => sql`${r}`), sql`, `)}))`));
-    const repeated: Record<string, string> = {};
-    for (const e of mergedBefore) {
-      const ev = e.payload as { line_id: string; merged: { line_id: string }[] };
-      for (const m of ev.merged) if (requested.includes(m.line_id)) repeated[m.line_id] = ev.line_id;
-    }
-    if (Object.keys(repeated).length) {
-      b.lines = b.lines.filter((l) => !(l.line_id in repeated));
-      if (!b.lines.length) return c.json({ data: await loadSnapshot(id), events: [], warnings: [], ...(b.merge ? { merged: repeated } : {}) }, 200);
+    // With `merge`, a requested line_id that is already a line of this order, or was merged into one, makes the request a
+    // repeat (another signed-in user, or a new idempotency key, sending it again): it is answered as the first time, with
+    // nothing changed, so no item is counted twice. A merged line_id has no row of its own for the primary key to refuse:
+    // each merge is recorded on the event of the line it joined (`merged` on line.added or line.updated).
+    if (b.merge) {
+      const repeat = await priorAdds(id, b.lines.map((l) => l.line_id));
+      if (repeat.size) {
+        // Only the same request again is a repeat: a line_id with another product or quantity, or a request that is
+        // partly new, is refused (a till sends a refused batch's lines again one by one).
+        const same = b.lines.every((l) => {
+          const r = repeat.get(l.line_id);
+          return r && r.productId === l.product_id && r.quantity === l.quantity;
+        });
+        if (!same) throw new AppError("state_conflict", "Some of these lines are already on the order", { remedy: "Send each new line with a line_id of its own; send a line again only exactly as it was.", details: { reason: "lines_already_added", line_ids: [...repeat.keys()] } });
+        const merged = Object.fromEntries([...repeat].flatMap(([k, r]) => (r.into ? [[k, r.into]] : [])));
+        return c.json({ data: await loadSnapshot(id), events: [], warnings: [], merged }, 200);
+      }
     }
     const role = principalRole(p);
     const wantsOpenPrice = b.lines.some((l) => l.open_price != null);
@@ -486,55 +515,40 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     }
     // With `merge`, a line joins the same item already unsent on the order (or added earlier in this request): its
     // quantity goes up instead of a new line. The daily cap was taken for it above, as a quantity increase takes it.
-    const merged: Record<string, string> = { ...repeated };
-    const raised = new Map<string, { line: typeof orderLines.$inferSelect; from: { id: string; quantity: number }[] }>();
+    const merged: Record<string, string> = {};
+    // What joined each line: on the line (merged_line_ids) and on its event, which a repeat of the request is checked against.
+    const joinedInto = new Map<string, { line_id: string; product_id: string; quantity: number }[]>();
+    const raised = new Map<string, typeof orderLines.$inferSelect>();
     let added = built;
-    if (b.merge && !o.pricingFrozenAt) {
-      // When in doubt, a new line. Choices at other prices than this add's are not the same item, and a line is only
-      // raised by the staff member who added it (sales by staff count each line for the person who added it).
-      const sameItem = (a: { productId: string; status?: string | null; seatNo?: number | null; courseNo?: number | null; notes?: string | null; unitPrice: number; openPrice?: number | null; addedBy?: string | null; modifiers?: { group_id: string; product_id: string; quantity?: number; price?: number }[] | null }, l: BuiltLine) =>
-        a.openPrice == null && l.openPrice == null && a.productId === l.productId && a.status === l.status && (a.seatNo ?? null) === (l.seatNo ?? null) && (a.courseNo ?? null) === (l.courseNo ?? null) && (a.notes?.trim() || null) === (l.notes?.trim() || null) && a.unitPrice === l.unitPrice && (a.addedBy ?? null) === (l.addedBy ?? null) && modifierChoiceKey(a.modifiers ?? [], { prices: true }) === modifierChoiceKey(l.modifiers ?? [], { prices: true });
-      // Lines on the order are raised only when: this add has a staff member to match, the order is one bill (a line on a
-      // split bill would grow on that bill), and no discount or comp applied to chosen lines names the line (it would
-      // cover the new quantity with no approval or audit).
-      const addedBy = p.type === "staff" ? p.id : null;
+    if (b.merge) {
       const [bills, manual] = await Promise.all([db().select({ id: checks.id }).from(checks).where(eq(checks.orderId, id)), db().select({ lineIds: orderManualApplications.lineIds }).from(orderManualApplications).where(and(eq(orderManualApplications.orderId, id), isNull(orderManualApplications.removedAt)))]);
-      const named = new Set(manual.flatMap((a) => a.lineIds ?? []));
-      const unsent =
-        addedBy && bills.length <= 1
-          ? (
-              await db()
-                .select()
-                .from(orderLines)
-                .where(and(eq(orderLines.orderId, id), inArray(orderLines.status, ["pending", "held"]), isNull(orderLines.roundId), isNull(orderLines.openPrice), eq(orderLines.addedBy, addedBy)))
-                .orderBy(asc(orderLines.sort))
-            ).filter((u) => !named.has(u.id))
-          : [];
+      const order = { frozen: o.pricingFrozenAt != null, bills: bills.length, named: new Set(manual.flatMap((a) => a.lineIds ?? [])) };
+      const addedBy = p.type === "staff" ? p.id : null;
+      const unsent = addedBy ? await db().select().from(orderLines).where(and(eq(orderLines.orderId, id), inArray(orderLines.status, ["pending", "held"]), isNull(orderLines.roundId), isNull(orderLines.openPrice), eq(orderLines.addedBy, addedBy))).orderBy(asc(orderLines.sort)) : [];
       added = [];
       for (const l of built) {
+        const add = mergeView(l);
         // A line never grows past the quantity one request may ask for.
-        const into = added.find((a) => sameItem(a, l) && a.quantity + l.quantity <= MAX_LINE_QUANTITY);
-        if (into) {
-          into.quantity += l.quantity;
-          merged[l.id!] = into.id!;
-          continue;
-        }
-        const line = unsent.find((u) => sameItem(u, l) && (raised.get(u.id)?.line.quantity ?? u.quantity) + l.quantity <= MAX_LINE_QUANTITY);
-        if (!line) {
+        const into = added.find((a) => canMergeInto(mergeView(a), add, order) && a.quantity + l.quantity <= MAX_LINE_QUANTITY) ?? unsent.find((u) => canMergeInto(mergeView(u), add, order) && (raised.get(u.id)?.quantity ?? u.quantity) + l.quantity <= MAX_LINE_QUANTITY);
+        if (!into) {
           added.push(l);
           continue;
         }
-        const r = raised.get(line.id) ?? raised.set(line.id, { line: { ...line }, from: [] }).get(line.id)!;
-        r.line.quantity += l.quantity;
-        r.from.push({ id: l.id!, quantity: l.quantity });
-        merged[l.id!] = line.id;
+        if (added.includes(into as BuiltLine)) into.quantity += l.quantity;
+        else {
+          const r = raised.get(into.id!) ?? raised.set(into.id!, { ...(into as typeof orderLines.$inferSelect) }).get(into.id!)!;
+          r.quantity += l.quantity;
+        }
+        merged[l.id!] = into.id!;
+        joinedInto.set(into.id!, [...(joinedInto.get(into.id!) ?? []), { line_id: l.id!, product_id: l.productId, quantity: l.quantity }]);
       }
-      for (const { line } of raised.values()) await db().update(orderLines).set({ quantity: line.quantity, updatedAt: new Date() }).where(eq(orderLines.id, line.id));
+      for (const a of added) a.mergedLineIds = (joinedInto.get(a.id!) ?? []).map((m) => m.line_id);
+      for (const line of raised.values()) await db().update(orderLines).set({ quantity: line.quantity, mergedLineIds: [...line.mergedLineIds, ...joinedInto.get(line.id)!.map((m) => m.line_id)], updatedAt: new Date() }).where(eq(orderLines.id, line.id));
     }
     if (added.length) await db().insert(orderLines).values(added.map((l) => ({ ...l, orderId: id, merchantId: o.merchantId, outletId: o.outletId })));
     if (approval) await recordAudit(p, { action: "lines.add_open_price", targetKind: "order", targetId: id, outletId: o.outletId, approver: approval, overrideId: b.override_id ?? null, details: { lines: built.filter((l) => l.openPrice != null).map((l) => ({ id: l.id, open_price: l.openPrice })) } });
-    const pending: PendingEvent[] = added.map((l) => () => emit(c, p, o, "line.added", { line_id: l.id, product_id: l.productId, name: l.name, quantity: l.quantity, seat_no: l.seatNo, ...(l.courseNo != null && { course_no: l.courseNo }), held: l.status === "held", open_price: l.openPrice }, approval ? { approval: { override_id: b.override_id, approver_id: approval.id, approver_name: approval.name ?? undefined } } : {}));
-    for (const { line, from } of raised.values()) pending.push(() => emit(c, p, o, "line.updated", { line_id: line.id, quantity: line.quantity, merged: from.map((f) => ({ line_id: f.id, quantity: f.quantity })) }));
+    const pending: PendingEvent[] = added.map((l) => () => emit(c, p, o, "line.added", { line_id: l.id, product_id: l.productId, name: l.name, quantity: l.quantity, seat_no: l.seatNo, ...(l.courseNo != null && { course_no: l.courseNo }), held: l.status === "held", open_price: l.openPrice, ...(joinedInto.has(l.id!) && { merged: joinedInto.get(l.id!) }) }, approval ? { approval: { override_id: b.override_id, approver_id: approval.id, approver_name: approval.name ?? undefined } } : {}));
+    for (const line of raised.values()) pending.push(() => emit(c, p, o, "line.updated", { line_id: line.id, quantity: line.quantity, merged: joinedInto.get(line.id) }));
     return finish(c, p, id, pending, [], undefined, b.merge ? { merged } : {});
   });
 

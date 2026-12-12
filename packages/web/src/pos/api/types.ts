@@ -180,6 +180,10 @@ export type SnapshotLine = {
   category_id: string | null;
   sort: number;
   added_by: string | null;
+  /** The staff id of who added the line (`added_by` is their name). */
+  added_by_id?: string | null;
+  /** The line_ids an add with `merge` put on this line: a tap listed here is already counted in its quantity. */
+  merged_line_ids?: string[];
   created_at: string;
   /** Client only: the line is on its way to the register and has no amounts yet. */
   optimistic?: boolean;

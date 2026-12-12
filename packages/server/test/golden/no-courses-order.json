@@ -91,6 +91,8 @@
       "category_id": null,
       "sort": 0,
       "added_by": "Sam Server",
+      "added_by_id": "<id:7>",
+      "merged_line_ids": [],
       "created_at": "<time>"
     },
     {
@@ -136,6 +138,8 @@
       "category_id": null,
       "sort": 1,
       "added_by": "Sam Server",
+      "added_by_id": "<id:7>",
+      "merged_line_ids": [],
       "created_at": "<time>"
     },
     {
@@ -181,6 +185,8 @@
       "category_id": null,
       "sort": 2,
       "added_by": "Sam Server",
+      "added_by_id": "<id:7>",
+      "merged_line_ids": [],
       "created_at": "<time>"
     }
   ],
