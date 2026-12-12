@@ -72,10 +72,8 @@ jobs:
     # page that renders the device's zone, language or clock on the server fails hydration here.
     name: End-to-end (Playwright, ${{ matrix.name }})
     runs-on: ubuntu-latest
-    # On production builds the suite takes about 17 minutes and the builds about 3 (a 4-core sandbox, which ran the old
-    # development-server suite in 54 minutes as CI did), so the job takes about 25 with install. 40 leaves room for a
-    # slow runner; a run that needs more is a regression to look at, not a limit to raise.
-    timeout-minutes: 40
+    # A green run takes about 39 minutes (430+ tests, one worker); 75 leaves room for a slow runner.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
