@@ -59,7 +59,16 @@ const keyColumn = (column: string) => (column === "legacy_id" || column === "sku
 /** A name as names are compared: NFC, trimmed, any case. */
 const fold = (s: string) => nfc(s).trim().toLowerCase();
 type Renames = NonNullable<ImportReport["renamed_products"]>;
-const renameKey = (r: Renames[number]) => JSON.stringify([r.file ?? "", r.row, r.old_name, r.new_name]);
+/**
+ * The renames an apply makes that the confirmed dry run did not list. A listed entry binds to the file and product it
+ * names; one from a dry run stored before those were recorded has neither, and binds to the row and names alone.
+ */
+const unlistedRenames = (made: Renames, listed: Renames): Renames => {
+  const key = (r: Renames[number]) => JSON.stringify([r.row, r.old_name, r.new_name]);
+  const byKey = new Map<string, Renames>();
+  for (const r of listed) byKey.set(key(r), [...(byKey.get(key(r)) ?? []), r]);
+  return made.filter((r) => !byKey.get(key(r))?.some((l) => (l.file == null || l.file === r.file) && (l.product_id == null || l.product_id === r.product_id)));
+};
 /**
  * An apply that would rename a product, run without `confirm_renames`; or, with `unlisted`, one that renames a product
  * the confirmed dry run did not list (a product changed since the dry run).
@@ -116,8 +125,7 @@ export async function runImportJob(jobId: string): Promise<ImportReport> {
         // An apply of a dry run is confirmed for the renames that dry run listed (what the Admin saw), not for others.
         const seen = job.mapping.confirmed_renames;
         if (job.confirmRenames && seen) {
-          const listed = new Set(seen.map(renameKey));
-          const unlisted = (report.renamed_products ?? []).filter((r) => !listed.has(renameKey(r)));
+          const unlisted = unlistedRenames(report.renamed_products ?? [], seen);
           if (unlisted.length) throw new RenamesNotConfirmed(unlisted, true);
         }
         await recordImport(job, report, touched);
@@ -131,7 +139,7 @@ export async function runImportJob(jobId: string): Promise<ImportReport> {
     // The API shows the job's error: the database's own words stay in the log.
     if (!(e instanceof RenamesNotConfirmed)) logger.error({ err: e, jobId }, "import failed");
     // Everything the job wrote was rolled back, so it reports nothing applied; the refused rows it reached stay listed.
-    const rolledBack: ImportReport = { entities: Object.fromEntries(Object.entries(report.entities).map(([e, r]) => [e, { ...r, creates: 0, updates: 0, unchanged: 0 }])), warnings: report.warnings, renamed_products: report.renamed_products };
+    const rolledBack: ImportReport = { entities: Object.fromEntries(Object.entries(report.entities).map(([e, r]) => [e, { ...r, creates: 0, updates: 0, unchanged: 0 }])), warnings: report.warnings, renamed_products: report.renamed_products, ...(e instanceof RenamesNotConfirmed ? { error_code: "renames_not_confirmed" as const } : {}) };
     const error = e instanceof RenamesNotConfirmed ? e.message : "The import stopped on an unexpected error. Nothing was changed.";
     await withTransaction((t) => t.db.update(importJobs).set({ status: "failed", error, report: rolledBack, finishedAt: new Date() }).where(eq(importJobs.id, jobId)));
     throw e;
@@ -197,6 +205,17 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
   type Stored = { id: string; raw: string };
   const legacy: Record<string, Map<string, Stored>> = {}; // entity → legacy_id → our id
   const skuToProduct = new Map<string, Stored>();
+  /**
+   * How to undo what the row being imported changed in the maps of keys and names: a row refused after its write is
+   * rolled back with its savepoint, so the keys it gave must go too, or a later row would find a record that is not there.
+   */
+  let undo: (() => void)[] = [];
+  const setKey = <V,>(map: Map<string, V>, key: string, value: V) => {
+    const had = map.has(key);
+    const prev = map.get(key);
+    undo.push(() => (had ? map.set(key, prev as V) : map.delete(key)));
+    map.set(key, value);
+  };
   /** Keys two stored records share once read in NFC (the unique index is on the stored text): "entity.column" → key → why a row using it is refused. */
   const clashes = new Map<string, Map<string, string>>();
   const LABELS: Record<string, string> = { categories: "categories", modifier_groups: "modifier groups", menu_sections: "menu sections", tender_types: "tender types", void_reasons: "void reasons", staff: "staff members" };
@@ -360,10 +379,10 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
         const outletId = typeof values["outlet_id"] === "string" ? values["outlet_id"] : undefined;
         /** What the row leaves stored, for the maps of keys and names. */
         const keep = (id: string, stored: { legacy_id: unknown; sku?: unknown; name?: unknown }) => {
-          if (typeof stored.legacy_id === "string") legacy[entity]?.set(nfc(stored.legacy_id), { id, raw: stored.legacy_id });
+          if (typeof stored.legacy_id === "string" && legacy[entity]) setKey(legacy[entity], nfc(stored.legacy_id), { id, raw: stored.legacy_id });
           if (table !== "products") return;
-          if (typeof stored.sku === "string") skuToProduct.set(nfc(stored.sku), { id, raw: stored.sku });
-          if (liveNames && typeof stored.name === "string") liveNames.set(fold(stored.name), (liveNames.get(fold(stored.name)) ?? new Set()).add(id));
+          if (typeof stored.sku === "string") setKey(skuToProduct, nfc(stored.sku), { id, raw: stored.sku });
+          if (liveNames && typeof stored.name === "string") setKey(liveNames, fold(stored.name), new Set(liveNames.get(fold(stored.name))).add(id));
         };
         if (!existing) {
           const id = randomUUID();
@@ -377,6 +396,16 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
         const id = existing["id"] as string;
         const refusal = o.refuse?.(existing);
         if (refusal) throw new Error(refusal);
+        // A key the row gives besides the one it matched on, stored (in NFC) on another record: writing it would leave
+        // two records whose keys are one in NFC, so the row is refused, naming the record that has it.
+        const sku = values["sku"];
+        const others = [...(matchBy.column !== "legacy_id" && legacyId ? [{ column: "legacy_id", key: legacyId, map: legacy[entity] }] : []), ...(table === "products" && matchBy.column !== "sku" && typeof sku === "string" && sku ? [{ column: "sku", key: sku, map: skuToProduct }] : [])];
+        for (const other of others) {
+          const owner = other.map?.get(other.key);
+          if (!owner || owner.id === id || nfc(owner.raw) !== other.key) continue;
+          const [holder] = await sql.unsafe<Record<string, unknown>[]>(`select * from ${table} where merchant_id = $1 and id = $2 and ${other.column} = $3`, [merchantId, owner.id, owner.raw]);
+          if (holder) throw new Error(`${other.column} "${other.key}" belongs to another record, ${typeof holder["name"] === "string" ? `"${holder["name"]}" ` : ""}(id ${owner.id}): change it on one of them, then import again`);
+        }
         // A stored SKU that is the row's in another Unicode form is the same key, and stays as stored.
         const changed = Object.keys(values).filter((c) => !(values[c] instanceof OnCreate) && !same(existing[c], values[c]) && !(c === "sku" && typeof existing[c] === "string" && nfc(existing[c]) === values[c]));
         const storedKey = typeof existing["legacy_id"] === "string" ? nfc(existing["legacy_id"]) : existing["legacy_id"];
@@ -396,7 +425,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
         return { id, created: false, before: existing, legacyKey };
       };
       /** Remember a key a row gives, for the references of later rows. */
-      const remember = (ent: string, key: string, r: { id: string; legacyKey: string | null }) => legacy[ent]!.set(key, { id: r.id, raw: r.legacyKey ?? key });
+      const remember = (ent: string, key: string, r: { id: string; legacyKey: string | null }) => setKey(legacy[ent]!, key, { id: r.id, raw: r.legacyKey ?? key });
 
       // A product row with no sku, legacy_id or sail_id creates a new product; two such rows with one name are refused,
       // since nothing would tell them apart, and so is one named as a live product (a re-run of the same file).
@@ -416,6 +445,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
         const row = rows[i]!;
         // A row refused after it was written (a later check in its savepoint) is rolled back, so its counts go too.
         const before = { creates: rep.creates, updates: rep.updates, unchanged: rep.unchanged, touched: touched.length, renamed: renamed.length };
+        undo = [];
         // A row the database refuses (a third category level, a taken email) is rejected alone, not the whole import.
         try {
           await t.sql.savepoint(async (sp) => {
@@ -532,9 +562,9 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               const { id, created, before: current } = upserted;
               if (created) createdProducts.add(id);
               // Names compare trimmed and in NFC on both sides: a stored trailing space is not a rename.
-              else if (current && !createdProducts.has(id) && nfc(current["name"] as string).trim() !== name) renamed.push({ file: file.name, row: i + 2, old_name: current["name"] as string, new_name: name });
+              else if (current && !createdProducts.has(id) && nfc(current["name"] as string).trim() !== name) renamed.push({ file: file.name, row: i + 2, product_id: id, old_name: current["name"] as string, new_name: name });
               if (lid) remember("products", lid, upserted);
-              if ((sku || madeUpSku) && !skuToProduct.has((sku || madeUpSku)!)) skuToProduct.set((sku || madeUpSku)!, { id, raw: (sku || madeUpSku)! });
+              if ((sku || madeUpSku) && !skuToProduct.has((sku || madeUpSku)!)) setKey(skuToProduct, (sku || madeUpSku)!, { id, raw: (sku || madeUpSku)! });
               let pricesChanged = false;
               for (const { ot, price } of prices) {
                 const changedRows =
@@ -777,6 +807,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
           Object.assign(rep, { creates: before.creates, updates: before.updates, unchanged: before.unchanged });
           touched.length = before.touched;
           renamed.length = before.renamed;
+          for (const u of undo.reverse()) u();
           reject(i, reason, row);
         } finally {
           sql = t.sql;

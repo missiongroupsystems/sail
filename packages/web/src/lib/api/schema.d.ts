@@ -19461,11 +19461,18 @@ export interface operations {
                                     /** @description The file the row is in (absent in reports made before it was added). */
                                     file?: string;
                                     row: number;
+                                    /** @description The product the row renames (absent in reports made before it was added). */
+                                    product_id?: string;
                                     old_name: string;
                                     new_name: string;
                                 }[];
                             } | null;
                             error: string | null;
+                            /**
+                             * @description Why a failed job stopped, when a client can act on it: renames_not_confirmed is an apply refused because it would rename products not confirmed (or not listed by the dry run it applies); a new dry run lists them as they are now.
+                             * @enum {string|null}
+                             */
+                            error_code: "renames_not_confirmed" | null;
                             created_by: string | null;
                             created_at: string;
                             finished_at: string | null;
@@ -19684,11 +19691,18 @@ export interface operations {
                                     /** @description The file the row is in (absent in reports made before it was added). */
                                     file?: string;
                                     row: number;
+                                    /** @description The product the row renames (absent in reports made before it was added). */
+                                    product_id?: string;
                                     old_name: string;
                                     new_name: string;
                                 }[];
                             } | null;
                             error: string | null;
+                            /**
+                             * @description Why a failed job stopped, when a client can act on it: renames_not_confirmed is an apply refused because it would rename products not confirmed (or not listed by the dry run it applies); a new dry run lists them as they are now.
+                             * @enum {string|null}
+                             */
+                            error_code: "renames_not_confirmed" | null;
                             created_by: string | null;
                             created_at: string;
                             finished_at: string | null;
@@ -19872,11 +19886,18 @@ export interface operations {
                                     /** @description The file the row is in (absent in reports made before it was added). */
                                     file?: string;
                                     row: number;
+                                    /** @description The product the row renames (absent in reports made before it was added). */
+                                    product_id?: string;
                                     old_name: string;
                                     new_name: string;
                                 }[];
                             } | null;
                             error: string | null;
+                            /**
+                             * @description Why a failed job stopped, when a client can act on it: renames_not_confirmed is an apply refused because it would rename products not confirmed (or not listed by the dry run it applies); a new dry run lists them as they are now.
+                             * @enum {string|null}
+                             */
+                            error_code: "renames_not_confirmed" | null;
                             created_by: string | null;
                             created_at: string;
                             finished_at: string | null;
@@ -20065,11 +20086,18 @@ export interface operations {
                                     /** @description The file the row is in (absent in reports made before it was added). */
                                     file?: string;
                                     row: number;
+                                    /** @description The product the row renames (absent in reports made before it was added). */
+                                    product_id?: string;
                                     old_name: string;
                                     new_name: string;
                                 }[];
                             } | null;
                             error: string | null;
+                            /**
+                             * @description Why a failed job stopped, when a client can act on it: renames_not_confirmed is an apply refused because it would rename products not confirmed (or not listed by the dry run it applies); a new dry run lists them as they are now.
+                             * @enum {string|null}
+                             */
+                            error_code: "renames_not_confirmed" | null;
                             created_by: string | null;
                             created_at: string;
                             finished_at: string | null;

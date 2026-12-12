@@ -43,5 +43,7 @@ export type ImportReport = {
   entities: Record<string, { creates: number; updates: number; unchanged: number; rejected: { row: number; reason: string; data: Record<string, string> }[] }>;
   warnings: string[];
   /** Rows that update a product whose name differs from the row's (absent in reports made before it was added). */
-  renamed_products?: { file?: string; row: number; old_name: string; new_name: string }[];
+  renamed_products?: { file?: string; row: number; product_id?: string; old_name: string; new_name: string }[];
+  /** Why a failed job stopped, for a client to act on: the renames were not confirmed, or not the dry run's. */
+  error_code?: "renames_not_confirmed";
 };
