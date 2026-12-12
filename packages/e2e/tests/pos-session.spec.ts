@@ -140,6 +140,111 @@ test("After each order locks the station once the order is sent, not while it is
   }
 });
 
+/** A new takeaway order from the floor; its id, from the register's answer. */
+async function newTakeaway(page: Page): Promise<string> {
+  const opened = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/v1/orders");
+  await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Floor", exact: true }).click();
+  await page.getByRole("button", { name: "Takeaway order", exact: true }).click();
+  return ((await (await opened).json()) as { data: { id: string } }).data.id;
+}
+
+test("After each order locks on leaving an order by a top tab, but not with a line unsent", async ({ page }) => {
+  test.setTimeout(300_000);
+  await pairAndSignIn(page, CASHIER_PIN, "sg", await stationLockingAfter(0));
+  const token = await pinToken(page);
+  const orders: string[] = [];
+  const tab = (name: string) => page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name, exact: true });
+  try {
+    orders.push(await newTakeaway(page));
+    await page.getByRole("button", { name: /^Mee Goreng,/ }).click();
+    await expect(page.getByRole("button", { name: "Send 1 to kitchen" })).toBeVisible();
+    // Left for the floor with a line unsent: the station stays open.
+    await tab("Floor").click();
+    await expect(page.getByRole("button", { name: "Takeaway order", exact: true })).toBeVisible();
+    expect(await meStatus(token)).toBe(200);
+    // A new order with nothing unsent, left for Orders: the station locks.
+    orders.push(await newTakeaway(page));
+    await expect(page.getByRole("navigation", { name: "Menu sections" })).toBeVisible();
+    await tab("Orders").click();
+    await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+    await expect.poll(() => meStatus(token), { message: "the session ended with the lock" }).toBe(401);
+  } finally {
+    for (const id of orders) await settleOrder(id).catch(() => undefined);
+  }
+});
+
+test("After each order locks on leaving the paid screen for an order that stays open", async ({ page }) => {
+  test.setTimeout(300_000);
+  await pairAndSignIn(page, CASHIER_PIN, "sg", await stationLockingAfter(0));
+  const orderId = await newTakeaway(page);
+  try {
+    // One dish held for later and one sent: the Send locks the station; the held dish keeps the order open once paid.
+    await page.getByRole("button", { name: /^Mee Goreng,/ }).click();
+    await page.getByRole("toolbar", { name: "Order actions" }).getByRole("button", { name: "Hold", exact: true }).click();
+    await page.getByRole("button", { name: /^Mee Goreng,/ }).click();
+    await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
+    await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+    await keyIn(page, "PIN keys", CASHIER_PIN);
+    await expect(page.getByRole("navigation", { name: "Destinations" })).toBeVisible();
+    const token = await pinToken(page);
+    await page.getByRole("button", { name: /^Pay \$/ }).click();
+    const methods = page.getByRole("group", { name: "Payment method" });
+    await methods.getByRole("button", { name: /^More payment methods/ }).click();
+    await methods.getByRole("button", { name: "Card (terminal)", exact: true }).click();
+    await page.getByRole("button", { name: /^Send \$[\d.]+ to the terminal/ }).click();
+    await expect(page.getByText(/^Paid · /)).toBeVisible({ timeout: 30_000 });
+    expect(await meStatus(token)).toBe(200);
+    await page.getByRole("button", { name: "Back to the order" }).click();
+    await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+    await expect.poll(() => meStatus(token), { message: "the session ended with the lock" }).toBe(401);
+  } finally {
+    await settleOrder(orderId).catch(() => undefined);
+  }
+});
+
+test("a short timer waits while a card payment is on the terminal, and runs again once it is cancelled", async ({ page }) => {
+  test.setTimeout(300_000);
+  const { payment_simulator } = devLocal();
+  await pairAndSignIn(page, CASHIER_PIN, "sg", await stationLockingAfter(15));
+  const token = await pinToken(page);
+  const orderId = await newTakeaway(page);
+  try {
+    await page.getByRole("button", { name: /^Mee Goreng,/ }).click();
+    await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
+    await page.getByRole("button", { name: /^Pay \$/ }).click();
+    const methods = page.getByRole("group", { name: "Payment method" });
+    await methods.getByRole("button", { name: /^More payment methods/ }).click();
+    await methods.getByRole("button", { name: "Card (terminal)", exact: true }).click();
+    // The guest takes their time: the terminal does not answer until the payment is cancelled.
+    const next = await fetch(`${payment_simulator}/terminals/sim-1/next`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ outcome: "timeout" }) });
+    expect(next.ok).toBe(true);
+    await page.getByRole("button", { name: /^Send \$[\d.]+ to the terminal/ }).click();
+    await expect(page.getByText("Waiting for the terminal.")).toBeVisible();
+    // Well past the station's 15 seconds with no touch, the cashier is still signed in.
+    await page.waitForTimeout(25_000);
+    await expect(page.getByText("Waiting for the terminal.")).toBeVisible();
+    expect(await meStatus(token)).toBe(200);
+    await page.getByRole("button", { name: "Cancel on terminal" }).click();
+    await expect(page.getByText(/^Cancelled\. Nothing was charged\./)).toBeVisible({ timeout: 30_000 });
+    // Settled, the timer runs again from there.
+    await expect(page.getByText("Locked after inactivity. Sign in to continue.")).toBeVisible({ timeout: 25_000 });
+    await expect.poll(() => meStatus(token), { message: "the idle session is ended" }).toBe(401);
+  } finally {
+    await settleOrder(orderId).catch(() => undefined);
+  }
+});
+
+test("a Lock after changed in Settings reaches a station already signed in", async ({ page }) => {
+  test.setTimeout(300_000);
+  const stationId = await stationLockingAfter(900);
+  await pairAndSignIn(page, CASHIER_PIN, "sg", stationId);
+  const token = await pinToken(page);
+  await register("PATCH", `/v1/stations/${stationId}`, { auto_lock_seconds: 15 });
+  // No new sign-in: the station's own list, refreshed by the outlet's stream, brings the 15 seconds.
+  await expect(page.getByText("Locked after inactivity. Sign in to continue.")).toBeVisible({ timeout: 45_000 });
+  await expect.poll(() => meStatus(token), { message: "the idle session is ended" }).toBe(401);
+});
+
 test("Switch user promises the order stays open only when an order is open", async ({ page }) => {
   test.setTimeout(300_000);
   const note = page.getByText("Switch user: the order stays open for you.");

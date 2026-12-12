@@ -11,6 +11,7 @@ import { applyServerErrors } from "@/components/office/server-errors";
 import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
 import { useScope } from "@/components/ScopeState";
 import { PairingPanel } from "@/components/backoffice/PairingPanel";
+import { plural } from "@/components/backoffice/register";
 import { RhfCheckboxGroup, RhfSelect, RhfSwitch, RhfTextField } from "@/components/forms/fields";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
@@ -33,6 +34,19 @@ const LOCK_AFTER = [
   { id: "900", label: "15 minutes" },
 ];
 const lockAfterKey = (seconds: number | null | undefined) => (seconds == null ? "default" : String(seconds));
+/**
+ * The choices for a station: a time saved through the API that is none of them (20 seconds, 2 minutes) shows as its
+ * own choice, in its place by length, rather than an empty select. The register's idle limit is not known here; a
+ * longer choice is refused under the field when saved.
+ */
+function lockAfterItems(seconds: number | null | undefined): { id: string; label: string }[] {
+  if (seconds == null || LOCK_AFTER.some((o) => o.id === String(seconds))) return LOCK_AFTER;
+  const label = seconds % 60 === 0 ? plural(seconds / 60, "minute") : plural(seconds, "second");
+  const at = LOCK_AFTER.findIndex((o) => o.id !== "default" && Number(o.id) > seconds);
+  const items = [...LOCK_AFTER];
+  items.splice(at < 0 ? items.length : at, 0, { id: String(seconds), label });
+  return items;
+}
 
 type SheetState = { mode: "create" } | { mode: "edit"; station: Station } | null;
 
@@ -182,7 +196,7 @@ function StationSheet({ state, live, outletId, brand, onClose }: { state: SheetS
     },
     onSuccess: settle,
     // A refusal that names a field shows under it; the message also stays at the foot of the form.
-    onError: (e) => applyServerErrors(form.setError, e, Object.keys(form.getValues())),
+    onError: (e) => applyServerErrors(form.setError, e, Object.keys(form.getValues()), { auto_lock_seconds: "auto_lock" }),
   });
   const archive = useMutation<Station, ApiError, boolean>({
     mutationFn: async (archived) => (await req(api.PATCH("/v1/stations/{id}", { params: { path: { id: station!.id } }, body: { archived } }))).data,
@@ -274,7 +288,7 @@ function StationSheet({ state, live, outletId, brand, onClose }: { state: SheetS
               <RhfSwitch control={form.control} name="seats_enabled">
                 Seats
               </RhfSwitch>
-              <RhfSelect control={form.control} name="auto_lock" label="Lock after" items={LOCK_AFTER} description="How long the iPad stays signed in without a touch. After each order locks once an order is sent or paid." />
+              <RhfSelect control={form.control} name="auto_lock" label="Lock after" items={lockAfterItems(station?.auto_lock_seconds)} description="How long the iPad stays signed in without a touch. After each order locks once an order is sent, paid or left." />
             </SheetSection>
           </>
         )}

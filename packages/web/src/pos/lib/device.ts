@@ -32,7 +32,7 @@ export function useWakeLock(active: boolean) {
 /**
  * Inactivity watch: `warning` is true for the last 10 s before
  * `timeoutSeconds` of no touches; `onTimeout` fires once. Any pointer or key
- * event resets it.
+ * event resets it. Not `active`, it neither warns nor fires; it starts afresh when active again.
  */
 export function useIdleLock(active: boolean, timeoutSeconds: number, onTimeout: () => void): { warning: boolean; secondsLeft: number; touch: () => void } {
   const [warning, setWarning] = useState(false);
@@ -74,7 +74,7 @@ export function useIdleLock(active: boolean, timeoutSeconds: number, onTimeout: 
     };
   }, [active, timeoutSeconds]);
 
-  return { warning, secondsLeft, touch: () => (last.current = Date.now()) };
+  return { warning: active && warning, secondsLeft, touch: () => (last.current = Date.now()) };
 }
 
 /** A ticking clock for elapsed times and the lock-screen clock. */

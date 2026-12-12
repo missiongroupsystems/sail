@@ -1,16 +1,18 @@
 "use client";
 
 import { Button, InlineError, LocaleProvider } from "@sail/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import { idempotencyKey, toApiError } from "@/lib/api";
 import { merchantLocale } from "@/lib/locale";
 import { openOrder } from "../api/register";
-import { useApplySnapshot, useChannelLink, useFloor, useLayout, useMenu, useMerchant, useOutlet, useStations } from "../hooks/queries";
+import type { OrderSnapshot } from "../api/types";
+import { posKeys, useApplySnapshot, useChannelLink, useFloor, useLayout, useMenu, useMerchant, useOutlet, useStations } from "../hooks/queries";
 import { useApi } from "../hooks/useApi";
 import { useOutletStream } from "../hooks/useOutletStream";
 import { idleLockSeconds, idleWarns } from "../lib/auto-lock";
 import { useIdleLock, useWakeLock } from "../lib/device";
-import { lockStation } from "../lib/lock";
+import { lockOnLeavingOrders, lockStation } from "../lib/lock";
 import { layoutFromMenu } from "../lib/menu";
 import { useThemeScheduler } from "../lib/theme";
 import { useNavStore } from "../state/nav";
@@ -75,18 +77,27 @@ function SignedInShell() {
   // A station is on its outlet's brand (an iPad paired before that rule may still hold a station without one, and an
   // outlet with no orders can change brand). The stations list, refreshed by the outlet's stream, brings the brand here
   // without a new sign-in.
+  // Its Lock after comes the same way, so a change in Settings reaches a station already signed in.
   const fresh = stations.data?.find((s) => s.id === station.id);
+  const freshBrand = fresh?.brand_id || station.brand_id;
+  const freshLock = fresh ? fresh.auto_lock_seconds : station.auto_lock_seconds;
   useEffect(() => {
-    if (fresh?.brand_id && fresh.brand_id !== station.brand_id) useStationStore.getState().updateStation({ ...station, brand_id: fresh.brand_id });
-  }, [fresh?.brand_id, station]);
+    if (freshBrand !== station.brand_id || freshLock !== station.auto_lock_seconds) useStationStore.getState().updateStation({ ...station, brand_id: freshBrand, auto_lock_seconds: freshLock });
+  }, [freshBrand, freshLock, station]);
 
   useOutletStream(station.outlet_id, true, stationNames);
   useThemeScheduler(outlet.data?.service_theme_from);
   useWakeLock(true);
   // The timer follows the person's own input; locking ends the session on the register too, so background reads stop using it.
-  // The station's own timer, when shorter than the register's limit, locks first.
+  // The station's own timer, when shorter than the register's limit, locks first. A guest at the card terminal is not
+  // idle: the timer waits for the terminal's answer and starts afresh after it.
   const idleSeconds = idleLockSeconds(station.auto_lock_seconds, expiresInSeconds);
-  const idle = useIdleLock(true, idleSeconds, () => void lockStation(api, "Locked after inactivity. Sign in to continue."));
+  const terminalWaiting = useUiStore((s) => s.terminalWaiting);
+  const idle = useIdleLock(!terminalWaiting, idleSeconds, () => void lockStation(api, "Locked after inactivity. Sign in to continue."));
+
+  // "After each order": leaving an order by any way, with the order as this station has it (its unsent lines too).
+  const qc = useQueryClient();
+  useEffect(() => lockOnLeavingOrders(api, (id) => qc.getQueryData<OrderSnapshot>(posKeys.order(id))), [api, qc]);
 
   // A counter station opens on a new takeaway order, once per sign-in.
   const homed = useRef(false);

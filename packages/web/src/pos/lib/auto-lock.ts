@@ -1,4 +1,5 @@
 import type { CheckSnapshot, SnapshotLine } from "../api/types";
+import type { Screen } from "../state/nav";
 
 /**
  * A station's own auto-lock (`auto_lock_seconds`): seconds without a touch, 0 for "After each order", null for the
@@ -30,4 +31,13 @@ export function locksAfterOrder(
   const open = order.checks.filter((c) => c.status === "open" && c.balance > 0);
   if (open.some((c) => c.paid_total > 0)) return false;
   return event !== "paid" || open.length === 0;
+}
+
+/**
+ * The order a move between screens leaves, if any: from an order, its bill or its pay screen to anywhere that is not
+ * that order (the sub-header's back, a top tab, another order). Moving between an order's own screens leaves nothing.
+ */
+export function orderLeft(from: Screen, to: Screen): string | null {
+  if (from.kind !== "order" && from.kind !== "bill" && from.kind !== "pay") return null;
+  return "orderId" in to && to.orderId === from.orderId ? null : from.orderId;
 }

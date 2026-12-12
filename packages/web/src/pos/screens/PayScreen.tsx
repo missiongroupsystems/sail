@@ -135,6 +135,14 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
     paymentId.current = idempotencyKey();
   }, [tenderId, amount, tendered, reference, tip]);
 
+  // While the guest is at the terminal, the station neither idles out nor locks after the order (PosShell, lib/lock.ts).
+  const onTerminalNow = watched?.state === "pending";
+  useEffect(() => {
+    if (!onTerminalNow) return;
+    useUiStore.getState().setTerminalWaiting(true);
+    return () => useUiStore.getState().setTerminalWaiting(false);
+  }, [onTerminalNow]);
+
   // The terminal answered: approved shows the paid screen once the bill shows the payment; anything else says why.
   const refetchOrder = order.refetch;
   useEffect(() => {
