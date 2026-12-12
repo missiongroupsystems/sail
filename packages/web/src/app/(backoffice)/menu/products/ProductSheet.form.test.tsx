@@ -19,6 +19,7 @@ async function open(state: ProductSheetState, { printers = usual as unknown[], o
   const closed: number[] = [];
   const sent = stubRegister((method, path, body) => {
     if (method === "PATCH" && path.startsWith("/v1/products/")) return { data: { ...soup, ...(body as object) }, events: [], warnings: [] };
+    if (method === "DELETE" && /^\/v1\/products\/[^/]+\/image$/.test(path)) return { data: { product_id: soup.id, image: null, photo: "removed" }, events: [], warnings: [] };
     if (path === "/v1/merchant") return { data: { settings: { ...settings, course_names: [] } } };
     if (path.startsWith("/v1/printers")) return { data: printers, next_cursor: null };
     if (path.startsWith("/v1/outlets")) return { data: outlets, next_cursor: null };
@@ -174,4 +175,41 @@ test("an allergen turned on is a change the discard question guards; turned off 
   await press(allergen("Sesame"));
   await press(button("Cancel", sheet()));
   assert.equal(s.closed.length, 1, "back as stored, it closes at once");
+});
+
+const photographed = { ...soup, image: { url: "/v1/products/p-soup/image/0123456789abcdef", width: 1600, height: 1200 } } as Product;
+
+test("the photo is the first field, shown from the register; a product without one offers to add one", async () => {
+  await open({ mode: "edit", product: photographed });
+  const img = sheet().querySelector("img")!;
+  assert.equal(img.getAttribute("src"), "/api/v1/products/p-soup/image/0123456789abcdef");
+  const details = sheet().querySelector("form")!;
+  assert.equal(details.querySelector("[role=group] span")?.textContent, "Photo", "first in the form");
+  assert.ok(button("Replace", sheet()) && button("Remove", sheet()));
+});
+
+test("Remove, then Save changes: the product is saved and its photo removed", async () => {
+  const s = await open({ mode: "edit", product: photographed });
+  await press(button("Remove", sheet()));
+  assert.ok(button("Add photo", sheet()));
+  await press(button("Save changes", sheet()));
+  await settle(50);
+  assert.deepEqual(s.sent.filter((r) => r.method !== "GET").map((r) => `${r.method} ${r.path}`), ["PATCH /v1/products/p-soup", "DELETE /v1/products/p-soup/image"]);
+  assert.equal(s.closed.length, 1);
+});
+
+test("a change saved to a product that keeps its photo sends nothing about the photo", async () => {
+  const s = await open({ mode: "edit", product: photographed });
+  await typeName("Clear soup");
+  await press(button("Save changes", sheet()));
+  await settle(50);
+  assert.deepEqual(s.sent.filter((r) => r.method !== "GET").map((r) => `${r.method} ${r.path}`), ["PATCH /v1/products/p-soup"]);
+});
+
+test("a removed photo is a change the discard question guards", async () => {
+  const s = await open({ mode: "edit", product: photographed });
+  await press(button("Remove", sheet()));
+  await press(button("Cancel", sheet()));
+  assert.equal(s.closed.length, 0);
+  assert.match(alert()?.textContent ?? "", /Discard changes\?/);
 });

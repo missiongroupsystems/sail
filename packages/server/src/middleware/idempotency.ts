@@ -33,7 +33,9 @@ export const idempotency: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.set("idempotencyKey", key);
 
   const principal = c.get("principal");
-  const body = await c.req.raw.clone().text();
+  // An image is hashed by its bytes: read as text, two different images could decode to the same string.
+  const raw = c.req.raw.clone();
+  const body = /^image\//i.test(c.req.header("content-type") ?? "") ? Buffer.from(await raw.arrayBuffer()).toString("base64") : await raw.text();
   // Keyed, so the stored hash of a request carrying a PIN or a code cannot be brute-forced back to it.
   const hash = keyedDigest(`${c.req.method}\n${path}\n${body}`);
 

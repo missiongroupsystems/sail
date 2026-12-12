@@ -30,6 +30,8 @@ export type MenuItemRowProps = {
   note?: string | null;
   /** How many of this item are already in the basket. */
   inBasket?: number;
+  /** The dish's photo, shown small beside its name; loaded only as it scrolls near. A dish without one is the row as ever. */
+  image?: { src: string } | null;
   onPress?: () => void;
   className?: string;
 };
@@ -42,7 +44,7 @@ const shell = "flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-left";
  * the order). Sold-out items stay listed, greyed, with "Sold out" in place of the
  * price. The parent draws the hairline between rows.
  */
-export function MenuItemRow({ name, description, price, priceFrom, state, reason, note, inBasket, onPress, className }: MenuItemRowProps) {
+export function MenuItemRow({ name, description, price, priceFrom, state, reason, note, inBasket, image, onPress, className }: MenuItemRowProps) {
   const { money } = useLocale();
   const dim = state === "sold_out" || state === "unavailable";
   const body = (
@@ -60,6 +62,10 @@ export function MenuItemRow({ name, description, price, priceFrom, state, reason
           <Money cents={price} size="body" className={cx("mt-0.5 text-[15px]", dim ? "text-ink-3" : "text-ink-2")} />
         )}
       </span>
+      {image ? (
+        // A fixed size, so the row never moves as the photo arrives.
+        <img src={image.src} alt="" width={64} height={64} loading="lazy" decoding="async" className={cx("size-16 shrink-0 rounded-[12px] bg-surface-2 object-cover", dim && "opacity-50")} />
+      ) : null}
       {state === "sold_out" ? <span className="shrink-0 rounded-chip bg-surface-2 px-3 py-1.5 text-[12.5px] font-medium text-ink-2">Sold out</span> : null}
       {state === "orderable" ? (
         inBasket ? (

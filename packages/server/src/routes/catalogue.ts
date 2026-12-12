@@ -17,6 +17,8 @@ import { compileMenu } from "../services/menu.js";
 import { assertDefaultCourse, courseNamesFor } from "../services/courses.js";
 import { businessToday } from "../services/business-day.js";
 import { nextCutoff } from "../lib/time.js";
+import { ProductImageSchema } from "./product-images.js";
+import { imagesOf, type ProductImage } from "../services/product-images.js";
 
 const ops = (specs: Record<string, Partial<OperationSpec> & { op: string; summary: string }>) => {
   const out: Record<string, OperationSpec> = {};
@@ -76,6 +78,8 @@ export const ProductSchema = z.object({
   modifier_group_ids: z.array(z.string()),
   /** The course a new line of this product takes when none is chosen; null = its menu section's. Used only while the merchant has course names. */
   default_course_no: z.number().int().nullable(),
+  /** The product's photo (products.set_image), or null. Never its bytes: `url` is where to fetch it. */
+  image: ProductImageSchema.nullable(),
   legacy_id: z.string().nullable(),
   archived: z.boolean(),
   updated_at: z.string(),
@@ -126,7 +130,7 @@ const StockSchema = z.object({ outlet_id: z.string(), product_id: z.string(), so
 
 /* ---- Mappers ------------------------------------------------------------ */
 
-const toProduct = (p: typeof products.$inferSelect, prices: (typeof productPrices.$inferSelect)[], groups: (typeof productModifierGroups.$inferSelect)[]) => ({
+const toProduct = (p: typeof products.$inferSelect, prices: (typeof productPrices.$inferSelect)[], groups: (typeof productModifierGroups.$inferSelect)[], images: Map<string, ProductImage>) => ({
   id: p.id,
   brand_id: p.brandId,
   kind: p.kind,
@@ -144,6 +148,7 @@ const toProduct = (p: typeof products.$inferSelect, prices: (typeof productPrice
   open_price: p.openPrice,
   modifier_group_ids: groups.filter((g) => g.productId === p.id).sort((a, b) => a.sort - b.sort).map((g) => g.groupId),
   default_course_no: p.defaultCourseNo,
+  image: images.get(p.id) ?? null,
   legacy_id: p.legacyId,
   archived: p.archivedAt != null,
   updated_at: p.updatedAt.toISOString(),
@@ -160,9 +165,12 @@ const toStock = (s: typeof stockStatus.$inferSelect, today: string) => ({
 
 async function loadProducts(rows: (typeof products.$inferSelect)[]) {
   const ids = rows.map((r) => r.id);
-  const prices = ids.length ? await db().select().from(productPrices).where(inArray(productPrices.productId, ids)) : [];
-  const groups = ids.length ? await db().select().from(productModifierGroups).where(inArray(productModifierGroups.productId, ids)) : [];
-  return rows.map((r) => toProduct(r, prices, groups));
+  const [prices, groups, images] = await Promise.all([
+    ids.length ? db().select().from(productPrices).where(inArray(productPrices.productId, ids)) : [],
+    ids.length ? db().select().from(productModifierGroups).where(inArray(productModifierGroups.productId, ids)) : [],
+    imagesOf(ids),
+  ]);
+  return rows.map((r) => toProduct(r, prices, groups, images));
 }
 
 async function writePricesAndGroups(merchantId: string, productId: string, prices?: Partial<Record<string, number>>, groupIds?: string[]) {

@@ -7,6 +7,7 @@ import { businessDateFor } from "../lib/time.js";
 import { businessDayInputs } from "./business-day.js";
 import { defaultTaxClassId } from "./tax.js";
 import { coursesOf, displayOrder, menuDefaultCourse, type Course } from "./courses.js";
+import { imagesOf, type ProductImage } from "./product-images.js";
 
 /**
  * The compiled menu for one channel link (`menu.get`): sections,
@@ -54,6 +55,8 @@ export type CompiledProduct = {
   cap_remaining: number | null;
   /** The course a new line takes when none is chosen (the product's, else its section's). Absent while courses are off. */
   default_course_no?: number | null;
+  /** The product's photo: where to fetch it and its size in pixels. Null when it has none. */
+  image: ProductImage | null;
 };
 export type CompiledGroup = { id: string; name: string; min_select: number; max_select: number | null; max_per_modifier: number; options: { product_id: string; name: string; sku: string | null; price: number; child_group_id: string | null; is_default: boolean; sort: number }[] };
 
@@ -77,14 +80,15 @@ export async function compileMenu(channelLinkId: string, at: Date): Promise<Comp
   if (!brand || !outlet || !menu) throw AppError.notFound("menu for channel link", channelLinkId);
 
   const productIds = [...new Set(items.map((i) => i.productId))];
-  const [prods, prices, pmg, stock] = productIds.length
+  const [prods, prices, pmg, stock, images] = productIds.length
     ? await Promise.all([
         db().select().from(products).where(and(inArray(products.id, productIds), isNull(products.archivedAt))),
         db().select().from(productPrices).where(inArray(productPrices.productId, productIds)),
         db().select().from(productModifierGroups).where(inArray(productModifierGroups.productId, productIds)).orderBy(asc(productModifierGroups.sort)),
         db().select().from(stockStatus).where(and(eq(stockStatus.outletId, link.outletId), inArray(stockStatus.productId, productIds))),
+        imagesOf(productIds),
       ])
-    : [[], [], [], []];
+    : [[], [], [], [], new Map<string, ProductImage>()];
   const prodIdSet = new Set(prods.map((p) => p.id));
 
   // Modifier groups: those attached to products, plus nested child groups (2 levels).
@@ -162,6 +166,7 @@ export async function compileMenu(channelLinkId: string, at: Date): Promise<Comp
       sold_out: soldOut || capRemaining === 0,
       sold_out_until: st?.soldOutUntil ? (st.soldOutUntil.getTime() > 4e12 ? "indefinite" : st.soldOutUntil.toISOString()) : null,
       cap_remaining: capRemaining,
+      image: images.get(p.id) ?? null,
       ...(courseNames.length > 0 && { default_course_no: menuDefaultCourse(p.defaultCourseNo, sectionsOf.get(p.id) ?? [], sectionById, courseNames) }),
     };
   }

@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ALLERGENS, AllergenCodeSchema } from "@sail/shared";
 import { Button, InlineError, MoneyField, Select, Sheet, TagsField, TogglePills, FieldsLocked } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { Warnings } from "@/components/backoffice/Warnings";
@@ -30,6 +30,7 @@ import { useCourseNames } from "@/components/backoffice/use-course-names";
 import { useGuardedClose } from "@/components/backoffice/use-guarded-close";
 import { printsToText, routedTags } from "@/components/backoffice/kitchen-routing";
 import { GroupSheet, type GroupSheetState } from "../modifiers/ModifierGroupsView";
+import { PhotoField, storedPhoto, type PhotoValue } from "@/components/backoffice/PhotoField";
 
 export type ProductSheetState = { mode: "create" } | { mode: "edit"; product: Product } | null;
 
@@ -125,10 +126,17 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
   const [warnings, setWarnings] = useState<string[]>([]);
   // A modifier group made from here opens over this sheet and is attached once added.
   const [groupSheet, setGroupSheet] = useState<GroupSheetState>(null);
+  // The photo is kept beside the form: a new crop is sent, or the stored one removed, once the product is saved.
+  const [photo, setPhoto] = useState<PhotoValue>(() => storedPhoto(product?.image));
+  const photoChanged = photo?.kind === "new" || (photo === null && !!product?.image);
+  // A product added here whose photo then failed to send: the next save changes that product instead of adding another.
+  const created = useRef<string | null>(null);
   const reset = form.reset;
   useEffect(() => {
     if (state) {
       reset(defaults(state.mode === "edit" ? state.product : null));
+      setPhoto(storedPhoto(state.mode === "edit" ? state.product.image : null));
+      created.current = null;
       setWarnings([]);
       setGroupSheet(null);
     }
@@ -166,7 +174,16 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
   const save = useMutation<{ data: Product; warnings: string[] }, ApiError, { values: Values; courseTouched: boolean }>({
     mutationFn: async ({ values, courseTouched }) => {
       const body = toBody(values, courseTouched);
-      return product ? req(api.PATCH("/v1/products/{id}", { params: { path: { id: product.id } }, body })) : req(api.POST("/v1/products", { body }));
+      const id = product?.id ?? created.current;
+      const res = id ? await req(api.PATCH("/v1/products/{id}", { params: { path: { id } }, body })) : await req(api.POST("/v1/products", { body }));
+      created.current = res.data.id;
+      if (photo?.kind === "new") {
+        const blob = photo.saved.blob;
+        await req(api.PUT("/v1/products/{id}/image", { params: { path: { id: res.data.id } }, body: blob as unknown as string, bodySerializer: (b: unknown) => b as Blob, headers: { "content-type": blob.type } }));
+      } else if (photo === null && product?.image) {
+        await req(api.DELETE("/v1/products/{id}/image", { params: { path: { id: res.data.id } }, body: {} }));
+      }
+      return res;
     },
     onSuccess: (res) => settle(res.warnings),
     // A refusal that names a field shows under it; the message also stays at the foot of the form. The register names
@@ -178,7 +195,7 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
     onSuccess: (res) => settle(res.warnings),
   });
   const busy = save.isPending || archive.isPending;
-  const close = useGuardedClose(confirm, form.formState.isDirty, onClose);
+  const close = useGuardedClose(confirm, form.formState.isDirty || photoChanged, onClose);
 
   const mayEdit = useCan("products.update");
   const mayAddGroup = useCan("modifier_groups.create");
@@ -209,6 +226,7 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
     >
       <form id="product-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate({ values: v, courseTouched }))} className="flex flex-col gap-7">
         <SheetSection title="Details">
+          <PhotoField value={photo} onChange={setPhoto} isDisabled={!mayEdit.ok} />
           <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
             <RhfTextField control={form.control} name="name" label="Name" isRequired placeholder="Iced tea" autoFocus={!product} description={sameName ? `Another product is already called ${sameName}. Two items of one name are hard to tell apart on the POS.` : undefined} />
             <RhfTextField control={form.control} name="sku" label="SKU" description={product ? undefined : "Leave blank to get the next number."} />

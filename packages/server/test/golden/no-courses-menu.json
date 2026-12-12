@@ -76,7 +76,8 @@
       "unavailable_reason": null,
       "sold_out": false,
       "sold_out_until": null,
-      "cap_remaining": null
+      "cap_remaining": null,
+      "image": null
     },
     "<id:6>": {
       "id": "<id:6>",
@@ -100,7 +101,8 @@
       "unavailable_reason": null,
       "sold_out": false,
       "sold_out_until": null,
-      "cap_remaining": null
+      "cap_remaining": null,
+      "image": null
     },
     "<id:9>": {
       "id": "<id:9>",
@@ -122,7 +124,8 @@
       "unavailable_reason": null,
       "sold_out": false,
       "sold_out_until": null,
-      "cap_remaining": null
+      "cap_remaining": null,
+      "image": null
     },
     "<id:8>": {
       "id": "<id:8>",
@@ -146,7 +149,8 @@
       "unavailable_reason": null,
       "sold_out": false,
       "sold_out_until": null,
-      "cap_remaining": null
+      "cap_remaining": null,
+      "image": null
     }
   },
   "modifier_groups": {},
