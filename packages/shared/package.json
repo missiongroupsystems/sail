@@ -11,6 +11,10 @@
     "./reference": {
       "types": "./src/pricing/reference/cases.ts",
       "default": "./src/pricing/reference/cases.ts"
+    },
+    "./routing-cases": {
+      "types": "./src/kitchen-routing-cases.ts",
+      "default": "./src/kitchen-routing-cases.ts"
     }
   },
   "scripts": {
