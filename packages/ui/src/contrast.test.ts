@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { accentText, contrastRatio, hexToRgb, onAccent, type Rgb } from "./lib/contrast";
+import { accentText, brandAccentStyle, contrastRatio, hexToRgb, onAccent, type Rgb } from "./lib/contrast";
 
 /*
  * WCAG AA for every text-and-fill pair the components wear, in Day and in Service. The values are read from
@@ -184,5 +184,19 @@ describe("keyboard focus", () => {
       if (!skipping) unlayered += ch;
     }
     expect(unlayered).toMatch(/\[data-focus-visible\],\s*:focus-visible\s*\{\s*--tw-outline-style:\s*solid;\s*\}/);
+  });
+});
+
+describe("brandAccentStyle", () => {
+  it("sets the accent, the label on it and the accent as text, from the same helpers", () => {
+    expect(brandAccentStyle("#f5d90a")).toEqual({ "--brand-accent": "#f5d90a", "--on-brand-accent": onAccent("#f5d90a"), "--brand-accent-text": accentText("#f5d90a") });
+  });
+
+  it("sets nothing without an accent or with one that is not #rrggbb, so the surface keeps its defaults", () => {
+    expect(brandAccentStyle(null)).toEqual({});
+    expect(brandAccentStyle(undefined)).toEqual({});
+    expect(brandAccentStyle("")).toEqual({});
+    expect(brandAccentStyle("red")).toEqual({});
+    expect(brandAccentStyle("#fff")).toEqual({});
   });
 });

@@ -79,13 +79,13 @@ test("the header's chip says Not sent, Held, Sent, Late or Ready, with a held re
   assert.equal(heldRemainder(course(1, "Starters", { sent: 1 })), null);
 });
 
-test("a header offers Send when it has something to send, Hold when something is pending, Release when something is held", () => {
-  assert.deepEqual(courseActions(course(1, "Starters", { pending: 2 })), { send: true, hold: true, release: false });
-  assert.deepEqual(courseActions(course(2, "Mains", { held: 2 })), { send: true, hold: false, release: true });
-  assert.deepEqual(courseActions(course(1, "Starters", { pending: 1, held: 1 })), { send: true, hold: true, release: true });
-  assert.deepEqual(courseActions(course(1, "Starters", { sent: 2 })), { send: false, hold: false, release: false });
-  assert.deepEqual(courseActions(course(1, "Starters", { sent: 1, held: 1 })), { send: true, hold: false, release: true });
-  assert.deepEqual(courseActions(course(1, "Starters", { pending: 1 }), true), { send: false, hold: false, release: false });
+test("a header offers Send when it has something to send (held included) and Hold when something is pending", () => {
+  assert.deepEqual(courseActions(course(1, "Starters", { pending: 2 })), { send: true, hold: true });
+  assert.deepEqual(courseActions(course(2, "Mains", { held: 2 })), { send: true, hold: false });
+  assert.deepEqual(courseActions(course(1, "Starters", { pending: 1, held: 1 })), { send: true, hold: true });
+  assert.deepEqual(courseActions(course(1, "Starters", { sent: 2 })), { send: false, hold: false });
+  assert.deepEqual(courseActions(course(1, "Starters", { sent: 1, held: 1 })), { send: true, hold: false });
+  assert.deepEqual(courseActions(course(1, "Starters", { pending: 1 }), true), { send: false, hold: false });
 });
 
 test("each course action sends the request the register documents", () => {
@@ -197,7 +197,7 @@ test("a line being added shows under its course at once: the header is made for 
   assert.deepEqual(g.loose.map((l) => l.id), ["drink"]);
   // The made header has nothing to send or hold until the register answers: no button jumps in under a tap.
   assert.equal(g.groups[1]!.course.state, "unsent");
-  assert.deepEqual(courseActions(g.groups[1]!.course), { send: false, hold: false, release: false });
+  assert.deepEqual(courseActions(g.groups[1]!.course), { send: false, hold: false });
   assert.deepEqual(courseMenu(g.groups[1]!.course, g.groups.map((x) => x.course)), []);
   // The first course line on an order with none yet turns the grouping on with it.
   const first = { order_type: "dine_in", courses: [], lines: [line("drink", "fired", null), { ...line("starter", "pending", 1), optimistic: true }] };
@@ -210,7 +210,7 @@ test("a line being added shows under its course at once: the header is made for 
   assert.deepEqual(groupByCourse({ courses: [], lines: [{ ...line("x", "pending", 7), optimistic: true }] }, NONE, NAMES).loose.map((l) => l.id), ["x"]);
 });
 
-test("the ⋯ menu holds only what applies: 'Send and hold the rest' on the first course to send when a later one has something too, Hold, Release", () => {
+test("the ⋯ menu holds only what applies: 'Send and hold the rest' on the first course to send when a later one has something too, and Hold; no Release (Send fires a held course)", () => {
   const ids = (c: OrderCourse, all: OrderCourse[], closed = false) => courseMenu(c, all, closed).map((m) => m.label);
   const starters = course(1, "Starters", { pending: 1 });
   const mains = course(2, "Mains", { pending: 2 });
@@ -219,15 +219,15 @@ test("the ⋯ menu holds only what applies: 'Send and hold the rest' on the firs
   assert.deepEqual(ids(starters, all), ["Send and hold the rest", "Hold"]);
   // Not the first course to send: no "hold the rest".
   assert.deepEqual(ids(mains, all), ["Hold"]);
-  assert.deepEqual(ids(desserts, all), ["Release"]);
+  assert.deepEqual(ids(desserts, all), []);
   // The only course with something to send: nothing later to hold.
   assert.deepEqual(ids(starters, [starters, course(2, "Mains", { sent: 1 })]), ["Hold"]);
-  // A held first course with a later pending one: send it and hold the rest, or release it.
+  // A held first course with a later pending one: send it and hold the rest.
   const heldStarters = course(1, "Starters", { held: 2 });
-  assert.deepEqual(ids(heldStarters, [heldStarters, mains]), ["Send and hold the rest", "Release"]);
-  // Pending and held both: Hold and Release.
+  assert.deepEqual(ids(heldStarters, [heldStarters, mains]), ["Send and hold the rest"]);
+  // Pending and held both: Hold.
   const both = course(2, "Mains", { pending: 1, held: 1 });
-  assert.deepEqual(ids(both, [course(1, "Starters", { sent: 1 }), both]), ["Hold", "Release"]);
+  assert.deepEqual(ids(both, [course(1, "Starters", { sent: 1 }), both]), ["Hold"]);
   // Sent, ready, or a closed order: no menu at all.
   assert.deepEqual(ids(course(1, "Starters", { sent: 2 }), all), []);
   assert.deepEqual(ids(course(1, "Starters", { ready: 2 }), all), []);

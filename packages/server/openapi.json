@@ -9297,6 +9297,12 @@
                           "text_size": {
                             "type": "string"
                           },
+                          "auto_lock_seconds": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
                           "kind": {
                             "type": "string",
                             "enum": [
@@ -9341,6 +9347,7 @@
                           "home",
                           "receipt_printer_id",
                           "text_size",
+                          "auto_lock_seconds",
                           "kind",
                           "display_destination_ids",
                           "paired",
@@ -9725,6 +9732,14 @@
                       "large"
                     ]
                   },
+                  "auto_lock_seconds": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Seconds without a touch before the POS locks, 0 to lock after each order (after Send, a completed payment, or leaving an order with nothing unsent), null for the register's idle limit. At most the register's idle limit, which stays the ceiling."
+                  },
                   "kind": {
                     "type": "string",
                     "enum": [
@@ -9803,6 +9818,12 @@
                         "text_size": {
                           "type": "string"
                         },
+                        "auto_lock_seconds": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
                         "kind": {
                           "type": "string",
                           "enum": [
@@ -9847,6 +9868,7 @@
                         "home",
                         "receipt_printer_id",
                         "text_size",
+                        "auto_lock_seconds",
                         "kind",
                         "display_destination_ids",
                         "paired",
@@ -10264,6 +10286,14 @@
                       "large"
                     ]
                   },
+                  "auto_lock_seconds": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Seconds without a touch before the POS locks, 0 to lock after each order (after Send, a completed payment, or leaving an order with nothing unsent), null for the register's idle limit. At most the register's idle limit, which stays the ceiling."
+                  },
                   "display_destination_ids": {
                     "type": "array",
                     "items": {
@@ -10334,6 +10364,12 @@
                         "text_size": {
                           "type": "string"
                         },
+                        "auto_lock_seconds": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
                         "kind": {
                           "type": "string",
                           "enum": [
@@ -10378,6 +10414,7 @@
                         "home",
                         "receipt_printer_id",
                         "text_size",
+                        "auto_lock_seconds",
                         "kind",
                         "display_destination_ids",
                         "paired",
@@ -55366,7 +55403,7 @@
           "orders"
         ],
         "operationId": "lines.void",
-        "description": "A reason is required. Before sending: Server+ and the daily cap is released. After sending: Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment. Not on an item of a guest's QR order waiting for staff (409 `state_conflict`, `details.waiting_round`): reject the QR order to remove its items, or accept it first. Removing the last unsent (pending or held) line settles an order that waited only for it: paid in full, a dine-in or takeaway order completes (`order.completed`), as sending its last item would; else, once every display ticket it sent is bumped, it turns ready (`order.status_changed`), as the last bump would.",
+        "description": "Before sending: Server+, no reason needed, and the daily cap is released. After sending: a reason is required (400 `validation` without one), Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment. Not on an item of a guest's QR order waiting for staff (409 `state_conflict`, `details.waiting_round`): reject the QR order to remove its items, or accept it first. Removing the last unsent (pending or held) line settles an order that waited only for it: paid in full, a dine-in or takeaway order completes (`order.completed`), as sending its last item would; else, once every display ticket it sent is bumped, it turns ready (`order.status_changed`), as the last bump would.",
         "summary": "Remove or void a line",
         "x-sail": {
           "op": "lines.void",
@@ -55374,6 +55411,7 @@
           "min_role": "server",
           "override_allowed": true,
           "reason_required": true,
+          "reason_required_when": "to void a sent line",
           "dry_run": true,
           "principals": [
             "staff",
@@ -82633,6 +82671,355 @@
                       "items": {
                         "type": "object",
                         "additionalProperties": {}
+                      }
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "next_cursor"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "validation",
+                        "not_found",
+                        "unauthenticated",
+                        "version_conflict",
+                        "idempotency_conflict",
+                        "permission_denied",
+                        "requires_confirmation",
+                        "invariant_violation",
+                        "state_conflict",
+                        "unavailable",
+                        "rate_limited",
+                        "budget_exceeded",
+                        "overloaded",
+                        "internal"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "remedy": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "validation",
+                        "not_found",
+                        "unauthenticated",
+                        "version_conflict",
+                        "idempotency_conflict",
+                        "permission_denied",
+                        "requires_confirmation",
+                        "invariant_violation",
+                        "state_conflict",
+                        "unavailable",
+                        "rate_limited",
+                        "budget_exceeded",
+                        "overloaded",
+                        "internal"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "remedy": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "validation",
+                        "not_found",
+                        "unauthenticated",
+                        "version_conflict",
+                        "idempotency_conflict",
+                        "permission_denied",
+                        "requires_confirmation",
+                        "invariant_violation",
+                        "state_conflict",
+                        "unavailable",
+                        "rate_limited",
+                        "budget_exceeded",
+                        "overloaded",
+                        "internal"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "remedy": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "validation",
+                        "not_found",
+                        "unauthenticated",
+                        "version_conflict",
+                        "idempotency_conflict",
+                        "permission_denied",
+                        "requires_confirmation",
+                        "invariant_violation",
+                        "state_conflict",
+                        "unavailable",
+                        "rate_limited",
+                        "budget_exceeded",
+                        "overloaded",
+                        "internal"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "remedy": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (state, version or idempotency)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "validation",
+                        "not_found",
+                        "unauthenticated",
+                        "version_conflict",
+                        "idempotency_conflict",
+                        "permission_denied",
+                        "requires_confirmation",
+                        "invariant_violation",
+                        "state_conflict",
+                        "unavailable",
+                        "rate_limited",
+                        "budget_exceeded",
+                        "overloaded",
+                        "internal"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "remedy": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invariant violation or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "validation",
+                        "not_found",
+                        "unauthenticated",
+                        "version_conflict",
+                        "idempotency_conflict",
+                        "permission_denied",
+                        "requires_confirmation",
+                        "invariant_violation",
+                        "state_conflict",
+                        "unavailable",
+                        "rate_limited",
+                        "budget_exceeded",
+                        "overloaded",
+                        "internal"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "remedy": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/stations/service-requests": {
+      "get": {
+        "tags": [
+          "guest"
+        ],
+        "operationId": "service_requests.waiting",
+        "description": "For the paired device before anyone signs in (its station token): the open requests of the station's own outlet, newest first, with only the table, the request type and when it was made. No guest name and no order. Acknowledging still needs a signed-in staff member (service_requests.acknowledge).",
+        "summary": "Open table requests for a locked station",
+        "x-sail": {
+          "op": "service_requests.waiting",
+          "tier": "T0",
+          "min_role": null,
+          "override_allowed": false,
+          "reason_required": false,
+          "dry_run": false,
+          "principals": [
+            "station"
+          ],
+          "emits": [],
+          "mcp": {
+            "expose": false,
+            "toolsets": []
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "table_name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "table_name",
+                          "type",
+                          "created_at"
+                        ]
                       }
                     },
                     "next_cursor": {

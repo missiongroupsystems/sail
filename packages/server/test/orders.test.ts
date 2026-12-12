@@ -43,7 +43,7 @@ let serverPin: string; // PIN session token for Sam Server on the station
 let cashierPin: string;
 let managerPin: string;
 
-type Snap = { id: string; order_no: string; version: number; status: string; totals: { subtotal: number; discount_total: number; fee_total: number; tax_total: number; total: number }; lines: { id: string; status: string; quantity: number; amounts: { total: number; net: number; fee: number }; unit_price: number }[]; adjustments: { rule_key: string; total: number; manual_application_id: string | null }[] };
+type Snap = { id: string; order_no: string; version: number; status: string; totals: { subtotal: number; discount_total: number; fee_total: number; tax_total: number; total: number }; lines: { id: string; status: string; quantity: number; void_reason?: string | null; amounts: { total: number; net: number; fee: number }; unit_price: number }[]; adjustments: { rule_key: string; total: number; manual_application_id: string | null }[] };
 type Mut = { status: number; body: { data: Snap; events: { type: string; seq: number }[]; warnings: string[]; code?: string; message?: string; remedy?: string; details?: Record<string, unknown> } };
 
 beforeAll(async () => {
@@ -232,15 +232,19 @@ describe("orders of every type with server-authoritative pricing", () => {
     expect(fired.body.data.lines.map((l) => l.status)).toEqual(["fired", "held"]); // held lines wait
     const release = await call<Mut["body"]>("PATCH", `/v1/orders/${o.body.data.id}/lines/${lines[1]!.line_id}`, { token: serverPin, body: { hold: false } });
     expect(release.body.data.lines[1]!.status).toBe("pending");
-    const noReason = await call<Mut["body"]>("POST", `/v1/orders/${o.body.data.id}/lines/${lines[1]!.line_id}/void`, { token: serverPin, body: {} });
-    expect(noReason.status).toBe(400);
-    const removed = await call<Mut["body"]>("POST", `/v1/orders/${o.body.data.id}/lines/${lines[1]!.line_id}/void`, { token: serverPin, body: { reason_id: cat.voidReason } });
+    // An unsent line is removed without a reason.
+    const removed = await call<Mut["body"]>("POST", `/v1/orders/${o.body.data.id}/lines/${lines[1]!.line_id}/void`, { token: serverPin, body: {} });
     expect(removed.status).toBe(200);
     expect(removed.body.data.lines[1]!.status).toBe("voided");
+    expect(removed.body.data.lines[1]!.void_reason).toBeNull();
     const deniedVoid = await call<Mut["body"]>("POST", `/v1/orders/${o.body.data.id}/lines/${lines[0]!.line_id}/void`, { token: serverPin, body: { reason_id: cat.voidReason } });
     expect(deniedVoid.status).toBe(403);
     const cancelBlocked = await call<Mut["body"]>("POST", `/v1/orders/${o.body.data.id}/cancel`, { token: serverPin, body: { reason: "test" } });
     expect(cancelBlocked.status).toBe(422);
+    // A sent line still needs a reason, even from a manager.
+    const noReason = await call<Mut["body"]>("POST", `/v1/orders/${o.body.data.id}/lines/${lines[0]!.line_id}/void`, { token: managerPin, body: {} });
+    expect(noReason.status).toBe(400);
+    expect(noReason.body.code).toBe("validation");
     const managerVoid = await call<Mut["body"]>("POST", `/v1/orders/${o.body.data.id}/lines/${lines[0]!.line_id}/void`, { token: managerPin, body: { reason_id: cat.voidReason, reason_text: "Guest left" } });
     expect(managerVoid.status).toBe(200);
     expect(managerVoid.body.data.totals.total).toBe(0);

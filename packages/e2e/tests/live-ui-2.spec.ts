@@ -93,31 +93,34 @@ test("B-F4, B-F13: a Server's cash payment asks for a Cashier's approval, as eve
   });
 });
 
-test("B-F7, B-F9: a partial void's approval names the part, and a typed reason stops at the register's 200 characters", async ({ page }) => {
+test("B-F7, B-F9: an unsent line goes in one tap; a partial void's approval names the part, and a typed reason stops at the register's 200 characters", async ({ page }) => {
   test.setTimeout(300_000);
   await pairAndSignIn(page, CASHIER_PIN);
   await takeaway(page);
-  await page.getByRole("button", { name: /^Mee Goreng,/ }).click();
-  await expect(page.getByRole("button", { name: "Send 2 to kitchen" })).toBeVisible().catch(async () => {
-    await expect(page.getByRole("button", { name: "Send 1 to kitchen" })).toBeVisible();
-  });
-  // B-F9 on an unsent line first: Remove item, then the free-text reason.
   const order = page.getByRole("region", { name: "Order" });
+  // An unsent line: Remove item removes it at once, with no reason asked and none sent.
   await order.getByRole("button", { name: /Mee Goreng/ }).first().click();
   const sheet = page.getByRole("dialog", { name: "Mee Goreng" });
+  const removed = page.waitForRequest((r) => /\/lines\/[^/]+\/void$/.test(r.url()) && r.method() === "POST");
   await sheet.getByRole("button", { name: /^Remove item/ }).click();
-  const other = sheet.getByRole("group", { name: "Reason" }).getByRole("button", { name: /Type a reason|Other…/ });
-  await other.click();
-  const field = sheet.getByRole("textbox", { name: "Reason" });
-  await field.fill("x".repeat(250));
-  expect((await field.inputValue()).length).toBeLessThanOrEqual(200);
-  await sheet.getByRole("button", { name: "Keep the line" }).click();
-  await sheet.getByRole("button", { name: "Close" }).click();
+  const body = (await removed).postDataJSON() as Record<string, unknown>;
+  expect(body.reason_id).toBeUndefined();
+  expect(body.reason_text).toBeUndefined();
+  await expect(sheet).toBeHidden();
+  await page.getByRole("button", { name: /^Mee Goreng,/ }).click();
+  await page.getByRole("button", { name: /^Mee Goreng,/ }).click();
   // B-F7: send two, void one of them, and the approval reads "1 of 2 · already sent" (no client-priced part).
   await page.getByRole("button", { name: /^Send \d to kitchen/ }).click();
   await expect(order.getByText(/^Sent /).first()).toBeVisible();
   await order.getByRole("button", { name: /Mee Goreng/ }).first().click();
   const sent = page.getByRole("dialog", { name: "Mee Goreng" });
+  // B-F9 on the sent line: Void item, then the free-text reason, cut at 200.
+  await sent.getByRole("button", { name: /^Void item/ }).click();
+  await sent.getByRole("group", { name: "Reason" }).getByRole("button", { name: /Type a reason|Other…/ }).click();
+  const field = sent.getByRole("textbox", { name: "Reason" });
+  await field.fill("x".repeat(250));
+  expect((await field.inputValue()).length).toBeLessThanOrEqual(200);
+  await sent.getByRole("button", { name: "Keep the line" }).click();
   const qty = sent.getByRole("group", { name: /Quantity/ });
   if (await qty.getByRole("button", { name: /Decrease|Fewer|Less/ }).isEnabled()) {
     await qty.getByRole("button", { name: /Decrease|Fewer|Less/ }).click();
@@ -130,6 +133,40 @@ test("B-F7, B-F9: a partial void's approval names the part, and a typed reason s
     await expect(page.getByRole("dialog", { name: "Manager approval" })).toContainText(/already sent/);
   }
   await page.keyboard.press("Escape");
+});
+
+test("an order note is written from the Order menu, shown at the top of the order and edited with a tap; Fire sends a held line", async ({ page }) => {
+  test.setTimeout(300_000);
+  await pairAndSignIn(page, CASHIER_PIN);
+  await takeaway(page);
+  const order = page.getByRole("region", { name: "Order" });
+  await page.getByRole("button", { name: "Order", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Order note" }).click();
+  const sheet = page.getByRole("dialog", { name: "Order note" });
+  await sheet.getByRole("textbox", { name: "Note" }).fill("Allergy: peanuts");
+  const saved = page.waitForRequest((r) => /\/v1\/orders\/[^/]+$/.test(r.url()) && r.method() === "PATCH");
+  await sheet.getByRole("button", { name: "Save note" }).click();
+  expect((await saved).postDataJSON()).toMatchObject({ notes: "Allergy: peanuts" });
+  await expect(sheet).toBeHidden();
+  const note = order.getByRole("button", { name: "Order note: Allergy: peanuts" });
+  await expect(note).toBeVisible();
+  await expect(note.getByText("Allergy: peanuts")).toHaveClass(/text-status-alert/);
+  await note.click();
+  await expect(sheet.getByRole("textbox", { name: "Note" })).toHaveValue("Allergy: peanuts");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  // Hold the line, then Fire it from its sheet: it goes to the kitchen in one step, with no Send after.
+  await order.getByRole("button", { name: /Mee Goreng/ }).first().click();
+  await page.getByRole("dialog", { name: "Mee Goreng" }).getByRole("button", { name: "Hold", exact: true }).click();
+  await expect(order.getByRole("button", { name: "1 Mee Goreng, held" })).toBeVisible();
+  await order.getByRole("button", { name: "1 Mee Goreng, held" }).click();
+  const line = page.getByRole("dialog", { name: "Mee Goreng" });
+  await expect(line.getByRole("button", { name: "Release" })).toHaveCount(0);
+  const fired = page.waitForRequest((r) => r.url().endsWith("/fire") && r.method() === "POST");
+  await line.getByRole("button", { name: "Fire", exact: true }).click();
+  expect((await fired).postDataJSON().line_ids).toHaveLength(1);
+  await expect(order.getByText(/^Sent /).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Send \d to kitchen/ })).toHaveCount(0);
 });
 
 test("C-4: the close checklist says where the open orders are and View opens the list that has them", async ({ page }) => {

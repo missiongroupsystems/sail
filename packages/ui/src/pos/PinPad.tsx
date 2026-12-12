@@ -25,6 +25,8 @@ export type PinPadProps = {
   isPending?: boolean;
   /** Enter on a physical keyboard; without it, Enter sends the digits typed so far to `onComplete` (digits, Backspace and Escape always work while the pad is on screen). */
   onEnter?: () => void;
+  /** Filled dots take the brand's accent as text (`--brand-accent-text`, set with brandAccentStyle) instead of ink; ink in Service. */
+  accent?: boolean;
   className?: string;
 };
 
@@ -34,7 +36,7 @@ const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "clear", "0", "⌫"] 
  * The PIN pad: keys 88 × 72, six filled dots, Clear and delete either side of 0. Used for
  * sign-in and for manager approval (4.7).
  */
-export function PinPad({ value, onChange, onComplete, length = 6, error, showErrorText = true, lockedForSeconds, isDisabled, unlockHint = true, isPending, onEnter, className }: PinPadProps) {
+export function PinPad({ value, onChange, onComplete, length = 6, error, showErrorText = true, lockedForSeconds, isDisabled, unlockHint = true, isPending, onEnter, accent, className }: PinPadProps) {
   const [shaking, setShaking] = useState(0);
   const lastError = useRef<string | null | undefined>(undefined);
   const completed = useRef<string | null>(null);
@@ -108,16 +110,21 @@ export function PinPad({ value, onChange, onComplete, length = 6, error, showErr
           role="status"
           aria-label={`${value.length} of ${length} digits entered` /* plural-ok: a code is several digits */}
         >
-          {Array.from({ length }, (_, i) => (
-            <span
-              key={i}
-              aria-hidden
-              className={cx(
-                "block size-3.5 rounded-full transition-colors duration-[80ms]",
-                shaking > 0 || (error && !showErrorText && i < value.length) ? "bg-status-alert" : i < value.length ? "bg-ink" : "bg-surface-3",
-              )}
-            />
-          ))}
+          {Array.from({ length }, (_, i) => {
+            const alert = shaking > 0 || Boolean(error && !showErrorText && i < value.length);
+            const accented = Boolean(accent) && !alert && i < value.length;
+            return (
+              <span
+                key={i}
+                aria-hidden
+                data-accent-dot={accented || undefined}
+                className={cx(
+                  "block size-3.5 rounded-full transition-colors duration-[80ms]",
+                  alert ? "bg-status-alert" : accented ? "bg-brand-accent-text" : i < value.length ? "bg-ink" : "bg-surface-3",
+                )}
+              />
+            );
+          })}
         </div>
         <p className={cx("text-[14px] h-5 font-medium", error ? "text-status-alert" : "text-ink-2")}>
           {locked ? (error ? `${error.replace(/\s*Try again.*$/, "")} Try again in ${lockedForSeconds} s` : `Try again in ${lockedForSeconds} s`) : error ? (showErrorText ? error : "") : isPending ? "Checking…" : unlockHint && value.length >= 4 && value.length < length ? "Unlock" : ""}

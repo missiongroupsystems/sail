@@ -25,6 +25,8 @@ export type Station = {
   home: "floor" | "takeaway";
   receipt_printer_id: string | null;
   text_size: string;
+  /** Seconds without a touch before the station locks; 0 locks after each order; null follows the register's limit. */
+  auto_lock_seconds: number | null;
   /** `display`: a kitchen display (the /kds screen), not a POS. */
   kind: "pos" | "display";
   display_destination_ids: string[];
@@ -527,5 +529,8 @@ export type ServiceRequest = {
   acknowledged_by: string | null;
   table_name: string | null;
 };
+
+/** An open table request as a locked station reads it: no guest name, no order. */
+export type WaitingServiceRequest = { id: string; table_name: string | null; type: string; created_at: string };
 
 export type StockEntry = { outlet_id: string; product_id: string; sold_out: boolean; sold_out_until: string | null; daily_cap: number | null; cap_remaining: number | null; cap_date: string | null };

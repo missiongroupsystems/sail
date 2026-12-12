@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { idleLockSeconds } from "./auto-lock";
 
 /** Screen Wake Lock while signed in; re-acquired when the tab becomes visible again. */
 export function useWakeLock(active: boolean) {
@@ -32,7 +33,7 @@ export function useWakeLock(active: boolean) {
 /**
  * Inactivity watch: `warning` is true for the last 10 s before
  * `timeoutSeconds` of no touches; `onTimeout` fires once. Any pointer or key
- * event resets it.
+ * event resets it. Not `active`, it neither warns nor fires; it starts afresh when active again.
  */
 export function useIdleLock(active: boolean, timeoutSeconds: number, onTimeout: () => void): { warning: boolean; secondsLeft: number; touch: () => void } {
   const [warning, setWarning] = useState(false);
@@ -74,7 +75,20 @@ export function useIdleLock(active: boolean, timeoutSeconds: number, onTimeout: 
     };
   }, [active, timeoutSeconds]);
 
-  return { warning, secondsLeft, touch: () => (last.current = Date.now()) };
+  return { warning: active && warning, secondsLeft, touch: () => (last.current = Date.now()) };
+}
+
+/**
+ * The station's inactivity lock: its own timer (lib/auto-lock.ts), paused while a card payment waits on the terminal
+ * (`terminalWaiting`), since a guest at the terminal is not idle. The pause is bounded: meanwhile the register's idle
+ * limit runs from the start of the wait, so a payment that stays pending does not keep the station open for good. Each
+ * timer starts from zero when it takes over. `seconds` is the limit now running.
+ */
+export function useStationIdleLock(terminalWaiting: boolean, stationSeconds: number | null | undefined, registerSeconds: number, onTimeout: () => void) {
+  const ownSeconds = idleLockSeconds(stationSeconds, registerSeconds);
+  const own = useIdleLock(!terminalWaiting, ownSeconds, onTimeout);
+  const bound = useIdleLock(terminalWaiting, registerSeconds, onTimeout);
+  return terminalWaiting ? { ...bound, seconds: registerSeconds } : { ...own, seconds: ownSeconds };
 }
 
 /** A ticking clock for elapsed times and the lock-screen clock. */
@@ -85,4 +99,18 @@ export function useNow(intervalMs = 1000): number {
     return () => clearInterval(t);
   }, [intervalMs]);
   return now;
+}
+
+const onlineEvents = (onChange: () => void) => {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+};
+
+/** Whether the device says it is online (true on the server and until it says otherwise). */
+export function useOnline(): boolean {
+  return useSyncExternalStore(onlineEvents, () => navigator.onLine !== false, () => true);
 }

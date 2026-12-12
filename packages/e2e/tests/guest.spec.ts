@@ -63,7 +63,7 @@ test("guest: a QR order from the table arrives on the POS, is accepted, and show
   }
 });
 
-test("guest: beside a waiting QR order, Release all releases only the staff's held line, and the waiting line opens no line sheet", async ({ page, watch }) => {
+test("guest: beside a waiting QR order, Fire all sends only the staff's held line, and the waiting line opens no line sheet", async ({ page, watch }) => {
   test.setTimeout(300_000);
   const { outletId, brandId } = devLocal();
   // A free table in the area the POS floor opens on, so its button is on screen.
@@ -96,15 +96,17 @@ test("guest: beside a waiting QR order, Release all releases only the staff's he
       await expect(order.getByRole("button", { name: "Reject" })).toBeVisible();
     });
 
-    await test.step("Release all puts the Mee Goreng back to New, with no refusal, and leaves the QR order waiting", async () => {
-      // The watch fixture fails the test on any 4xx: a hold: false sent for the waiting Kopi is refused with 409.
-      await order.getByRole("button", { name: "Release all" }).click();
-      await expect(page.getByRole("button", { name: "Send 1 to kitchen" })).toBeVisible();
+    await test.step("Fire all sends the Mee Goreng to the kitchen in one step, with no refusal, and leaves the QR order waiting", async () => {
+      // The watch fixture fails the test on any 4xx: naming the waiting Kopi in the send is refused with 409.
+      const fired = page.waitForRequest((r) => r.url().endsWith(`/v1/orders/${orderId}/fire`) && r.method() === "POST");
+      await order.getByRole("button", { name: "Fire all" }).click();
+      expect((await fired).postDataJSON().line_ids).toHaveLength(1);
+      await expect(order.getByText(/^Sent /).first()).toBeVisible();
       await expect(order.getByRole("button", { name: "1 Mee Goreng, held" })).toHaveCount(0);
       await expect(order.getByText("QR order waiting")).toBeVisible();
       const snap = await register<{ data: { lines: { id: string; status: string }[] } }>("GET", `/v1/orders/${orderId}`);
       expect(snap.data.lines.find((l) => l.id === kopiLine)?.status).toBe("held");
-      expect(snap.data.lines.filter((l) => l.id !== kopiLine).map((l) => l.status)).toEqual(["pending"]);
+      expect(snap.data.lines.filter((l) => l.id !== kopiLine).map((l) => l.status)).toEqual(["fired"]);
     });
   } finally {
     await settleOrder(orderId);
