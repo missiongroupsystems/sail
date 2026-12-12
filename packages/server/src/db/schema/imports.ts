@@ -13,6 +13,8 @@ export const importJobs = pgTable(
       .references(() => merchants.id, { onDelete: "cascade" }),
     status: importStatusEnum("status").notNull().default("queued"),
     dryRun: boolean("dry_run").notNull().default(true),
+    /** An apply that renames a product runs only with this set (the Admin ticked the renames the dry run listed). */
+    confirmRenames: boolean("confirm_renames").notNull().default(false),
     /** Which entity each file holds and how its columns map: { files: [{ name, entity, columns: { ourField: "Their Column" } }] } */
     mapping: jsonb("mapping").$type<ImportMapping>().notNull(),
     /** Uploaded CSV contents keyed by file name. */
@@ -33,9 +35,15 @@ export type ImportEntity = "brands" | "outlets" | "categories" | "products" | "m
 export type ImportMapping = {
   files: { name: string; entity: ImportEntity; columns: Record<string, string>; defaults?: Record<string, string> }[];
   options?: { brand_legacy_id?: string; outlet_legacy_id?: string; tile_colour_map?: Record<string, string> };
+  /** An apply of a dry run with the renames confirmed: the renames that dry run listed, the only ones it may make. */
+  confirmed_renames?: NonNullable<ImportReport["renamed_products"]>;
 };
 
 export type ImportReport = {
   entities: Record<string, { creates: number; updates: number; unchanged: number; rejected: { row: number; reason: string; data: Record<string, string> }[] }>;
   warnings: string[];
+  /** Rows that update a product whose name differs from the row's (absent in reports made before it was added). */
+  renamed_products?: { file?: string; row: number; product_id?: string; old_name: string; new_name: string }[];
+  /** Why a failed job stopped, for a client to act on: the renames were not confirmed, or not the dry run's. */
+  error_code?: "renames_not_confirmed";
 };

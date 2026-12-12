@@ -45886,6 +45886,11 @@
                   "dry_run": {
                     "type": "boolean",
                     "default": true
+                  },
+                  "confirm_renames": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Applied at once (dry_run false): allows the rows that rename a product. Without it such an import is refused, with nothing changed."
                   }
                 },
                 "required": [
@@ -46065,6 +46070,36 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "renamed_products": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "file": {
+                                    "type": "string",
+                                    "description": "The file the row is in (absent in reports made before it was added)."
+                                  },
+                                  "row": {
+                                    "type": "integer"
+                                  },
+                                  "product_id": {
+                                    "type": "string",
+                                    "description": "The product the row renames (absent in reports made before it was added)."
+                                  },
+                                  "old_name": {
+                                    "type": "string"
+                                  },
+                                  "new_name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "row",
+                                  "old_name",
+                                  "new_name"
+                                ]
+                              }
                             }
                           },
                           "required": [
@@ -46077,6 +46112,17 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "error_code": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "renames_not_confirmed",
+                            null
+                          ],
+                          "description": "Why a failed job stopped, when a client can act on it: renames_not_confirmed is an apply refused because it would rename products not confirmed (or not listed by the dry run it applies); a new dry run lists them as they are now."
                         },
                         "created_by": {
                           "type": [
@@ -46102,6 +46148,7 @@
                         "file_names",
                         "report",
                         "error",
+                        "error_code",
                         "created_by",
                         "created_at",
                         "finished_at"
@@ -46543,6 +46590,36 @@
                                 "items": {
                                   "type": "string"
                                 }
+                              },
+                              "renamed_products": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "file": {
+                                      "type": "string",
+                                      "description": "The file the row is in (absent in reports made before it was added)."
+                                    },
+                                    "row": {
+                                      "type": "integer"
+                                    },
+                                    "product_id": {
+                                      "type": "string",
+                                      "description": "The product the row renames (absent in reports made before it was added)."
+                                    },
+                                    "old_name": {
+                                      "type": "string"
+                                    },
+                                    "new_name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "row",
+                                    "old_name",
+                                    "new_name"
+                                  ]
+                                }
                               }
                             },
                             "required": [
@@ -46555,6 +46632,17 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "error_code": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "renames_not_confirmed",
+                              null
+                            ],
+                            "description": "Why a failed job stopped, when a client can act on it: renames_not_confirmed is an apply refused because it would rename products not confirmed (or not listed by the dry run it applies); a new dry run lists them as they are now."
                           },
                           "created_by": {
                             "type": [
@@ -46608,6 +46696,7 @@
                           "file_names",
                           "report",
                           "error",
+                          "error_code",
                           "created_by",
                           "created_at",
                           "finished_at",
@@ -47107,6 +47196,36 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "renamed_products": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "file": {
+                                    "type": "string",
+                                    "description": "The file the row is in (absent in reports made before it was added)."
+                                  },
+                                  "row": {
+                                    "type": "integer"
+                                  },
+                                  "product_id": {
+                                    "type": "string",
+                                    "description": "The product the row renames (absent in reports made before it was added)."
+                                  },
+                                  "old_name": {
+                                    "type": "string"
+                                  },
+                                  "new_name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "row",
+                                  "old_name",
+                                  "new_name"
+                                ]
+                              }
                             }
                           },
                           "required": [
@@ -47119,6 +47238,17 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "error_code": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "renames_not_confirmed",
+                            null
+                          ],
+                          "description": "Why a failed job stopped, when a client can act on it: renames_not_confirmed is an apply refused because it would rename products not confirmed (or not listed by the dry run it applies); a new dry run lists them as they are now."
                         },
                         "created_by": {
                           "type": [
@@ -47144,6 +47274,7 @@
                         "file_names",
                         "report",
                         "error",
+                        "error_code",
                         "created_by",
                         "created_at",
                         "finished_at"
@@ -47436,7 +47567,7 @@
           "imports"
         ],
         "operationId": "imports.apply",
-        "description": "Queues the same files and mapping for real. The approver must be a human Admin.",
+        "description": "Queues the same files and mapping for real. The approver must be a human Admin. An apply that would rename any product is refused, with nothing changed, unless confirm_renames is true; with it, an apply that would rename a product the dry run did not list (one changed since) is refused too.",
         "summary": "Apply a dry-run import",
         "x-sail": {
           "op": "imports.apply",
@@ -47478,7 +47609,13 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {},
+                "properties": {
+                  "confirm_renames": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Allows the rows that rename a product, as the dry run listed them: a rename it did not list refuses the apply, with nothing changed. Without it an apply that renames any product is refused, with nothing changed."
+                  }
+                },
                 "additionalProperties": {}
               }
             }
@@ -47653,6 +47790,36 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "renamed_products": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "file": {
+                                    "type": "string",
+                                    "description": "The file the row is in (absent in reports made before it was added)."
+                                  },
+                                  "row": {
+                                    "type": "integer"
+                                  },
+                                  "product_id": {
+                                    "type": "string",
+                                    "description": "The product the row renames (absent in reports made before it was added)."
+                                  },
+                                  "old_name": {
+                                    "type": "string"
+                                  },
+                                  "new_name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "row",
+                                  "old_name",
+                                  "new_name"
+                                ]
+                              }
                             }
                           },
                           "required": [
@@ -47665,6 +47832,17 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "error_code": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "renames_not_confirmed",
+                            null
+                          ],
+                          "description": "Why a failed job stopped, when a client can act on it: renames_not_confirmed is an apply refused because it would rename products not confirmed (or not listed by the dry run it applies); a new dry run lists them as they are now."
                         },
                         "created_by": {
                           "type": [
@@ -47690,6 +47868,7 @@
                         "file_names",
                         "report",
                         "error",
+                        "error_code",
                         "created_by",
                         "created_at",
                         "finished_at"

@@ -498,6 +498,13 @@
       "when": 1797085129368,
       "tag": "0070_product_allergens",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1797088163774,
+      "tag": "0071_import_confirm_renames",
+      "breakpoints": true
     }
   ]
 }
