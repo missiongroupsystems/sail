@@ -45536,6 +45536,28 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "renamed_products": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "row": {
+                                    "type": "integer"
+                                  },
+                                  "old_name": {
+                                    "type": "string"
+                                  },
+                                  "new_name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "row",
+                                  "old_name",
+                                  "new_name"
+                                ]
+                              }
                             }
                           },
                           "required": [
@@ -46013,6 +46035,28 @@
                                 "type": "array",
                                 "items": {
                                   "type": "string"
+                                }
+                              },
+                              "renamed_products": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "row": {
+                                      "type": "integer"
+                                    },
+                                    "old_name": {
+                                      "type": "string"
+                                    },
+                                    "new_name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "row",
+                                    "old_name",
+                                    "new_name"
+                                  ]
                                 }
                               }
                             },
@@ -46578,6 +46622,28 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "renamed_products": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "row": {
+                                    "type": "integer"
+                                  },
+                                  "old_name": {
+                                    "type": "string"
+                                  },
+                                  "new_name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "row",
+                                  "old_name",
+                                  "new_name"
+                                ]
+                              }
                             }
                           },
                           "required": [
@@ -47123,6 +47189,28 @@
                               "type": "array",
                               "items": {
                                 "type": "string"
+                              }
+                            },
+                            "renamed_products": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "row": {
+                                    "type": "integer"
+                                  },
+                                  "old_name": {
+                                    "type": "string"
+                                  },
+                                  "new_name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "row",
+                                  "old_name",
+                                  "new_name"
+                                ]
                               }
                             }
                           },

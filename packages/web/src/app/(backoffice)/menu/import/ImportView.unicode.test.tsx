@@ -1,0 +1,106 @@
+import { button, mount, press, settle, stubRegister } from "../../../../../test/dom";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { LocaleProvider } from "@sail/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { merchantLocale } from "@/lib/locale";
+import { SessionProvider, type Session } from "@/lib/session-context";
+import { ImportView } from "./ImportView";
+
+/** The import page before a file is chosen, a file that is not UTF-8, what blocks a mapping, and renames in a report. */
+
+const settings = { tax_mode: "exclusive", tax_rounding: "per_line", cash_rounding_increment: 5, cash_denominations: [1000, 500], cash_variance_threshold: 500, tips_enabled: false, business_day_cutoff: "04:00", timezone: "UTC", currency: "SGD", currency_exponent: 2, locale: "en-GB", business_registration_label: "UEN", tax_registration_label: "GST Reg No", receipt_footer: null, course_names: [] };
+
+const report = { entities: { products: { creates: 1, updates: 2, unchanged: 0, rejected: [] } }, warnings: [], renamed_products: [{ row: 2, old_name: "Iced lemon tea", new_name: "Beef noodle 牛肉麵" }] };
+const job = { id: "11111111-1111-4111-8111-111111111111", status: "dry_run_complete", dry_run: true, mapping: { files: [] }, file_names: ["products.csv"], report, error: null, created_by: null, created_at: "2026-01-01T00:00:00Z", finished_at: "2026-01-01T00:00:01Z" };
+
+async function open() {
+  const sent = stubRegister((method, path) => {
+    if (path === "/v1/merchant") return { data: { id: "m-1", name: "Sample Group", settings } };
+    if (method === "GET" && path === "/v1/imports") return { data: [], next_cursor: null };
+    if (method === "POST" && path === "/v1/imports") return { data: { ...job, report: null, status: "queued" }, events: [], warnings: [] };
+    if (path === `/v1/imports/${job.id}`) return { data: job };
+    return undefined;
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
+  const session = { me: { role: "admin" }, merchant: { id: "m-1", settings }, scope: {}, brands: [] } as unknown as Session;
+  const view = await mount(
+    <QueryClientProvider client={qc}>
+      <SessionProvider value={session}>
+        <LocaleProvider settings={merchantLocale(settings as never)}>
+          <ImportView initialJobs={[]} />
+        </LocaleProvider>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  const drop = async (name: string, bytes: BlobPart) => {
+    const input = view.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { configurable: true, value: [new File([bytes], name, { type: "text/csv" })] });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await settle(50);
+  };
+  return { view, drop, sent };
+}
+
+const mappedTo = (field: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="Column for ${field}"]`)?.textContent?.trim() ?? null;
+const dryRunButton = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith("Run a dry run"))!;
+
+test("before a file is chosen, each entity's required columns and a template to download", async () => {
+  const f = await open();
+  const products = [...document.querySelectorAll("dt")].find((d) => d.textContent === "Products")!;
+  assert.equal(products.nextElementSibling!.textContent, "name, price");
+  const customers = [...document.querySelectorAll("dt")].find((d) => d.textContent === "Customers")!;
+  assert.equal(customers.nextElementSibling!.textContent, "name, mobile or legacy_id");
+  const link = document.querySelector<HTMLAnchorElement>('a[aria-label="Download products template"]')!;
+  assert.equal(link.getAttribute("download"), "products.csv");
+  const csv = decodeURIComponent(link.getAttribute("href")!.replace(/^data:text\/csv;charset=utf-8,/, ""));
+  assert.ok(csv.startsWith("\uFEFFname,price,sku,legacy_id,sail_id,"), csv);
+  // Once a file is chosen the list steps aside.
+  await f.drop("products.csv", "name,price\nLaksa,16.00\n");
+  assert.equal(document.querySelector('a[aria-label="Download products template"]'), null);
+  await f.view.unmount();
+});
+
+test("a file that is not UTF-8 is refused with one message, never read with replacement characters", async () => {
+  const f = await open();
+  // "Crème,9.00" saved as Windows-1252.
+  await f.drop("products.csv", new Uint8Array([...new TextEncoder().encode("name,price\nCr"), 0xe8, ...new TextEncoder().encode("me,9.00\n")]));
+  assert.match(document.body.textContent!, /products\.csv is not UTF-8\. Save as CSV UTF-8 and choose again\./);
+  assert.equal(mappedTo("name"), null, "the file is not added");
+  assert.equal(dryRunButton(), undefined);
+  // A UTF-8 file with accented and Chinese names reads as written.
+  await f.drop("products.csv", "\uFEFFNámé,Price\nCrème brûlée,9.00\n牛肉麵,12.00\n");
+  assert.doesNotMatch(document.body.textContent!, /not UTF-8/);
+  assert.equal(mappedTo("name"), "Námé");
+  assert.match(document.body.textContent!, /2 rows · 2 columns/);
+  await f.view.unmount();
+});
+
+test("a products file mapping only name and price can run; a customers file without mobile or legacy_id cannot", async () => {
+  const f = await open();
+  await f.drop("products.csv", "name,price\nLaksa,16.00\n");
+  assert.equal(dryRunButton().disabled, false);
+  await f.drop("customers.csv", "name,email\nAh Meng,a@example.com\n");
+  assert.match(document.body.textContent!, /customers\.csv: map "mobile" or "legacy_id"\./);
+  assert.equal(dryRunButton().disabled, true);
+  await f.view.unmount();
+});
+
+test("a dry run that would rename products lists them and asks for one tick before Apply", async () => {
+  const f = await open();
+  await f.drop("products.csv", "sku,name,price\n0001,Beef noodle 牛肉麵,12.00\n");
+  await press(dryRunButton());
+  await settle(50);
+  const list = document.querySelector('ul[aria-label="Renamed products"]')!;
+  assert.match(list.textContent!, /Row 2.*Iced lemon tea.*Beef noodle 牛肉麵/);
+  const apply = button("Apply 3 changes");
+  assert.equal(apply.disabled, true);
+  await press(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
+  assert.equal(button("Apply 3 changes").disabled, false);
+  await press(button("Apply 3 changes"));
+  assert.ok(f.sent.some((s) => s.method === "POST" && s.path === `/v1/imports/${job.id}/apply`));
+  await f.view.unmount();
+});

@@ -11,6 +11,7 @@ import type { LayoutPage, LayoutTile } from "../db/schema/catalogue.js";
 import { logger } from "../logger.js";
 import { PIN_TAKEN_LIMITS, returnPinAttempt, takePinAttempt } from "./pin-attempts.js";
 import { endBackofficeAccess } from "./staff-access.js";
+import { nextSku } from "./sku.js";
 import { recordAudit } from "../lib/audit.js";
 import { appendEvent } from "../lib/events.js";
 import type { Principal } from "../auth/principal.js";
@@ -49,6 +50,8 @@ class DryRunRollback extends Error {}
 const AUDIT_IDS_PER_ENTITY = 100;
 /** A row the import created or updated (an update only counts when something changed). */
 type Touched = { entity: string; id: string; created: boolean; outletId?: string };
+/** Fields that hold a name people read: stored in NFC, so an accented name typed on one system matches one typed on another. */
+const NAME_FIELDS = new Set(["name", "kitchen_name", "layout_name", "label", "folder"]);
 
 /**
  * A value for a column the file does not have (not mapped, or mapped to a header the file lacks, and no `defaults`
@@ -125,6 +128,19 @@ async function recordImport(job: typeof importJobs.$inferSelect, report: ImportR
 export async function importInto(t: RequestTx, merchantId: string, mapping: ImportMapping, files: Record<string, string>, opts: { actorId?: string | null; dryRun?: boolean; report?: ImportReport; touched?: Touched[] } = {}): Promise<ImportReport> {
   const report: ImportReport = opts.report ?? { entities: {}, warnings: [] };
   const touched = opts.touched ?? [];
+  // Product rows that would update a product under another name (an old file's SKU now on a product made by hand).
+  const renamed = (report.renamed_products ??= []);
+  // SKUs made up for product rows with no key, numbered as the register numbers them (nextSku): its lock is taken once,
+  // here, and held to the end of the import; a number a products file gives as a SKU is skipped.
+  let madeUp: { next: bigint; taken: Set<string> } | string | null = null;
+  const makeUpSku = (): string => {
+    if (typeof madeUp === "string") throw new Error(madeUp);
+    for (;;) {
+      const sku = String(madeUp!.next++).padStart(4, "0");
+      if (sku.length > 6) throw new Error("No SKU left to make up: the numbers run to 999999. Give the row a sku");
+      if (!madeUp!.taken.has(sku) && !skuToProduct.has(sku)) return sku;
+    }
+  };
   const pendingLayouts: { key: string; brandId: string; name: string; page: string; folder: string | null; tile: LayoutTile }[] = [];
   // Each row runs in its own savepoint (below), and its queries go through that savepoint's handle.
   let sql = t.sql;
@@ -200,7 +216,8 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
       const get = (row: Row, field: string): string => {
         const col = file.columns[field];
         const v = col ? row[col] : undefined;
-        return (v ?? file.defaults?.[field] ?? "").trim();
+        const value = (v ?? file.defaults?.[field] ?? "").trim();
+        return NAME_FIELDS.has(field) ? value.normalize("NFC") : value;
       };
       const reject = (i: number, reason: string, row: Row) => rep.rejected.push({ row: i + 2, reason, data: row });
       const ref = (ent: string, key: string): string | undefined => legacy[ent]?.get(key);
@@ -247,10 +264,23 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
         return { id, created: false };
       };
 
+      // A product row with no sku, legacy_id or sail_id creates a new product every run; two such rows with one name are
+      // refused, since nothing would tell them apart.
+      const keyless = new Map<string, number>();
+      if (entity === "products") {
+        const free = rows.filter((row) => !get(row, "sku") && !get(row, "legacy_id") && !get(row, "sail_id"));
+        for (const row of free) if (get(row, "name")) keyless.set(get(row, "name").toLowerCase(), (keyless.get(get(row, "name").toLowerCase()) ?? 0) + 1);
+        if (free.length) {
+          report.warnings.push(`${file.name}: ${free.length === 1 ? "1 row has" : `${free.length} rows have`} no sku, legacy_id or sail_id, so ${free.length === 1 ? "it creates a new product" : "each creates a new product"} with a made-up SKU, on every run`);
+          if (madeUp === null) madeUp = await nextSku(t.sql, merchantId).then((next) => ({ next: BigInt(next), taken: new Set<string>() }), (e: Error) => e.message);
+          if (typeof madeUp !== "string") for (const row of rows) if (get(row, "sku")) madeUp.taken.add(get(row, "sku"));
+        }
+      }
+
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i]!;
         // A row refused after it was written (a later check in its savepoint) is rolled back, so its counts go too.
-        const before = { creates: rep.creates, updates: rep.updates, unchanged: rep.unchanged, touched: touched.length };
+        const before = { creates: rep.creates, updates: rep.updates, unchanged: rep.unchanged, touched: touched.length, renamed: renamed.length };
         // A row the database refuses (a third category level, a taken email) is rejected alone, not the whole import.
         try {
           await t.sql.savepoint(async (sp) => {
@@ -319,7 +349,9 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               if (sailId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sailId)) errors.push(`sail_id "${sailId}" is not a Sail product id`);
               const name = get(row, "name");
               if (!name) errors.push("name is required");
-              if (!lid && !sailId) errors.push("sku, legacy_id or sail_id is required");
+              const keyLess = !lid && !sailId;
+              const sameName = keyLess && name ? (keyless.get(name.toLowerCase()) ?? 0) : 0;
+              if (sameName > 1) errors.push(`${sameName} rows without a sku, legacy_id or sail_id are named "${name}": give each a sku`);
               const priceCents = check(() => amountCell("price", get(row, "price")), 0);
               const catKey = get(row, "category_legacy_id");
               const categoryId = catKey ? check(() => refOrName("categories", catKey, "category"), null) : given("category_legacy_id", null);
@@ -343,18 +375,21 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               // A blank cell is no course; a file without the column keeps the stored one.
               const courseNo = check(() => opt(row, "course", courseCell, null), null);
               if (errors.length) throw new Error(errors.join("; "));
+              const madeUpSku = keyLess ? makeUpSku() : null;
               const text = (f: string) => opt(row, f, (v) => v, null);
-              const values = { name, sku: given("sku", sku), description: text("description"), price: priceCents, category_id: categoryId, brand_id: brandId, tags: opt(row, "tags", (v) => v.split(/[;|]/).map((s) => s.trim()).filter(Boolean), []), has_deposit: opt(row, "has_deposit", bool, false), tax_class_id: taxClassId, open_price: opt(row, "open_price", bool, false), kind: given("kind", kind), kitchen_name: text("kitchen_name"), default_course_no: courseNo, archived_at: opt(row, "archived", (v) => (bool(v) ? new Date().toISOString() : null), null) };
+              const values = { name, sku: madeUpSku ?? given("sku", sku), description: text("description"), price: priceCents, category_id: categoryId, brand_id: brandId, tags: opt(row, "tags", (v) => v.split(/[;|]/).map((s) => s.trim()).filter(Boolean), []), has_deposit: opt(row, "has_deposit", bool, false), tax_class_id: taxClassId, open_price: opt(row, "open_price", bool, false), kind: given("kind", kind), kitchen_name: text("kitchen_name"), default_course_no: courseNo, archived_at: opt(row, "archived", (v) => (bool(v) ? new Date().toISOString() : null), null) };
               const [bySailId] = sailId ? await sql<{ id: string }[]>`select id from products where merchant_id = ${merchantId} and id = ${sailId} limit 1` : [];
               // A Sail id from another business or database names nothing here: without a SKU or legacy id the row would
               // create a new copy on every run, so it is refused instead.
               if (sailId && !bySailId && !lid) throw new Error(`sail_id ${sailId} is not a product of this business: give the row a sku or legacy_id`);
-              const match = bySailId ? { column: "id", value: bySailId.id } : sku && !get(row, "legacy_id") ? { column: "sku", value: sku } : { column: "legacy_id", value: lid };
+              const match = madeUpSku ? { column: "sku", value: madeUpSku } : bySailId ? { column: "id", value: bySailId.id } : sku && !get(row, "legacy_id") ? { column: "sku", value: sku } : { column: "legacy_id", value: lid };
+              const [current] = await sql.unsafe<{ name: string }[]>(`select name from products where merchant_id = $1 and ${match.column} = $2 limit 1`, [merchantId, match.value]);
               const unchangedBefore = rep.unchanged;
               // Matched on its Sail id, a product keeps the legacy id it has unless the row gives one (its SKU is not one).
               const { id, created } = await upsert("products", bySailId ? get(row, "legacy_id") : lid, values, { match });
+              if (!created && current && current.name.normalize("NFC") !== name) renamed.push({ row: i + 2, old_name: current.name, new_name: name });
               if (lid) legacy.products!.set(lid, id);
-              if (sku) skuToProduct.set(sku, id);
+              if (sku || madeUpSku) skuToProduct.set((sku || madeUpSku)!, id);
               let pricesChanged = false;
               for (const { ot, price } of prices) {
                 const changedRows =
@@ -593,6 +628,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
           const reason = rowRefusal(e);
           Object.assign(rep, { creates: before.creates, updates: before.updates, unchanged: before.unchanged });
           touched.length = before.touched;
+          renamed.length = before.renamed;
           reject(i, reason, row);
         } finally {
           sql = t.sql;

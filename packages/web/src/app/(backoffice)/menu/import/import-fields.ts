@@ -5,7 +5,15 @@ import type { ImportEntity } from "@/lib/api/types";
  * job translates the legacy export's columns to these names, so the importer
  * needs no code change when the real exports arrive.
  */
-export type ImportField = { name: string; required?: boolean; hint?: string; /** Offered only while the merchant has course names. */ courses?: boolean };
+export type ImportField = {
+  name: string;
+  required?: boolean;
+  hint?: string;
+  /** Offered only while the merchant has course names. */
+  courses?: boolean;
+  /** One of the entity's `oneOf` fields must be mapped. */
+  oneOf?: boolean;
+};
 
 export const ENTITY_ORDER: ImportEntity[] = ["brands", "outlets", "categories", "products", "modifier_groups", "modifier_options", "menus", "menu_sections", "menu_items", "areas", "tables", "tender_types", "void_reasons", "staff", "customers", "layouts"];
 
@@ -37,8 +45,8 @@ export const FIELDS: Record<ImportEntity, ImportField[]> = {
   products: [
     { name: "name", required: true },
     { name: "price", required: true, hint: "In the currency's decimals (16.00) or in minor units (1600c)" },
-    { name: "sku", hint: "Required unless legacy_id or sail_id is mapped" },
-    id("Required unless sku or sail_id is mapped"),
+    { name: "sku", hint: "Made up when blank" },
+    id(),
     { name: "sail_id", hint: "The product's id in Sail's own export" },
     { name: "kind", hint: "product or component" },
     { name: "description" },
@@ -77,7 +85,7 @@ export const FIELDS: Record<ImportEntity, ImportField[]> = {
   tender_types: [{ name: "name", required: true }, id(), { name: "is_cash" }, { name: "opens_drawer" }, { name: "is_terminal" }, { name: "sort" }],
   void_reasons: [{ name: "name", required: true }, id(), { name: "for_refunds" }, { name: "sort" }],
   staff: [{ name: "name", required: true }, { name: "role", required: true, hint: "server, cashier, manager, finance or admin" }, id(), { name: "email" }, { name: "pin", hint: "6 digits" }, { name: "outlet_legacy_ids", hint: "Separated by ; or |" }, { name: "active" }],
-  customers: [{ name: "name", required: true }, { name: "mobile", hint: "Required unless legacy_id is mapped" }, id("Required unless mobile is mapped"), { name: "email" }, { name: "marketing_consent" }],
+  customers: [{ name: "name", required: true }, { name: "mobile", hint: "Required unless legacy_id is mapped", oneOf: true }, { ...id("Required unless mobile is mapped"), oneOf: true }, { name: "email" }, { name: "marketing_consent" }],
   layouts: [
     { name: "label", hint: "Tile label, or map folder" },
     { name: "folder" },
@@ -97,7 +105,32 @@ export function fieldsFor(entity: ImportEntity, hasCourses: boolean): ImportFiel
   return hasCourses ? FIELDS[entity] : FIELDS[entity].filter((f) => !f.courses);
 }
 
-/** Guess an entity from a file name: "products.csv", "menu-items-export.csv". */
+/** What a file for these fields must map: each required field, and the `oneOf` fields as one "a or b". */
+export function requirements(fields: ImportField[]): string[] {
+  const oneOf = fields.filter((f) => f.oneOf).map((f) => f.name);
+  return [...fields.filter((f) => f.required).map((f) => f.name), ...(oneOf.length ? [oneOf.join(" or ")] : [])];
+}
+
+/** The requirements a mapping leaves unmet. */
+export function unmapped(fields: ImportField[], columns: Record<string, string>): string[] {
+  const oneOf = fields.filter((f) => f.oneOf);
+  return [...fields.filter((f) => f.required && !columns[f.name]).map((f) => f.name), ...(oneOf.length && !oneOf.some((f) => columns[f.name]) ? [oneOf.map((f) => f.name).join(" or ")] : [])];
+}
+
+/** A header-only CSV of these fields, with a byte-order mark so a spreadsheet saves it back as UTF-8. */
+export function templateCsv(fields: ImportField[]): string {
+  return `\uFEFF${fields.map((f) => f.name).join(",")}\r\n`;
+}
+
+/** A file's text when it is UTF-8; null when it is not, so it is never read with replacement characters. */
+export function decodeUtf8(bytes: ArrayBuffer): string | null {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A file's mapping once the merchant's course names are known: the course fields, not offered before, auto-mapped where
  * still unmapped. Every other field is left as it is, so a mapping the merchant changed stays. Unchanged, it is the same
@@ -108,6 +141,7 @@ export function mapCourseColumns(entity: ImportEntity, headers: string[], column
   return Object.keys(found).length ? { ...columns, ...found } : columns;
 }
 
+/** Guess an entity from a file name: "products.csv", "menu-items-export.csv". */
 export function guessEntity(fileName: string): ImportEntity | null {
   const base = fileName.toLowerCase().replace(/\.csv$/, "").replace(/[-\s]/g, "_");
   for (const e of ENTITY_ORDER) if (base.includes(e)) return e;
@@ -159,9 +193,9 @@ export function csvRowCount(text: string): number {
   return Math.max(0, rows - 1);
 }
 
-/** Auto-map our field to a header with the same name, ignoring case, spaces and punctuation. */
+/** Auto-map our field to a header with the same name, ignoring case, accents, spaces and punctuation. */
 export function autoMap(fields: ImportField[], headers: string[]): Record<string, string> {
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const byNorm = new Map(headers.map((h) => [norm(h), h] as const));
   const out: Record<string, string> = {};
   for (const f of fields) {

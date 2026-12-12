@@ -1,9 +1,9 @@
 "use client";
 
-import { Button, DataTable, DescriptionList, EmptyState, Icon, InlineError, Select, Stat, TextField, type DataTableColumn, useLocale, Pill } from "@sail/ui";
+import { Button, Checkbox, DataTable, DescriptionList, EmptyState, Icon, InlineError, LinkButton, Select, Stat, TextField, type DataTableColumn, useLocale, Pill } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { Group, Quiet, SectionLabel } from "@/components/office/parts";
 import { req, type ApiError } from "@/lib/api";
@@ -11,7 +11,7 @@ import { api } from "@/lib/api.browser";
 import type { ImportEntity, ImportJob, ImportJobSummary, ImportMapping, ImportReport } from "@/lib/api/types";
 import { keys } from "@/lib/query";
 import { useSession } from "@/lib/session-context";
-import { autoMap, csvHeader, csvRowCount, ENTITY_LABEL, ENTITY_ORDER, fieldsFor, guessEntity, mapCourseColumns } from "./import-fields";
+import { autoMap, csvHeader, csvRowCount, decodeUtf8, ENTITY_LABEL, ENTITY_ORDER, fieldsFor, guessEntity, mapCourseColumns, requirements, templateCsv, unmapped } from "./import-fields";
 import { useCourseNames } from "@/components/backoffice/use-course-names";
 import { useCan } from "@/lib/can";
 
@@ -35,15 +35,6 @@ function statusDot(j: { status: ImportJob["status"]; dry_run: boolean }) {
     case "failed":
       return <Pill size="sm" tone="alert">Failed</Pill>;
   }
-}
-
-function readText(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result ?? ""));
-    r.onerror = () => reject(r.error);
-    r.readAsText(file);
-  });
 }
 
 /**
@@ -105,14 +96,21 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
     setReadError(null);
     try {
       const next: Upload[] = [];
+      const notUtf8: string[] = [];
       for (const f of Array.from(files)) {
-        const text = await readText(f);
+        // Only UTF-8: a file in another encoding would arrive with its accented and Chinese names garbled.
+        const text = decodeUtf8(await f.arrayBuffer());
+        if (text === null) {
+          notUtf8.push(f.name);
+          continue;
+        }
         const headers = csvHeader(text);
         const entity = guessEntity(f.name);
         next.push({ name: f.name, text, headers, rows: csvRowCount(text), entity, columns: entity ? autoMap(fieldsFor(entity, hasCoursesNow.current), headers) : {} });
       }
       // One file per entity: a file chosen for an entity already here replaces the earlier one (final2 A P-A6).
       setUploads((prev) => [...prev.filter((u) => !next.some((n) => n.name === u.name || (n.entity && n.entity === u.entity))), ...next]);
+      if (notUtf8.length) setReadError(`${notUtf8.join(", ")} ${notUtf8.length === 1 ? "is" : "are"} not UTF-8. Save as CSV UTF-8 and choose again.`);
     } catch (e) {
       setReadError(e instanceof Error ? e.message : "The file could not be read");
     }
@@ -128,7 +126,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
       const first = uploads.find((x) => x.entity && x.entity === u.entity);
       if (first && first !== u) out.push(`${first.name} and ${u.name} both hold ${ENTITY_LABEL[u.entity!].toLowerCase()}: keep one.`);
       if (!u.entity) out.push(`${u.name}: choose what the file contains.`);
-      else for (const f of fieldsFor(u.entity, hasCourses)) if (f.required && !u.columns[f.name]) out.push(`${u.name}: map the required field "${f.name}".`);
+      else for (const need of unmapped(fieldsFor(u.entity, hasCourses), u.columns)) out.push(`${u.name}: map ${need.split(" or ").map((n) => `"${n}"`).join(" or ")}.`);
     }
     return out;
   }, [uploads, hasCourses]);
@@ -193,6 +191,25 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
         </div>
         <InlineError error={readError} />
 
+        {uploads.length === 0 ? (
+          <div className="flex flex-col gap-2">
+            <SectionLabel>Required columns</SectionLabel>
+            <dl className="grid max-w-xl grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-6 text-[13px]">
+              {ENTITY_ORDER.map((e) => (
+                <Fragment key={e}>
+                  <dt className="text-ink">{ENTITY_LABEL[e]}</dt>
+                  <dd className="font-mono text-[12.5px] text-ink-2 [overflow-wrap:anywhere]">{requirements(fieldsFor(e, hasCourses)).join(", ")}</dd>
+                  <dd>
+                    <LinkButton size="sm" variant="quiet" href={`data:text/csv;charset=utf-8,${encodeURIComponent(templateCsv(fieldsFor(e, hasCourses)))}`} download={`${e}.csv`} aria-label={`Download ${ENTITY_LABEL[e].toLowerCase()} template`}>
+                      Template
+                    </LinkButton>
+                  </dd>
+                </Fragment>
+              ))}
+            </dl>
+          </div>
+        ) : null}
+
         {uploads.map((u) => (
           <div key={u.name} className="flex flex-col gap-4 rounded-panel border border-rule-subtle bg-surface-2/40 p-4">
             <div className="flex flex-wrap items-center gap-3">
@@ -233,7 +250,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
                         else columns[f.name] = k;
                         update(u.name, { columns });
                       }}
-                      isInvalid={f.required && !u.columns[f.name]}
+                      isInvalid={(f.required || f.oneOf) && unmapped(fieldsFor(u.entity!, hasCourses), u.columns).some((need) => need.split(" or ").includes(f.name))}
                       items={[{ id: NONE, label: "Not mapped" }, ...u.headers.map((h) => ({ id: h, label: h }))]}
                     />
                   </div>
@@ -272,6 +289,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
             {job.isPending ? <p className="text-ink-2">Loading the job…</p> : null}
             {job.data ? (
               <JobReport
+                key={job.data.id}
                 job={job.data}
                 canApply={me.role === "admin"}
                 onApply={() => apply.mutate(job.data!.id)}
@@ -351,6 +369,9 @@ function JobReport({ job, canApply, onApply, applying, applyError }: { job: Impo
   );
 
   const nothingToApply = totals.creates + totals.updates === 0;
+  // Rows that would give a product another name: an old file's SKU can now be on a product made by hand.
+  const renames = report?.renamed_products ?? [];
+  const [renamesChecked, setRenamesChecked] = useState(false);
 
   const rejectedColumns: DataTableColumn<(typeof rejected)[number]>[] = [
     {
@@ -455,11 +476,29 @@ function JobReport({ job, canApply, onApply, applying, applyError }: { job: Impo
 
           {job.dry_run && job.status === "dry_run_complete" ? (
             <div className="flex flex-wrap items-center gap-3 rounded-panel border border-rule bg-surface-2/40 px-4 py-3">
+              {renames.length ? (
+                <div className="flex basis-full flex-col gap-2">
+                  <SectionLabel>Renamed products</SectionLabel>
+                  <ul aria-label="Renamed products" className="flex max-h-60 flex-col overflow-y-auto text-[14px]">
+                    {renames.map((r) => (
+                      <li key={r.row} className="flex flex-wrap gap-x-2 border-b border-rule-subtle py-1.5 last:border-b-0">
+                        <span className="w-14 shrink-0 text-ink-3 tabular">Row {r.row}</span>
+                        <span className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{r.old_name}</span>
+                        <span aria-hidden className="text-ink-3">→</span>
+                        <span className="min-w-0 text-ink [overflow-wrap:anywhere]">{r.new_name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <Checkbox isSelected={renamesChecked} onChange={setRenamesChecked} isDisabled={!canApply}>
+                    Rename {renames.length === 1 ? "this product" : `these ${renames.length} products`}
+                  </Checkbox>
+                </div>
+              ) : null}
               <div className="min-w-0 flex-1 basis-[220px]">
                 <p className="font-medium text-ink">Apply this import</p>
                 <p className="text-[13px] text-ink-2">{!canApply ? "Only an Admin can apply an import." : nothingToApply ? "Nothing to apply: every row is unchanged or rejected." : "Runs the same files and mapping for real. Rejected rows stay out."}</p>
               </div>
-              <Button variant="primary" isDisabled={!canApply || nothingToApply} isPending={applying} onPress={onApply}>
+              <Button variant="primary" isDisabled={!canApply || nothingToApply || (renames.length > 0 && !renamesChecked)} isPending={applying} onPress={onApply}>
                 Apply {totals.creates + totals.updates} {totals.creates + totals.updates === 1 ? "change" : "changes"}
               </Button>
               <InlineError error={applyError} className="basis-full" />

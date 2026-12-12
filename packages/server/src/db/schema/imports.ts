@@ -38,4 +38,6 @@ export type ImportMapping = {
 export type ImportReport = {
   entities: Record<string, { creates: number; updates: number; unchanged: number; rejected: { row: number; reason: string; data: Record<string, string> }[] }>;
   warnings: string[];
+  /** Rows that update a product whose name differs from the row's (absent in reports made before it was added). */
+  renamed_products?: { row: number; old_name: string; new_name: string }[];
 };
