@@ -523,11 +523,12 @@ test.describe("Menu pages as an Admin", () => {
     await page.getByRole("button", { name: `Edit ${p1.name}` }).click();
     const sheet = page.getByRole("dialog", { name: p1.name });
     await expect(sheet.getByRole("textbox", { name: "Name", exact: true })).toHaveValue(p1.name);
+    await page.waitForFunction(() => document.getAnimations().length === 0);
     await shot(page, shotPath("menus-product-sheet"));
     const renamed = `zz Edit ${id} renamed`;
     await sheet.getByRole("textbox", { name: "Name", exact: true }).fill(renamed);
     await sheet.getByRole("button", { name: "Save changes" }).click();
-    await expect(sheet).toBeHidden();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
 
     await expect(page.getByRole("button", { name: `Edit ${renamed}` })).toBeVisible();
     await expect.poll(items).toEqual([`Reorder ${p2.name}`, `Reorder ${renamed}`]);
