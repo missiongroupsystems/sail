@@ -2422,7 +2422,7 @@
                         ]
                       },
                       "maxItems": 14,
-                      "description": "A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), each once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`."
+                      "description": "A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), in any order; a code sent twice is kept once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`."
                     },
                     "seat_no": {
                       "type": [
@@ -4333,7 +4333,7 @@
                         ]
                       },
                       "maxItems": 14,
-                      "description": "A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), each once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`."
+                      "description": "A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), in any order; a code sent twice is kept once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`."
                     },
                     "seat_no": {
                       "type": [

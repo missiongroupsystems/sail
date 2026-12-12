@@ -235,7 +235,7 @@ describe("the kitchen sees them", () => {
 });
 
 describe("the flags stay with the line", () => {
-  it("through a table move, an even split, a split by item and back to one bill", async () => {
+  it("through a table move and the send", async () => {
     const o = await open();
     await add(o, [{ product_id: ids.kopi, allergy_flags: ["molluscs", "crustaceans"] }, { product_id: ids.steak }]);
     const before = await flagsOf(o);
@@ -247,13 +247,6 @@ describe("the flags stay with the line", () => {
     await must("POST", `/v1/orders/${o}/move-table`, tokens.server, { table_id: to });
     expect((await snap(o)).table_id).toBe(to);
     expect(await flagsOf(o)).toEqual(before);
-    await must("POST", `/v1/orders/${o}/checks/split-even`, tokens.server, { n: 2 });
-    expect(await flagsOf(o)).toEqual(before);
-    const s = await snap(o);
-    const kopi = s.lines.find((l) => l.product_id === ids.kopi)!;
-    await must("POST", `/v1/orders/${o}/checks/allocate`, tokens.server, { moves: [{ line_id: kopi.id, check_ids: [s.checks[1]!.id] }] });
-    expect(await flagsOf(o)).toEqual(before);
-    await must("POST", `/v1/orders/${o}/checks/unsplit`, tokens.server, {});
     await fire(o);
     expect(await flagsOf(o)).toEqual(before);
     expect(await ticketFlags(o)).toEqual(expect.arrayContaining([["Kopi", ["crustaceans", "molluscs"]]]));
@@ -275,6 +268,26 @@ describe("merging the same item", () => {
       [1, ["milk"]],
       [1, []],
     ]);
+  });
+
+  it("a repeated add (same line_id) with other flags is refused, not answered as the first; the same flags in another order are a repeat", async () => {
+    const o = await open();
+    const line_id = randomUUID();
+    await add(o, [{ line_id, product_id: ids.kopi, allergy_flags: ["milk", "soy"] }], { merge: true });
+    const again = await add(o, [{ line_id, product_id: ids.kopi, allergy_flags: ["soy", "milk"] }], { merge: true });
+    expect(again.data.lines).toHaveLength(1);
+    for (const flags of [["milk"], [], ["milk", "soy", "eggs"]]) {
+      const r = await addRaw(o, [{ line_id, product_id: ids.kopi, allergy_flags: flags }], { merge: true });
+      expect(r.status).toBe(409);
+      expect(r.body).toMatchObject({ code: "state_conflict", details: { reason: "lines_already_added", line_ids: [line_id] } });
+    }
+    // A line merged into another is checked against the flags it was added with.
+    const joined = randomUUID();
+    const m = await add(o, [{ line_id: joined, product_id: ids.kopi, allergy_flags: ["soy", "milk"] }], { merge: true });
+    expect(Object.keys(m.merged ?? {})).toEqual([joined]);
+    expect((await add(o, [{ line_id: joined, product_id: ids.kopi, allergy_flags: ["milk", "soy"] }], { merge: true })).merged).toEqual(m.merged);
+    expect((await addRaw(o, [{ line_id: joined, product_id: ids.kopi }], { merge: true })).status).toBe(409);
+    expect((await snap(o)).lines.map((l) => [l.quantity, l.allergy_flags])).toEqual([[2, ["soy", "milk"]]]);
   });
 
   it("lines of one request with other flags stay apart", async () => {

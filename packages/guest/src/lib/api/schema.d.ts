@@ -22457,7 +22457,7 @@ export interface operations {
                             quantity?: number;
                         }[];
                         notes?: string | null;
-                        /** @description A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), each once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`. */
+                        /** @description A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), in any order; a code sent twice is kept once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`. */
                         allergy_flags?: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                         seat_no?: number | null;
                         /** @description Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course. */
@@ -23222,7 +23222,7 @@ export interface operations {
                             quantity?: number;
                         }[];
                         notes?: string | null;
-                        /** @description A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), each once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`. */
+                        /** @description A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), in any order; a code sent twice is kept once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`. */
                         allergy_flags?: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                         seat_no?: number | null;
                         /** @description Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course. */
@@ -32262,7 +32262,7 @@ export interface operations {
                             quantity?: number;
                         }[];
                         notes?: string | null;
-                        /** @description The guest's allergies, for the kitchen: codes from the allergen list, each once. Left out or empty: none. */
+                        /** @description The guest's allergies, for the kitchen: codes from the allergen list, in any order; a code sent twice is kept once. Left out or empty: none. */
                         allergy_flags?: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                         seat_no?: number | null;
                     }[];
@@ -32414,7 +32414,7 @@ export interface operations {
                             quantity?: number;
                         }[];
                         notes?: string | null;
-                        /** @description The guest's allergies, for the kitchen: codes from the allergen list, each once. Left out or empty: none. */
+                        /** @description The guest's allergies, for the kitchen: codes from the allergen list, in any order; a code sent twice is kept once. Left out or empty: none. */
                         allergy_flags?: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                         seat_no?: number | null;
                     }[];

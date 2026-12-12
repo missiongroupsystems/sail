@@ -129,7 +129,7 @@ registerOrderClosedHook(async (orderId) => {
   });
 });
 
-const LineInputSchema = z.object({ line_id: z.uuid(), product_id: z.uuid(), quantity: z.number().int().min(1).max(50), modifiers: z.array(z.object({ group_id: z.uuid(), product_id: z.uuid(), quantity: z.number().int().min(1).max(20).optional() })).max(40).optional(), notes: untrusted(z.string().max(200).nullable().optional()), allergy_flags: AllergyFlagsSchema.optional().describe("The guest's allergies, for the kitchen: codes from the allergen list, each once. Left out or empty: none."), seat_no: z.number().int().min(1).max(99).nullable().optional() });
+const LineInputSchema = z.object({ line_id: z.uuid(), product_id: z.uuid(), quantity: z.number().int().min(1).max(50), modifiers: z.array(z.object({ group_id: z.uuid(), product_id: z.uuid(), quantity: z.number().int().min(1).max(20).optional() })).max(40).optional(), notes: untrusted(z.string().max(200).nullable().optional()), allergy_flags: AllergyFlagsSchema.optional().describe("The guest's allergies, for the kitchen: codes from the allergen list, in any order; a code sent twice is kept once. Left out or empty: none."), seat_no: z.number().int().min(1).max(99).nullable().optional() });
 
 const REJECTED_CANCEL_REASON = "QR order rejected";
 

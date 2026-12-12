@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
-import { AllergyFlagsSchema, AmountSchema, canMergeInto, sortAllergens, CourseNoSchema, MAX_COURSES, toE164, type MergeLine, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
+import { AllergyFlagsSchema, AmountSchema, canMergeInto, sameAllergens, sortAllergens, CourseNoSchema, MAX_COURSES, toE164, type MergeLine, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
 import { db, markDryRun, settleInvariants, tx } from "../db/client.js";
 import { areas, channelLinks, checks, customerGroupMembers, customers, events, guestRounds, kitchenTickets, orderLines, orderManualApplications, orders, outlets, stations, tables, voidReasons } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -73,7 +73,7 @@ const OpenBody = Mutation.extend({
 });
 const DetailsBody = Mutation.extend({ pax: z.number().int().min(1).max(99).nullable().optional(), customer_ref: CustomerRef.nullable().optional(), delivery_address: untrusted(z.string().max(400).nullable().optional()), delivery_notes: untrusted(z.string().max(400).nullable().optional()), ready_by: z.iso.datetime().nullable().optional(), notes: untrusted(z.string().max(400).nullable().optional()) });
 const MAX_LINE_QUANTITY = 999;
-const LineAllergyFlags = AllergyFlagsSchema.describe("A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), each once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`.");
+const LineAllergyFlags = AllergyFlagsSchema.describe("A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), in any order; a code sent twice is kept once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`.");
 const LineInputSchema = z.object({
   line_id: z.uuid(),
   product_id: z.uuid(),
@@ -102,21 +102,22 @@ function mergeView(l: BuiltLine | typeof orderLines.$inferSelect): MergeLine {
  * it) or merged into another line (the `merged` entry on that line's event; `into` is the line). A row of the order with
  * no event to say what it was added as is still a repeat, with no quantity to match.
  */
-async function priorAdds(orderId: string, requested: string[]): Promise<Map<string, { productId: string; quantity: number; into: string | null }>> {
+async function priorAdds(orderId: string, requested: string[]): Promise<Map<string, { productId: string; quantity: number; allergyFlags: string[]; into: string | null }>> {
   const ids = sql.join(requested.map((r) => sql`${r}`), sql`, `);
   const found = await db()
     .select({ type: events.type, payload: events.payload })
     .from(events)
     .where(and(eq(events.aggregateKind, "order"), eq(events.aggregateId, orderId), inArray(events.type, ["line.added", "line.updated"]), sql`((${events.type} = 'line.added' and ${events.payload}->>'line_id' in (${ids})) or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(${events.payload}->'merged') = 'array' then ${events.payload}->'merged' else '[]'::jsonb end) m where m->>'line_id' in (${ids})))`));
-  const out = new Map<string, { productId: string; quantity: number; into: string | null }>();
+  const out = new Map<string, { productId: string; quantity: number; allergyFlags: string[]; into: string | null }>();
   for (const { type, payload } of found) {
-    const ev = payload as { line_id: string; product_id?: string; quantity: number; merged?: { line_id: string; product_id: string; quantity: number }[] };
+    // The flags a line was added with are on its event (left out when none), and on each merged entry.
+    const ev = payload as { line_id: string; product_id?: string; quantity: number; allergy_flags?: string[]; merged?: { line_id: string; product_id: string; quantity: number; allergy_flags?: string[] }[] };
     const merged = Array.isArray(ev.merged) ? ev.merged : [];
-    if (type === "line.added" && requested.includes(ev.line_id)) out.set(ev.line_id, { productId: ev.product_id!, quantity: ev.quantity - merged.reduce((n, m) => n + m.quantity, 0), into: null });
-    for (const m of merged) if (requested.includes(m.line_id)) out.set(m.line_id, { productId: m.product_id, quantity: m.quantity, into: ev.line_id });
+    if (type === "line.added" && requested.includes(ev.line_id)) out.set(ev.line_id, { productId: ev.product_id!, quantity: ev.quantity - merged.reduce((n, m) => n + m.quantity, 0), allergyFlags: ev.allergy_flags ?? [], into: null });
+    for (const m of merged) if (requested.includes(m.line_id)) out.set(m.line_id, { productId: m.product_id, quantity: m.quantity, allergyFlags: m.allergy_flags ?? [], into: ev.line_id });
   }
   const rows = await db().select({ id: orderLines.id, productId: orderLines.productId }).from(orderLines).where(and(eq(orderLines.orderId, orderId), inArray(orderLines.id, requested)));
-  for (const r of rows) if (!out.has(r.id)) out.set(r.id, { productId: r.productId, quantity: -1, into: null });
+  for (const r of rows) if (!out.has(r.id)) out.set(r.id, { productId: r.productId, quantity: -1, allergyFlags: [], into: null });
   return out;
 }
 
@@ -486,11 +487,11 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     if (b.merge) {
       const repeat = await priorAdds(id, b.lines.map((l) => l.line_id));
       if (repeat.size) {
-        // Only the same request again is a repeat: a line_id with another product or quantity, or a request that is
-        // partly new, is refused (a till sends a refused batch's lines again one by one).
+        // Only the same request again is a repeat: a line_id with another product, quantity or allergy flags, or a request
+        // that is partly new, is refused (a till sends a refused batch's lines again one by one).
         const same = b.lines.every((l) => {
           const r = repeat.get(l.line_id);
-          return r && r.productId === l.product_id && r.quantity === l.quantity;
+          return r && r.productId === l.product_id && r.quantity === l.quantity && sameAllergens(r.allergyFlags, l.allergy_flags);
         });
         if (!same) throw new AppError("state_conflict", "Some of these lines are already on the order", { remedy: "Send each new line with a line_id of its own; send a line again only exactly as it was.", details: { reason: "lines_already_added", line_ids: [...repeat.keys()] } });
         const merged = Object.fromEntries([...repeat].flatMap(([k, r]) => (r.into ? [[k, r.into]] : [])));
@@ -524,7 +525,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     // quantity goes up instead of a new line. The daily cap was taken for it above, as a quantity increase takes it.
     const merged: Record<string, string> = {};
     // What joined each line: on the line (merged_line_ids) and on its event, which a repeat of the request is checked against.
-    const joinedInto = new Map<string, { line_id: string; product_id: string; quantity: number }[]>();
+    const joinedInto = new Map<string, { line_id: string; product_id: string; quantity: number; allergy_flags?: string[] }[]>();
     const raised = new Map<string, typeof orderLines.$inferSelect>();
     let added = built;
     if (b.merge) {
@@ -547,7 +548,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
           r.quantity += l.quantity;
         }
         merged[l.id!] = into.id!;
-        joinedInto.set(into.id!, [...(joinedInto.get(into.id!) ?? []), { line_id: l.id!, product_id: l.productId, quantity: l.quantity }]);
+        joinedInto.set(into.id!, [...(joinedInto.get(into.id!) ?? []), { line_id: l.id!, product_id: l.productId, quantity: l.quantity, ...(l.allergyFlags?.length && { allergy_flags: l.allergyFlags }) }]);
       }
       for (const a of added) a.mergedLineIds = (joinedInto.get(a.id!) ?? []).map((m) => m.line_id);
       for (const line of raised.values()) await db().update(orderLines).set({ quantity: line.quantity, mergedLineIds: [...line.mergedLineIds, ...joinedInto.get(line.id)!.map((m) => m.line_id)], updatedAt: new Date() }).where(eq(orderLines.id, line.id));

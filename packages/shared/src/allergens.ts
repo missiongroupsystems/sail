@@ -28,8 +28,8 @@ export const ALLERGEN_CODES = ALLERGENS.map((a) => a.code) as [AllergenCode, ...
 export const AllergenCodeSchema = z.enum(ALLERGEN_CODES);
 
 /**
- * A guest's allergies flagged on an order line, as codes from the same list. Each code once, any order: the register
- * stores them sorted (`sortAllergens`).
+ * A guest's allergies flagged on an order line, as codes from the same list, in any order. A code
+ * sent twice is kept once: the register stores them once each, sorted (`sortAllergens`).
  */
 export const AllergyFlagsSchema = z.array(AllergenCodeSchema).max(ALLERGENS.length);
 
