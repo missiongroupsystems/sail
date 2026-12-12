@@ -55,6 +55,12 @@ describe("categories.create without a sort", () => {
     expect((await category(A, { name: "Specials", sort: 0 })).sort).toBe(0);
     expect((await category(A, { name: "Sides", sort: 7 })).sort).toBe(7);
   });
+
+  it("never places a new category past the highest sort allowed", async () => {
+    const top = await category(B, { name: "Top", sort: 1_000_000 });
+    expect(top.sort).toBe(1_000_000);
+    expect((await category(B, { name: "After top" })).sort).toBe(1_000_000);
+  });
 });
 
 describe("products.bulk_archive", () => {
@@ -75,7 +81,8 @@ describe("products.bulk_archive", () => {
     expect([await archived(tea), await archived(cake), await archived(bun)]).toEqual([true, true, false]);
     const entries = await audits();
     expect(entries).toHaveLength(1);
-    expect(entries[0]!.details).toEqual({ count: 2 });
+    expect(entries[0]!.details).toEqual({ count: 2, product_ids: expect.arrayContaining([tea, cake]) });
+    expect(entries[0]!.details["product_ids"]).toHaveLength(2);
     const list = await call<{ data: { id: string }[] }>("GET", "/v1/products?limit=500", { token: A.server.token });
     expect(list.body.data.map((p) => p.id)).not.toContain(tea);
 

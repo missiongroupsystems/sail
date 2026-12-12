@@ -320,7 +320,8 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
         .select({ sort: sql<number | null>`max(${reportCategories.sort})` })
         .from(reportCategories)
         .where(and(eq(reportCategories.merchantId, p.merchantId), parentId ? eq(reportCategories.parentId, parentId) : isNull(reportCategories.parentId), isNull(reportCategories.archivedAt)));
-      values["sort"] = last?.sort == null ? 0 : last.sort + 1;
+      // Kept within the schema's 1,000,000: a sibling already at the top stays level with it rather than past it.
+      values["sort"] = last?.sort == null ? 0 : Math.min(last.sort + 1, 1_000_000);
     },
   });
 
@@ -471,7 +472,7 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
       const archived = rows.length;
       if (!archived) return c.json({ data: { archived }, events: [], warnings: [] }, 200);
       const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "product.updated", aggregate: { kind: "catalogue", id: p.merchantId }, operationId: "products.bulk_archive", payload: { product_ids: rows.map((r) => r.id), archived: true }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
-      await recordAudit(p, { action: "products.bulk_archive", targetKind: "catalogue", targetId: p.merchantId, details: { count: archived } });
+      await recordAudit(p, { action: "products.bulk_archive", targetKind: "catalogue", targetId: p.merchantId, details: { count: archived, product_ids: rows.map((r) => r.id) } });
       return c.json({ data: { archived }, events: [ev], warnings: [] }, 200);
     },
   );

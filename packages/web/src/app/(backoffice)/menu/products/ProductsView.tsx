@@ -65,6 +65,8 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const endSelecting = () => {
     setSelecting(false);
     setSelected(new Map());
+    // A failed archive's error belongs to that selection: it goes with it.
+    archive.reset();
   };
   const archive = useMutation<{ data: { archived: number } }, ApiError, string[]>({
     mutationFn: (ids) => req(api.POST("/v1/products/bulk-archive", { body: { product_ids: ids }, headers: { "Idempotency-Key": idempotencyKey() } })),
@@ -103,13 +105,18 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const catLabel = useMemo(() => categoryLabels(categories), [categories]);
   const brandOf = useMemo(() => new Map(brands.map((b) => [b.id, b])), [brands]);
 
-  const toggle = (p: Product) =>
+  // Products already archived are left out of an archive: they are counted and sent only when live.
+  const archivable = Array.from(selected.values()).filter((p) => !p.archived);
+
+  const toggle = (p: Product) => {
+    archive.reset();
     setSelected((prev) => {
       const next = new Map(prev);
       if (next.has(p.id)) next.delete(p.id);
       else next.set(p.id, p);
       return next;
     });
+  };
 
   const columns: DataTableColumn<Product>[] = [
     ...(selecting
@@ -236,15 +243,15 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
               {canArchive.ok ? (
                 <Button
                   size="sm"
-                  isDisabled={selected.size === 0}
+                  isDisabled={archivable.length === 0}
                   isPending={archive.isPending}
                   onPress={() => {
-                    const ids = Array.from(selected.keys());
+                    const ids = archivable.map((p) => p.id);
                     const n = ids.length;
                     confirm.ask({ title: `Archive ${n} ${n === 1 ? "product" : "products"}?`, body: "They stop showing on the POS and the guest menu at once. Past orders and reports keep them. You can restore each one later.", confirmLabel: `Archive ${n} ${n === 1 ? "product" : "products"}`, cancelLabel: "Keep them", onConfirm: () => archive.mutate(ids) });
                   }}
                 >
-                  Archive {selected.size}
+                  Archive {archivable.length}
                 </Button>
               ) : null}
               <Button size="sm" variant="primary" isDisabled={selected.size === 0} onPress={() => setBulkOpen(true)}>
