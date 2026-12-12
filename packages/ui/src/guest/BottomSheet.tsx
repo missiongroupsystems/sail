@@ -96,8 +96,9 @@ export function BottomSheet({ isOpen, onOpenChange, title, description, media, c
               {media ? (
                 <div className="relative shrink-0">
                   {media}
-                  {/* The grabber, on the picture. */}
-                  <span aria-hidden className="absolute top-2 left-1/2 h-[5px] w-9 -translate-x-1/2 rounded-[3px] bg-white/80 shadow-[0_0_2px_rgb(0_0_0/0.25)]" />
+                  {/* The grabber, on the picture: a band of the scrim behind it and a scrim edge keep it seen on a bright photo. */}
+                  <span aria-hidden data-grabber-band className="pointer-events-none absolute inset-x-0 top-0 h-8 bg-linear-to-b from-(--scrim) to-transparent" />
+                  <span aria-hidden data-grabber className="absolute top-2 left-1/2 h-[5px] w-9 -translate-x-1/2 rounded-[3px] bg-white/80 shadow-[0_0_2px_rgb(0_0_0/0.25)] ring-1 ring-(--scrim)" />
                 </div>
               ) : (
                 <span aria-hidden className="mt-2 h-[5px] w-9 shrink-0 self-center rounded-[3px] bg-surface-3" />

@@ -1,6 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
+import { useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { cx } from "../lib/cx";
 import { Icon } from "../components/Icon";
@@ -47,6 +48,9 @@ const shell = "flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-left";
 export function MenuItemRow({ name, description, price, priceFrom, state, reason, note, inBasket, image, onPress, className }: MenuItemRowProps) {
   const { money } = useLocale();
   const dim = state === "sold_out" || state === "unavailable";
+  // A photo that does not load (replaced since this menu was read) leaves the row as a dish without one.
+  const [broken, setBroken] = useState<string | null>(null);
+  const photo = image && image.src !== broken ? image : null;
   const body = (
     <>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -62,9 +66,9 @@ export function MenuItemRow({ name, description, price, priceFrom, state, reason
           <Money cents={price} size="body" className={cx("mt-0.5 text-[15px]", dim ? "text-ink-3" : "text-ink-2")} />
         )}
       </span>
-      {image ? (
+      {photo ? (
         // A fixed size, so the row never moves as the photo arrives.
-        <img src={image.src} alt="" width={64} height={64} loading="lazy" decoding="async" className={cx("size-16 shrink-0 rounded-[12px] bg-surface-2 object-cover", dim && "opacity-50")} />
+        <img src={photo.src} alt="" width={64} height={64} loading="lazy" decoding="async" onError={() => setBroken(photo.src)} className={cx("size-16 shrink-0 rounded-[12px] bg-surface-2 object-cover", dim && "opacity-50")} />
       ) : null}
       {state === "sold_out" ? <span className="shrink-0 rounded-chip bg-surface-2 px-3 py-1.5 text-[12.5px] font-medium text-ink-2">Sold out</span> : null}
       {state === "orderable" ? (

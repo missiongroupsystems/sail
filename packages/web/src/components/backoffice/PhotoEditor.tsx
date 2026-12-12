@@ -180,7 +180,7 @@ function Editor({ photo, current }: { photo: OpenedPhoto; current: MutableRefObj
         style={{ aspectRatio: String(ratio), width: `min(100%, calc(58vh * ${ratio}))` }}
       >
         {at ? (
-          <img src={photo.url} alt="" draggable={false} className="pointer-events-none absolute max-w-none" style={{ left: at.x, top: at.y, width: at.width, height: at.height }} />
+          <img src={photo.preview ?? photo.url} alt="" draggable={false} className="pointer-events-none absolute max-w-none" style={{ left: at.x, top: at.y, width: at.width, height: at.height }} />
         ) : null}
         {/* Thirds, while the photo moves. */}
         <span aria-hidden className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-150 group-data-[dragging]:opacity-100">

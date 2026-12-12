@@ -78,6 +78,43 @@ describe("a dish's photo on the guest menu", () => {
     expect(img.compareDocumentPosition(dialog.querySelector("h2, [slot=title], h1, h3")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("a row whose photo does not load (replaced since the menu was read) is the row of a dish without one", () => {
+    const rows = (p: CompiledProduct) => {
+      const root = createRoot(document.body.appendChild(document.createElement("div")));
+      unmount = () => root.unmount();
+      act(() =>
+        root.render(
+          <LocaleProvider settings={settings}>
+            <MenuView session={session} menu={menuOf(p)} canOrder basketItems={[]} orderView={null} onOpenItem={() => {}} onReview={() => {}} onCallStaff={() => {}} onStatus={() => {}} onOurTable={() => {}} />
+          </LocaleProvider>,
+        ),
+      );
+      return document.querySelector<HTMLElement>('button[aria-label^="Dish p-1,"]')!;
+    };
+    // Generated ids aside (each render makes its own).
+    const html = (el: HTMLElement) => el.outerHTML.replace(/"[^"]*(react-aria|«|:r)[^"]*"/g, '"id"');
+    const plain = html(rows(product("p-1")));
+    act(() => unmount?.());
+    const shown = rows(product("p-1", { image: IMAGE }));
+    act(() => void shown.querySelector("img")!.dispatchEvent(new Event("error")));
+    expect(html(shown)).toBe(plain);
+  });
+
+  it("a sheet whose photo does not load is the sheet of a dish without one", () => {
+    const dialog = sheet(product("p-1", { image: IMAGE }));
+    act(() => void dialog.querySelector("img")!.dispatchEvent(new Event("error")));
+    expect(dialog.querySelector("img")).toBeNull();
+    expect(dialog.querySelector("[data-grabber]"), "the usual grabber, not the one on a picture").toBeNull();
+  });
+
+  it("the grabber on a photo has a band of the scrim behind it and a scrim edge, so a bright photo does not hide it", () => {
+    const dialog = sheet(product("p-1", { image: IMAGE }));
+    const band = dialog.querySelector<HTMLElement>("[data-grabber-band]")!;
+    expect(band.className).toContain("from-(--scrim)");
+    expect(band.compareDocumentPosition(dialog.querySelector("[data-grabber]")!) & Node.DOCUMENT_POSITION_FOLLOWING, "drawn under the grabber").toBeTruthy();
+    expect(dialog.querySelector("[data-grabber]")!.className).toContain("ring-(--scrim)");
+  });
+
   it("a sheet without one has no picture and its usual grabber", () => {
     const dialog = sheet(product("p-2"));
     expect(dialog.querySelector("img")).toBeNull();

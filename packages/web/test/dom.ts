@@ -104,7 +104,8 @@ export function stubRegister(answer: (method: string, path: string, body: unknow
     const request = input instanceof Request ? input : new Request(String(input), init);
     const url = new URL(request.url, "http://localhost:3000");
     const text = request.method === "GET" ? "" : await request.text();
-    const body = text ? JSON.parse(text) : undefined;
+    // A body that is not JSON (an image) is kept as its text.
+    const body = text ? (/json/.test(request.headers.get("content-type") ?? "json") ? JSON.parse(text) : text) : undefined;
     const path = url.pathname.replace(/^\/api/, "") + url.search;
     sent.push({ method: request.method, path, body });
     const data = answer(request.method, path, body);

@@ -122,7 +122,9 @@ export function ItemSheet({ isOpen, onOpenChange, menu, product, editing, groupE
   const button = itemButtonText({ unmet, editing: Boolean(editing), quantity, price: priceLine });
   const buttonDescription = useId();
   const contains = containsText(product.allergens);
-  const image = product.image;
+  // A photo that does not load (replaced since this menu was read) leaves the sheet as a dish without one.
+  const [broken, setBroken] = useState<string | null>(null);
+  const image = product.image && product.image.url !== broken ? product.image : null;
 
   return (
     <BottomSheet
@@ -132,7 +134,7 @@ export function ItemSheet({ isOpen, onOpenChange, menu, product, editing, groupE
       media={
         image ? (
           // Its own shape, held before it loads, and never taller than a third of the screen.
-          <img src={photoSrc(image.url)} alt="" width={image.width} height={image.height} decoding="async" className="block max-h-[34dvh] w-full bg-surface-2 object-cover" style={{ aspectRatio: `${image.width} / ${image.height}` }} />
+          <img src={photoSrc(image.url)} alt="" width={image.width} height={image.height} decoding="async" onError={() => setBroken(image.url)} className="block max-h-[34dvh] w-full bg-surface-2 object-cover" style={{ aspectRatio: `${image.width} / ${image.height}` }} />
         ) : undefined
       }
       description={

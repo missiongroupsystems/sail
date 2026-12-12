@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clampCrop, cropRect, cropSize, encodeAttempts, initialCrop, MAX_ZOOM, outputSize, panBy, placement, ratioOf, zoomTo, type Rect, type Size } from "./photo-crop";
+import { clampCrop, cropRect, cropSize, encodeAttempts, initialCrop, MAX_ZOOM, outputSize, panBy, placement, previewSize, ratioOf, zoomTo, type Rect, type Size } from "./photo-crop";
 
 const landscape: Size = { width: 4000, height: 3000 };
 const portrait: Size = { width: 3000, height: 4000 };
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
 const inside = (img: Size, r: Rect) => assert.ok(r.x >= -1e-9 && r.y >= -1e-9 && r.x + r.width <= img.width + 1e-9 && r.y + r.height <= img.height + 1e-9, `${JSON.stringify(r)} leaves the photo`);
+
+test("the editor shows a 48 MP photo as a copy 2000 pixels on its longest side, and a small one as it is", () => {
+  assert.deepEqual(previewSize({ width: 8000, height: 6000 }), { width: 2000, height: 1500 });
+  assert.deepEqual(previewSize({ width: 6000, height: 8000 }), { width: 1500, height: 2000 });
+  assert.deepEqual(previewSize({ width: 9000, height: 1 }), { width: 2000, height: 1 }, "never thinner than a pixel");
+  assert.equal(previewSize({ width: 2000, height: 1500 }), null);
+  assert.equal(previewSize({ width: 1600, height: 1200 }), null);
+});
 
 test("at zoom 1 the crop is the largest of its shape inside the photo, centred", () => {
   assert.deepEqual(cropRect(landscape, ratioOf("4:3"), initialCrop(landscape)), { x: 0, y: 0, width: 4000, height: 3000 });

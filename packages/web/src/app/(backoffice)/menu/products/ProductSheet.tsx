@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ALLERGENS, AllergenCodeSchema } from "@sail/shared";
 import { Button, InlineError, MoneyField, Select, Sheet, TagsField, TogglePills, FieldsLocked } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { Warnings } from "@/components/backoffice/Warnings";
@@ -30,9 +30,17 @@ import { useCourseNames } from "@/components/backoffice/use-course-names";
 import { useGuardedClose } from "@/components/backoffice/use-guarded-close";
 import { printsToText, routedTags } from "@/components/backoffice/kitchen-routing";
 import { GroupSheet, type GroupSheetState } from "../modifiers/ModifierGroupsView";
-import { PhotoField, storedPhoto, type PhotoValue } from "@/components/backoffice/PhotoField";
+import { PhotoField, storedPhoto, type PhotoFieldProps, type PhotoValue } from "@/components/backoffice/PhotoField";
 
 export type ProductSheetState = { mode: "create" } | { mode: "edit"; product: Product } | null;
+
+/** The product was saved and its photo then refused or not sent: the sheet stays on the saved product. */
+class PhotoNotSaved extends Error {
+  constructor(readonly product: Product) {
+    super(PHOTO_NOT_SAVED);
+  }
+}
+const PHOTO_NOT_SAVED = "The product was saved, but its photo was not.";
 
 const NONE = "__none__";
 const ALLERGEN_OPTIONS = ALLERGENS.map((a) => ({ id: a.code, label: a.name }));
@@ -108,10 +116,14 @@ function toBody(v: Values, courseTouched: boolean): Omit<ProductCreate, "id"> {
   };
 }
 
-export function ProductSheet({ state, onClose, categories, brands }: { state: ProductSheetState; onClose: () => void; categories: Category[]; brands: Brand[] }) {
+export function ProductSheet({ state, onClose, categories, brands, photoIO }: { state: ProductSheetState; onClose: () => void; categories: Category[]; brands: Brand[]; photoIO?: Pick<PhotoFieldProps, "open" | "save"> }) {
   const confirm = useConfirm();
   const qc = useQueryClient();
-  const product = state?.mode === "edit" ? state.product : null;
+  // A product saved here whose photo then failed: the sheet goes on with it, so a retry changes it instead of adding another.
+  const [saved, setSaved] = useState<Product | null>(null);
+  // Kept apart from the save's error, which editing the form clears: the photo is still unsaved until it is sent.
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const product = saved ?? (state?.mode === "edit" ? state.product : null);
   // The form holds the stored course as stored, so names that arrive after the sheet opens only label the picker: they
   // never reset the form.
   const courses = useCourseNames(state !== null);
@@ -129,14 +141,13 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
   // The photo is kept beside the form: a new crop is sent, or the stored one removed, once the product is saved.
   const [photo, setPhoto] = useState<PhotoValue>(() => storedPhoto(product?.image));
   const photoChanged = photo?.kind === "new" || (photo === null && !!product?.image);
-  // A product added here whose photo then failed to send: the next save changes that product instead of adding another.
-  const created = useRef<string | null>(null);
   const reset = form.reset;
   useEffect(() => {
     if (state) {
       reset(defaults(state.mode === "edit" ? state.product : null));
       setPhoto(storedPhoto(state.mode === "edit" ? state.product.image : null));
-      created.current = null;
+      setSaved(null);
+      setPhotoFailed(false);
       setWarnings([]);
       setGroupSheet(null);
     }
@@ -171,24 +182,36 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
     else onClose();
   };
 
-  const save = useMutation<{ data: Product; warnings: string[] }, ApiError, { values: Values; courseTouched: boolean }>({
-    mutationFn: async ({ values, courseTouched }) => {
+  const save = useMutation<{ data: Product; warnings: string[] }, ApiError | PhotoNotSaved, { values: Values; courseTouched: boolean; dirty: boolean }>({
+    mutationFn: async ({ values, courseTouched, dirty }) => {
       const body = toBody(values, courseTouched);
-      const id = product?.id ?? created.current;
-      const res = id ? await req(api.PATCH("/v1/products/{id}", { params: { path: { id } }, body })) : await req(api.POST("/v1/products", { body }));
-      created.current = res.data.id;
-      if (photo?.kind === "new") {
-        const blob = photo.saved.blob;
-        await req(api.PUT("/v1/products/{id}/image", { params: { path: { id: res.data.id } }, body: blob as unknown as string, bodySerializer: (b: unknown) => b as Blob, headers: { "content-type": blob.type } }));
-      } else if (photo === null && product?.image) {
-        await req(api.DELETE("/v1/products/{id}/image", { params: { path: { id: res.data.id } }, body: {} }));
+      // Only the photo changed: the product itself is not sent.
+      const res = product && !dirty && photoChanged ? { data: product, warnings: [] } : product ? await req(api.PATCH("/v1/products/{id}", { params: { path: { id: product.id } }, body })) : await req(api.POST("/v1/products", { body }));
+      try {
+        if (photo?.kind === "new") {
+          const blob = photo.saved.blob;
+          await req(api.PUT("/v1/products/{id}/image", { params: { path: { id: res.data.id } }, body: blob as unknown as string, bodySerializer: (b: unknown) => b as Blob, headers: { "content-type": blob.type } }));
+        } else if (photo === null && product?.image) {
+          await req(api.DELETE("/v1/products/{id}/image", { params: { path: { id: res.data.id } }, body: {} }));
+        }
+      } catch {
+        throw new PhotoNotSaved(res.data);
       }
       return res;
     },
+    onMutate: () => setPhotoFailed(false),
     onSuccess: (res) => settle(res.warnings),
     // A refusal that names a field shows under it; the message also stays at the foot of the form. The register names
     // the course `default_course_no`; the sheet's field is `course`.
-    onError: (e) => applyServerErrors(form.setError, e, Object.keys(form.getValues()), { default_course_no: "course" }),
+    onError: async (e) => {
+      if (!(e instanceof PhotoNotSaved)) return applyServerErrors(form.setError, e, Object.keys(form.getValues()), { default_course_no: "course" });
+      // The product is saved: the sheet now shows it as saved, with the photo still to send.
+      setSaved(e.product);
+      setPhotoFailed(true);
+      reset(defaults(e.product));
+      await qc.invalidateQueries({ queryKey: ["products"] });
+      await qc.invalidateQueries({ queryKey: keys.product(e.product.id) });
+    },
   });
   const archive = useMutation<{ data: Product; warnings: string[] }, ApiError, boolean>({
     mutationFn: (archived) => req(api.PATCH("/v1/products/{id}", { params: { path: { id: product!.id } }, body: { archived } })),
@@ -224,9 +247,9 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
         </>
       }
     >
-      <form id="product-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate({ values: v, courseTouched }))} className="flex flex-col gap-7">
+      <form id="product-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate({ values: v, courseTouched, dirty: form.formState.isDirty }))} className="flex flex-col gap-7">
         <SheetSection title="Details">
-          <PhotoField value={photo} onChange={setPhoto} isDisabled={!mayEdit.ok} />
+          <PhotoField value={photo} onChange={setPhoto} isDisabled={!mayEdit.ok || busy} {...photoIO} />
           <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
             <RhfTextField control={form.control} name="name" label="Name" isRequired placeholder="Iced tea" autoFocus={!product} description={sameName ? `Another product is already called ${sameName}. Two items of one name are hard to tell apart on the POS.` : undefined} />
             <RhfTextField control={form.control} name="sku" label="SKU" description={product ? undefined : "Leave blank to get the next number."} />
@@ -338,7 +361,7 @@ export function ProductSheet({ state, onClose, categories, brands }: { state: Pr
 
         <Warnings warnings={warnings} />
         {mayEdit.reason ? <p className="text-body text-ink-2">{mayEdit.reason}</p> : null}
-        <InlineError error={save.error ?? archive.error} />
+        <InlineError error={photoFailed ? PHOTO_NOT_SAVED : save.error instanceof PhotoNotSaved ? null : (save.error ?? archive.error)} />
       </form>
       {confirm.dialog}
       {/* Inside this sheet, so it stacks over it: Escape and the scrim close the new group's sheet alone. */}

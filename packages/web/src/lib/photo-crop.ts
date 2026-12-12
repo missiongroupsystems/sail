@@ -80,6 +80,15 @@ export function outputSize(rect: Size, longSide: number): Size {
   return { width: Math.max(1, Math.round(rect.width * k)), height: Math.max(1, Math.round(rect.height * k)) };
 }
 
+/** The editor shows a copy of the photo at most this many pixels on its longest side; the crop is saved from the original. */
+export const PREVIEW_LONG_SIDE = 2000;
+
+/** The size of the editor's copy of a photo, or null when the photo is small enough to show as it is. */
+export function previewSize(img: Size, longSide = PREVIEW_LONG_SIDE): Size | null {
+  if (Math.max(img.width, img.height) <= longSide) return null;
+  return outputSize(img, longSide);
+}
+
 /** The tries, in order, for a saved photo under the size cap: a lower quality first, then a smaller picture. */
 export function encodeAttempts(longSide: number): { longSide: number; quality: number }[] {
   const out: { longSide: number; quality: number }[] = [];

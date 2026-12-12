@@ -147,20 +147,20 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
       // A pill marks the exception only: a Component among products, an archived row when archived ones are shown.
       render: (p) => (
         <span className="flex items-center gap-3">
-          {withPhotos ? p.image ? <img src={photoSrc(p.image.url)} alt="" width={36} height={36} loading="lazy" decoding="async" className="size-9 shrink-0 rounded-[8px] bg-surface-2 object-cover" /> : <span aria-hidden className="size-9 shrink-0" /> : null}
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="min-w-0 font-medium text-ink [overflow-wrap:anywhere]">{p.name}</span>
-          {p.kind === "component" ? (
-            <Pill size="sm" tone="seated">
-              Component
-            </Pill>
-          ) : null}
-          {p.archived ? (
-            <Pill size="sm" tone="neutral">
-              Archived
-            </Pill>
-          ) : null}
-        </span>
+          {withPhotos ? <Thumb url={p.image?.url ?? null} /> : null}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0 font-medium text-ink [overflow-wrap:anywhere]">{p.name}</span>
+            {p.kind === "component" ? (
+              <Pill size="sm" tone="seated">
+                Component
+              </Pill>
+            ) : null}
+            {p.archived ? (
+              <Pill size="sm" tone="neutral">
+                Archived
+              </Pill>
+            ) : null}
+          </span>
         </span>
       ),
     },
@@ -318,4 +318,11 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
       {confirm.dialog}
     </>
   );
+}
+
+/** A row's photo in the list; a row without one, or whose photo does not load (replaced since the list was read), keeps the space empty. */
+function Thumb({ url }: { url: string | null }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  if (!url || url === broken) return <span aria-hidden className="size-9 shrink-0" />;
+  return <img src={photoSrc(url)} alt="" width={36} height={36} loading="lazy" decoding="async" onError={() => setBroken(url)} className="size-9 shrink-0 rounded-[8px] bg-surface-2 object-cover" />;
 }

@@ -88,7 +88,17 @@ test("choosing a photo opens the editor at 4:3; Done saves the crop and puts it 
   const img = view.container.querySelector("img")!;
   assert.equal(img.getAttribute("height"), "96");
   assert.equal(img.getAttribute("width"), "128", "the preview has the crop's shape");
-  assert.ok(button("Replace", view.container) && button("Remove", view.container));
+  const named = (label: string) => [...view.container.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === label);
+  assert.equal(named("Replace photo")?.textContent, "Replace", "named for a screen reader, shown as before");
+  assert.equal(named("Remove photo")?.textContent, "Remove");
+});
+
+test("a file refused earlier is no longer said once the photo changes", async () => {
+  const { view } = await render({ kind: "stored", url: "/v1/products/p-1/image/0123456789abcdef", width: 1600, height: 900 });
+  await chooseFile(new File(["GIF89a"], "moving.gif", { type: "image/gif" }));
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, "Choose a JPEG, PNG, WebP or HEIC photo");
+  await press(button("Remove photo", view.container));
+  assert.equal(document.querySelector('[role="alert"]'), null);
 });
 
 test("the shape, the keys and the zoom buttons set the crop: square and zoomed in, inside the photo", async () => {
@@ -125,7 +135,7 @@ test("a stored photo shows from the register, with Replace and Remove one press 
   assert.deepEqual(opens, ["better.webp"], "Replace opens the editor with the new file");
   await press(button("Cancel", editor()!));
   await settle(30);
-  await press(button("Remove", view.container));
+  await press(button("Remove photo", view.container));
   assert.deepEqual(changes, [null]);
   assert.ok(button("Add photo", view.container));
 });

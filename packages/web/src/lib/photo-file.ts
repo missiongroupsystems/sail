@@ -1,5 +1,5 @@
 import { PRODUCT_IMAGE_LONG_SIDE, PRODUCT_IMAGE_MAX_BYTES } from "@sail/shared";
-import { encodeAttempts, outputSize, type Rect, type Size } from "./photo-crop";
+import { encodeAttempts, outputSize, previewSize, type Rect, type Size } from "./photo-crop";
 
 /**
  * A chosen photo, opened in the browser, and the crop saved from it. Only the saved crop is ever sent: a WebP (or a
@@ -13,7 +13,8 @@ export const PHOTO_TYPE_PROBLEM = "Choose a JPEG, PNG, WebP or HEIC photo";
 export const PHOTO_OPEN_PROBLEM = "This photo could not be opened here. Choose a JPEG, PNG or WebP.";
 export const PHOTO_SAVE_PROBLEM = "This photo could not be made small enough. Zoom in and try again.";
 
-export type OpenedPhoto = { source: CanvasImageSource; url: string; size: Size };
+/** `url` is the original's address; `preview`, when the photo is large, a smaller copy's for the editor to show. */
+export type OpenedPhoto = { source: CanvasImageSource; url: string; size: Size; preview?: string };
 export type SavedPhoto = { blob: Blob; width: number; height: number };
 
 /** Why a file cannot be a photo, before it is opened; null when it may be one. */
@@ -24,23 +25,55 @@ export function photoFileProblem(file: { type: string; name: string }): string |
   return PHOTO_TYPE_PROBLEM;
 }
 
-/** Open a file as the browser sees it, turned the right way up (the browser applies the camera's orientation). */
+/**
+ * Open a file as the browser sees it, turned the right way up (the browser applies the camera's orientation). A large
+ * photo (a phone's 48 MP) is shown in the editor as a copy at most 2000 pixels a side, decoded at that size where the
+ * browser can; the crop is still drawn from the original when it is saved.
+ */
 export async function openPhoto(file: Blob): Promise<OpenedPhoto> {
   const url = URL.createObjectURL(file);
   const img = new Image();
   img.decoding = "async";
-  img.src = url;
   try {
-    await img.decode();
+    // Loaded, not decoded: its size is known without decoding every pixel.
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error(PHOTO_OPEN_PROBLEM));
+      img.src = url;
+    });
+    if (!img.naturalWidth || !img.naturalHeight) throw new Error(PHOTO_OPEN_PROBLEM);
+    const size = { width: img.naturalWidth, height: img.naturalHeight };
+    const small = previewSize(size);
+    if (!small) {
+      await img.decode();
+      return { source: img, url, size };
+    }
+    // Where the browser cannot make the copy, the editor shows the original, as long as the browser can decode it.
+    const preview = await previewCopy(file, small).catch(() => img.decode().then(() => undefined));
+    return { source: img, url, size, ...(preview ? { preview } : {}) };
   } catch {
     URL.revokeObjectURL(url);
     throw new Error(PHOTO_OPEN_PROBLEM);
   }
-  if (!img.naturalWidth || !img.naturalHeight) {
-    URL.revokeObjectURL(url);
-    throw new Error(PHOTO_OPEN_PROBLEM);
+}
+
+/** A smaller copy of the photo for the editor, as an address; resized while decoding where the browser can. */
+async function previewCopy(file: Blob, size: Size): Promise<string> {
+  const bitmap = await createImageBitmap(file, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: "high", imageOrientation: "from-image" });
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error(PHOTO_OPEN_PROBLEM);
+    // A browser that ignores the resize gives the whole photo: drawn at the copy's size either way.
+    ctx.drawImage(bitmap, 0, 0, size.width, size.height);
+    const blob = await toBlob(canvas, "image/jpeg", 0.9);
+    if (!blob) throw new Error(PHOTO_OPEN_PROBLEM);
+    return URL.createObjectURL(blob);
+  } finally {
+    bitmap.close();
   }
-  return { source: img, url, size: { width: img.naturalWidth, height: img.naturalHeight } };
 }
 
 const toBlob = (canvas: HTMLCanvasElement, type: string, quality: number) => new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));

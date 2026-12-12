@@ -37,10 +37,21 @@ export function PhotoField({ value, onChange, isDisabled = false, open = default
   const [opening, setOpening] = useState(false);
 
   // An opened photo's address is let go once the editor is done with it.
-  useEffect(() => () => void (editing && URL.revokeObjectURL(editing.url)), [editing]);
+  useEffect(
+    () => () => {
+      if (editing) for (const u of [editing.url, editing.preview]) if (u) URL.revokeObjectURL(u);
+    },
+    [editing],
+  );
   // So is a new crop's, once it is replaced or the form goes.
   const newUrl = value?.kind === "new" ? value.url : null;
   useEffect(() => () => void (newUrl && URL.revokeObjectURL(newUrl)), [newUrl]);
+  // A file refused earlier is no longer the question once the photo changes.
+  const [shownFor, setShownFor] = useState(value);
+  if (shownFor !== value) {
+    setShownFor(value);
+    setError(null);
+  }
 
   const pick = async (file: File | undefined) => {
     if (!file || isDisabled) return;
@@ -89,10 +100,10 @@ export function PhotoField({ value, onChange, isDisabled = false, open = default
             style={{ height: PREVIEW_H, width: Math.round((PREVIEW_H * shown.width) / shown.height) }}
           />
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" className={greyPill} isDisabled={isDisabled} isPending={opening} onPress={choose}>
+            <Button size="sm" variant="secondary" className={greyPill} aria-label="Replace photo" isDisabled={isDisabled} isPending={opening} onPress={choose}>
               Replace
             </Button>
-            <Button size="sm" variant="quiet" isDisabled={isDisabled} onPress={() => onChange(null)}>
+            <Button size="sm" variant="quiet" aria-label="Remove photo" isDisabled={isDisabled} onPress={() => onChange(null)}>
               Remove
             </Button>
           </div>
