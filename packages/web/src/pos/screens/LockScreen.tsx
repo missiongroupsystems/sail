@@ -7,7 +7,7 @@ import { toApiError } from "@/lib/api";
 import { startSession, unpairStation } from "../api/register";
 import { useChannelLink, useLayout, useMenu, useWaitingServiceRequests } from "../hooks/queries";
 import { useApi } from "../hooks/useApi";
-import { useNow } from "../lib/device";
+import { useNow, useOnline } from "../lib/device";
 import { requestLabel } from "../lib/format";
 import { useSessionStore } from "../state/session";
 import { useStationStore } from "../state/station";
@@ -37,6 +37,7 @@ export function LockScreen() {
   useLayout(station.layout_id);
   // Guests' calls show while the till is locked; answering them needs a PIN.
   const requests = useWaitingServiceRequests(station.outlet_id);
+  const online = useOnline();
 
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -97,15 +98,16 @@ export function LockScreen() {
   const logo = menu.data?.brand.logo_url ?? null;
   // The brand's accent colours the filled PIN dots only; without one the screen is as it always was.
   const accent = brandAccentStyle(menu.data?.brand.accent_color);
-  const waiting = requests.data ?? [];
+  // Only what the latest poll returned: offline or after a failed poll the list goes, with no banner.
+  const waiting = online && !requests.isError ? (requests.data ?? []) : [];
 
   return (
     <main className="flex h-dvh w-full items-center justify-center bg-bg px-8" style={accent as CSSProperties}>
       <div className="grid w-full max-w-[880px] grid-cols-[1fr_auto] items-center gap-16">
-        <section className="flex flex-col">
+        <section className="flex min-w-0 flex-col">
           <ProductLogo size="card" />
           {/* Staff look for which till this is first; the outlet is second, with the brand's logo before it when it has one. */}
-          <h1 className="mt-5 font-heading text-[34px] leading-tight font-semibold tracking-[-0.02em] text-ink">{station.name}</h1>
+          <h1 className="mt-5 font-heading text-[34px] leading-tight font-semibold tracking-[-0.02em] text-ink wrap-anywhere">{station.name}</h1>
           {outletName ? (
             logo ? (
               <div className="mt-1.5 flex items-center gap-2.5">
@@ -134,7 +136,7 @@ export function LockScreen() {
           {/* Unpairing stops this iPad working as the station until a new code is entered, so one tap only asks. */}
           {confirmUnpair ? (
             <div className="mt-8 flex max-w-[400px] flex-col gap-3 rounded-tile border border-rule bg-surface p-4" role="group" aria-label="Pair this iPad again">
-              <p className="text-body text-ink">This iPad stops working as {station.name} until it is paired again with a new code from the back office.</p>
+              <p className="text-body text-ink wrap-anywhere">This iPad stops working as {station.name} until it is paired again with a new code from the back office.</p>
               {unpairError ? <p role="alert" className="text-body text-status-alert">{unpairError}</p> : null}
               <div className="flex flex-wrap gap-2">
                 <Button variant="destructive" size="lg" isPending={unpairing} onPress={() => void doUnpair()}>

@@ -367,10 +367,14 @@ export function useOpenServiceRequests(outletId: string | null) {
   return useQuery({ queryKey: posKeys.requests(outletId ?? ""), queryFn: () => listOpenServiceRequests(api, outletId!), enabled: Boolean(outletId), staleTime: 5_000, refetchInterval: 60_000 });
 }
 
-/** The lock screen's open requests (station token). Every 10 s while the screen is shown; none while the page is hidden. */
+/**
+ * The lock screen's open requests (station token). Every 10 s while the screen is shown; none while the page is hidden.
+ * Nothing is kept once the screen goes (gcTime 0), so a re-lock never shows a call answered while signed in, and a failed
+ * poll is not retried before the next one: `isError` is the latest poll's.
+ */
 export function useWaitingServiceRequests(outletId: string) {
   const api = useApi();
-  return useQuery({ queryKey: posKeys.waitingRequests(outletId), queryFn: () => listWaitingServiceRequests(api), staleTime: 5_000, refetchInterval: 10_000 });
+  return useQuery({ queryKey: posKeys.waitingRequests(outletId), queryFn: () => listWaitingServiceRequests(api), staleTime: 5_000, gcTime: 0, retry: false, refetchInterval: 10_000 });
 }
 
 export function useStock(outletId: string | null, enabled = true) {

@@ -190,6 +190,36 @@ test("a guest's call shows on the locked iPad within its 10 s poll, newest first
   }
 });
 
+test("a 40-character station name with no spaces wraps in its own column on the lock screen, clear of the PIN card", async ({ page }) => {
+  test.setTimeout(300_000);
+  const { outletId, brandId } = devLocal();
+  const name = `Till${"W".repeat(32)}${crypto.randomUUID().slice(0, 4)}`;
+  expect(name).toHaveLength(40);
+  const st = await register<{ data: { id: string } }>("POST", "/v1/stations", { name, kind: "pos", outlet_id: outletId, brand_id: brandId });
+  try {
+    const { data } = await register<{ data: { code: string } }>("POST", `/v1/stations/${st.data.id}/pairing-code`, {});
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await page.goto(`${WEB}/pos`);
+    await expect(page.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible({ timeout: 180_000 });
+    await enterPairingCode(page, data.code);
+    const heading = page.getByRole("heading", { level: 1, name });
+    await expect(heading).toBeVisible();
+    for (const size of [{ width: 820, height: 1180 }, { width: 1180, height: 820 }]) {
+      await page.setViewportSize(size);
+      const box = await heading.boundingBox();
+      const pad = await page.getByText("Enter your PIN", { exact: true }).locator("..").boundingBox();
+      expect(box && pad, `${size.width}×${size.height}`).toBeTruthy();
+      // The name wraps inside its column: it ends before the PIN card starts, and the card stays whole on the screen.
+      expect(box!.x + box!.width, `${size.width}×${size.height}`).toBeLessThanOrEqual(pad!.x);
+      expect(pad!.x + pad!.width, `${size.width}×${size.height}`).toBeLessThanOrEqual(size.width);
+      expect(await heading.evaluate((h) => h.scrollWidth <= h.clientWidth)).toBe(true);
+      await shot(page, test.info().outputPath(`lock-screen-long-name-${size.width}x${size.height}.png`));
+    }
+  } finally {
+    await register("PATCH", `/v1/stations/${st.data.id}`, { archived: true });
+  }
+});
+
 /*
  * The register told such an iPad "Your PIN session has ended" with no reason when the sign-in and the other iPad's
  * pairing fell in the same millisecond (the resolver compared the two times after reading them into JS, which keeps
