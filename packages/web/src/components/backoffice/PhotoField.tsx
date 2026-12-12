@@ -113,19 +113,21 @@ export function PhotoField({ value, onChange, isDisabled = false, open = default
           Add photo
         </button>
       )}
-      <input
-        ref={input}
-        type="file"
-        accept={PHOTO_ACCEPT}
-        hidden
-        disabled={isDisabled}
-        aria-label="Photo file"
-        onChange={(e) => {
-          void pick(e.target.files?.[0]);
-          // The same file chosen again is a new choice.
-          e.target.value = "";
-        }}
-      />
+      {/* Locked, there is nothing to choose: no file input at all, so no disabled control without the locked cursor. */}
+      {isDisabled ? null : (
+        <input
+          ref={input}
+          type="file"
+          accept={PHOTO_ACCEPT}
+          hidden
+          aria-label="Photo file"
+          onChange={(e) => {
+            void pick(e.target.files?.[0]);
+            // The same file chosen again is a new choice.
+            e.target.value = "";
+          }}
+        />
+      )}
       {error ? (
         <p role="alert" className={fieldError}>
           {error}
