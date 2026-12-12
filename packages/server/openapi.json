@@ -55373,7 +55373,8 @@
           "tier": "T1",
           "min_role": "server",
           "override_allowed": true,
-          "reason_required": false,
+          "reason_required": true,
+          "reason_required_when": "to void a sent line",
           "dry_run": true,
           "principals": [
             "staff",
