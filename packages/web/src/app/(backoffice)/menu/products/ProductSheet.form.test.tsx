@@ -73,11 +73,11 @@ const escape = async (el: HTMLElement) => {
   await settle(20);
 };
 
-test("tags and category say what each is for", async () => {
+test("tags, category and SKU carry no helper captions on a new product", async () => {
   await open({ mode: "create" });
-  assert.match(text(), /Tags send items to printers and can target pricing rules\. Reports group by category, not tags\./);
-  assert.match(text(), /Groups products in reports and pricing\./);
-  assert.match(text(), /Leave blank to get the next number\./, "a new product says a blank SKU is made up");
+  assert.doesNotMatch(text(), /Tags send items to printers|Reports group by category/);
+  assert.doesNotMatch(text(), /Groups products in reports and pricing/);
+  assert.doesNotMatch(text(), /Leave blank to get the next number/);
 });
 
 test("an edited product does not offer to make up a SKU", async () => {
@@ -104,6 +104,8 @@ test("a printer limited to some orders is named with its limit, and the printer 
 
 test("with printers at two outlets, it says where it prints at each", async () => {
   await open({ mode: "edit", product: soup }, { printers: [...usual, printer("p-2", "Line", { outlet_id: "o-2", is_default_kitchen: true })], outlets: [{ id: "o-1", name: "Harbour" }, { id: "o-2", name: "Market" }] });
+  // The outlets' names come with their own read, which can land after the printers' on a busy machine.
+  for (let i = 0; i < 50 && !/Harbour: Kitchen/.test(text()); i++) await settle(20);
   assert.match(text(), /Harbour: Kitchen/);
   assert.match(text(), /Market: Line/);
 });

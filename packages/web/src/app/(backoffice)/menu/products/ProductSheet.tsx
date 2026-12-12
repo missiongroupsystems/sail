@@ -262,7 +262,7 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
           <PhotoField value={photo} onChange={setPhoto} isDisabled={!mayEdit.ok || busy} {...photoIO} />
           <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
             <RhfTextField control={form.control} name="name" label="Name" isRequired placeholder="Iced tea" autoFocus={!product} description={sameName ? `Another product is already called ${sameName}. Two items of one name are hard to tell apart on the POS.` : undefined} />
-            <RhfTextField control={form.control} name="sku" label="SKU" description={product ? undefined : "Leave blank to get the next number."} />
+            <RhfTextField control={form.control} name="sku" label="SKU" />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <RhfSelect
@@ -285,7 +285,6 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
               control={form.control}
               name="category_id"
               label="Category"
-              description="Groups products in reports and pricing."
               items={[{ id: NONE, label: "No category" }, ...categories.filter((c) => !c.archived).map((c) => ({ id: c.id, label: catLabel.get(c.id) ?? c.name }))]}
             />
             {/* Only for a merchant with course names: otherwise there is nothing to choose. Unset, a product takes the
@@ -335,7 +334,7 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
         </SheetSection>
 
         <SheetSection title="Tags">
-          <Controller control={form.control} name="tags" render={({ field }) => <TagsField aria-label="Tags" description="Tags send items to printers and can target pricing rules. Reports group by category, not tags." value={field.value} onChange={field.onChange} />} />
+          <Controller control={form.control} name="tags" render={({ field }) => <TagsField aria-label="Tags" value={field.value} onChange={field.onChange} />} />
           <PrintsTo printers={printers.data ?? []} outlets={outlets.data ?? []} tags={tags} onAdd={mayEdit.ok ? (t) => form.setValue("tags", [...tags, t], { shouldDirty: true }) : undefined} />
         </SheetSection>
 
@@ -375,7 +374,7 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
       </form>
       {confirm.dialog}
       {/* Inside this sheet, so it stacks over it: Escape and the scrim close the new group's sheet alone. */}
-      <GroupSheet state={groupSheet} groups={groups.data ?? []} onClose={() => setGroupSheet(null)} onCreated={(id) => form.setValue("modifier_group_ids", [...form.getValues("modifier_group_ids"), id], { shouldDirty: true })} />
+      <GroupSheet nested state={groupSheet} groups={groups.data ?? []} onClose={() => setGroupSheet(null)} onCreated={(id) => form.setValue("modifier_group_ids", [...form.getValues("modifier_group_ids"), id], { shouldDirty: true })} />
     </Sheet>
     </FieldsLocked>
   );

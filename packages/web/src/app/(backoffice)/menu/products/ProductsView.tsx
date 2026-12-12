@@ -242,7 +242,6 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
         <div className="ml-auto flex items-center gap-2">
           {selecting ? (
             <>
-              <span className="text-caption text-ink-2 tabular">{selected.size} selected</span>
               <Button size="sm" variant="quiet" onPress={endSelecting}>
                 Done selecting
               </Button>

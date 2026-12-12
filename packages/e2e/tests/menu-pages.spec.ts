@@ -359,7 +359,8 @@ test.describe("Menu pages as an Admin", () => {
     await signIn(page, "/menu/products");
     await page.getByRole("button", { name: "Add product" }).click();
     const sheet = page.getByRole("dialog", { name: "New product" });
-    await expect(sheet.getByRole("textbox", { name: "SKU" })).toHaveAccessibleDescription("Leave blank to get the next number.");
+    // No hint under SKU: a blank one still gets the next number, which the list shows once saved.
+    await expect(sheet.getByRole("textbox", { name: "SKU" })).toHaveAccessibleDescription("");
     await sheet.getByRole("textbox", { name: "Name", exact: true }).fill(name);
     await sheet.getByRole("textbox", { name: /Base price|Price/ }).first().fill("3");
     await sheet.getByRole("button", { name: "Add product" }).click();
@@ -383,7 +384,8 @@ test.describe("Menu pages as an Admin", () => {
     await signIn(page, "/menu/products");
     await page.getByRole("button", { name: "Add product" }).click();
     const sheet = page.getByRole("dialog", { name: "New product" });
-    await expect(sheet.getByRole("textbox", { name: "Tags" })).toHaveAccessibleDescription(/Tags send items to printers and can target pricing rules/);
+    // No caption under Tags: "Prints to" says what the tags do for this product.
+    await expect(sheet.getByText(/Tags send items to printers/)).toHaveCount(0);
     await expect(sheet.getByText("Prints to: Pass")).toBeVisible();
     await sheet.getByRole("button", { name: "Add tag grill" }).click();
     await expect(sheet.getByText("Prints to: Grill")).toBeVisible();

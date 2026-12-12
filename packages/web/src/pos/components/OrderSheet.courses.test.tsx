@@ -104,10 +104,10 @@ test("Fire all without courses sends the held lines shown under it, not a waitin
   assert.deepEqual((calls[0]![1] as { ids: string[] }).ids, ["k"]);
 });
 
-test("a line added to a course already sent is marked New; Held and ready show only where they differ from the pill", async () => {
+test("a line added to a course already sent is marked New; a held line says Held, as a loose one does; ready only where the pill does not say it", async () => {
   const lines = [line("s1", "Popiah", "fired", 1), line("s2", "Satay", "pending", 1), line("m1", "Laksa", "held", 2), line("d1", "Otah", "fired", 3), line("d2", "Chendol", "held", 3)];
   const root = await render(order(lines, [course(1, { sent: 1, pending: 1 }), course(2, { held: 1 }), course(3, { ready: 1, held: 1 })]), { readyLineIds: new Set(["d1"]) });
-  assert.deepEqual(outline(root), ["# Starters", "Popiah", "# New", "Satay", "# Mains", "Laksa", "# Desserts", "Otah", "Chendol (Held)"]);
+  assert.deepEqual(outline(root), ["# Starters", "Popiah", "# New", "Satay", "# Mains", "Laksa (Held)", "# Desserts", "Otah", "Chendol (Held)"]);
 });
 
 test("a line on its way to the register shows under its course at once, the header made for it", async () => {

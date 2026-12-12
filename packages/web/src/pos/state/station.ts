@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { Station } from "../api/types";
+import { useThemeStore } from "./ui";
 
 type StationState = {
   /** The long-lived station token from pairing. Lives in localStorage: the iPad stays paired across reloads. */
@@ -20,9 +21,16 @@ export const useStationStore = create<StationState>()(
       token: null,
       station: null,
       deviceLabel: null,
-      setPaired: (token, station, deviceLabel) => set({ token, station, deviceLabel }),
+      /* The lock screen's kept Service time belongs to the outlet last signed in on: a new pairing starts on the default. */
+      setPaired: (token, station, deviceLabel) => {
+        useThemeStore.getState().setServiceFrom(null);
+        set({ token, station, deviceLabel });
+      },
       updateStation: (station) => set({ station }),
-      unpair: () => set({ token: null, station: null, deviceLabel: null }),
+      unpair: () => {
+        useThemeStore.getState().setServiceFrom(null);
+        set({ token: null, station: null, deviceLabel: null });
+      },
     }),
     { name: "sail.pos.station", storage: createJSONStorage(() => localStorage), version: 1 },
   ),

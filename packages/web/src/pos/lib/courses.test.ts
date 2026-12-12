@@ -236,10 +236,10 @@ test("the ⋯ menu holds only what applies: 'Send and hold the rest' on the firs
   assert.deepEqual(courseMenu(starters, all).map((m) => m.id), ["hold-rest", "hold"]);
 });
 
-test("a line's Held or ready mark shows only where it says something its course's pill does not", () => {
+test("a held line always says Held on the line; ready shows only where its course's pill does not say it", () => {
   const pill = (c: OrderCourse, late = false) => courseChip(c, late);
-  // A held course: its held lines need no Held of their own.
-  assert.deepEqual(lineMark({ status: "held" }, false, pill(course(2, "Mains", { held: 2 }))), { held: false, ready: false });
+  // A held course: its held lines say Held too, as a held line with no course does.
+  assert.deepEqual(lineMark({ status: "held" }, false, pill(course(2, "Mains", { held: 2 }))), { held: true, ready: false });
   // A course with something not sent: a held line in it says Held.
   assert.deepEqual(lineMark({ status: "held" }, false, pill(course(2, "Mains", { pending: 1, held: 1 }))), { held: true, ready: false });
   // A ready course: its lines need no "ready"; a sent course with one line bumped says which.

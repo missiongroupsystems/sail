@@ -281,6 +281,10 @@ function StationSheet({ state, live, outletId, brand, onClose }: { state: SheetS
                 ]}
               />
             </SheetSection>
+            {/* A field of its own, not one more row under Service; its list opens below it, never over its label. */}
+            <SheetSection>
+              <RhfSelect control={form.control} name="auto_lock" label="Lock after" shouldFlip={false} items={lockAfterItems(station?.auto_lock_seconds)} description="How long the iPad stays signed in without a touch. After each order locks once an order is sent, paid or left." />
+            </SheetSection>
             <SheetSection title="Service">
               <RhfSwitch control={form.control} name="pay_before_firing" description="An order sent from this station, of any type, goes to the kitchen only once it is paid in full. QR orders from guests’ phones are not held. For counters and kiosks.">
                 Pay before sending
@@ -288,7 +292,6 @@ function StationSheet({ state, live, outletId, brand, onClose }: { state: SheetS
               <RhfSwitch control={form.control} name="seats_enabled">
                 Seats
               </RhfSwitch>
-              <RhfSelect control={form.control} name="auto_lock" label="Lock after" items={lockAfterItems(station?.auto_lock_seconds)} description="How long the iPad stays signed in without a touch. After each order locks once an order is sent, paid or left." />
             </SheetSection>
           </>
         )}

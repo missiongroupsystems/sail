@@ -144,9 +144,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
               </Button>
             ) : null}
           </span>
-        ) : (
-          "Every change saves as a new version. Orders already priced keep their snapshot."
-        )
+        ) : undefined
       }
       footer={
         saved ? (
@@ -296,7 +294,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
             ) : null}
           </FormSection>
 
-          <FormSection variant="label" title="Applies to" hint="Exclusions win over the scope.">
+          <FormSection variant="label" title="Applies to">
             <RhfSelect
               control={form.control}
               name="scope_type"

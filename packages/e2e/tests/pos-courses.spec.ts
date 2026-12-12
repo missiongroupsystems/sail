@@ -213,8 +213,8 @@ test.describe("courses on the POS order screen", () => {
       await expect(course("Starters").getByRole("button", { name: /^(Send|More for) / })).toHaveCount(0);
       const snap = (await register<{ data: Snapshot }>("GET", `/v1/orders/${orderId}`)).data;
       expect(Object.fromEntries(snap.lines.map((l) => [l.name, l.status]))).toEqual({ Popiah: "fired", "Hokkien Mee": "held", Otah: "held", "Canned drink": "fired" });
-      // A held line under a Held header says Held once, in the pill.
-      await expect(course("Mains").getByText("Held", { exact: true })).toHaveCount(1);
+      // A held line under a Held header says Held on the line too, as a held line with no course does.
+      await expect(course("Mains").getByText("Held", { exact: true })).toHaveCount(2);
       await fits(page);
       await shots(page, "grouped-sent-held");
       // A held course that is now the first to send: send it and hold the rest. No Release: its own Send fires it.
@@ -282,16 +282,16 @@ test.describe("courses on the POS order screen", () => {
       await expect(course("Mains").getByRole("button", { name: /Otah/ })).toBeVisible();
     });
 
-    await test.step("Send on the Mains header sends the Mains, the moved dessert with them", async () => {
+    await test.step("Fire on the held Mains header sends the Mains, the moved dessert with them", async () => {
       const fired = page.waitForRequest((r) => r.url().endsWith(`/v1/orders/${orderId}/fire`) && r.method() === "POST");
-      await order.getByRole("button", { name: "Send Mains" }).click();
+      await order.getByRole("button", { name: "Fire Mains" }).click();
       expect((await fired).postDataJSON()).toMatchObject({ course_no: 2 });
       expect((await fired).postDataJSON()).not.toHaveProperty("hold_later");
       await expect(course("Mains")).toContainText("Sent");
-      await expect(order.getByRole("button", { name: "Send Mains" })).toHaveCount(0);
+      await expect(order.getByRole("button", { name: /^(Send|Fire) Mains$/ })).toHaveCount(0);
     });
 
-    await test.step("another dessert lands under Desserts; its header holds it, and held alone it has Send and no ⋯", async () => {
+    await test.step("another dessert lands under Desserts; its header holds it, and held alone it has Fire and no ⋯", async () => {
       await add(PRODUCTS.dessert);
       await expect(course("Desserts")).toContainText("Not sent");
       const posted = (path: string) => page.waitForRequest((r) => r.url().endsWith(`/v1/orders/${orderId}/courses/3/${path}`) && r.method() === "POST");
@@ -303,9 +303,9 @@ test.describe("courses on the POS order screen", () => {
       await expect(course("Desserts")).toContainText("Held");
       await fits(page);
       await shots(page, "grouped-held-course");
-      // Held alone: its Send fires it, so there is no ⋯ and no Release.
+      // Held alone: its Fire fires it, so there is no ⋯ and no Release.
       await expect(more("Desserts")).toHaveCount(0);
-      await expect(order.getByRole("button", { name: "Send Desserts" })).toBeVisible();
+      await expect(order.getByRole("button", { name: "Fire Desserts" })).toBeVisible();
       // Back to not sent through the register, for the steps that follow.
       await register("POST", `/v1/orders/${orderId}/courses/3/release`, {});
       await expect(course("Desserts")).toContainText("Not sent");
@@ -394,11 +394,11 @@ test.describe("courses on the POS order screen", () => {
       await page.getByRole("menuitem", { name: "Accept, send Starters, hold the rest" }).click();
       expect((await accepted).postDataJSON()).toEqual({ hold_later: true });
       await expect(order.getByText("QR order waiting")).toHaveCount(0);
-      // The guest's Main is held beside the Mains sent before (late by now): "1 held", with Send for it.
+      // The guest's Main is held beside the Mains sent before (late by now): "1 held", with Fire for it.
       await expect(course("Mains")).toContainText(/Sent|Late/);
       await expect(course("Mains")).toContainText("1 held");
       await expect(course("Mains").getByText("Held", { exact: true })).toHaveCount(1);
-      await expect(order.getByRole("button", { name: "Send Mains" })).toBeVisible();
+      await expect(order.getByRole("button", { name: "Fire Mains" })).toBeVisible();
       // The guest's Starter has just gone: the course is sent again and not late, though its first Starter went long ago.
       await expect(course("Starters")).toContainText("Sent");
       await expect(course("Starters")).not.toContainText("Late");
@@ -407,12 +407,12 @@ test.describe("courses on the POS order screen", () => {
       await shots(page, "grouped-held-remainder", () => course("Mains").scrollIntoViewIfNeeded());
     });
 
-    await test.step("a long course name (30 characters, the most) is read whole on the iPad, beside its pill, its held count and Send", async () => {
+    await test.step("a long course name (30 characters, the most) is read whole on the iPad, beside its pill, its held count and Fire", async () => {
       const long = "Mains from the charcoal grills";
       expect(long).toHaveLength(30);
       await register("PATCH", "/v1/merchant/settings", { course_names: ["Starters", long, "Desserts"] });
       await expect(course(long)).toContainText("1 held");
-      await expect(order.getByRole("button", { name: `Send ${long}` })).toBeVisible();
+      await expect(order.getByRole("button", { name: `Fire ${long}` })).toBeVisible();
       for (const [width, height] of [
         [1180, 820],
         [820, 1180],
@@ -457,9 +457,9 @@ test.describe("courses on the POS order screen", () => {
       await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
       expect((await plain).postDataJSON()).not.toHaveProperty("course_no");
       await expect(course("Desserts")).toContainText(/Sent|Late/);
-      await order.getByRole("button", { name: "Send Mains" }).click();
+      await order.getByRole("button", { name: "Fire Mains" }).click();
       await expect(course("Mains")).not.toContainText("held");
-      await expect(order.getByRole("button", { name: /^Send / })).toHaveCount(0);
+      await expect(order.getByRole("button", { name: /^(Send|Fire) / })).toHaveCount(0);
       await register("PATCH", "/v1/merchant/settings", { course_names: [] });
       await expect(order.getByText(/^Sent /).first()).toBeVisible();
       await expect(order.getByRole("group", { name: /^(Starters|Mains|Desserts)$/ })).toHaveCount(0);

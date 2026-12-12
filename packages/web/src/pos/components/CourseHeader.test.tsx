@@ -49,9 +49,10 @@ test("the ⋯ menu holds only what applies to each course", async () => {
     assert.deepEqual(await menuItems(view.container, c.name), items, c.name);
     await view.unmount();
   }
-  // Held only: Send fires it, so there is no ⋯ (no Release).
+  // Held only: Fire fires it, in the Held group's verb, so there is no ⋯ (no Release).
   const r0 = await render(desserts, { courses: all });
-  assert.deepEqual(buttons(r0.view.container), ["Send Desserts"]);
+  assert.deepEqual(buttons(r0.view.container), ["Fire Desserts"]);
+  assert.match(r0.text, /Desserts Held Fire$/);
   await r0.view.unmount();
   // Pending and held: Hold.
   const both = course({ pending: 1, held: 1 }, "Mains", 2);
@@ -85,12 +86,12 @@ test("a sent or ready course has no Send and no ⋯; Late takes the pill's place
   assert.equal(r.view.container.textContent?.includes("Not sent"), false);
 });
 
-test("a sent course with a held remainder says how many are held and offers Send alone", async () => {
+test("a sent course with a held remainder says how many are held and offers Fire alone", async () => {
   const r = await render(course({ sent: 1, held: 2 }));
-  assert.equal(r.text, "Starters Sent 2 held Send");
-  assert.deepEqual(buttons(r.view.container), ["Send Starters"]);
+  assert.equal(r.text, "Starters Sent 2 held Fire");
+  assert.deepEqual(buttons(r.view.container), ["Fire Starters"]);
   await r.view.unmount();
-  assert.equal((await render(course({ ready: 1, held: 1 }))).text, "Starters Ready 1 held Send");
+  assert.equal((await render(course({ ready: 1, held: 1 }))).text, "Starters Ready 1 held Fire");
 });
 
 test("a closed order's course shows its state and nothing to press; offline, its buttons are off", async () => {

@@ -3,7 +3,7 @@
 import { Button, Checkbox, DataTable, DescriptionList, EmptyState, Icon, InlineError, LinkButton, Select, Stat, TextField, type DataTableColumn, useLocale, Pill } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload, X } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { Group, Quiet, SectionLabel } from "@/components/office/parts";
 import { req, type ApiError } from "@/lib/api";
@@ -43,6 +43,7 @@ function statusDot(j: { status: ImportJob["status"]; dry_run: boolean }) {
  * page comes from the register's report.
  */
 export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] }) {
+  const noteId = useId();
   const { dayClock } = useLocale();
   const { me } = useSession();
   // An import (even its dry run) is an Admin's: a role below sees the reason by the button (R new 1).
@@ -188,7 +189,6 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
           <Button onPress={() => fileInput.current?.click()}>
             <Icon icon={Upload} size={16} /> Choose CSV files
           </Button>
-          <span className="min-w-0 flex-1 basis-[240px] text-[13px] text-ink-2">Re-running is safe.</span>
         </div>
         <InlineError error={readError} />
 
@@ -211,7 +211,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
           </div>
         ) : null}
 
-        {uploads.map((u) => (
+        {uploads.map((u, ui) => (
           <div key={u.name} className="flex flex-col gap-4 rounded-panel border border-rule-subtle bg-surface-2/40 p-4">
             <div className="flex flex-wrap items-center gap-3">
               <span className="min-w-0 font-mono text-[13px] text-ink [overflow-wrap:anywhere]">{u.name}</span>
@@ -236,14 +236,21 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
             {u.entity ? (
               <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
                 {fieldsFor(u.entity, hasCourses).map((f) => (
-                  <div key={f.name} className="grid grid-cols-[minmax(120px,1fr)_minmax(140px,1.2fr)] items-center gap-3 py-1">
-                    <span className="min-w-0">
+                  // A field's format note shows only while its select is in use (focused or open), so the grid stays light. It is
+                  // always the select's description, and sits out of flow under the name (one line), so nothing moves when it shows.
+                  <div key={f.name} className="group grid grid-cols-[minmax(120px,1fr)_minmax(140px,1.2fr)] items-center gap-3 py-1">
+                    <span className="relative min-w-0">
                       <span className="font-mono text-[12.5px] text-ink">{f.name}</span>
                       {f.required ? <span className="ml-1 text-[12px] text-status-alert">required</span> : null}
-                      {f.hint ? <span className="block text-[12px] text-ink-3">{f.hint}</span> : null}
+                      {f.hint ? (
+                        <span title={f.hint} className="absolute inset-x-0 top-full truncate text-[12px] text-ink-3">
+                          <span id={`${noteId}-${ui}-${f.name}`} className="sr-only group-focus-within:not-sr-only group-has-[[aria-expanded=true]]:not-sr-only">{f.hint}</span>
+                        </span>
+                      ) : null}
                     </span>
                     <Select
                       aria-label={`Column for ${f.name}`}
+                      aria-describedby={f.hint ? `${noteId}-${ui}-${f.name}` : undefined}
                       selectedKey={u.columns[f.name] ?? NONE}
                       onSelectionChange={(k) => {
                         const columns = { ...u.columns };
@@ -264,12 +271,12 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
         {uploads.length ? (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
-              <TextField label="Brand legacy ID (option)" value={brandLegacyId} onChange={setBrandLegacyId} mono description="Used when a menus or layouts file has no brand column." />
-              <TextField label="Outlet legacy ID (option)" value={outletLegacyId} onChange={setOutletLegacyId} mono description="Used when an areas file has no outlet column." />
+              <TextField label="Brand legacy ID (option)" value={brandLegacyId} onChange={setBrandLegacyId} mono />
+              <TextField label="Outlet legacy ID (option)" value={outletLegacyId} onChange={setOutletLegacyId} mono />
             </div>
             <Warnings warnings={problems} tone="blocking" />
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-[13px] text-ink-2">A dry run changes nothing. You read the report, then apply.</span>
+              <span className="text-[13px] text-ink-2">A dry run changes nothing.</span>
               {/* Once a report offers Apply, that is the page's one primary action and a new dry run steps back. */}
               <Button variant={job.data?.dry_run && job.data.status === "dry_run_complete" ? undefined : "primary"} isDisabled={problems.length > 0 || !canImport.ok} isPending={dryRun.isPending} onPress={() => dryRun.mutate()}>
                 Run a dry run on {uploads.length} {uploads.length === 1 ? "file" : "files"}

@@ -10,10 +10,14 @@ import type { OverrideSubject, Role } from "../api/types";
 
 export type ThemeMode = "auto" | "day" | "service";
 
-type ThemeState = { mode: ThemeMode; setMode: (mode: ThemeMode) => void };
+/**
+ * `serviceFrom`: the outlet's `service_theme_from` as last read while signed in, kept on the station so the lock screen
+ * (which cannot read the outlet before a PIN) follows the same schedule; null until then (the default, 18:00).
+ */
+type ThemeState = { mode: ThemeMode; setMode: (mode: ThemeMode) => void; serviceFrom: string | null; setServiceFrom: (from: string | null) => void };
 
 export const useThemeStore = create<ThemeState>()(
-  persist((set) => ({ mode: "auto", setMode: (mode) => set({ mode }) }), { name: "sail.pos.theme", storage: createJSONStorage(() => localStorage) }),
+  persist((set) => ({ mode: "auto", setMode: (mode) => set({ mode }), serviceFrom: null, setServiceFrom: (serviceFrom) => set({ serviceFrom }) }), { name: "sail.pos.theme", storage: createJSONStorage(() => localStorage) }),
 );
 
 /* ---- Sound: off by default; a short tone for a new QR order or table request ---- */

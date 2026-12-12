@@ -222,9 +222,9 @@ test.describe("courses from the back office to the bill", () => {
       await expect(course("Starters")).toContainText("Ready");
     });
 
-    await test.step("POS: Send Mains; the display shows the Mains with 'Held: Desserts 1'", async () => {
+    await test.step("POS: Fire Mains; the display shows the Mains with 'Held: Desserts 1'", async () => {
       const fired = pos.waitForRequest((r) => r.url().endsWith(`/v1/orders/${orderId}/fire`) && r.method() === "POST");
-      await order.getByRole("button", { name: "Send Mains", exact: true }).click();
+      await order.getByRole("button", { name: "Fire Mains", exact: true }).click();
       expect((await fired).postDataJSON()).toMatchObject({ course_no: 2 });
       await expect(course("Mains")).toContainText("Sent");
       const mains = card(PRODUCTS.main);
@@ -279,10 +279,10 @@ test.describe("courses from the back office to the bill", () => {
       await expect(round).not.toContainText("Waiting for staff");
     });
 
-    await test.step("POS: Send on the held Desserts sends them; the display shows them with nothing held", async () => {
+    await test.step("POS: Fire on the held Desserts sends them; the display shows them with nothing held", async () => {
       const fired = pos.waitForRequest((r) => r.url().endsWith(`/v1/orders/${orderId}/fire`) && r.method() === "POST");
       await expect(order.getByRole("button", { name: "More for Desserts", exact: true })).toHaveCount(0);
-      await order.getByRole("button", { name: "Send Desserts", exact: true }).click();
+      await order.getByRole("button", { name: "Fire Desserts", exact: true }).click();
       expect((await fired).postDataJSON()).toMatchObject({ course_no: 3 });
       await expect(course("Desserts")).toContainText("Sent");
       const desserts = card(PRODUCTS.dessert);

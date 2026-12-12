@@ -44,6 +44,8 @@ export type SelectProps = {
   isInvalid?: boolean;
   /** Accessible name when there is no visible label. */
   "aria-label"?: string;
+  /** Ids of text elsewhere that describes the trigger (a format note beside it). */
+  "aria-describedby"?: string;
   className?: string;
   /** Compact trigger for toolbars and filters (still 44px tall). */
   variant?: "field" | "toolbar";
@@ -51,6 +53,8 @@ export type SelectProps = {
   size?: FieldSize;
   /** Reaches the trigger button, so a form can move the focus to the field (a refused field after a save). */
   ref?: Ref<HTMLButtonElement>;
+  /** `false`: the list opens below the trigger even when short of room there, scrolling inside, so it never covers its own label. */
+  shouldFlip?: boolean;
 };
 
 export const listBoxClass = "max-h-[min(50vh,360px)] overflow-auto p-1 outline-none";
@@ -74,6 +78,7 @@ export function Select({
   variant = "field",
   size = "md",
   ref,
+  shouldFlip = true,
   ...rest
 }: SelectProps) {
   const isDisabled = useLockedDisabled(rest.isDisabled);
@@ -131,8 +136,8 @@ export function Select({
         </Text>
       ) : null}
       <FieldError className={fieldError}>{errorMessage}</FieldError>
-      <Popover className={popoverClass} offset={4}>
-        <ListBox items={items} className={listBoxClass}>
+      <Popover className={cx(popoverClass, !shouldFlip && "flex flex-col")} offset={4} shouldFlip={shouldFlip}>
+        <ListBox items={items} className={cx(listBoxClass, !shouldFlip && "min-h-0")}>
           {(item) => (
             <ListBoxItem id={item.id} textValue={item.label} isDisabled={item.isDisabled} className={listItemClass}>
               {({ isSelected }) => (
