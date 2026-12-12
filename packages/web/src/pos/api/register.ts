@@ -276,11 +276,6 @@ export async function holdCourse(api: PosApi, orderId: string, courseNo: number,
   return asResult(await req(api.POST("/v1/orders/{id}/courses/{course_no}/hold", { params: { path: { id: orderId, course_no: courseNo } }, body: { ...mutation(opts) }, headers: headers(opts) })));
 }
 
-/** Put every held line of one course back to pending without sending it (`courses.release`). */
-export async function releaseCourse(api: PosApi, orderId: string, courseNo: number, opts?: MutationOpts): Promise<MutationResult> {
-  return asResult(await req(api.POST("/v1/orders/{id}/courses/{course_no}/release", { params: { path: { id: orderId, course_no: courseNo } }, body: { ...mutation(opts) }, headers: headers(opts) })));
-}
-
 export type ChangeTypeInput = { order_type: OrderType; table_id?: string | null; pax?: number | null; customer_ref?: { name?: string; mobile?: string } | null; delivery_address?: string | null; ready_by?: string | null };
 
 export async function changeOrderType(api: PosApi, orderId: string, input: ChangeTypeInput, opts?: MutationOpts): Promise<MutationResult> {

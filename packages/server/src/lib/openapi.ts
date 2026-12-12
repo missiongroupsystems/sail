@@ -233,6 +233,7 @@ export function manifestExtension(spec: OperationSpec) {
     min_role: spec.minRole,
     override_allowed: spec.overrideAllowed,
     reason_required: spec.reasonRequired,
+    ...(spec.reasonRequiredWhen && { reason_required_when: spec.reasonRequiredWhen }),
     dry_run: spec.dryRun,
     principals: callers(spec),
     emits: spec.emits,

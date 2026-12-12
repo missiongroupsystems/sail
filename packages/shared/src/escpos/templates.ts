@@ -116,6 +116,7 @@ export function buildKitchenTicketDocument(data: KitchenTicket, cols: number): D
     if (who) doc.push(text(who));
   }
   doc.push(...customerOrderDetails(h, cols));
+  if (h.order_notes) for (const t of wrap(`Order note: ${h.order_notes}`, cols, { indent: 2 })) doc.push(text(t, { bold: true }));
   const server = h.server_name ? `Server: ${h.server_name}` : "";
   const station = h.station_name ? `Station: ${h.station_name}` : "";
   if (server || station) for (const t of columns(server, station, cols)) doc.push(text(t));
