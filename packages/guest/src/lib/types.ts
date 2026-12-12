@@ -21,6 +21,8 @@ export type CompiledProduct = {
   price: number;
   prices_by_order_type: Partial<Record<OrderType, number>>;
   tags: string[];
+  /** Allergen codes from the shared list, in its order. */
+  allergens: string[];
   open_price: boolean;
   modifier_groups: string[];
   available_now: boolean;

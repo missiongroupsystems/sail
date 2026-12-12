@@ -1,4 +1,5 @@
 import { PricingRuleSchema, type PricingRule, type PricingRuleInput } from "./schemas.js";
+import { tagsMatch } from "./engine.js";
 
 /**
  * Pure validation over a rule set and a catalogue snapshot (
@@ -103,7 +104,7 @@ export function productInScope(rule: PricingRule, p: CatalogueProduct): boolean 
       inScope = s.product_ids.includes(p.product_id);
       break;
     case "tags":
-      inScope = p.tags.some((t) => s.tags.includes(t));
+      inScope = tagsMatch(s, p.tags);
       break;
     case "deposit":
       inScope = p.has_deposit === true;
@@ -128,8 +129,12 @@ function scopesMayOverlap(a: PricingRule, b: PricingRule, catalogue: readonly Ca
       return a.scope.category_ids.some((id) => (b.scope as { category_ids: string[] }).category_ids.includes(id));
     case "products":
       return a.scope.product_ids.some((id) => (b.scope as { product_ids: string[] }).product_ids.includes(id));
-    case "tags":
-      return a.scope.tags.some((t) => (b.scope as { tags: string[] }).tags.includes(t));
+    case "tags": {
+      // A rule that needs all of its tags can meet any other tags rule on a product that carries both sets.
+      const bScope = b.scope as { tags: string[]; match?: "any" | "all" };
+      if (a.scope.match === "all" || bScope.match === "all") return true;
+      return a.scope.tags.some((t) => bScope.tags.includes(t));
+    }
     case "deposit":
       return true;
   }

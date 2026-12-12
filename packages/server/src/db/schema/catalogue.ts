@@ -41,6 +41,8 @@ export const products = pgTable(
     categoryId: uuid("category_id").references(() => reportCategories.id),
     /** Free-form labels: printer routing and pricing-rule scope. */
     tags: text("tags").array().notNull().default([]),
+    /** Allergen codes from the shared list (`ALLERGENS`), in its order. */
+    allergens: text("allergens").array().notNull().default([]),
     /** Carries a deposit (a returnable container): the scope of deposit fees. */
     hasDeposit: boolean("has_deposit").notNull().default(false),
     /** Null = the merchant's default tax class. */

@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { localParts, type ChannelType, type MenuCoursesFields, type OrderType } from "@sail/shared";
+import { localParts, sortAllergens, type AllergenCode, type ChannelType, type MenuCoursesFields, type OrderType } from "@sail/shared";
 import { db } from "../db/client.js";
 import { availabilityRules, brands, channelLinks, menuItems, menuSections, menus, merchantSettings, modifierGroups, modifierOptions, outlets, productModifierGroups, productPrices, products, reportCategories, stockStatus } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -40,6 +40,8 @@ export type CompiledProduct = {
   category_id: string | null;
   parent_category_id: string | null;
   tags: string[];
+  /** Allergen codes from the shared list, in its order. */
+  allergens: AllergenCode[];
   has_deposit: boolean;
   /** The product's tax class, or the merchant's default when it names none. */
   tax_class_id: string;
@@ -150,6 +152,7 @@ export async function compileMenu(channelLinkId: string, at: Date): Promise<Comp
       category_id: p.categoryId,
       parent_category_id: p.categoryId ? (catParent.get(p.categoryId) ?? null) : null,
       tags: p.tags,
+      allergens: sortAllergens(p.allergens),
       has_deposit: p.hasDeposit,
       tax_class_id: p.taxClassId ?? defaultTaxClass,
       open_price: p.openPrice,

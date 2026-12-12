@@ -41,14 +41,23 @@ export function rangeScope(outlets: Outlet[], range: ReturnType<typeof useReport
   ];
 }
 
+/** The From and To fields of a business-date range; also the Orders page's range. From and To sit inside their fields. */
+export function DateRangeFields({ from, to, setFrom, setTo, isInvalid }: { from: string; to: string; setFrom: (v: string) => void; setTo: (v: string) => void; isInvalid: boolean }) {
+  return (
+    <>
+      <DateField aria-label="From" prefix="From" value={from} onChange={setFrom} className="w-[240px]" />
+      <DateField aria-label="To" prefix="To" value={to} onChange={setTo} className="w-[240px]" errorMessage="From must be on or before To" isInvalid={isInvalid} />
+    </>
+  );
+}
+
 /** The report's filters; `children` are its own filters after the dates, `actions` its export at the row's end. */
 export function ReportRange({ outlets, scope, range, children, actions }: { outlets: Outlet[]; scope: Scope; range: ReturnType<typeof useReportRange>; children?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-start gap-3 print:hidden">
       <OutletChoice outlets={outlets} scope={scope} outletId={range.outletId} onChange={range.setOutletId} />
       {/* From and To sit inside their fields, so the row lines up with the outlet choice beside it. */}
-      <DateField aria-label="From" prefix="From" value={range.from} onChange={range.setFrom} className="w-[240px]" />
-      <DateField aria-label="To" prefix="To" value={range.to} onChange={range.setTo} className="w-[240px]" errorMessage="From must be on or before To" isInvalid={!range.valid && !range.waiting} />
+      <DateRangeFields from={range.from} to={range.to} setFrom={range.setFrom} setTo={range.setTo} isInvalid={!range.valid && !range.waiting} />
       {children}
       {actions ? <div className="ml-auto flex items-center gap-2">{actions}</div> : null}
     </div>
