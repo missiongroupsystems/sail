@@ -126,7 +126,10 @@ test("B-F7, B-F9: an unsent line goes in one tap; a partial void's approval name
     await qty.getByRole("button", { name: /Decrease|Fewer|Less/ }).click();
     await sent.getByRole("button", { name: /^Void item/ }).click();
     await sent.getByRole("group", { name: "Reason" }).getByRole("button").first().click();
-    await expect(page.getByRole("dialog", { name: "Manager approval" })).toContainText(/1 of \d · already sent/);
+    // The sheet shows each part of the register's quote on its own row: "1 of 2", then "already sent".
+    const approval = page.getByRole("dialog", { name: "Manager approval" });
+    await expect(approval).toContainText("1 of 2");
+    await expect(approval).toContainText("already sent");
   } else {
     await sent.getByRole("button", { name: /^Void item/ }).click();
     await sent.getByRole("group", { name: "Reason" }).getByRole("button").first().click();

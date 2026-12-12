@@ -253,8 +253,12 @@ export type LineInput = {
   open_price?: number | null;
 };
 
-export async function addLines(api: PosApi, orderId: string, lines: LineInput[], opts?: MutationOpts): Promise<MutationResult> {
-  return asResult(await req(api.POST("/v1/orders/{id}/lines", { params: { path: { id: orderId } }, body: { ...mutation(opts), lines }, headers: headers(opts) })));
+/** `merged`: each line_id the register put on a line already on the order (with `merge`), and that line's id. */
+export type AddLinesResult = MutationResult & { merged?: Record<string, string> };
+
+/** `merge`: the same item as an unsent line on the order raises that line's quantity instead of adding a line. */
+export async function addLines(api: PosApi, orderId: string, lines: LineInput[], opts?: MutationOpts & { merge?: boolean }): Promise<AddLinesResult> {
+  return asResult(await req(api.POST("/v1/orders/{id}/lines", { params: { path: { id: orderId } }, body: { ...mutation(opts), lines, ...(opts?.merge && { merge: true }) }, headers: headers(opts) })));
 }
 
 export type LinePatch = { dry_run?: boolean; quantity?: number; notes?: string | null; seat_no?: number | null; course_no?: number | null; hold?: boolean; modifiers?: { group_id: string; product_id: string; quantity?: number }[] };
