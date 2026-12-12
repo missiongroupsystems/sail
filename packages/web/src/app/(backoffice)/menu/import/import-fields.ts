@@ -53,6 +53,7 @@ export const FIELDS: Record<ImportEntity, ImportField[]> = {
     { name: "category_legacy_id" },
     { name: "brand_legacy_id" },
     { name: "tags", hint: "Separated by ; or |" },
+    { name: "allergens", hint: "Like gluten;milk, separated by ; or |" },
     { name: "tax_class", hint: "Class name; blank for the default" },
     { name: "has_deposit", hint: "1/true/yes" },
     { name: "open_price", hint: "1/true/yes" },
