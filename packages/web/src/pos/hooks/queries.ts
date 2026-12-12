@@ -127,13 +127,14 @@ export function useOpenOrders(outletId: string | null) {
 /**
  * Lines this station has added that the register has not answered for yet, per order. Every snapshot put on screen
  * keeps them (after the register's lines), so a reply to an earlier add, or a refetch, never takes a tap's line, and
- * the count on its tile, away again while its own add is still on the wire.
+ * the count on its tile, away again while its own add is still on the wire. A tap of the same item as a line already
+ * on the order (`into`) raises that line's quantity on screen instead, as the register will.
  */
-const pendingLines = new Map<string, Map<string, SnapshotLine>>();
+const pendingLines = new Map<string, Map<string, { line: SnapshotLine; into: string | null }>>();
 
-export function holdPendingLine(orderId: string, line: SnapshotLine) {
-  const lines = pendingLines.get(orderId) ?? new Map<string, SnapshotLine>();
-  lines.set(line.id, line);
+export function holdPendingLine(orderId: string, line: SnapshotLine, into: string | null = null) {
+  const lines = pendingLines.get(orderId) ?? new Map<string, { line: SnapshotLine; into: string | null }>();
+  lines.set(line.id, { line, into });
   pendingLines.set(orderId, lines);
 }
 
@@ -143,12 +144,31 @@ export function releasePendingLine(orderId: string, lineId: string) {
   if (lines && lines.size === 0) pendingLines.delete(orderId);
 }
 
-function withPendingLines(snapshot: OrderSnapshot): OrderSnapshot {
+/** A tap's add is over without a line (refused, or its approval declined): its line, or what it raised, leaves the screen. */
+export function dropPendingLine(qc: QueryClient, orderId: string, lineId: string) {
+  releasePendingLine(orderId, lineId);
+  qc.setQueryData<OrderSnapshot>(posKeys.order(orderId), (s) => (s ? withPendingLines({ ...s, lines: s.lines.filter((l) => l.id !== lineId) }) : s));
+}
+
+/** The snapshot with this station's adds on the wire. Lines it raised before are taken back first, so it never raises twice. */
+export function withPendingLines(snapshot: OrderSnapshot): OrderSnapshot {
   const pending = pendingLines.get(snapshot.id);
-  if (!pending?.size) return snapshot;
-  const known = new Set(snapshot.lines.map((l) => l.id));
-  const extra = Array.from(pending.values()).filter((l) => !known.has(l.id));
-  return extra.length ? { ...snapshot, lines: [...snapshot.lines, ...extra] } : snapshot;
+  const raisedBefore = snapshot.lines.some((l) => l.unraised);
+  if (!pending?.size && !raisedBefore) return snapshot;
+  const lines = raisedBefore ? snapshot.lines.map((l) => l.unraised ?? l) : [...snapshot.lines];
+  const known = new Set(lines.map((l) => l.id));
+  for (const { line, into } of pending?.values() ?? []) {
+    // The register's own line for this tap is already here: nothing to add.
+    if (known.has(line.id)) continue;
+    const i = into ? lines.findIndex((l) => l.id === into && (l.status === "pending" || l.status === "held")) : -1;
+    const target = lines[i];
+    if (!target) {
+      lines.push(line);
+      continue;
+    }
+    lines[i] = { ...target, quantity: target.quantity + line.quantity, optimistic: true, unraised: target.unraised ?? target };
+  }
+  return { ...snapshot, lines };
 }
 
 /** The newer of two snapshots of one order: a read answered after a write it started before must not undo it on screen. */

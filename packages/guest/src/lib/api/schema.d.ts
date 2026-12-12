@@ -1871,7 +1871,7 @@ export interface paths {
         put?: never;
         /**
          * Add lines to an order
-         * @description All-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). A dine-in line takes a course: the one given, else the product's default course, else its menu section's, else none. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A line whose course already has a held unsent line (a guest's QR round waiting for staff aside) starts held with it, unless the line says `hold`. The lines of one request are taken in order: a line held earlier in the same request counts. Returns the re-priced snapshot.
+         * @description All-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). A dine-in line takes a course: the one given, else the product's default course, else its menu section's, else none. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A line whose course already has a held unsent line (a guest's QR round waiting for staff aside) starts held with it, unless the line says `hold`. The lines of one request are taken in order: a line held earlier in the same request counts. With `merge` (the POS sends it), a line that is the same item as an unsent line already on the order raises that line's quantity (`line.updated`) instead of adding one, and `merged` in the reply names the line it joined; the daily cap is taken as for a new line. Returns the re-priced snapshot.
          */
         post: operations["lines.add"];
         delete?: never;
@@ -22466,6 +22466,8 @@ export interface operations {
                         hold?: boolean;
                         open_price?: number | null;
                     }[];
+                    /** @description Add a line to the same item already on the order, unsent, by raising its quantity, instead of as a new line. The same item: same product, pending or held as the new line would be, same seat, course, notes and choices, at the same price; never an open price, a guest's QR item or a line on an order with a payment. Lines of one request merge with each other too. Left out: every line is a new line. */
+                    merge?: boolean;
                 };
             };
         };
@@ -22488,6 +22490,10 @@ export interface operations {
                             businessDate: string;
                         }[];
                         warnings: string[];
+                        /** @description With `merge`: each requested `line_id` that joined another line, and the line it joined. A line_id not named here is a new line. */
+                        merged?: {
+                            [key: string]: string;
+                        };
                     };
                 };
             };

@@ -6,8 +6,9 @@ import { expect, pairAndSignIn, register, test } from "./fixtures";
  * the badge showed 7 after 10 taps). This station's adds to one order go one after another with the version the last
  * one left, so its own taps never meet a 409, and the tile counts every tap at once. Taps that come while an add is on
  * its way wait for it and go together in one request (round 8: thirty taps took thirty round trips), and until they land
- * the order panel shows its total and Send as updating rather than a count it knows is behind. Another writer's change
- * is still met with one refetch and an unversioned retry, and no line is lost or doubled.
+ * the order panel shows its total and Send as updating rather than a count it knows is behind. Taps of the same item
+ * make one line with every tap in its quantity ("30 Mee Goreng"), not a line per tap. Another writer's change is still
+ * met with one refetch and an unversioned retry, and no tap is lost or doubled.
  */
 const CASHIER_PIN = "333333";
 const TAPS = 30;
@@ -25,6 +26,8 @@ async function startTakeaway(page: Page) {
 
 /** How many lines an add request carried. */
 const linesIn = (r: Request) => (JSON.parse(r.postData() ?? "{}") as { lines?: unknown[] }).lines?.length ?? 0;
+/** The add asked the register to put the same item on its line already there. */
+const merges = (r: Request) => (JSON.parse(r.postData() ?? "{}") as { merge?: boolean }).merge === true;
 
 /** Every add the page sends, and how each was answered. */
 function watchAdds(page: Page) {
@@ -51,7 +54,7 @@ function orderIdOf(adds: { request: Request }[]) {
   return /\/v1\/orders\/([^/]+)\/lines$/.exec(adds[0]!.request.url())![1]!;
 }
 
-test("POS: 30 fast taps on a tile add 30 lines, with no 409 and a count that keeps up with the taps", async ({ page }) => {
+test("POS: 30 fast taps on a tile make one line of 30, with no 409 and a count that keeps up with the taps", async ({ page }) => {
   test.setTimeout(300_000);
   await startTakeaway(page);
   const adds = watchAdds(page);
@@ -74,17 +77,19 @@ test("POS: 30 fast taps on a tile add 30 lines, with no 409 and a count that kee
   expect(adds.length).toBeLessThan(TAPS);
   expect(adds.map((a) => a.status)).toEqual(adds.map(() => 200));
   expect(adds.reduce((n, a) => n + linesIn(a.request), 0)).toBe(TAPS);
+  expect(adds.every((a) => merges(a.request))).toBe(true);
   const order = await register<OrderLines>("GET", `/v1/orders/${orderIdOf(adds)}`);
   const live = order.data.lines.filter((l) => l.status !== "voided");
-  expect(live).toHaveLength(TAPS);
-  expect(new Set(live.map((l) => l.id)).size).toBe(TAPS);
-  expect(live.reduce((n, l) => n + l.quantity, 0)).toBe(TAPS);
+  // One line with every tap on it: none lost, none doubled.
+  expect(live).toHaveLength(1);
+  expect(live[0]!.quantity).toBe(TAPS);
   await expect(tile).toHaveAccessibleName(new RegExp(`, ${TAPS} on the order`));
+  await expect(page.getByRole("button", { name: `${TAPS} Mee Goreng`, exact: true })).toBeVisible();
   // Nothing was sent: cancel the order, so later specs do not meet it among the open ones.
   await register("POST", `/v1/orders/${orderIdOf(adds)}/cancel`, { reason: "End-to-end test" });
 });
 
-test("POS: fast taps while another station adds to the same order keep every line once, and say so", async ({ page, watch }) => {
+test("POS: fast taps while another station adds to the same order keep every tap once, and say so", async ({ page, watch }) => {
   test.setTimeout(300_000);
   watch.allow({ status: 409, url: /\/v1\/orders\/[^/]+\/lines$/, why: "another writer moved the order on while an add was on the wire; the add is replayed without a version" });
   await startTakeaway(page);
@@ -109,7 +114,7 @@ test("POS: fast taps while another station adds to the same order keep every lin
   const tile = page.getByRole("button", { name: /^Mee Goreng,/ });
   // Watched from the start: the notice shows for 4 s, and later notices may take its place.
   const told = page
-    .getByText(/^The order changed on another station\. Your (1 new line was|\d+ new lines were) kept$/)
+    .getByText(/^The order changed on another station\. Your (1 new item was|\d+ new items were) kept$/)
     .waitFor({ timeout: 60_000 })
     .then(
       () => true,
@@ -129,8 +134,8 @@ test("POS: fast taps while another station adds to the same order keep every lin
   const order = await register<OrderLines>("GET", `/v1/orders/${orderIdOf(adds)}`);
   const live = order.data.lines.filter((l) => l.status !== "voided");
   expect(live.filter((l) => l.product_id === kopi.id)).toHaveLength(1);
-  expect(live.filter((l) => l.product_id !== kopi.id)).toHaveLength(TAPS);
-  expect(new Set(live.map((l) => l.id)).size).toBe(TAPS + 1);
+  // The taps, the replayed ones too, are one line with every tap on it once.
+  expect(live.filter((l) => l.product_id !== kopi.id).map((l) => l.quantity)).toEqual([TAPS]);
   await expect(tile).toHaveAccessibleName(new RegExp(`, ${TAPS} on the order`));
   // Nothing was sent: cancel the order, so later specs do not meet it among the open ones.
   await register("POST", `/v1/orders/${orderIdOf(adds)}/cancel`, { reason: "End-to-end test" });

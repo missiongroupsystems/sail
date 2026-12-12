@@ -183,6 +183,8 @@ export type SnapshotLine = {
   created_at: string;
   /** Client only: the line is on its way to the register and has no amounts yet. */
   optimistic?: boolean;
+  /** Client only: the line as the register has it, before this station's adds on the wire raised its quantity. */
+  unraised?: SnapshotLine;
 };
 export type SnapshotAdjustment = {
   id: string;

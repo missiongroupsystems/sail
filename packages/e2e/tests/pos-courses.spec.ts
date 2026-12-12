@@ -7,7 +7,7 @@ test.use({ viewport: { width: 1180, height: 820 } });
 
 type Settings = { course_names: string[]; kitchen_warn_minutes: number; kitchen_late_minutes: number };
 type Product = { id: string; name: string; default_course_no: number | null };
-type Snapshot = { id: string; order_type: string; lines: { id: string; name: string; status: string; course_no?: number | null }[]; courses?: { course_no: number; state: string; counts: Record<string, number> }[] };
+type Snapshot = { id: string; order_type: string; lines: { id: string; name: string; status: string; quantity: number; course_no?: number | null }[]; courses?: { course_no: number; state: string; counts: Record<string, number> }[] };
 
 /**
  * Courses on the POS order screen, at the iPad's 1180×820: a table orders a Starter, a Main, a Dessert and a drink;
@@ -224,14 +224,16 @@ test.describe("courses on the POS order screen", () => {
       });
     });
 
-    await test.step("another Main added while Mains are held joins them held: under Mains from the tap, no Send on the dock", async () => {
+    await test.step("another Main added while Mains are held joins them held: the held line of it goes to 2 from the tap, no Send on the dock", async () => {
       const toolbar = page.getByRole("toolbar", { name: "Order actions" });
       const added = page.waitForRequest((r) => r.url().endsWith(`/v1/orders/${orderId}/lines`) && r.method() === "POST");
       const answered = page.waitForResponse((r) => r.url().endsWith(`/v1/orders/${orderId}/lines`) && r.request().method() === "POST");
       await add(PRODUCTS.main);
       // The register decides: the request leaves hold out, and a line that joins a held course starts held.
       expect((await added).postDataJSON().lines[0]).not.toHaveProperty("hold");
-      await expect(course("Mains").getByRole("button", { name: /Hokkien Mee/ })).toHaveCount(2);
+      // The same item, held as the new one would be: one line of 2, not a second line.
+      await expect(course("Mains").getByRole("button", { name: /Hokkien Mee/ })).toHaveCount(1);
+      await expect(course("Mains").getByRole("button", { name: /^2 Hokkien Mee/ })).toBeVisible();
       await expect(course("Mains")).toContainText("Held");
       await expect(course("Mains")).not.toContainText("Not sent");
       expect((await answered).ok()).toBe(true);
@@ -241,8 +243,8 @@ test.describe("courses on the POS order screen", () => {
       await expect(toolbar.getByRole("button", { name: /^Send \d/ })).toHaveCount(0);
       await expect(toolbar.getByRole("button")).toHaveText(["Discount", "Bill", /^Pay /]);
       const snap = (await register<{ data: Snapshot }>("GET", `/v1/orders/${orderId}`)).data;
-      expect(snap.lines.filter((l) => l.name === PRODUCTS.main).map((l) => l.status)).toEqual(["held", "held"]);
-      expect(snap.courses!.find((c) => c.course_no === 2)!.counts).toMatchObject({ pending: 0, held: 2 });
+      expect(snap.lines.filter((l) => l.name === PRODUCTS.main).map((l) => [l.status, l.quantity])).toEqual([["held", 2]]);
+      expect(snap.courses!.find((c) => c.course_no === 2)!.counts).toMatchObject({ pending: 0, held: 1 });
       await fits(page);
     });
 

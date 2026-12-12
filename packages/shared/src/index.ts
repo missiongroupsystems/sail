@@ -12,6 +12,7 @@ export * from "./refunds.js";
 export * from "./presets.js";
 export * from "./time.js";
 export * from "./text.js";
+export * from "./lines.js";
 export * from "./events.js";
 export * from "./audit.js";
 export * from "./network.js";
