@@ -5,6 +5,7 @@ import { db, tx } from "../db/client.js";
 import { availabilityRules, menuItems, menuSections, menus, modifierGroups, modifierOptions, productModifierGroups, productPrices, products, reportCategories, stockStatus } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { assertTaxClass } from "../services/tax.js";
+import { nextSku } from "../services/sku.js";
 import type { AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutationResponse, z } from "../lib/openapi.js";
 import { appendEvent } from "../lib/events.js";
@@ -28,7 +29,7 @@ const ops = (specs: Record<string, Partial<OperationSpec> & { op: string; summar
 ops({
   "products.list": { op: "products.list", summary: "Search products", description: "Products and components of the merchant, searchable by name, SKU or tag; paginated. Use menu.get for what a station or guest may order.", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "products.get": { op: "products.get", summary: "Get a product", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
-  "products.create": { op: "products.create", summary: "Create a product", description: "Creates a product. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["product.created"] },
+  "products.create": { op: "products.create", summary: "Create a product", description: "Creates a product. With no `sku` (or a blank one) it gets the next free number: at least four digits, after the highest all-numeric SKU of up to 6 digits; past 999999 it is refused with 409 `state_conflict` (type a SKU). A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["product.created"] },
   "products.update": { op: "products.update", summary: "Update a product", description: "Changes a product, its prices per order type, tags, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["product.updated"] },
   "products.bulk_price": { op: "products.bulk_price", summary: "Bulk price edit", description: "Changes base prices for many products at once. Send either `changes` (each product's new price) or `product_ids` with one `change` that the register applies to each product's stored price: `set` one price, `add` a signed amount, or `percent` a signed change in basis points (-500 lowers each price by 5%, rounded to the nearest minor unit; a percentage that would make a price zero is refused with 400, set the price instead). Send `expected`, the prices the change was worked out from: a stored price that differs refuses the whole edit with 409 `state_conflict`, `details.reason` `prices_changed` and `details.current`, so a change sent twice is not applied twice. Prices are integers in the currency's minor units.", emits: ["product.updated"] },
   "modifier_groups.list": { op: "modifier_groups.list", summary: "List modifier groups", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
@@ -370,10 +371,10 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
     const b = c.req.valid("json");
     if (b.tax_class_id) await assertTaxClass(p.merchantId, b.tax_class_id, "tax_class_id");
     await assertDefaultCourses(p.merchantId, [[b.default_course_no, undefined]], "default_course_no");
-    const [row] = await db()
-      .insert(products)
-      .values({ id: b.id, merchantId: p.merchantId, brandId: b.brand_id ?? null, kind: b.kind ?? "product", name: b.name, kitchenName: b.kitchen_name ?? null, defaultCourseNo: b.default_course_no ?? null, sku: b.sku ?? null, description: b.description ?? null, price: b.price, categoryId: b.category_id ?? null, tags: b.tags ?? [], hasDeposit: b.has_deposit ?? false, taxClassId: b.tax_class_id ?? null, openPrice: b.open_price ?? false, legacyId: b.legacy_id ?? null })
-      .returning();
+    const values = { id: b.id, merchantId: p.merchantId, brandId: b.brand_id ?? null, kind: b.kind ?? "product", name: b.name, kitchenName: b.kitchen_name ?? null, defaultCourseNo: b.default_course_no ?? null, description: b.description ?? null, price: b.price, categoryId: b.category_id ?? null, tags: b.tags ?? [], hasDeposit: b.has_deposit ?? false, taxClassId: b.tax_class_id ?? null, openPrice: b.open_price ?? false, legacyId: b.legacy_id ?? null };
+    // A typed SKU is kept as typed (a taken one is refused); none gets the next free number.
+    const sku = b.sku?.trim() ? b.sku : await nextSku(tx(), p.merchantId);
+    const [row] = await db().insert(products).values({ ...values, sku }).returning();
     await writePricesAndGroups(p.merchantId, row!.id, b.prices_by_order_type, b.modifier_group_ids);
     const data = (await loadProducts([row!]))[0]!;
     const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "product.created", aggregate: { kind: "product", id: row!.id }, operationId: "products.create", payload: data, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);

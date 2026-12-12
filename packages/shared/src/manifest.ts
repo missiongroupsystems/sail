@@ -23,6 +23,8 @@ export type OperationSpec = {
   minRole: Role | null;
   overrideAllowed: boolean;
   reasonRequired: boolean;
+  /** With `reasonRequired`, when the reason is required, if not always ("to void a sent line"): the call goes without one otherwise. */
+  reasonRequiredWhen?: string;
   dryRun: boolean;
   /** Which principal kinds may call it. */
   principals: PrincipalKind[];

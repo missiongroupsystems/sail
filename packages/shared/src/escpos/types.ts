@@ -61,6 +61,8 @@ export const TicketHeaderSchema = z.object({
   ready_by: IsoDateTime.optional(),
   delivery_address: z.string().optional(),
   delivery_notes: z.string().optional(),
+  /** The order's own note (allergies, a birthday): printed on kitchen tickets, not on bills. */
+  order_notes: z.string().optional(),
   /** IANA time zone used to print clock times (the outlet's, else the merchant's). */
   time_zone: z.string().min(1),
   /** BCP 47 locale for dates, times and money, for example "en-GB" or "de-DE". */

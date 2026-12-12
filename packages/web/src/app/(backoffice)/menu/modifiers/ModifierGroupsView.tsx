@@ -21,8 +21,9 @@ import { keys } from "@/lib/query";
 import { useFreshErrors } from "@/lib/fresh-errors";
 import { useCan } from "@/lib/can";
 import { useRecheckErrors } from "@/lib/recheck-errors";
+import { useGuardedClose } from "@/components/backoffice/use-guarded-close";
 
-type SheetState = { mode: "create" } | { mode: "edit"; group: ModifierGroup } | null;
+export type GroupSheetState = { mode: "create" } | { mode: "edit"; group: ModifierGroup } | null;
 const NONE = "__none__";
 
 const intField = (min: number, msg: string) => z.string().refine((v): boolean => v === "" || (/^\d+$/.test(v) && Number(v) >= min), msg);
@@ -79,7 +80,7 @@ function rule(g: ModifierGroup): string {
 export function ModifierGroupsView({ initialGroups }: { initialGroups: ModifierGroup[] }) {
   const canCreate = useCan("modifier_groups.create");
   const [showArchived, setShowArchived] = useState(false);
-  const [sheet, setSheet] = useState<SheetState>(null);
+  const [sheet, setSheet] = useState<GroupSheetState>(null);
 
   const groups = useQuery({
     queryKey: [...keys.modifierGroups, { includeArchived: true }],
@@ -134,7 +135,8 @@ export function ModifierGroupsView({ initialGroups }: { initialGroups: ModifierG
   );
 }
 
-function GroupSheet({ state, groups, onClose }: { state: SheetState; groups: ModifierGroup[]; onClose: () => void }) {
+/** The modifier group form. `onCreated` hears the id of a group it adds (the product sheet attaches it). */
+export function GroupSheet({ state, groups, onClose, onCreated }: { state: GroupSheetState; groups: ModifierGroup[]; onClose: () => void; onCreated?: (id: string) => void }) {
   const confirm = useConfirm();
   const qc = useQueryClient();
   const group = state?.mode === "edit" ? state.group : null;
@@ -160,7 +162,10 @@ function GroupSheet({ state, groups, onClose }: { state: SheetState; groups: Mod
   };
   const save = useMutation<{ data: ModifierGroup; warnings: string[] }, ApiError, Values>({
     mutationFn: (v) => (group ? req(api.PATCH("/v1/modifier-groups/{id}", { params: { path: { id: group.id } }, body: toBody(v) })) : req(api.POST("/v1/modifier-groups", { body: toBody(v) }))),
-    onSuccess: (r) => settle(r.warnings),
+    onSuccess: (r) => {
+      if (!group) onCreated?.(r.data.id);
+      return settle(r.warnings);
+    },
     // A refusal that names a field shows under it; the message also stays at the foot of the form.
     onError: (e) => applyServerErrors(form.setError, e, Object.keys(form.getValues())),
   });
@@ -169,6 +174,7 @@ function GroupSheet({ state, groups, onClose }: { state: SheetState; groups: Mod
     onSuccess: (r) => settle(r.warnings),
   });
   const busy = save.isPending || archive.isPending;
+  const close = useGuardedClose(confirm, form.formState.isDirty, onClose);
 
   const mayEdit = useCan("modifier_groups.update");
   useFreshErrors(state, form.watch(), save, archive);
@@ -176,7 +182,7 @@ function GroupSheet({ state, groups, onClose }: { state: SheetState; groups: Mod
     <FieldsLocked locked={!mayEdit.ok}>
     <Sheet
       isOpen={state !== null}
-      onOpenChange={(open) => !open && onClose()}
+      onOpenChange={(open) => !open && close()}
       isDismissable={!busy}
       width="lg"
       title={group ? group.name : "New modifier group"}
@@ -187,7 +193,7 @@ function GroupSheet({ state, groups, onClose }: { state: SheetState; groups: Mod
               {group.archived ? "Restore group" : "Archive group"}
             </Button>
           ) : null}
-          <Button variant="secondary" className={greyPill} onPress={onClose} isDisabled={busy}>
+          <Button variant="secondary" className={greyPill} onPress={close} isDisabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" type="submit" form="group-form" isPending={save.isPending} isDisabled={!mayEdit.ok || archive.isPending}>

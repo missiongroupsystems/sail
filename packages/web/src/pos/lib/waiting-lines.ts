@@ -4,8 +4,8 @@
  * keep the order sheet from offering one. `waiting` is the order sheet's set of the waiting rounds' line ids.
  */
 
-/** The held lines Release all puts back to pending: the order's own, never a waiting round's. */
-export function releasableHeldIds(lines: readonly { id: string; status: string }[], waiting: ReadonlySet<string>): string[] {
+/** The held lines Fire all sends: the order's own, never a waiting round's. */
+export function firableHeldIds(lines: readonly { id: string; status: string }[], waiting: ReadonlySet<string>): string[] {
   return lines.filter((l) => l.status === "held" && !waiting.has(l.id)).map((l) => l.id);
 }
 

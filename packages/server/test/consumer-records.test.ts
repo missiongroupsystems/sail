@@ -47,6 +47,8 @@ beforeAll(async () => {
   await must(t, "POST", "/v1/products", { id: ids.soda, name: "Soda", price: 350, sku: "100002" });
   await must(t, "POST", "/v1/products", { id: ids.fries, name: "Fries", price: 500 });
   await must(t, "POST", "/v1/products", { id: ids.fish, name: "Market fish", price: 0, open_price: true });
+  // A product created without a SKU gets one; cleared, it has none, and the record carries that as null.
+  for (const id of [ids.plain, ids.fries]) await must(t, "PATCH", `/v1/products/${id}`, { sku: null });
   await must(t, "POST", "/v1/menus", { id: ids.menu, brand_id: A.brandId, name: "M", sections: [{ name: "All", items: [{ product_id: ids.burger }, { product_id: ids.soda }, { product_id: ids.fries }, { product_id: ids.fish }] }] });
   await must(t, "POST", "/v1/channel-links", { id: ids.link, channel: "pos", outlet_id: A.outletId, brand_id: A.brandId, menu_id: ids.menu });
   await must(t, "POST", "/v1/tender-types", { id: ids.cash, name: "Cash", is_cash: true });

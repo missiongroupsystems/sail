@@ -17,12 +17,9 @@ import { useNowActions } from "../hooks/useNowActions";
 import { roleAtLeast } from "../hooks/useOrderActions";
 import { lateTicketCourses, type LateTicketCourse } from "../lib/courses";
 import { useNow } from "../lib/device";
-import { countItems, formatElapsed } from "../lib/format";
+import { countItems, formatElapsed, requestLabel } from "../lib/format";
 import { useNavStore } from "../state/nav";
 import { useSoundStore, useUiStore } from "../state/ui";
-
-const REQUEST_LABEL: Record<string, string> = { water: "Water", call_staff: "Call staff", call_for_bill: "Bill, please", cutlery: "Cutlery", napkins: "Napkins", help: "Help" };
-const requestLabel = (type: string) => REQUEST_LABEL[type] ?? type.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 
 /** Two short soft tones, only when the station has turned sound on. The context is created on the toggle tap, which is the user gesture browsers need. */
 let audio: AudioContext | null = null;

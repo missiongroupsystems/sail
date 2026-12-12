@@ -1,6 +1,6 @@
 "use client";
 
-/** The screen dims for the last 10 s before auto-lock; any tap cancels it. */
+/** The screen dims for the last 10 s before auto-lock (not on a timer under 30 s: lib/auto-lock.ts); any tap cancels it. */
 export function IdleOverlay({ secondsLeft, onTouch }: { secondsLeft: number; onTouch: () => void }) {
   return (
     <button

@@ -1,5 +1,5 @@
 {
-  "id": "e3c36a76-db1f-4905-bead-c12979831a87",
+  "id": "b69e13f2-3370-4592-a329-b1f7755eceea",
   "prevId": "7d877af6-6a91-4f6a-a97c-a48f1a395e10",
   "version": "7",
   "dialect": "postgresql",
@@ -556,6 +556,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'standard'"
+        },
+        "auto_lock_seconds": {
+          "name": "auto_lock_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "paired_at": {
           "name": "paired_at",
@@ -5295,13 +5301,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "merged_line_ids": {
-          "name": "merged_line_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
         },
         "created_at": {
           "name": "created_at",

@@ -12,7 +12,8 @@ import { reportUnreachable } from "../events/stream";
 import type { CheckPayment, CheckSnapshot, CompiledProduct, ManualRule, MutationResult, OrderSnapshot, OrderType, OverrideAction, OverrideSubject, PaymentIntent, PaymentResult, ReceiptChannel, RefundRequest, RefundResult, Role, SnapshotLine } from "../api/types";
 import { acceptHoldLaterBody, courseRefusal, courseWriteStep, fireCourseBody, fireHoldLaterBody, joinsHeldCourse, SENT_LINE } from "../lib/courses";
 import { needsSignedIn } from "../lib/format";
-import { releasableHeldIds } from "../lib/waiting-lines";
+import { lockAfterOrder, noteOrderWorked } from "../lib/lock";
+import { firableHeldIds } from "../lib/waiting-lines";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
 import { applySnapshot, dropPendingLine, holdPendingLine, posKeys, refreshStock, releasePendingLine, withPendingLines } from "./queries";
@@ -130,6 +131,7 @@ export function landHeldWrite(orderId: string): Promise<boolean> {
  * and goes on its own merits.
  */
 export function inTurn<T>(orderId: string, write: () => Promise<T>, opts: { held?: boolean } = {}): Promise<T> {
+  noteOrderWorked(orderId);
   flushHeldWrite(orderId);
   const held = opts.held ? undefined : landing.get(orderId);
   const previous = writes.get(orderId) ?? Promise.resolve();
@@ -565,10 +567,10 @@ export function useOrderActions(orderId: string) {
     [api, failLine, orderId, run, showUndo, snapshot],
   );
 
-  /** Remove (before sending) or Void (after sending, with manager approval). */
+  /** Remove (before sending, no reason needed) or Void (after sending, with a reason and manager approval). */
   const removeLine = useCallback(
-    async (line: SnapshotLine, reason: { id?: string; text: string }, quantity?: number) => {
-      const body = { reason_id: reason.id, reason_text: reason.id ? undefined : reason.text, quantity };
+    async (line: SnapshotLine, reason?: { id?: string; text: string }, quantity?: number) => {
+      const body = { reason_id: reason?.id, reason_text: reason && !reason.id ? reason.text : undefined, quantity };
       try {
         if (line.status === "fired") {
           const qty = quantity ?? line.quantity;
@@ -602,6 +604,8 @@ export function useOrderActions(orderId: string) {
         // voided a sent line as "Undo", with no reason asked, for a Manager (final visual review 2).
         if (res) useUiStore.getState().clearUndo();
         if (res) notify({ text: "Sent to the kitchen", tone: "success", orderId }, 3000);
+        // The order as the station has it now: a line added while the Send was on the wire keeps the station open.
+        if (res) lockAfterOrder(api, "sent", snapshot() ?? res);
         return res;
       } catch (e) {
         fail(e);
@@ -612,7 +616,7 @@ export function useOrderActions(orderId: string) {
     })();
     sending.set(k, request);
     return request;
-  }, [api, fail, notify, orderId, run]);
+  }, [api, fail, notify, orderId, run, snapshot]);
 
   const holdAllNew = useCallback(async () => {
     const s = snapshot();
@@ -638,23 +642,39 @@ export function useOrderActions(orderId: string) {
     }
   }, [api, fail, orderId, run, showUndo, snapshot]);
 
-  /** Release all: every held line of the order's own. `waiting` (a waiting QR round's lines) stay held for Accept. */
-  const releaseHeld = useCallback(async (waiting: ReadonlySet<string>) => {
+  /**
+   * Fire held lines: send them to the kitchen now, in one request (`orders.fire` with `line_ids`). With `waiting` (a
+   * waiting QR round's lines, which stay held for Accept), Fire all: every held line of the order's own; with `ids`, a
+   * group's Fire all: those lines, as shown under it; with a line id, that line alone (`name` for the notice). A second
+   * tap while the first is on the wire joins it: sent again, it named lines already sent and came back "Nothing to send".
+   */
+  const fireHeld = useCallback((waiting: ReadonlySet<string>, only?: { id: string; name: string } | { ids: readonly string[] }) => {
     const s = snapshot();
-    if (!s) return null;
-    const ids = releasableHeldIds(s.lines, waiting);
-    try {
-      let last: OrderSnapshot | null = null;
-      for (const id of ids) last = await run((expected) => reg.updateLine(api, orderId, id, { hold: false }, { expectedVersion: expected }));
-      return last;
-    } catch (e) {
-      fail(e);
-      return null;
-    }
-  }, [api, fail, orderId, run, snapshot]);
+    if (!s) return Promise.resolve(null);
+    const ids = only ? ("ids" in only ? [...only.ids] : [only.id]) : firableHeldIds(s.lines, waiting);
+    if (!ids.length) return Promise.resolve(null);
+    const k = `${orderId}|held|${[...ids].sort().join(",")}`;
+    const inFlight = sending.get(k);
+    if (inFlight) return inFlight;
+    const request = (async () => {
+      try {
+        const res = await run((expected) => reg.fireOrder(api, orderId, { line_ids: ids }, { expectedVersion: expected }));
+        if (res) useUiStore.getState().clearUndo();
+        if (res) notify({ text: only && "name" in only ? `${only.name} sent to the kitchen` : "Sent to the kitchen", tone: "success", orderId }, 3000);
+        return res;
+      } catch (e) {
+        fail(e);
+        return null;
+      } finally {
+        sending.delete(k);
+      }
+    })();
+    sending.set(k, request);
+    return request;
+  }, [api, fail, notify, orderId, run, snapshot]);
 
   /**
-   * A course write: a send by course, a course hold or release. It takes its turn with the order's other writes. A
+   * A course write: a send by course or a course hold. It takes its turn with the order's other writes. A
    * request whose reply never came is sent again exactly as it was (same key, same version) once the station is back
    * online, so it lands once; "still being processed" on that retry is waited out, not shown. A send that names its
    * course is safe without a version, as adds are: a version conflict sends it again with none, under a new key (the
@@ -750,7 +770,6 @@ export function useOrderActions(orderId: string) {
   );
 
   const holdCourse = useCallback((courseNo: number, name: string) => courseWrite((expected, k) => reg.holdCourse(api, orderId, courseNo, { key: k, expectedVersion: expected }), `Hold ${name}`), [api, courseWrite, orderId]);
-  const releaseCourse = useCallback((courseNo: number, name: string) => courseWrite((expected, k) => reg.releaseCourse(api, orderId, courseNo, { key: k, expectedVersion: expected }), `Release ${name}`), [api, courseWrite, orderId]);
 
   const changeType = useCallback(
     async (input: reg.ChangeTypeInput) => {
@@ -1340,9 +1359,8 @@ export function useOrderActions(orderId: string) {
       send,
       sendCourse,
       holdCourse,
-      releaseCourse,
       holdAllNew,
-      releaseHeld,
+      fireHeld,
       changeType,
       moveTable,
       attachCustomer,
@@ -1379,7 +1397,7 @@ export function useOrderActions(orderId: string) {
       reprint,
       role,
     }),
-    [addLine, patchLine, removeLine, send, sendCourse, holdCourse, releaseCourse, holdAllNew, releaseHeld, changeType, moveTable, attachCustomer, detachCustomer, updateDetails, cancel, markReady, applyDiscount, removeDiscount, splitEven, splitBySeat, allocate, unsplit, prebill, previewPayment, pay, startTerminal, cancelTerminal, voidPayment, complete, reopen, reopenRefusal, printReceipt, sendReceipt, issueInvoice, openInvoicePdf, getInvoice, mayReadInvoice, quoteRefund, refund, printRefundReceipt, acceptRound, rejectRound, reprint, role],
+    [addLine, patchLine, removeLine, send, sendCourse, holdCourse, holdAllNew, fireHeld, changeType, moveTable, attachCustomer, detachCustomer, updateDetails, cancel, markReady, applyDiscount, removeDiscount, splitEven, splitBySeat, allocate, unsplit, prebill, previewPayment, pay, startTerminal, cancelTerminal, voidPayment, complete, reopen, reopenRefusal, printReceipt, sendReceipt, issueInvoice, openInvoicePdf, getInvoice, mayReadInvoice, quoteRefund, refund, printRefundReceipt, acceptRound, rejectRound, reprint, role],
   );
 }
 

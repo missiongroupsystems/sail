@@ -14,6 +14,7 @@ import {
   listManualRules,
   listOpenOrders,
   listOpenServiceRequests,
+  listWaitingServiceRequests,
   listOutlets,
   listPendingRounds,
   listPrinters,
@@ -61,6 +62,7 @@ export const posKeys = {
   relays: (outletId: string) => ["pos", "relays", outletId] as const,
   rounds: (outletId: string) => ["pos", "rounds", outletId] as const,
   requests: (outletId: string) => ["pos", "service-requests", outletId] as const,
+  waitingRequests: (outletId: string) => ["pos", "service-requests", outletId, "waiting"] as const,
   stock: (outletId: string) => ["pos", "stock", outletId] as const,
   kitchenTickets: (orderId: string) => ["pos", "kitchen-tickets", orderId] as const,
   /** The outlet's tickets still on the kitchen display (every destination), for the floor's late courses. */
@@ -387,6 +389,16 @@ export function usePendingRounds(outletId: string | null) {
 export function useOpenServiceRequests(outletId: string | null) {
   const api = useApi();
   return useQuery({ queryKey: posKeys.requests(outletId ?? ""), queryFn: () => listOpenServiceRequests(api, outletId!), enabled: Boolean(outletId), staleTime: 5_000, refetchInterval: 60_000 });
+}
+
+/**
+ * The lock screen's open requests (station token). Every 10 s while the screen is shown; none while the page is hidden.
+ * Nothing is kept once the screen goes (gcTime 0), so a re-lock never shows a call answered while signed in, and a failed
+ * poll is not retried before the next one: `isError` is the latest poll's.
+ */
+export function useWaitingServiceRequests(outletId: string) {
+  const api = useApi();
+  return useQuery({ queryKey: posKeys.waitingRequests(outletId), queryFn: () => listWaitingServiceRequests(api), staleTime: 5_000, gcTime: 0, retry: false, refetchInterval: 10_000 });
 }
 
 export function useStock(outletId: string | null, enabled = true) {

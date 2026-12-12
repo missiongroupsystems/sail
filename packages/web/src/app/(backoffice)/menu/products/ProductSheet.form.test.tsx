@@ -1,0 +1,136 @@
+import { button, mount, press, settle, stubRegister } from "../../../../../test/dom";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { LocaleProvider } from "@sail/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { Category, Product } from "@/lib/api/types";
+import { merchantLocale } from "@/lib/locale";
+import { SessionProvider, type Session } from "@/lib/session-context";
+import { ProductSheet, type ProductSheetState } from "./ProductSheet";
+
+/** The product sheet's explanations, its "Prints to" read-out, the question before typed input is dropped, and a new modifier group made from it. */
+
+const settings = { currency: "SGD", currency_exponent: 2, locale: "en-GB", timezone: "UTC" };
+const printer = (id: string, name: string, over: Record<string, unknown> = {}) => ({ id, outlet_id: "o-1", name, ip: "10.0.0.1", port: 9100, paper_width: "80mm", role: "kitchen", station_id: null, include_tags: [], exclude_tags: [], order_types: [], sources: [], copies: 1, backup_printer_id: null, is_default_kitchen: false, supports_status: true, code_page_cjk: false, cut: true, beep: false, archived: false, ...over });
+const usual = [printer("p-kitchen", "Kitchen", { include_tags: ["kitchen"] }), printer("p-bar", "Bar", { include_tags: ["bar"] }), printer("p-pass", "Pass", { is_default_kitchen: true }), printer("p-till", "Till", { role: "receipt" })];
+const soup = { id: "p-soup", brand_id: null, kind: "product", name: "Soup", kitchen_name: null, sku: "S-1", description: null, price: 500, prices_by_order_type: {}, category_id: null, tags: ["kitchen"], has_deposit: false, tax_class_id: null, open_price: false, modifier_group_ids: [], default_course_no: null, legacy_id: null, archived: false, updated_at: "2026-11-01T00:00:00.000Z" } as unknown as Product;
+
+async function open(state: ProductSheetState, { printers = usual as unknown[], outlets = [] as unknown[] } = {}) {
+  const closed: number[] = [];
+  stubRegister((method, path) => {
+    if (path === "/v1/merchant") return { data: { settings: { ...settings, course_names: [] } } };
+    if (path.startsWith("/v1/printers")) return { data: printers, next_cursor: null };
+    if (path.startsWith("/v1/outlets")) return { data: outlets, next_cursor: null };
+    if (method === "GET") return { data: [] };
+    return undefined;
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const session = { me: { role: "admin" }, merchant: { settings }, scope: {}, brands: [] } as unknown as Session;
+  const view = await mount(
+    <QueryClientProvider client={qc}>
+      <SessionProvider value={session}>
+        <LocaleProvider settings={merchantLocale(settings)}>
+          <ProductSheet state={state} onClose={() => closed.push(1)} categories={[] as Category[]} brands={[]} />
+        </LocaleProvider>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  await settle(50);
+  return { view, closed };
+}
+
+const sheets = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
+const sheet = () => sheets()[0]!;
+const alert = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+const text = () => sheet().textContent ?? "";
+const typeName = async (value: string) => {
+  const { act } = await import("react");
+  const input = sheet().querySelector<HTMLInputElement>('input[name="name"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const escape = async (el: HTMLElement) => {
+  const { act } = await import("react");
+  await act(async () => {
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  await settle(20);
+};
+
+test("tags and category say what each is for", async () => {
+  await open({ mode: "create" });
+  assert.match(text(), /Tags send items to printers and can target pricing rules\. Reports group by category, not tags\./);
+  assert.match(text(), /Groups products in reports and pricing\./);
+  assert.match(text(), /Leave blank to get the next number\./, "a new product says a blank SKU is made up");
+});
+
+test("an edited product does not offer to make up a SKU", async () => {
+  await open({ mode: "edit", product: soup });
+  assert.doesNotMatch(text(), /Leave blank to get the next number/);
+});
+
+test("prints to the default kitchen printer until a tag routes it, and a printer's tag is one click away", async () => {
+  await open({ mode: "create" });
+  assert.match(text(), /Prints to: Pass/);
+  assert.doesNotMatch(text(), /Till/, "a receipt printer is not offered");
+  await press(button("Add tag bar", sheet()));
+  assert.match(text(), /Prints to: Bar/);
+  assert.equal([...sheet().querySelectorAll("[data-tag]")].map((t) => t.textContent).join(","), "bar", "the tag is on the product");
+  assert.throws(() => button("Add tag bar", sheet()), "a tag already on the product is not offered again");
+  await press(button("Add tag kitchen", sheet()));
+  assert.match(text(), /Prints to: Kitchen, Bar|Prints to: Bar, Kitchen/);
+});
+
+test("a printer limited to some orders is named with its limit, and the printer that takes the rest", async () => {
+  await open({ mode: "edit", product: soup }, { printers: [printer("p-del", "Delivery kitchen", { include_tags: ["kitchen"], order_types: ["delivery"] }), printer("p-pass", "Pass", { is_default_kitchen: true })] });
+  assert.match(text(), /Prints to: Delivery kitchen \(delivery only\), otherwise Pass/);
+});
+
+test("with printers at two outlets, it says where it prints at each", async () => {
+  await open({ mode: "edit", product: soup }, { printers: [...usual, printer("p-2", "Line", { outlet_id: "o-2", is_default_kitchen: true })], outlets: [{ id: "o-1", name: "Harbour" }, { id: "o-2", name: "Market" }] });
+  assert.match(text(), /Harbour: Kitchen/);
+  assert.match(text(), /Market: Line/);
+});
+
+test("with no kitchen printers, nothing is said about printing", async () => {
+  await open({ mode: "create" }, { printers: [] });
+  assert.doesNotMatch(text(), /Prints to/);
+});
+
+test("untouched, Cancel closes at once", async () => {
+  const s = await open({ mode: "create" });
+  await press(button("Cancel", sheet()));
+  assert.equal(s.closed.length, 1);
+  assert.equal(alert(), null);
+});
+
+for (const how of ["Cancel", "Close", "Escape"] as const) {
+  test(`typed input asks before ${how} drops it, and Keep editing keeps it`, async () => {
+    const s = await open({ mode: "create" });
+    await typeName("Iced tea");
+    if (how === "Escape") await escape(document.activeElement as HTMLElement);
+    else await press(button(how, sheet()));
+    assert.equal(s.closed.length, 0, "not closed yet");
+    assert.match(alert()?.textContent ?? "", /Discard changes\?/);
+    await press(button("Keep editing", alert()!));
+    assert.equal(s.closed.length, 0);
+    assert.equal(sheet().querySelector<HTMLInputElement>('input[name="name"]')!.value, "Iced tea");
+    await press(button("Cancel", sheet()));
+    await press(button("Discard changes", alert()!));
+    assert.equal(s.closed.length, 1, "closed once discarded");
+  });
+}
+
+test("New modifier group opens over the product, and Escape closes only it", async () => {
+  const s = await open({ mode: "edit", product: soup });
+  await press(button("New modifier group", sheet()));
+  await settle(50);
+  assert.equal(sheets().length, 2, "a second sheet over the first");
+  assert.match(sheets()[1]!.textContent ?? "", /New modifier group/);
+  await escape(document.activeElement as HTMLElement);
+  await settle(50);
+  assert.equal(sheets().length, 1, "the group sheet closed");
+  assert.equal(s.closed.length, 0, "the product sheet stays");
+});

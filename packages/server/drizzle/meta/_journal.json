@@ -481,8 +481,15 @@
     {
       "idx": 68,
       "version": "7",
-      "when": 1797074421546,
-      "tag": "0068_order_lines_merged_line_ids",
+      "when": 1797057787790,
+      "tag": "0068_station_auto_lock",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797077757402,
+      "tag": "0069_order_lines_merged_line_ids",
       "breakpoints": true
     }
   ]

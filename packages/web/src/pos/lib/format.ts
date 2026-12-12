@@ -22,6 +22,10 @@ export const ORDER_TYPE_LABEL: Record<OrderType, string> = { dine_in: "Dine-in",
 
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = { open: "New", fired: "Sent", ready: "Ready", out_for_delivery: "Out for delivery", completed: "Done", cancelled: "Cancelled" };
 
+const REQUEST_LABEL: Record<string, string> = { water: "Water", call_staff: "Call staff", call_for_bill: "Bill, please", cutlery: "Cutlery", napkins: "Napkins", help: "Help" };
+/** A table request's type as staff read it, on the floor and on the lock screen ("Call staff", "Bill, please"). */
+export const requestLabel = (type: string) => REQUEST_LABEL[type] ?? type.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+
 export const ROLE_LABEL: Record<string, string> = { server: "Server", cashier: "Cashier", manager: "Manager", finance: "Finance", admin: "Admin" };
 
 /** "Needs a Manager or above signed in": an action no approval can stand in for. */

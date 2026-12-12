@@ -67,6 +67,9 @@ type UiState = {
   inFlight: Record<string, number>;
   activeSeat: Record<string, number | null>;
   override: OverrideRequest | null;
+  /** A card payment is on the terminal for the guest: the station neither idles out nor locks after the order meanwhile. */
+  terminalWaiting: boolean;
+  setTerminalWaiting: (waiting: boolean) => void;
   showUndo: (label: string, undo: UndoEntry["undo"], opts?: { screen?: boolean }) => void;
   clearUndo: () => void;
   notify: (n: Omit<Notice, "id">, ttlMs?: number) => void;
@@ -88,6 +91,8 @@ export const useUiStore = create<UiState>()((set, get) => ({
   inFlight: {},
   activeSeat: {},
   override: null,
+  terminalWaiting: false,
+  setTerminalWaiting: (terminalWaiting) => set({ terminalWaiting }),
   showUndo: (label, undo, opts) => set({ undo: { id: ++seq, label, undo, screen: opts?.screen } }),
   clearUndo: () => set({ undo: null }),
   notify: (n, ttlMs = 6000) => {
