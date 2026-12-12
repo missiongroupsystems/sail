@@ -1,6 +1,7 @@
 "use client";
 
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { canMergeInto, plural } from "@sail/shared";
 import { formatBpsText, useLocale } from "@sail/ui";
 import { useCallback, useMemo } from "react";
 import { ApiError, idempotencyKey, toApiError } from "@/lib/api";
@@ -15,7 +16,7 @@ import { lockAfterOrder, noteOrderWorked } from "../lib/lock";
 import { firableHeldIds } from "../lib/waiting-lines";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
-import { applySnapshot, holdPendingLine, posKeys, refreshStock, releasePendingLine } from "./queries";
+import { applySnapshot, dropPendingLine, holdPendingLine, posKeys, refreshStock, releasePendingLine, withPendingLines } from "./queries";
 import { useApi } from "./useApi";
 
 /**
@@ -162,8 +163,10 @@ const RANK: Record<Role, number> = { server: 10, cashier: 20, manager: 30, finan
 const MIN_ROLE: Record<OverrideAction, Role> = { "lines.void_fired": "manager", "lines.add_open_price": "manager", "adjustments.apply_manual": "server", "adjustments.remove": "server", "payments.record": "cashier", "refunds.create": "manager", "orders.reopen": "manager", "payments.void": "manager" };
 
 /** Adds to an order that wait for the add before them and then go to the register in one request. */
-type AddBatchResult = { snap: OrderSnapshot | null; refused: Map<string, unknown> };
+type AddBatchResult = { snap: OrderSnapshot | null; refused: Map<string, unknown>; merged: Record<string, string> };
 type AddBatch = { bodies: reg.LineInput[]; names: string[]; key: string; open: boolean; maybeLanded: boolean; reported: Set<string>; done: Promise<AddBatchResult> };
+/** How many items the adds carry: a tap is a line on the wire, even when the register puts it on a line already there. */
+const itemsOf = (bodies: reg.LineInput[]) => bodies.reduce((n, l) => n + l.quantity, 0);
 /** The batch of each order still taking taps: it closes when its request goes. */
 const addBatches = new Map<string, AddBatch>();
 
@@ -362,12 +365,17 @@ export function useOrderActions(orderId: string) {
         tags: input.product.tags,
         category_id: input.product.category_id,
         sort: Number.MAX_SAFE_INTEGER,
-        added_by: null,
+        added_by: useSessionStore.getState().staff?.name ?? null,
+        added_by_id: useSessionStore.getState().staff?.id ?? null,
         created_at: now,
         optimistic: true,
       };
-      holdPendingLine(orderId, optimistic);
-      qc.setQueryData<OrderSnapshot>(key, (s) => (s ? { ...s, lines: [...s.lines, optimistic] } : s));
+      // The same item as an unsent line on the order raises that line, as the register will (`merge`), by the register's
+      // own rules (`canMergeInto`). Its price is the register's to judge: a line of another price comes back as its own.
+      const s0 = snapshot();
+      const same = s0 && input.openPrice == null ? s0.lines.find((l) => canMergeInto(l, { ...optimistic, unit_price: undefined }, { frozen: s0.pricing_status === "frozen", bills: s0.checks?.length ?? 0, named: new Set((s0.manual_applications ?? []).flatMap((a) => a.line_ids ?? [])) })) : undefined;
+      holdPendingLine(orderId, optimistic, same?.id ?? null);
+      qc.setQueryData<OrderSnapshot>(key, (s) => (s ? withPendingLines(s) : s));
       const body: reg.LineInput = {
         line_id: lineId,
         product_id: input.product.id,
@@ -385,12 +393,23 @@ export function useOrderActions(orderId: string) {
       // request before it, with the version that one returned, so a burst never conflicts with itself (C-6); a conflict
       // is another station's.
       let batch: AddBatch | null = null;
+      // The line this tap's items are on: its own, or the line the register raised with them.
+      let joined = lineId;
       try {
         // A request that may have reached the register (its reply never came) is sent again exactly as it was, with the
         // same lines and key: the register then replays its answer instead of refusing the key for a different request.
         // Its version is kept here, because the order's version on screen moves on when the station hears the add landed.
         const send = (b: AddBatch, overrideId: string | null) => {
           let sent: number | null = null;
+          // The line each tap joined, when the register raised a line already on the order instead of adding one.
+          const merged: Record<string, string> = {};
+          // The register has answered for these taps: their lines leave the pending list before its order goes on screen,
+          // so a raise is never counted twice.
+          const landed = (bodies: reg.LineInput[], res: reg.AddLinesResult) => {
+            Object.assign(merged, res.merged);
+            for (const one of bodies) releasePendingLine(orderId, one.line_id);
+            return res;
+          };
           // A version conflict means another station changed the order meanwhile; adding is safe to replay.
           const exec = () =>
             run(
@@ -399,14 +418,14 @@ export function useOrderActions(orderId: string) {
                 b.open = false;
                 // A version conflict proves the request did not land, so its unversioned retry (expected null) goes as it is.
                 sent = b.maybeLanded && expected !== null ? sent : expected;
-                return reg.addLines(api, orderId, b.bodies, { key: b.key, expectedVersion: sent, overrideId });
+                return reg.addLines(api, orderId, b.bodies, { key: b.key, expectedVersion: sent, overrideId, merge: true }).then((res) => landed(b.bodies, res));
               },
               {
                 onConflict: "retry-unversioned",
                 // An add replayed after a lost reply keeps the version it was first sent with, so its 409 may be this
                 // station's own earlier add landing on reconnect: no news to anyone then.
                 onRetried: () => {
-                  if (!b.maybeLanded) notify({ text: `The order changed on another station. Your ${b.bodies.length === 1 ? "1 new line was" : `${b.bodies.length} new lines were`} kept`, tone: "info", orderId }, 4000);
+                  if (!b.maybeLanded) notify({ text: `The order changed on another station. Your ${itemsOf(b.bodies) === 1 ? "1 new item was" : `${itemsOf(b.bodies)} new items were`} kept`, tone: "info", orderId }, 4000);
                 },
               },
             );
@@ -421,22 +440,22 @@ export function useOrderActions(orderId: string) {
             let snap: OrderSnapshot | null = null;
             for (const one of b.bodies) {
               try {
-                snap = (await run((expected) => reg.addLines(api, orderId, [one], { expectedVersion: expected, overrideId }), { onConflict: "retry-unversioned" })) ?? snap;
+                snap = (await run((expected) => reg.addLines(api, orderId, [one], { expectedVersion: expected, overrideId, merge: true }).then((res) => landed([one], res)), { onConflict: "retry-unversioned" })) ?? snap;
               } catch (err) {
                 refused.set(one.line_id, err);
               }
             }
-            return { snap, refused };
+            return { snap, refused, merged };
           };
           return (async (): Promise<AddBatchResult> => {
             for (;;) {
               try {
-                return { snap: await exec(), refused: new Map() };
+                return { snap: await exec(), refused: new Map(), merged };
               } catch (e) {
                 if (!unreachable(e)) return split(e);
                 b.maybeLanded = true;
                 reportUnreachable();
-                notify({ text: b.bodies.length === 1 ? `Offline · ${b.names[0]} is kept` : `Offline · ${b.bodies.length} new lines are kept`, remedy: "It goes to the register as soon as the connection is back.", tone: "info", orderId }, 8000);
+                notify({ text: b.bodies.length === 1 ? `Offline · ${b.names[0]} is kept` : `Offline · ${plural(itemsOf(b.bodies), "new item")} are kept`, remedy: "It goes to the register as soon as the connection is back.", tone: "info", orderId }, 8000);
                 await whenOnline();
               }
             }
@@ -449,6 +468,7 @@ export function useOrderActions(orderId: string) {
           // Each tap learns its own line's fate.
           const mine = (r: AddBatchResult) => {
             if (r.refused.has(lineId)) throw r.refused.get(lineId);
+            joined = r.merged[lineId] ?? lineId;
             return r.snap;
           };
           if (open?.open) {
@@ -457,7 +477,7 @@ export function useOrderActions(orderId: string) {
             batch = open;
             return open.done.then(mine);
           }
-          const b: AddBatch = { bodies: [body], names: [input.product.name], key: idem, open: batchable, maybeLanded: false, reported: new Set(), done: Promise.resolve({ snap: null, refused: new Map() }) };
+          const b: AddBatch = { bodies: [body], names: [input.product.name], key: idem, open: batchable, maybeLanded: false, reported: new Set(), done: Promise.resolve({ snap: null, refused: new Map(), merged: {} }) };
           batch = b;
           if (b.open) addBatches.set(orderId, b);
           b.done = send(b, overrideId).finally(() => {
@@ -467,21 +487,25 @@ export function useOrderActions(orderId: string) {
         };
         const snap = input.openPrice != null ? await withApproval({ action: "lines.add_open_price", target_kind: "order", target_id: orderId, args: { lines: [{ line_id: lineId, product_id: input.product.id, quantity: input.quantity, open_price: input.openPrice }] } }, `Add ${input.product.name} at ${money(input.openPrice)}`, "Open price · needs a manager", queued) : await queued(null);
         if (!snap) {
-          releasePendingLine(orderId, lineId);
-          qc.setQueryData<OrderSnapshot>(key, (s) => (s ? { ...s, lines: s.lines.filter((l) => l.id !== lineId) } : s));
+          dropPendingLine(qc, orderId, lineId);
           return null;
         }
+        // Undo takes off what this tap added: the line goes when nothing else is on it. The line (its own or one it
+        // joined) is undone only while it is still unsent with at least the tap on it: a replayed answer may name a line
+        // since sent, voided or lowered, and Undo must not take items off it that are not this tap's.
+        const undone = joined;
+        const target = snap.lines.find((l) => l.id === undone);
+        if (!(target && (target.status === "pending" || target.status === "held") && target.quantity >= input.quantity)) return snap;
         showUndo(label, async () => {
           try {
-            await run((expected) => reg.voidLine(api, orderId, lineId, { reason_text: "Undo" }, { expectedVersion: expected }));
+            await run((expected) => reg.voidLine(api, orderId, undone, { reason_text: "Undo", quantity: input.quantity }, { expectedVersion: expected }));
           } catch (e) {
             fail(e);
           }
         }, { screen: true });
         return snap;
       } catch (e) {
-        releasePendingLine(orderId, lineId);
-        qc.setQueryData<OrderSnapshot>(key, (s) => (s ? { ...s, lines: s.lines.filter((l) => l.id !== lineId) } : s));
+        dropPendingLine(qc, orderId, lineId);
         // A refusal is said once per batch, not once per tap it turned down.
         const b = batch as AddBatch | null;
         const said = toApiError(e).message;

@@ -12,7 +12,7 @@ export const AUDIT_ACTIONS = [
   "agent_identities.create", "agent_identities.update", "agent_identities.rotate_credential", "proposals.approve", "proposals.reject",
   "event_consumers.enable", "event_consumers.disable", "event_consumers.pause", "event_consumers.resume", "event_consumers.replay",
   // Menu and stock
-  "products.create", "products.update", "products.bulk_price", "modifier_groups.create", "modifier_groups.update", "menus.create", "menus.update",
+  "products.create", "products.update", "products.bulk_price", "products.bulk_archive", "modifier_groups.create", "modifier_groups.update", "menus.create", "menus.update",
   "categories.create", "categories.update", "availability.create", "availability.update", "availability.delete", "layouts.create", "layouts.update",
   "imports.create", "imports.apply", "imports.applied", "stock.mark_sold_out", "stock.restore", "stock.set_daily_cap",
   // Pricing, tax and customers
