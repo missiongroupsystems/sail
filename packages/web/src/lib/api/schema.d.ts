@@ -1563,7 +1563,7 @@ export interface paths {
         put?: never;
         /**
          * Apply a dry-run import
-         * @description Queues the same files and mapping for real. The approver must be a human Admin.
+         * @description Queues the same files and mapping for real. The approver must be a human Admin. An apply that would rename any product is refused, with nothing changed, unless confirm_renames is true.
          */
         post: operations["imports.apply"];
         delete?: never;
@@ -19451,6 +19451,11 @@ export interface operations {
                     };
                     /** @default true */
                     dry_run?: boolean;
+                    /**
+                     * @description Applied at once (dry_run false): allows the rows that rename a product. Without it such an import is refused, with nothing changed.
+                     * @default false
+                     */
+                    confirm_renames?: boolean;
                 };
             };
         };
@@ -19821,6 +19826,12 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /**
+                     * @description Allows the rows that rename a product, as the dry run listed them. Without it an apply that renames any product is refused, with nothing changed.
+                     * @default false
+                     */
+                    confirm_renames?: boolean;
+                } & {
                     [key: string]: unknown;
                 };
             };

@@ -45357,6 +45357,11 @@
                   "dry_run": {
                     "type": "boolean",
                     "default": true
+                  },
+                  "confirm_renames": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Applied at once (dry_run false): allows the rows that rename a product. Without it such an import is refused, with nothing changed."
                   }
                 },
                 "required": [
@@ -46973,7 +46978,7 @@
           "imports"
         ],
         "operationId": "imports.apply",
-        "description": "Queues the same files and mapping for real. The approver must be a human Admin.",
+        "description": "Queues the same files and mapping for real. The approver must be a human Admin. An apply that would rename any product is refused, with nothing changed, unless confirm_renames is true.",
         "summary": "Apply a dry-run import",
         "x-sail": {
           "op": "imports.apply",
@@ -47015,7 +47020,13 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {},
+                "properties": {
+                  "confirm_renames": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Allows the rows that rename a product, as the dry run listed them. Without it an apply that renames any product is refused, with nothing changed."
+                  }
+                },
                 "additionalProperties": {}
               }
             }

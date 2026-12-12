@@ -95,12 +95,13 @@ describe("products.create without a SKU", () => {
 
 describe("a CSV import after a made-up SKU", () => {
   // Documents today's behaviour, not a decision: a row with a SKU and no legacy id is matched by SKU (services/importer.ts).
+  // It renames the product, so the import says so with confirm_renames.
   it("a row with the same SKU and another name updates the hand-made product instead of adding one", async () => {
     const M = await seedMerchant(db.sql, "Foxtrot");
     const made = await call<{ data: { id: string; sku: string } }>("POST", "/v1/products", { token: M.admin.token, body: { price: 100, name: "Tea" } });
     expect(made.body.data.sku).toBe("0001");
     const files = [{ name: "products.csv", entity: "products", columns: { sku: "SKU", name: "Name", price: "Price" } }];
-    const q = await call<{ data: { id: string } }>("POST", "/v1/imports", { token: M.admin.token, body: { mapping: { files }, files: { "products.csv": "SKU,Name,Price\n0001,Green tea,2.50\n" }, dry_run: false } });
+    const q = await call<{ data: { id: string } }>("POST", "/v1/imports", { token: M.admin.token, body: { mapping: { files }, files: { "products.csv": "SKU,Name,Price\n0001,Green tea,2.50\n" }, dry_run: false, confirm_renames: true } });
     expect(q.status, JSON.stringify(q.body)).toBe(201);
     await runQueuedImports();
     const job = (await call<{ data: { status: string; error: string | null; report: { entities: Record<string, { creates: number; updates: number }> } } }>("GET", `/v1/imports/${q.body.data.id}`, { token: M.admin.token })).body.data;
