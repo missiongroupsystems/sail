@@ -10,8 +10,8 @@ import type { OrderSnapshot } from "../api/types";
 import { posKeys, useApplySnapshot, useChannelLink, useFloor, useLayout, useMenu, useMerchant, useOutlet, useStations } from "../hooks/queries";
 import { useApi } from "../hooks/useApi";
 import { useOutletStream } from "../hooks/useOutletStream";
-import { idleLockSeconds, idleWarns } from "../lib/auto-lock";
-import { useIdleLock, useWakeLock } from "../lib/device";
+import { idleWarns } from "../lib/auto-lock";
+import { useStationIdleLock, useWakeLock } from "../lib/device";
 import { lockOnLeavingOrders, lockStation } from "../lib/lock";
 import { layoutFromMenu } from "../lib/menu";
 import { useThemeScheduler } from "../lib/theme";
@@ -90,10 +90,9 @@ function SignedInShell() {
   useWakeLock(true);
   // The timer follows the person's own input; locking ends the session on the register too, so background reads stop using it.
   // The station's own timer, when shorter than the register's limit, locks first. A guest at the card terminal is not
-  // idle: the timer waits for the terminal's answer and starts afresh after it.
-  const idleSeconds = idleLockSeconds(station.auto_lock_seconds, expiresInSeconds);
+  // idle: the timer waits for the terminal's answer and starts afresh after it, bounded by the register's limit.
   const terminalWaiting = useUiStore((s) => s.terminalWaiting);
-  const idle = useIdleLock(!terminalWaiting, idleSeconds, () => void lockStation(api, "Locked after inactivity. Sign in to continue."));
+  const idle = useStationIdleLock(terminalWaiting, station.auto_lock_seconds, expiresInSeconds, () => void lockStation(api, "Locked after inactivity. Sign in to continue."));
 
   // "After each order": leaving an order by any way, with the order as this station has it (its unsent lines too).
   const qc = useQueryClient();
@@ -141,7 +140,7 @@ function SignedInShell() {
       </div>
       <NoticeHost />
       <OverrideSheet />
-      {idle.warning && idleWarns(idleSeconds) ? <IdleOverlay secondsLeft={idle.secondsLeft} onTouch={idle.touch} /> : null}
+      {idle.warning && idleWarns(idle.seconds) ? <IdleOverlay secondsLeft={idle.secondsLeft} onTouch={idle.touch} /> : null}
     </PosProvider>
   );
 }
