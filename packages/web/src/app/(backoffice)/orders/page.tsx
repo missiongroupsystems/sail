@@ -15,7 +15,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: PageS
   return (
     <>
       <PageHeader title="Orders" />
-      <OrdersView outlets={outlets.data} scope={scope} initialOutletId={outletId} initial={{ orderId: order && /^[0-9a-f-]{36}$/i.test(order) ? order : null, range: param(params, "range") === "all" ? "all" : null, date: dateParam(params, "date") }} />
+      <OrdersView outlets={outlets.data} scope={scope} initialOutletId={outletId} initial={{ orderId: order && /^[0-9a-f-]{36}$/i.test(order) ? order : null, range: param(params, "range") === "all" ? "all" : null, from: dateParam(params, "from") ?? dateParam(params, "date"), to: dateParam(params, "to") ?? dateParam(params, "date") }} />
     </>
   );
 }

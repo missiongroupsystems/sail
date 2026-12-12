@@ -47,7 +47,8 @@ export const RuleScopeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("all") }),
   z.object({ type: z.literal("categories"), category_ids: z.array(z.string()).min(1) }),
   z.object({ type: z.literal("products"), product_ids: z.array(z.string()).min(1) }),
-  z.object({ type: z.literal("tags"), tags: z.array(z.string()).min(1) }),
+  /** `match`: a line is in scope with any of the tags (the default, also when left out) or only with all of them. */
+  z.object({ type: z.literal("tags"), tags: z.array(z.string()).min(1), match: z.enum(["any", "all"]).optional() }),
   /** Products flagged as carrying a deposit (a returnable container, for example). */
   z.object({ type: z.literal("deposit") }),
 ]);

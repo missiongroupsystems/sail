@@ -249,6 +249,15 @@ describe("semantics", () => {
     expect(price(order([line("f", 1000, { category_id: "food" })]), [dated], { ...ctx(), now: "2026-12-31T00:00:00.000Z" }).adjustments).toEqual([]);
   });
 
+  it("tag scope matches any listed tag by default, and every listed tag with match all", () => {
+    const o = order([line("both", 1000, { tags: ["vegan", "spicy"] }), line("one", 1000, { tags: ["vegan"] }), line("none", 1000, { tags: ["meat"] })]);
+    const rule = (match?: "any" | "all"): PricingRuleInput => ({ ...ruleA, id: "tagged", scope: { type: "tags", tags: ["vegan", "spicy"], ...(match ? { match } : {}) } });
+    const hit = (r: ReturnType<typeof price>) => r.adjustments.find((a) => a.rule_id === "tagged")?.lines.map((l) => l.line_id).sort();
+    expect(hit(price(o, [rule()], ctx()))).toEqual(["both", "one"]);
+    expect(hit(price(o, [rule("any")], ctx()))).toEqual(["both", "one"]);
+    expect(hit(price(o, [rule("all")], ctx()))).toEqual(["both"]);
+  });
+
   it("category scope matches the parent category too; exclusions win", () => {
     const o = order([line("x", 1000, { category_id: "noodles", parent_category_id: "food" }), line("y", 1000, { category_id: "rice", parent_category_id: "food", tags: ["no-promo"] })]);
     const r = price(o, [{ ...ruleA, exclusions: { tags: ["no-promo"] } }], ctx());

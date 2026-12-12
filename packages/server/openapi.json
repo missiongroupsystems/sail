@@ -51933,7 +51933,7 @@
           "orders"
         ],
         "operationId": "orders.list",
-        "description": "Orders of an outlet by status, type, table, business date or search; takeaway/pickup/delivery sorted by ready-by.",
+        "description": "Orders of an outlet by status, type, table, business date or search; takeaway/pickup/delivery sorted by ready-by. `business_date_from` and `business_date_to` select an inclusive range of business dates (either may be left out; `business_date_from` must not be after `business_date_to`) and list the newest first, so a range larger than `limit` drops its oldest orders.",
         "summary": "List orders",
         "x-sail": {
           "op": "orders.list",
@@ -51994,6 +51994,24 @@
             },
             "required": false,
             "name": "business_date",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "business_date_from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "business_date_to",
             "in": "query"
           },
           {

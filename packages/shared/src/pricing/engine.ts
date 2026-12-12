@@ -300,6 +300,11 @@ export function isFreezable(rule: PricingRule): boolean {
   return ruleLevel(rule) === "order" || rule.conditions.min_spend != null || (rule.kind === "fee" && rule.calc === "fixed_per_order");
 }
 
+/** A tags scope's test: any of its tags by default, every one of them with `match: "all"`. */
+export function tagsMatch(scope: { tags: string[]; match?: "any" | "all" }, tags: readonly string[]): boolean {
+  return scope.match === "all" ? scope.tags.every((t) => tags.includes(t)) : tags.some((t) => scope.tags.includes(t));
+}
+
 export function inScope(rule: PricingRule, line: PricingLine): boolean {
   const s = rule.scope;
   switch (s.type) {
@@ -310,7 +315,7 @@ export function inScope(rule: PricingRule, line: PricingLine): boolean {
     case "products":
       return s.product_ids.includes(line.product_id);
     case "tags":
-      return line.tags.some((t) => s.tags.includes(t));
+      return tagsMatch(s, line.tags);
     case "deposit":
       return line.has_deposit;
   }

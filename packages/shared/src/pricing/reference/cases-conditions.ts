@@ -270,6 +270,16 @@ export const CONDITION_CASES: RefCase[] = [
     expect: ONLY_A,
   },
   {
+    id: "R163",
+    title: "Scope tags, all of them: a line matches only when it carries every listed tag",
+    covers: ["scope_tags", "line_percent", "tax_exclusive"],
+    working: "Match all of [vegan, spicy]. a [vegan, spicy] has both → 100 off. b [vegan] lacks spicy → out (with match any it would be in). Total 2071.",
+    order: order([line("a", 1000, { tags: ["vegan", "spicy"] }), line("b", 1000, { tags: ["vegan"] })]),
+    rules: [disc("promo", { scope: { type: "tags", tags: ["vegan", "spicy"], match: "all" } })],
+    context: ctx(),
+    expect: ONLY_A,
+  },
+  {
     id: "R061",
     title: "Scope bcrs: a discount on container-deposit products only",
     covers: ["scope_deposit", "line_percent", "quantity", "tax_exclusive"],

@@ -14,7 +14,7 @@ const KEY_RE = /^[a-z0-9:_-]+$/i;
 
 export const RuleFormSchema = z
   .object({
-    rule_key: z.string().trim().min(1, "Enter a key").max(80).regex(KEY_RE, "Letters, digits, : _ and - only"),
+    rule_key: z.string().trim().min(1, "Enter an internal ID").max(80).regex(KEY_RE, "Letters, digits, : _ and - only"),
     name: z.string().trim().min(1, "Enter a name").max(80, "Up to 80 characters"),
     kind: z.enum(["fee", "discount"]),
     calc: z.enum(["percent", "fixed_per_order", "fixed_per_unit"]),
@@ -27,6 +27,7 @@ export const RuleFormSchema = z
     scope_category_ids: z.array(z.string()),
     scope_product_ids: z.array(z.string()),
     scope_tags: z.array(z.string()),
+    scope_tag_match: z.enum(["any", "all"]),
     excl_product_ids: z.array(z.string()),
     excl_category_ids: z.array(z.string()),
     excl_tags: z.array(z.string()),
@@ -41,7 +42,7 @@ export const RuleFormSchema = z
     active_from: z.string(),
     active_to: z.string(),
     cap: cents.nullable(),
-    priority: z.string().regex(/^-?\d+$/, "A whole number; lower runs first"),
+    priority: z.string().regex(/^-?\d+$/, "A whole number; lowest runs first"),
     stacking: z.enum(["exclusive", "stackable"]),
     application: z.enum(["auto", "manual"]),
     min_role: z.string(),
@@ -86,7 +87,7 @@ export type RuleBody = {
   calc: "percent" | "fixed_per_order" | "fixed_per_unit";
   value: { type: "fixed"; amount: number } | { type: "open"; min: number; max: number };
   level?: "line" | "order";
-  scope: { type: "all" } | { type: "categories"; category_ids: string[] } | { type: "products"; product_ids: string[] } | { type: "tags"; tags: string[] } | { type: "deposit" };
+  scope: { type: "all" } | { type: "categories"; category_ids: string[] } | { type: "products"; product_ids: string[] } | { type: "tags"; tags: string[]; match?: "any" | "all" } | { type: "deposit" };
   exclusions?: { product_ids?: string[]; category_ids?: string[]; tags?: string[] };
   conditions?: {
     order_types?: string[];
@@ -132,6 +133,7 @@ export function emptyForm(kind: "fee" | "discount"): RuleForm {
     scope_category_ids: [],
     scope_product_ids: [],
     scope_tags: [],
+    scope_tag_match: "any",
     excl_product_ids: [],
     excl_category_ids: [],
     excl_tags: [],
@@ -181,6 +183,7 @@ export function formFrom(version: PricingRuleVersion, timeZone: string): RuleFor
     scope_category_ids: b.scope.type === "categories" ? b.scope.category_ids : [],
     scope_product_ids: b.scope.type === "products" ? b.scope.product_ids : [],
     scope_tags: b.scope.type === "tags" ? b.scope.tags : [],
+    scope_tag_match: b.scope.type === "tags" ? (b.scope.match ?? "any") : "any",
     excl_product_ids: b.exclusions?.product_ids ?? [],
     excl_category_ids: b.exclusions?.category_ids ?? [],
     excl_tags: b.exclusions?.tags ?? [],
@@ -228,7 +231,7 @@ export function toBody(v: RuleForm, timeZone: string): RuleBody {
       : v.scope_type === "products"
         ? { type: "products", product_ids: v.scope_product_ids }
         : v.scope_type === "tags"
-          ? { type: "tags", tags: v.scope_tags }
+          ? { type: "tags", tags: v.scope_tags, ...(v.scope_tag_match === "all" ? { match: "all" as const } : {}) }
           : v.scope_type === "deposit"
             ? { type: "deposit" }
             : { type: "all" };

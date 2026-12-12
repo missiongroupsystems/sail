@@ -3686,7 +3686,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "List orders\n\nOrders of an outlet by status, type, table, business date or search; takeaway/pickup/delivery sorted by ready-by.\n\nRisk tier T0. Needs role server or above.",
+      "description": "List orders\n\nOrders of an outlet by status, type, table, business date or search; takeaway/pickup/delivery sorted by ready-by. `business_date_from` and `business_date_to` select an inclusive range of business dates (either may be left out; `business_date_from` must not be after `business_date_to`) and list the newest first, so a range larger than `limit` drops its oldest orders.\n\nRisk tier T0. Needs role server or above.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3708,6 +3708,14 @@
           },
           "business_date": {
             "type": "string"
+          },
+          "business_date_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "business_date_to": {
+            "type": "string",
+            "format": "date"
           },
           "table_id": {
             "type": "string",
