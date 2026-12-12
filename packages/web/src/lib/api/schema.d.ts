@@ -639,7 +639,7 @@ export interface paths {
         put?: never;
         /**
          * Create a product
-         * @description Creates a product. With no `sku` (or a blank one) it gets the next free number: at least four digits, after the highest all-numeric SKU of up to 8 digits. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).
+         * @description Creates a product. With no `sku` (or a blank one) it gets the next free number: at least four digits, after the highest all-numeric SKU of up to 6 digits; past 999999 it is refused with 409 `state_conflict` (type a SKU). A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).
          */
         post: operations["products.create"];
         delete?: never;

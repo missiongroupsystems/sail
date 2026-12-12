@@ -26,6 +26,12 @@ test("over every order, a printer that takes all orders needs no 'otherwise'", (
   assert.equal(printsToText([p("Kitchen", { include_tags: ["kitchen"] })], ["bar"]), "no printer");
 });
 
+test("over every order, a limited printer that is also the default kitchen printer is named once, without its limit", () => {
+  const both = p("Kitchen", { include_tags: ["kitchen"], order_types: ["delivery"], is_default_kitchen: true });
+  assert.equal(printsToText([both], ["kitchen"]), "Kitchen");
+  assert.equal(printsToText([p("QR", { include_tags: ["kitchen"], sources: ["guest"] }), both], ["kitchen"]), "QR (scan to order only), Kitchen");
+});
+
 test("routed tags are the kitchen printers' include tags, once each, sorted", () => {
   assert.deepEqual(routedTags([p("a", { include_tags: ["kitchen", "bar"] }), p("b", { include_tags: ["bar"] }), p("c", { include_tags: ["old"], archived: true }), p("d", { role: "receipt", include_tags: ["till"] })]), ["bar", "kitchen"]);
 });

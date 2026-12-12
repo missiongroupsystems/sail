@@ -67,12 +67,21 @@ describe("products.create without a SKU", () => {
     expect([...skus].sort()).toEqual(Array.from({ length: 25 }, (_, i) => String(i + 1).padStart(4, "0")));
   });
 
-  it("is not steered by a barcode used as a SKU: numbers longer than 8 digits are left out", async () => {
+  it("is not steered by a barcode used as a SKU: numbers longer than 6 digits are left out, 8-digit ones too", async () => {
     const D = await seedMerchant(db.sql, "Delta");
     expect(await create(D, { name: "Water", sku: "4006381333931" })).toBe("4006381333931");
     expect(await create(D, { name: "Tea" })).toBe("0001");
     await create(D, { name: "Crate", sku: "12345678" });
-    expect(await create(D, { name: "Coffee" })).toBe("12345679");
+    expect(await create(D, { name: "Coffee" })).toBe("0002");
+  });
+
+  it("past 999999 asks for a typed SKU instead of making up a number it would not count", async () => {
+    const D = await seedMerchant(db.sql, "Golf");
+    await create(D, { name: "Last", sku: "999999" });
+    const r = await call<{ code: string; remedy: string; details: { field: string } }>("POST", "/v1/products", { token: D.admin.token, body: { price: 100, name: "Tea" } });
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ code: "state_conflict", remedy: "Type a SKU for this product.", details: { field: "sku" } });
+    expect(await create(D, { name: "Tea", sku: "T-1" })).toBe("T-1");
   });
 
   it("a taken SKU it did not make up is still refused with 409", async () => {

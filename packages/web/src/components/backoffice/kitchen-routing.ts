@@ -47,9 +47,10 @@ function limitOf(p: RoutingPrinter): string {
 export function printsToText(printers: (RoutingPrinter & { name: string })[], tags: string[]): string {
   const hit = printers.filter((p) => matches(p, tags));
   const fallback = fallbackOf(printers);
-  const names = hit.map((p) => (limited(p) ? `${p.name} (${limitOf(p)})` : p.name));
+  // The default kitchen printer takes the orders its limit leaves out too, as the fallback: it takes every order.
+  const names = hit.map((p) => (limited(p) && p !== fallback ? `${p.name} (${limitOf(p)})` : p.name));
   if (!hit.length) return fallback?.name ?? "no printer";
-  if (hit.some((p) => !limited(p))) return names.join(", ");
+  if (hit.some((p) => !limited(p) || p === fallback)) return names.join(", ");
   return `${names.join(", ")}, otherwise ${fallback?.name ?? "no printer"}`;
 }
 
