@@ -143,7 +143,10 @@ export function api(app: { request: (...args: any[]) => Response | Promise<Respo
       const headers: Record<string, string> = { "content-type": "application/json", ...(opts.headers ?? {}) };
       if (opts.token) headers.authorization = `Bearer ${opts.token}`;
       if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && opts.idempotencyKey !== null) headers["idempotency-key"] = opts.idempotencyKey ?? randomUUID();
-      const res = await app.request(path, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+      const sent = opts.body === undefined ? undefined : JSON.stringify(opts.body);
+      // Declared as an HTTP client declares it (a product photo's PUT needs it).
+      if (sent !== undefined && !("content-length" in headers)) headers["content-length"] = String(Buffer.byteLength(sent));
+      const res = await app.request(path, { method, headers, body: sent });
       const text = await res.text();
       let body: unknown = text;
       try {

@@ -10,6 +10,7 @@ import { requestPipeline } from "./middleware/pipeline.js";
 import { idempotency } from "./middleware/idempotency.js";
 import { logger } from "./logger.js";
 import { slowRequests } from "./middleware/slow-requests.js";
+import { imageBodyLimit } from "./routes/product-images.js";
 import { healthRoutes } from "./routes/health.js";
 import { authRoutes } from "./routes/auth.js";
 import { identityRoutes } from "./routes/identity.js";
@@ -84,6 +85,8 @@ export function buildApp() {
   });
 
   app.use("*", slowRequests);
+  // A product photo's size is checked before anything reads its body, and before it holds a slot or a transaction.
+  app.use("/v1/products/*", imageBodyLimit);
   app.use("*", requestPipeline);
   app.use("/v1/*", idempotency);
 

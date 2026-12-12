@@ -17,8 +17,14 @@ const soup = { id: "p-soup", brand_id: null, kind: "product", name: "Soup", kitc
 
 async function open(state: ProductSheetState, { printers = usual as unknown[], outlets = [] as unknown[], role = "admin" } = {}) {
   const closed: number[] = [];
+  // While set, the register refuses the photo (the product itself is saved), as too large. `warnings` go with a saved product.
+  const photo = { fails: false, warnings: [] as string[] };
   const sent = stubRegister((method, path, body) => {
-    if (method === "PATCH" && path.startsWith("/v1/products/")) return { data: { ...soup, ...(body as object) }, events: [], warnings: [] };
+    if (/^\/v1\/products\/[^/]+\/image$/.test(path) && photo.fails) return Response.json({ code: "validation", message: "Use a photo of 400 KB or less", details: { field: "image", reason: "size" } }, { status: 413 });
+    if (method === "POST" && path === "/v1/products") return { data: { ...soup, ...(body as object), id: "p-new", image: null }, events: [], warnings: photo.warnings };
+    if (method === "PATCH" && path.startsWith("/v1/products/")) return { data: { ...(state?.mode === "edit" ? state.product : soup), ...(body as object) }, events: [], warnings: photo.warnings };
+    if (method === "PUT" && /^\/v1\/products\/[^/]+\/image$/.test(path)) return { data: { product_id: path.split("/")[3], image: { url: `${path}/0123456789abcdef`, width: 1600, height: 1200 }, photo: "added" }, events: [], warnings: [] };
+    if (method === "DELETE" && /^\/v1\/products\/[^/]+\/image$/.test(path)) return { data: { product_id: soup.id, image: null, photo: "removed" }, events: [], warnings: [] };
     if (path === "/v1/merchant") return { data: { settings: { ...settings, course_names: [] } } };
     if (path.startsWith("/v1/printers")) return { data: printers, next_cursor: null };
     if (path.startsWith("/v1/outlets")) return { data: outlets, next_cursor: null };
@@ -31,22 +37,29 @@ async function open(state: ProductSheetState, { printers = usual as unknown[], o
     <QueryClientProvider client={qc}>
       <SessionProvider value={session}>
         <LocaleProvider settings={merchantLocale(settings)}>
-          <ProductSheet state={state} onClose={() => closed.push(1)} categories={[] as Category[]} brands={[]} />
+          <ProductSheet
+            state={state}
+            onClose={() => closed.push(1)}
+            categories={[] as Category[]}
+            brands={[]}
+            photoIO={{ open: async () => ({ source: {} as CanvasImageSource, url: "blob:opened", size: { width: 4000, height: 3000 } }), save: async () => ({ blob: new Blob(["webp"], { type: "image/webp" }), width: 1600, height: 1200 }) }}
+          />
         </LocaleProvider>
       </SessionProvider>
     </QueryClientProvider>,
   );
   await settle(50);
-  return { view, closed, sent };
+  return { view, closed, sent, photo };
 }
 
 const sheets = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
 const sheet = () => sheets()[0]!;
 const alert = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
 const text = () => sheet().textContent ?? "";
-const typeName = async (value: string) => {
+const typeName = (value: string) => typeInto("name", value);
+const typeInto = async (name: string, value: string) => {
   const { act } = await import("react");
-  const input = sheet().querySelector<HTMLInputElement>('input[name="name"]')!;
+  const input = sheet().querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -176,4 +189,133 @@ test("an allergen turned on is a change the discard question guards; turned off 
   await press(allergen("Sesame"));
   await press(button("Cancel", sheet()));
   assert.equal(s.closed.length, 1, "back as stored, it closes at once");
+});
+
+const photographed = { ...soup, image: { url: "/v1/products/p-soup/image/0123456789abcdef", width: 1600, height: 1200 } } as Product;
+
+test("the photo is the first field, shown from the register; a product without one offers to add one", async () => {
+  await open({ mode: "edit", product: photographed });
+  const img = sheet().querySelector("img")!;
+  assert.equal(img.getAttribute("src"), "/api/v1/products/p-soup/image/0123456789abcdef");
+  const details = sheet().querySelector("form")!;
+  assert.equal(details.querySelector("[role=group] span")?.textContent, "Photo", "first in the form");
+  assert.ok(button("Replace photo", sheet()) && button("Remove photo", sheet()));
+});
+
+test("Remove, then Save changes: only the photo changed, so only the photo is sent", async () => {
+  const s = await open({ mode: "edit", product: photographed });
+  await press(button("Remove photo", sheet()));
+  assert.ok(button("Add photo", sheet()));
+  await press(button("Save changes", sheet()));
+  await settle(50);
+  assert.deepEqual(writes(s), ["DELETE /v1/products/p-soup/image"]);
+  assert.equal(s.closed.length, 1);
+});
+
+const writes = (s: { sent: { method: string; path: string }[] }) => s.sent.filter((r) => r.method !== "GET").map((r) => `${r.method} ${r.path}`);
+const listReads = (s: { sent: { method: string; path: string }[] }) => s.sent.filter((r) => r.method === "GET" && r.path.startsWith("/v1/products?")).length;
+async function choosePhoto() {
+  const { act } = await import("react");
+  const input = sheet().querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(input, "files", { value: [new File(["x"], "dish.jpg", { type: "image/jpeg" })], configurable: true });
+  await act(async () => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle(30);
+  await press(button("Done"));
+  await settle(30);
+}
+
+test("a new product saved whose photo is then refused: the sheet stays on it, says so once, and a retry sends only the photo", async () => {
+  const s = await open({ mode: "create" });
+  await typeName("Laksa");
+  await typeInto("price", "9");
+  await choosePhoto();
+  s.photo.fails = true;
+  const reads = listReads(s);
+  await press(button("Add product", sheet()));
+  await settle(80);
+  assert.deepEqual(writes(s), ["POST /v1/products", "PUT /v1/products/p-new/image"]);
+  assert.equal(s.closed.length, 0, "the sheet stays open");
+  assert.equal(sheet().querySelectorAll('[role="alert"]').length, 1);
+  assert.match(sheet().querySelector('[role="alert"]')!.textContent ?? "", /^The product was saved, but its photo was not\. Use a photo of 400 KB or less\.$/);
+  assert.ok(listReads(s) > reads, "the products list is read again");
+  assert.match(sheet().textContent ?? "", /Laksa/);
+  s.photo.fails = false;
+  // The client shares the answer of the same request sent again within a second (a double click): a retry comes later.
+  await settle(1100);
+  await press(button("Save changes", sheet()));
+  await settle(80);
+  assert.deepEqual(writes(s), ["POST /v1/products", "PUT /v1/products/p-new/image", "PUT /v1/products/p-new/image"], "no second product, and the saved product is not sent again");
+  assert.equal(s.closed.length, 1);
+});
+
+test("a saved product whose photo is refused keeps the save's warnings and says why the photo was refused", async () => {
+  const s = await open({ mode: "edit", product: soup });
+  await typeName("Pepper soup");
+  await choosePhoto();
+  s.photo.fails = true;
+  s.photo.warnings = ["Another product is already called Pepper soup."];
+  await press(button("Save changes", sheet()));
+  await settle(80);
+  assert.deepEqual(writes(s), ["PATCH /v1/products/p-soup", "PUT /v1/products/p-soup/image"]);
+  assert.equal(s.closed.length, 0);
+  assert.match(text(), /Another product is already called Pepper soup\./, "the save's warning is shown");
+  assert.equal(sheet().querySelector('[role="alert"]')?.textContent, "The product was saved, but its photo was not. Use a photo of 400 KB or less.");
+});
+
+test("an edited product saved whose photo removal is then refused: the sheet stays, says so, and a retry sends only the removal", async () => {
+  const s = await open({ mode: "edit", product: photographed });
+  await typeName("Fish soup");
+  await press(button("Remove photo", sheet()));
+  s.photo.fails = true;
+  const reads = listReads(s);
+  await press(button("Save changes", sheet()));
+  await settle(80);
+  assert.deepEqual(writes(s), ["PATCH /v1/products/p-soup", "DELETE /v1/products/p-soup/image"]);
+  assert.equal(s.closed.length, 0);
+  assert.match(sheet().querySelector('[role="alert"]')?.textContent ?? "", /^The product was saved, but its photo was not\. Use a photo of 400 KB or less\.$/);
+  assert.ok(listReads(s) > reads, "the products list is read again");
+  assert.ok(button("Add photo", sheet()), "the photo is still shown as removed");
+  s.photo.fails = false;
+  // The client shares the answer of the same request sent again within a second (a double click): a retry comes later.
+  await settle(1100);
+  await press(button("Save changes", sheet()));
+  await settle(80);
+  assert.deepEqual(writes(s), ["PATCH /v1/products/p-soup", "DELETE /v1/products/p-soup/image", "DELETE /v1/products/p-soup/image"]);
+  assert.equal(s.closed.length, 1);
+});
+
+test("a change saved to a product that keeps its photo sends nothing about the photo", async () => {
+  const s = await open({ mode: "edit", product: photographed });
+  await typeName("Clear soup");
+  await press(button("Save changes", sheet()));
+  await settle(50);
+  assert.deepEqual(s.sent.filter((r) => r.method !== "GET").map((r) => `${r.method} ${r.path}`), ["PATCH /v1/products/p-soup"]);
+});
+
+test("a removed photo is a change the discard question guards", async () => {
+  const s = await open({ mode: "edit", product: photographed });
+  await press(button("Remove photo", sheet()));
+  await press(button("Cancel", sheet()));
+  assert.equal(s.closed.length, 0);
+  assert.match(alert()?.textContent ?? "", /Discard changes\?/);
+});
+
+test("the photo cannot be changed while the product is saving", async () => {
+  const s = await open({ mode: "edit", product: photographed });
+  await typeName("Hot soup");
+  const answer = globalThis.fetch;
+  let go!: () => void;
+  const held = new Promise<void>((r) => (go = r));
+  globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+    await held;
+    return answer(...args);
+  }) as typeof fetch;
+  await press(button("Save changes", sheet()));
+  assert.equal(button("Replace photo", sheet()).disabled, true);
+  assert.equal(button("Remove photo", sheet()).disabled, true);
+  go();
+  await settle(50);
+  assert.equal(s.closed.length, 1);
 });

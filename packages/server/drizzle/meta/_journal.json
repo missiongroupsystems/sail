@@ -505,6 +505,13 @@
       "when": 1797088163774,
       "tag": "0071_import_confirm_renames",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797096113069,
+      "tag": "0072_product_images",
+      "breakpoints": true
     }
   ]
 }

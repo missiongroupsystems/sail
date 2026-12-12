@@ -3,16 +3,15 @@ import type { NextRequest } from "next/server";
 import { API_URL } from "@/lib/api.server";
 import { DEFAULT_TIMEOUT_MS } from "@/lib/api";
 import { SESSION_COOKIE } from "@/lib/cookies";
+import { forwardedRequestHeaders, relayedResponse } from "@/lib/api-proxy";
 
 export const dynamic = "force-dynamic";
-
-const FORWARD_REQUEST = ["content-type", "accept", "idempotency-key", "if-match", "x-override-id", "x-correlation-id"];
-const FORWARD_RESPONSE = ["content-type", "etag", "idempotent-replayed", "x-request-id", "cache-control"];
 
 /**
  * Same-origin proxy for client components: /api/v1/* -> ${API_URL}/v1/*.
  * Adds the bearer token from the session cookie and passes the body, query,
- * Idempotency-Key and status through untouched.
+ * Idempotency-Key and status through untouched. The body is sent whole, so the
+ * register is always told its length (a photo's PUT needs it).
  */
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }): Promise<Response> {
   const { path } = await context.params;
@@ -24,11 +23,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   const url = new URL(`${API_URL}/v1/${path.map(encodeURIComponent).join("/")}`);
   url.search = request.nextUrl.search;
 
-  const headers = new Headers();
-  for (const name of FORWARD_REQUEST) {
-    const value = request.headers.get(name);
-    if (value) headers.set(name, value);
-  }
+  const headers = forwardedRequestHeaders(request.headers);
   headers.set("authorization", `Bearer ${token}`);
   // The back office's own address: without WEB_APP_URL (development), invite and reset links are made for it.
   const host = request.headers.get("host");
@@ -48,12 +43,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     );
   }
 
-  const out = new Headers();
-  for (const name of FORWARD_RESPONSE) {
-    const value = upstream.headers.get(name);
-    if (value) out.set(name, value);
-  }
-  return new Response(upstream.body, { status: upstream.status, headers: out });
+  return relayedResponse(upstream);
 }
 
 export { proxy as GET, proxy as POST, proxy as PATCH, proxy as PUT, proxy as DELETE };

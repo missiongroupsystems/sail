@@ -104,10 +104,13 @@ export function stubRegister(answer: (method: string, path: string, body: unknow
     const request = input instanceof Request ? input : new Request(String(input), init);
     const url = new URL(request.url, "http://localhost:3000");
     const text = request.method === "GET" ? "" : await request.text();
-    const body = text ? JSON.parse(text) : undefined;
+    // A body that is not JSON (an image) is kept as its text.
+    const body = text ? (/json/.test(request.headers.get("content-type") ?? "json") ? JSON.parse(text) : text) : undefined;
     const path = url.pathname.replace(/^\/api/, "") + url.search;
     sent.push({ method: request.method, path, body });
     const data = answer(request.method, path, body);
+    // An answer that is a Response (a refusal with its status) is sent as it is.
+    if (data instanceof Response) return data;
     return data === undefined
       ? new Response(JSON.stringify({ error: { code: "not_found", message: `Not stubbed: ${request.method} ${path}` } }), { status: 404, headers: { "content-type": "application/json" } })
       : new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });

@@ -30,6 +30,8 @@ export type CompiledProduct = {
   sold_out: boolean;
   sold_out_until: string | null;
   cap_remaining: number | null;
+  /** The dish's photo: its address on the register and its size in pixels. Null (or absent from an older register) for none. */
+  image?: { url: string; width: number; height: number } | null;
 };
 export type CompiledSection = { id: string; name: string; parent_id: string | null; sort: number; available_now: boolean; items: { product_id: string; sort: number }[] };
 export type Brand = { id: string; name: string; accent_color: string | null; display_font: string | null; logo_url: string | null };

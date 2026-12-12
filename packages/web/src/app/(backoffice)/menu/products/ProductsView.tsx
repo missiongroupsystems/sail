@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, Button, DataTable, EmptyState, InlineError, Money, Pill, Select, Switch, TextField, type DataTableColumn } from "@sail/ui";
+import { Badge, Button, DataTable, EmptyState, InlineError, Money, Pill, Select, Switch, TextField, usePhotoLoad, type DataTableColumn } from "@sail/ui";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -17,6 +17,7 @@ import { BulkPriceSheet } from "./BulkPriceSheet";
 import { ProductSheet, type ProductSheetState } from "./ProductSheet";
 import { useCan } from "@/lib/can";
 import { useConfirm } from "@/components/backoffice/Confirm";
+import { photoSrc } from "@/lib/photo-file";
 
 const ANY = "__any__";
 const PAGE = 50;
@@ -104,6 +105,8 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const total = pages.data?.pages[0]?.total ?? 0;
   const catLabel = useMemo(() => categoryLabels(categories), [categories]);
   const brandOf = useMemo(() => new Map(brands.map((b) => [b.id, b])), [brands]);
+  // Once any row has a photo, every row keeps the thumbnail's room, so the names stay in one line.
+  const withPhotos = rows.some((p) => p.image);
 
   // Products already archived are left out of an archive: they are counted and sent only when live.
   const archivable = Array.from(selected.values()).filter((p) => !p.archived);
@@ -143,18 +146,21 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
       className: "whitespace-normal!",
       // A pill marks the exception only: a Component among products, an archived row when archived ones are shown.
       render: (p) => (
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="min-w-0 font-medium text-ink [overflow-wrap:anywhere]">{p.name}</span>
-          {p.kind === "component" ? (
-            <Pill size="sm" tone="seated">
-              Component
-            </Pill>
-          ) : null}
-          {p.archived ? (
-            <Pill size="sm" tone="neutral">
-              Archived
-            </Pill>
-          ) : null}
+        <span className="flex items-center gap-3">
+          {withPhotos ? <Thumb url={p.image?.url ?? null} /> : null}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0 font-medium text-ink [overflow-wrap:anywhere]">{p.name}</span>
+            {p.kind === "component" ? (
+              <Pill size="sm" tone="seated">
+                Component
+              </Pill>
+            ) : null}
+            {p.archived ? (
+              <Pill size="sm" tone="neutral">
+                Archived
+              </Pill>
+            ) : null}
+          </span>
         </span>
       ),
     },
@@ -311,4 +317,11 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
       {confirm.dialog}
     </>
   );
+}
+
+/** A row's photo in the list; a row without one, or whose photo does not load when tried twice (replaced since the list was read), keeps the space empty. */
+function Thumb({ url }: { url: string | null }) {
+  const load = usePhotoLoad(url);
+  if (!url || load.failed) return <span aria-hidden className="size-9 shrink-0" />;
+  return <img key={load.key} src={photoSrc(url)} alt="" width={36} height={36} loading="lazy" decoding="async" onError={load.onError} className="size-9 shrink-0 rounded-[8px] bg-surface-2 object-cover" />;
 }

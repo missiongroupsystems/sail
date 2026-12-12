@@ -4,6 +4,8 @@ import type { CompiledMenu, GuestSession, OrderView, ReceiptRead, RoundInput, Ro
 
 /** The register's address for the phone's browser (CORS is open; the guest token goes in the Bearer header). */
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080").replace(/\/+$/, "");
+/** A dish's photo, fetched from the register with no token: its address holds the photo's hash, so the phone caches it. */
+export const photoSrc = (url: string) => `${API_URL}${url}`;
 
 /** The one error shape every client sees (shared/errors.ts), plus the HTTP status. */
 export type ApiErrorBody = {

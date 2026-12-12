@@ -37,7 +37,7 @@ registerOperations({
 });
 
 /** Pre-tenant counters (sign-in happens before anyone knows the merchant) live under the nil merchant, which no RLS context ever matches. */
-const NO_MERCHANT = "00000000-0000-0000-0000-000000000000";
+export const NO_MERCHANT = "00000000-0000-0000-0000-000000000000";
 /**
  * Sign-in lockout, chosen so that guessing stays slow without letting anyone who knows an email lock its owner out:
  * - an address and email pair locks after 5 failures for 15 minutes (the guesser, not the owner at their own address);
@@ -78,7 +78,7 @@ function requireLocal(what: string) {
 }
 
 /** The caller's address for the per-address lockout: the socket peer, or the last X-Forwarded-For entry behind a trusted proxy. */
-function clientAddress(c: AppContext): string {
+export function clientAddress(c: AppContext): string {
   if (config().TRUST_PROXY) {
     const last = c.req.header("x-forwarded-for")?.split(",").pop()?.trim();
     if (last) return last;
