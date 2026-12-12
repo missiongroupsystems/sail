@@ -636,7 +636,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     if (qty < line.quantity) {
       // Partial void: keep the remainder on the original line; record the voided quantity on a new line.
       await db().update(orderLines).set({ quantity: line.quantity - qty, updatedAt: now }).where(eq(orderLines.id, line_id));
-      await db().insert(orderLines).values({ ...line, id: crypto.randomUUID(), quantity: qty, status: "voided", voidedAt: now, voidReasonId: b.reason_id ?? null, voidReason: reasonText, voidedBy: p.type === "staff" ? p.id : null, voidApprovedBy: approval?.id ?? null, voidOverrideId: b.override_id ?? null, baseAmount: 0, discountAmount: 0, netAmount: 0, feeAmount: 0, taxAmount: 0, taxes: [], total: 0, createdAt: now, updatedAt: now });
+      await db().insert(orderLines).values({ ...line, id: crypto.randomUUID(), quantity: qty, mergedLineIds: [], status: "voided", voidedAt: now, voidReasonId: b.reason_id ?? null, voidReason: reasonText, voidedBy: p.type === "staff" ? p.id : null, voidApprovedBy: approval?.id ?? null, voidOverrideId: b.override_id ?? null, baseAmount: 0, discountAmount: 0, netAmount: 0, feeAmount: 0, taxAmount: 0, taxes: [], total: 0, createdAt: now, updatedAt: now });
     } else {
       await db().update(orderLines).set({ status: "voided", voidedAt: now, voidReasonId: b.reason_id ?? null, voidReason: reasonText, voidedBy: p.type === "staff" ? p.id : null, voidApprovedBy: approval?.id ?? null, voidOverrideId: b.override_id ?? null, baseAmount: 0, discountAmount: 0, netAmount: 0, feeAmount: 0, taxAmount: 0, taxes: [], total: 0, updatedAt: now }).where(eq(orderLines.id, line_id));
     }

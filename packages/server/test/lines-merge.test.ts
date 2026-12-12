@@ -193,6 +193,17 @@ describe("lines.add with merge", () => {
     }
   });
 
+  it("a partial void of a merged line keeps the merged taps on the line, not on the voided remnant", async () => {
+    const id = await takeaway();
+    const first = await add(id, [{ product_id: w.ids.kopi }]);
+    const second = await add(id, [{ product_id: w.ids.kopi }]);
+    const undo = await call<Res>("POST", `/v1/orders/${id}/lines/${first.ids[0]}/void`, { token: w.pins.server, body: { quantity: 1, reason_text: "Undo" } });
+    expect(undo.status).toBe(200);
+    const lines = undo.body.data.lines as (Line & { merged_line_ids: string[] })[];
+    expect(lines.find((l) => l.id === first.ids[0])!.merged_line_ids).toEqual([second.ids[0]]);
+    expect(lines.filter((l) => l.status === "voided").map((l) => l.merged_line_ids)).toEqual([[]]);
+  });
+
   it("an order with a payment never has a line raised", async () => {
     const s = await h.orderWith(w.pins.cashier, [{ product_id: w.ids.kopi }, { product_id: w.ids.laksa }]);
     const paid = await h.pay(w.pins.cashier, s.checks[0]!.id, { tender_type_id: w.ids.card, amount: 100 });

@@ -159,9 +159,9 @@ export function withPendingLines(snapshot: OrderSnapshot): OrderSnapshot {
   const raisedBefore = snapshot.lines.some((l) => l.unraised);
   if (!pending?.size && !raisedBefore) return snapshot;
   const lines = raisedBefore ? snapshot.lines.map((l) => l.unraised ?? l) : [...snapshot.lines];
-  const known = new Set(lines.map((l) => l.id));
+  const known = new Set(lines.flatMap((l) => [l.id, ...(l.merged_line_ids ?? [])]));
   for (const { line, into } of pending?.values() ?? []) {
-    // The register's own line for this tap is already here: nothing to add.
+    // The register's own line for this tap is already here, or a line lists the tap as merged into it: nothing to add.
     if (known.has(line.id)) continue;
     const i = into ? lines.findIndex((l) => l.id === into && (l.status === "pending" || l.status === "held")) : -1;
     const target = lines[i];

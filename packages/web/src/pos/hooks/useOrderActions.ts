@@ -490,12 +490,12 @@ export function useOrderActions(orderId: string) {
           dropPendingLine(qc, orderId, lineId);
           return null;
         }
-        // Undo takes off what this tap added: the line goes when nothing else is on it. A line the tap joined is undone
-        // only while it is still unsent with at least the tap on it: a replayed answer may name a line since sent,
-        // voided or lowered, and Undo must not take items off it that are not this tap's.
+        // Undo takes off what this tap added: the line goes when nothing else is on it. The line (its own or one it
+        // joined) is undone only while it is still unsent with at least the tap on it: a replayed answer may name a line
+        // since sent, voided or lowered, and Undo must not take items off it that are not this tap's.
         const undone = joined;
         const target = snap.lines.find((l) => l.id === undone);
-        if (undone !== lineId && !(target && (target.status === "pending" || target.status === "held") && target.quantity >= input.quantity)) return snap;
+        if (!(target && (target.status === "pending" || target.status === "held") && target.quantity >= input.quantity)) return snap;
         showUndo(label, async () => {
           try {
             await run((expected) => reg.voidLine(api, orderId, undone, { reason_text: "Undo", quantity: input.quantity }, { expectedVersion: expected }));

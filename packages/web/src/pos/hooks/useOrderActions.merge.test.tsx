@@ -6,7 +6,7 @@ import { LocaleProvider } from "@sail/ui";
 import type { CompiledProduct, OrderSnapshot, SnapshotLine } from "../api/types";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
-import { applySnapshot, posKeys } from "./queries";
+import { applySnapshot, holdPendingLine, posKeys, releasePendingLine, withPendingLines } from "./queries";
 import { useOrderActions } from "./useOrderActions";
 
 /**
@@ -243,6 +243,36 @@ test("Undo is offered for a tap that joined a line only while that line is unsen
     assert.ok(res, JSON.stringify(since));
     assert.equal(useUiStore.getState().undo, null, `no Undo against a line that is now ${JSON.stringify(since)}`);
     qc.clear();
+  }
+});
+
+test("Undo is not offered for a tap that became its own line once that line is sent, voided or lowered", async () => {
+  for (const since of [{ status: "fired" }, { status: "voided" }, { quantity: 1 }] as Partial<SnapshotLine>[]) {
+    const qc = await mountActions(snap(1, []));
+    stubRegister((c) => ({ status: 200, body: { data: snap(5, [line(tapOf(c), 2, since)]), events: [], warnings: [], merged: {} } }));
+    useUiStore.setState({ undo: null });
+    const res = await actions.addLine({ product: kopi, quantity: 2, orderType: "takeaway" });
+    assert.ok(res, JSON.stringify(since));
+    assert.equal(useUiStore.getState().undo, null, `no Undo against its own line that is now ${JSON.stringify(since)}`);
+    qc.clear();
+  }
+});
+
+test("a pending tap the register folded into another line than the one guessed, or with no guess, is not counted twice", () => {
+  const TAP = "00000000-0000-4000-8000-0000000000f6";
+  const SECOND = "00000000-0000-4000-8000-0000000000f7";
+  const folded = snap(3, [line(LINE, 1), line(SECOND, 2, { merged_line_ids: [TAP] })]);
+  for (const into of [LINE, null]) {
+    holdPendingLine(ORDER, line(TAP, 1), into);
+    try {
+      const lines = withPendingLines(folded).lines.map((l) => [l.id, l.quantity]);
+      assert.deepEqual(lines, [
+        [LINE, 1],
+        [SECOND, 2],
+      ], `guess ${String(into)}: the tap is counted once, on the line the register put it`);
+    } finally {
+      releasePendingLine(ORDER, TAP);
+    }
   }
 });
 
