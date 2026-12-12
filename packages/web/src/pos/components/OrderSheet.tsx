@@ -165,6 +165,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
       name={l.name}
       modifiers={l.modifiers.map(modifierLabel)}
       notes={l.notes}
+      allergies={l.allergy_flags}
       seat={station.seats_enabled ? l.seat_no : null}
       amountCents={l.optimistic ? null : l.amounts.base}
       noAmount={noAmount}

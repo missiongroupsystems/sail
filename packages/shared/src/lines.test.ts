@@ -25,6 +25,12 @@ describe("canMergeInto", () => {
     expect(canMergeInto({ ...line, unit_price: 100 }, line, order)).toBe(true);
     expect(canMergeInto({ ...line, unit_price: 100 }, { ...line, unit_price: 120 }, order)).toBe(false);
   });
+  it("a line with other allergy flags is another line; the same flags in any order are the same", () => {
+    expect(canMergeInto(line, { ...line, allergy_flags: ["peanuts"] }, order)).toBe(false);
+    expect(canMergeInto({ ...line, allergy_flags: ["peanuts"] }, { ...line, allergy_flags: ["peanuts", "milk"] }, order)).toBe(false);
+    expect(canMergeInto({ ...line, allergy_flags: ["milk", "peanuts"] }, { ...line, allergy_flags: ["peanuts", "milk"] }, order)).toBe(true);
+    expect(canMergeInto({ ...line, allergy_flags: [] }, { ...line, allergy_flags: null }, order)).toBe(true);
+  });
   it("compares who added a line by staff id, and never merges without one", () => {
     expect(canMergeInto(line, { ...line, added_by_id: "s2" }, order)).toBe(false);
     expect(canMergeInto({ ...line, added_by_id: null }, { ...line, added_by_id: null }, order)).toBe(false);

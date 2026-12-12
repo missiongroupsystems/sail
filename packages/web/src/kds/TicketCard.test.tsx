@@ -8,7 +8,7 @@ import { TicketCard, toClear } from "./TicketCard";
 
 // The Done list's card as the kitchen display renders it (review U2): it says when it was bumped, in words, on screen
 // and to a screen reader; its Recall is quiet; a ticket with nothing left to make is shown, not offered; no Changed.
-const line = (over: Partial<KitchenTicket["lines"][number]> = {}): KitchenTicket["lines"][number] => ({ id: "l1", order_line_id: "ol1", product_id: "p1", name: "Laksa", quantity: 2, voided_quantity: 0, modifiers: [], notes: null, seat_no: null, source: "pos", ...over });
+const line = (over: Partial<KitchenTicket["lines"][number]> = {}): KitchenTicket["lines"][number] => ({ id: "l1", order_line_id: "ol1", product_id: "p1", name: "Laksa", quantity: 2, voided_quantity: 0, modifiers: [], notes: null, allergy_flags: [], seat_no: null, source: "pos", ...over });
 const ticket = (over: Partial<KitchenTicket> = {}): KitchenTicket =>
   ({ id: "t1", outlet_id: "o1", destination_id: "d1", destination_name: "Hot", order_id: "ord1", order_no: "P-0007", order_type: "dine_in", table_name: "4", customer_name: null, ready_by: null, pax: 2, round_no: 1, server_name: "Sam", status: "ready", changed: true, fired_at: "2026-11-29T14:20:00.000Z", started_at: null, bumped_at: "2026-11-29T14:32:00.000Z", recalled_at: null, cancelled_at: null, lines: [line()], ...over }) as KitchenTicket;
 const render = (t: KitchenTicket, recall: boolean, showHeld = false) =>

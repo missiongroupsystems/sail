@@ -7,8 +7,8 @@ import { toRoundModifiers } from "@/lib/modifiers";
 import type { RoundLineInput, RoundQuote } from "@/lib/types";
 
 /** The lines as the register takes them, for a quote or a send. */
-export function roundLines(items: Pick<BasketItem, "key" | "product_id" | "quantity" | "modifiers" | "notes">[]): RoundLineInput[] {
-  return items.map((i) => ({ line_id: i.key, product_id: i.product_id, quantity: i.quantity, modifiers: toRoundModifiers(i.modifiers), notes: i.notes ?? undefined }));
+export function roundLines(items: Pick<BasketItem, "key" | "product_id" | "quantity" | "modifiers" | "notes" | "allergy_flags">[]): RoundLineInput[] {
+  return items.map((i) => ({ line_id: i.key, product_id: i.product_id, quantity: i.quantity, modifiers: toRoundModifiers(i.modifiers), notes: i.notes ?? undefined, ...(i.allergy_flags?.length ? { allergy_flags: i.allergy_flags } : {}) }));
 }
 
 export type Quote = {

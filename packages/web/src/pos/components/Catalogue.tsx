@@ -1,6 +1,6 @@
 "use client";
 
-import { AmountPad, Button, containsText, FolderTile, fromPrice, QuantityStepper, Sheet, SearchField, SectionRail, Skeleton, Tile, useLocale } from "@sail/ui";
+import { ALLERGEN_OPTIONS, AmountPad, Button, containsText, FolderTile, fromPrice, QuantityStepper, Sheet, SearchField, SectionRail, Skeleton, Tile, TogglePills, useLocale } from "@sail/ui";
 import { useMemo, useState } from "react";
 import type { CompiledProduct, FolderTile as FolderTileData, OrderSnapshot, ProductTile } from "../api/types";
 import type { useOrderActions } from "../hooks/useOrderActions";
@@ -131,7 +131,7 @@ export function Catalogue({ order, actions, activeSeat, waitingLineIds }: Catalo
   );
 }
 
-type AddInput = { product: CompiledProduct; quantity: number; modifiers: ReturnType<typeof toModifiers>; notes: string | null };
+type AddInput = { product: CompiledProduct; quantity: number; modifiers: ReturnType<typeof toModifiers>; notes: string | null; allergyFlags: string[] };
 
 /** The modifier sheet: over the catalogue, required groups first; Add stays disabled with the reason on the button. */
 export function ModifierSheet({ product, orderType, onClose, onAdd }: { product: CompiledProduct; orderType: Parameters<typeof priceFor>[1]; onClose: () => void; onAdd: (input: AddInput) => Promise<void> }) {
@@ -140,6 +140,7 @@ export function ModifierSheet({ product, orderType, onClose, onAdd }: { product:
   const [selection, setSelection] = useState<Selection>(() => (menu ? defaultSelection(menu, product) : {}));
   const [quantity, setQuantity] = useState(1);
   const [noteParts, setNoteParts] = useState<NoteParts>(NO_NOTE);
+  const [allergies, setAllergies] = useState<string[]>([]);
   if (!menu) return null;
   const unmet = unmetRequirement(menu, product, selection);
   const contains = containsText(product.allergens);
@@ -164,7 +165,7 @@ export function ModifierSheet({ product, orderType, onClose, onAdd }: { product:
             variant="primary"
             size="lg"
             isDisabled={Boolean(unmet)}
-            onPress={() => void onAdd({ product, quantity, modifiers: toModifiers(menu, product, selection), notes: joinNote(noteParts) })}
+            onPress={() => void onAdd({ product, quantity, modifiers: toModifiers(menu, product, selection), notes: joinNote(noteParts), allergyFlags: allergies })}
             className="min-w-[220px] text-[17px]"
           >
             {unmet ?? `Add ${quantity > 1 ? `${quantity} × ` : ""}${product.name}`}
@@ -179,6 +180,7 @@ export function ModifierSheet({ product, orderType, onClose, onAdd }: { product:
         <h3 className="mb-2 text-[16px] font-medium text-ink">Notes</h3>
         <QuickNotes value={noteParts} onChange={setNoteParts} />
       </section>
+      <AllergyField value={allergies} onChange={setAllergies} className="mt-6" />
     </Sheet>
   );
 }
@@ -218,4 +220,9 @@ export function OpenPriceSheet({ product, onClose, onAdd }: { product: CompiledP
       </div>
     </Sheet>
   );
+}
+
+/** A guest's allergies for the kitchen: the allergen pills, none chosen to start, one tap each. */
+export function AllergyField({ value, onChange, className }: { value: string[]; onChange: (codes: string[]) => void; className?: string }) {
+  return <TogglePills label="Allergy" labelClassName="text-[16px] font-medium text-ink" options={ALLERGEN_OPTIONS} value={value} onChange={onChange} className={className} />;
 }

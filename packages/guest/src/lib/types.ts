@@ -5,6 +5,10 @@
  * shared/escpos BillDocument). Amounts are integer cents and are only displayed.
  */
 import type { BillDocumentLike } from "@sail/ui";
+import type { operations } from "./api/schema";
+
+/** An allergen code from the shared list, as the register takes it. */
+export type AllergenCode = NonNullable<operations["rounds.submit"]["requestBody"]["content"]["application/json"]["lines"][number]["allergy_flags"]>[number];
 
 export type OrderType = "dine_in" | "takeaway" | "pickup" | "delivery";
 export type OrderStatus = "open" | "fired" | "ready" | "out_for_delivery" | "completed" | "cancelled";
@@ -89,6 +93,8 @@ export type GuestLine = {
   quantity: number;
   modifiers: string[];
   notes: string | null;
+  /** Allergen codes flagged on the line. */
+  allergy_flags?: string[];
   seat_no: number | null;
   status: LineStatus;
   source: string;
@@ -119,7 +125,7 @@ export type OrderView = { table_id: string; tax?: GuestTax; order: GuestOrder | 
 export type RoundResult = OrderView & { round_id: string; status: "pending" | "accepted"; order_opened: boolean };
 
 export type RoundModifierInput = { group_id: string; product_id: string; quantity?: number };
-export type RoundLineInput = { line_id: string; product_id: string; quantity: number; modifiers?: RoundModifierInput[]; notes?: string | null };
+export type RoundLineInput = { line_id: string; product_id: string; quantity: number; modifiers?: RoundModifierInput[]; notes?: string | null; allergy_flags?: AllergenCode[] };
 /** The register's price for lines not yet sent: each line's amount and their total. */
 export type RoundQuote = { lines: { line_id: string; quantity: number; amount: number }[]; total: number };
 export type RoundInput = { round_id: string; lines: RoundLineInput[]; guest_name?: string; notes?: string };

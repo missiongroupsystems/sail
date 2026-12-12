@@ -30,6 +30,7 @@
         "voided_quantity": 0,
         "modifiers": [],
         "notes": "No chilli",
+        "allergy_flags": [],
         "seat_no": 1,
         "source": "pos"
       },
@@ -42,6 +43,7 @@
         "voided_quantity": 0,
         "modifiers": [],
         "notes": null,
+        "allergy_flags": [],
         "seat_no": null,
         "source": "pos"
       }

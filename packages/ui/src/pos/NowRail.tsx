@@ -5,6 +5,7 @@ import { Check } from "lucide-react";
 import { cx } from "../lib/cx";
 import { Icon } from "../components/Icon";
 import { Button, type ButtonVariant } from "../components/Button";
+import { AllergyPills } from "../components/AllergyPills";
 import { ALLERGY_NOTE_CLASS, mentionsAllergy } from "../lib/allergy";
 
 export type NowItem = {
@@ -18,7 +19,7 @@ export type NowItem = {
 };
 
 /** "2 Laksa · Prawn", and the guest's note for it, shown whole (an allergy note with its emphasis). */
-export type NowLine = { text: string; note?: string | null };
+export type NowLine = { text: string; note?: string | null; /** Allergen codes flagged on the line. */ allergies?: readonly string[] | null };
 
 export type NowRailProps = {
   items: NowItem[];
@@ -56,6 +57,7 @@ export function NowRail({ items, footer, className }: NowRailProps) {
                       return (
                         <li key={i} className="break-words">
                           {line.text}
+                          <AllergyPills codes={line.allergies} className="my-0.5" />
                           {line.note ? <span className={cx("block", mentionsAllergy(line.note) ? ALLERGY_NOTE_CLASS : "italic")}>Note: {line.note}</span> : null}
                         </li>
                       );

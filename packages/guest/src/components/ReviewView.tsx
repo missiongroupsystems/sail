@@ -1,6 +1,6 @@
 "use client";
 
-import { BrandButton, GuestStepper, Icon, InlineError, Money, modifierLabel } from "@sail/ui";
+import { AllergyPills, BrandButton, GuestStepper, Icon, InlineError, Money, modifierLabel } from "@sail/ui";
 import { Pencil, ShoppingBag, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button as AriaButton, Input, Label, Text, TextField as AriaTextField } from "react-aria-components";
@@ -114,6 +114,7 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
                       className="min-h-12 min-w-0 flex-1 rounded-chip text-left outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus"
                     >
                       <p className="font-display text-[16px] leading-snug font-medium text-ink wrap-anywhere">{item.name}</p>
+                      <AllergyPills codes={item.allergy_flags} className="my-1" />
                       {item.modifiers.length ? (
                         <ul className="flex flex-col" aria-label="Choices">
                           {item.modifiers.map((m) => (

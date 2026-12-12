@@ -1,4 +1,4 @@
-import { PERMISSIONS, roleAtLeast, type Role } from "@sail/shared";
+import { PERMISSIONS, roleAtLeast, sortAllergens, type Role } from "@sail/shared";
 import { AppError } from "../lib/errors.js";
 import type { CompiledMenu } from "./menu.js";
 import type { LineModifier, orderLines } from "../db/schema/index.js";
@@ -11,6 +11,8 @@ export type LineInput = {
   quantity: number;
   modifiers?: { group_id: string; product_id: string; quantity?: number }[];
   notes?: string | null;
+  /** A guest's allergies, as codes from the shared allergen list (validated by the route's schema). */
+  allergy_flags?: string[];
   seat_no?: number | null;
   /** Left out: the product's or its section's default course. Null: no course. */
   course_no?: number | null;
@@ -98,6 +100,7 @@ export async function buildLines(menu: CompiledMenu, inputs: LineInput[], ctx: {
       openPrice: input.open_price ?? null,
       modifiers,
       notes: input.notes ?? null,
+      allergyFlags: sortAllergens(input.allergy_flags ?? []),
       seatNo: input.seat_no ?? null,
       courseNo: lineCourseNo(menu, input.course_no, product, ctx.orderType),
       source: ctx.source,

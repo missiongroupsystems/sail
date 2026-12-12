@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, containsText, Money, QuantityStepper, ReasonPicker, Sheet, sortTaxes, modifierLabel } from "@sail/ui";
+import { AllergyPills, Button, containsText, Money, QuantityStepper, ReasonPicker, Sheet, sortTaxes, modifierLabel } from "@sail/ui";
 import { Fragment, useEffect, useState } from "react";
 import type { OrderSnapshot, SnapshotLine } from "../api/types";
 import { updateLine } from "../api/register";
@@ -12,6 +12,8 @@ import { ModifierPicker, selectionFromLine, toModifiers, unmetRequirement, type 
 import { usePos } from "./PosContext";
 import { NO_NOTE, joinNote, QuickNotes, splitNote, type NoteParts } from "./QuickNotes";
 import { GREY_PILL } from "./styles";
+import { AllergyField } from "./Catalogue";
+import { sameAllergens, sortAllergens } from "@sail/shared";
 
 export type LineSheetProps = {
   order: OrderSnapshot;
@@ -44,6 +46,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
   const [seat, setSeat] = useState<number | null>(null);
   const [course, setCourse] = useState<number | null>(null);
   const [selection, setSelection] = useState<Selection>({});
+  const [allergies, setAllergies] = useState<string[]>([]);
   const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
   const api = useApi();
@@ -100,6 +103,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
     setSeat(line.seat_no);
     setCourse(line.course_no ?? null);
     setSelection(selectionFromLine(line));
+    setAllergies(line.allergy_flags ?? []);
     setRemoving(false);
   }, [line]);
 
@@ -118,7 +122,8 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
   const courseChanged = courses.length > 0 && !sent && course !== (line.course_no ?? null);
   // The options on screen, each at its own count, sent only when they changed: "2× Ondeh ondeh" stays 2.
   const modifiers = canEditModifiers ? chosen : null;
-  const changed = quantity !== line.quantity || (notes.trim() || null) !== unchangedNote || seat !== line.seat_no || courseChanged || modifiersChanged;
+  const allergiesChanged = !sent && !sameAllergens(allergies, line.allergy_flags);
+  const changed = quantity !== line.quantity || (notes.trim() || null) !== unchangedNote || seat !== line.seat_no || courseChanged || modifiersChanged || allergiesChanged;
 
   const save = async () => {
     setBusy(true);
@@ -127,10 +132,11 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
     if ((notes.trim() || null) !== unchangedNote) patch.notes = notes.trim() || null;
     if (seat !== line.seat_no) patch.seat_no = seat;
     if (courseChanged) patch.course_no = course;
+    if (allergiesChanged) patch.allergy_flags = sortAllergens(allergies);
     // A course move alone sends only the course and leaves an Undo that names it; its revert puts the line back in its
     // course. With other changes in the same save (a choice's count among them) there is none, as for any other edit
     // here: an Undo must undo what it says and nothing more.
-    const onlyCourse = courseChanged && patch.quantity === undefined && patch.notes === undefined && patch.seat_no === undefined && !modifiersChanged;
+    const onlyCourse = courseChanged && patch.quantity === undefined && patch.notes === undefined && patch.seat_no === undefined && !modifiersChanged && !allergiesChanged;
     if (modifiers && !onlyCourse) patch.modifiers = modifiers;
     const undo = onlyCourse ? `Moved ${line.name} to ${course == null ? "no course" : (courses.find((c) => c.course_no === course)?.name ?? "no course")}` : undefined;
     const snap = await actions.patchLine(line.id, patch, undo);
@@ -286,6 +292,14 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
             </section>
           ) : line.notes ? (
             <p className="text-body text-ink-2 italic">{line.notes}</p>
+          ) : null}
+          {!sent ? (
+            <AllergyField value={allergies} onChange={setAllergies} />
+          ) : line.allergy_flags?.length ? (
+            <section>
+              <h3 className="mb-2 text-[16px] font-medium text-ink">Allergy</h3>
+              <AllergyPills codes={line.allergy_flags} />
+            </section>
           ) : null}
         </div>
       )}

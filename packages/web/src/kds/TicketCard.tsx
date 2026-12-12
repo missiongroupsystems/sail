@@ -1,4 +1,4 @@
-import { ALLERGY_NOTE_CLASS, cx, Icon, mentionsAllergy, Pill, useLocale } from "@sail/ui";
+import { ALLERGY_NOTE_CLASS, AllergyPills, cx, Icon, mentionsAllergy, Pill, useLocale } from "@sail/ui";
 import { AlertTriangle, Ban, Flame, Pencil, RotateCcw } from "lucide-react";
 import { Fragment } from "react";
 import { Button as AriaButton } from "react-aria-components";
@@ -157,6 +157,7 @@ function TicketLine({ line: l, quiet }: { line: KitchenTicketLine; quiet: boolea
           <span className={cx("min-w-0 break-words hyphens-auto", struck && "line-through")}>{l.name}</span>
           {l.seat_no != null ? <span className="shrink-0 text-[13px] font-medium text-ink-3 tabular">S{l.seat_no}</span> : null}
         </span>
+        {struck ? null : <AllergyPills codes={l.allergy_flags} tone="alert" className="my-1" />}
         {l.modifiers.map((m, i) => (
           <span key={i} className={cx("block text-[14.5px] leading-[1.3] text-ink-2 break-words min-[1600px]:text-[17px]", struck && "line-through")}>
             {m}

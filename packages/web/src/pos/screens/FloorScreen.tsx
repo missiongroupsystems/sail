@@ -144,8 +144,8 @@ export function FloorScreen() {
         // The guest's kitchen note goes with its line, so whoever accepts the round reads it (live-test D-9).
         // Every note is shown whole, under its line, even past the fourth line (final review C-11).
         lines: [
-          ...r.lines.slice(0, 4).map((l) => ({ text: `${l.quantity} ${l.name}${l.modifiers.length ? ` · ${l.modifiers.join(", ")}` : ""}`, note: l.notes })),
-          ...(r.lines.length > 4 ? [{ text: `+${r.lines.length - 4} more`, note: r.lines.slice(4).filter((l) => l.notes).map((l) => `${l.name}: ${l.notes}`).join(" · ") || null }] : []),
+          ...r.lines.slice(0, 4).map((l) => ({ text: `${l.quantity} ${l.name}${l.modifiers.length ? ` · ${l.modifiers.join(", ")}` : ""}`, note: l.notes, allergies: l.allergy_flags })),
+          ...(r.lines.length > 4 ? [{ text: `+${r.lines.length - 4} more`, note: r.lines.slice(4).filter((l) => l.notes).map((l) => `${l.name}: ${l.notes}`).join(" · ") || null, allergies: r.lines.slice(4).flatMap((l) => l.allergy_flags ?? []) }] : []),
           ...(r.notes ? [{ text: "", note: r.notes }] : []),
         ],
         actions: [

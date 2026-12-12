@@ -1,3 +1,4 @@
+import type { AllergenCode } from "@sail/shared";
 import { ApiError, idempotencyKey, outcomeUnknown, req } from "@/lib/api";
 import { tenderOrder } from "@/lib/tender-order";
 import type { PosApi } from "./client";
@@ -248,6 +249,7 @@ export type LineInput = {
   quantity: number;
   modifiers?: { group_id: string; product_id: string; quantity?: number }[];
   notes?: string | null;
+  allergy_flags?: AllergenCode[];
   seat_no?: number | null;
   hold?: boolean;
   open_price?: number | null;
@@ -261,7 +263,7 @@ export async function addLines(api: PosApi, orderId: string, lines: LineInput[],
   return asResult(await req(api.POST("/v1/orders/{id}/lines", { params: { path: { id: orderId } }, body: { ...mutation(opts), lines, ...(opts?.merge && { merge: true }) }, headers: headers(opts) })));
 }
 
-export type LinePatch = { dry_run?: boolean; quantity?: number; notes?: string | null; seat_no?: number | null; course_no?: number | null; hold?: boolean; modifiers?: { group_id: string; product_id: string; quantity?: number }[] };
+export type LinePatch = { dry_run?: boolean; quantity?: number; notes?: string | null; allergy_flags?: AllergenCode[]; seat_no?: number | null; course_no?: number | null; hold?: boolean; modifiers?: { group_id: string; product_id: string; quantity?: number }[] };
 
 export async function updateLine(api: PosApi, orderId: string, lineId: string, patch: LinePatch, opts?: MutationOpts): Promise<MutationResult> {
   return asResult(await req(api.PATCH("/v1/orders/{id}/lines/{line_id}", { params: { path: { id: orderId, line_id: lineId } }, body: { ...mutation(opts), ...patch }, headers: headers(opts) })));

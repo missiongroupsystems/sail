@@ -166,6 +166,8 @@ export type SnapshotLine = {
   open_price: number | null;
   modifiers: SnapshotModifier[];
   notes: string | null;
+  /** A guest's allergies flagged on the line (allergen codes, sorted). Empty or absent: none. */
+  allergy_flags?: string[];
   seat_no: number | null;
   source: string;
   round_id: string | null;
@@ -523,7 +525,7 @@ export type GuestRound = {
   decided_by: string | null;
   reject_reason: string | null;
   table_name: string | null;
-  lines: { id: string; product_id?: string; name: string; quantity: number; modifiers: string[]; notes: string | null; status: string; course_no?: number | null }[];
+  lines: { id: string; product_id?: string; name: string; quantity: number; modifiers: string[]; notes: string | null; allergy_flags?: string[]; status: string; course_no?: number | null }[];
 };
 export type ServiceRequest = {
   id: string;

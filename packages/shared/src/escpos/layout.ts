@@ -1,3 +1,4 @@
+import { allergenNames } from "../allergens.js";
 import { formatMoney, type Cents, type MoneyFormat } from "../money.js";
 import { canEncodeSingleByte, type Align, type SizeMultiplier } from "./encoder.js";
 import type { PaperWidth } from "./types.js";
@@ -283,17 +284,25 @@ export function large(textValue: string, style: Omit<TextLine, "kind" | "text" |
   return text(textValue, { height: 2, ...style });
 }
 
+/** A line's allergy flags on a kitchen ticket, upper-cased under the item: `   ALLERGY: PEANUTS, MILK`. */
+export function allergyLine(codes: readonly string[], cols: number): string[] {
+  const names = allergenNames(codes);
+  return names.length ? detailLine(`ALLERGY: ${names.join(", ").toUpperCase()}`, cols) : [];
+}
+
 /**
- * Kitchen item block: a large item line with the seat chip on the right,
- * modifiers indented one level, then notes in upper case after a star.
+ * Kitchen item block: a large item line with the seat chip on the right, the
+ * guest's allergies in bold right under it, modifiers indented one level, then
+ * notes in upper case after a star.
  */
 export function kitchenItemBlock(
-  line: { quantity: number; name: string; modifiers: readonly string[]; notes?: string; seat_no?: number },
+  line: { quantity: number; name: string; modifiers: readonly string[]; notes?: string; seat_no?: number; allergy_flags?: readonly string[] },
   cols: number,
 ): DocLine[] {
   const out: DocLine[] = [];
   const chip = line.seat_no !== undefined ? seatChip(line.seat_no) : "";
   for (const t of itemLine(line.quantity, line.name, cols, chip)) out.push(large(t, { bold: true }));
+  for (const t of allergyLine(line.allergy_flags ?? [], cols)) out.push(text(t, { bold: true }));
   for (const m of line.modifiers) for (const t of modifierLine(m, cols)) out.push(text(t));
   if (line.notes && line.notes.trim().length > 0) for (const t of noteLine(line.notes.trim(), cols)) out.push(text(t, { bold: true }));
   return out;

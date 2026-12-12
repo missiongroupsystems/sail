@@ -1,3 +1,5 @@
+import { sameAllergens } from "./allergens.js";
+
 /**
  * A line's choices as one key: each option of each group and how many of it ("2× Ondeh ondeh" is not "1×"), in no
  * order. Two lines with the same key have the same choices, whatever order they were picked in. With `prices`, each
@@ -24,6 +26,8 @@ export type MergeLine = {
   round_id?: string | null;
   unit_price?: number;
   modifiers?: readonly { group_id: string; product_id: string; quantity?: number; price?: number }[] | null;
+  /** The guest's allergies flagged on the line (allergen codes). */
+  allergy_flags?: readonly string[] | null;
 };
 
 /** The order as a merge sees it: pricing frozen (a payment), how many bills, and the lines a discount or comp on chosen lines names. */
@@ -32,7 +36,7 @@ export type MergeOrder = { frozen: boolean; bills: number; named: ReadonlySet<st
 /**
  * Whether `add` (`lines.add` with `merge`) may raise `into` instead of being a line of its own. When in doubt, a new
  * line: the same product, pending or held as `into` is, same seat, course, notes and choices at the same prices (and
- * the same price, when both are known), added by the same staff member; never an open price, a guest's QR item, an
+ * the same price, when both are known) and the same allergy flags, added by the same staff member; never an open price, a guest's QR item, an
  * order with a payment or split into more than one bill, or a line named by a discount or comp on chosen lines.
  */
 export function canMergeInto(into: MergeLine, add: MergeLine, order: MergeOrder): boolean {
@@ -46,6 +50,7 @@ export function canMergeInto(into: MergeLine, add: MergeLine, order: MergeOrder)
     (into.seat_no ?? null) === (add.seat_no ?? null) &&
     (into.course_no ?? null) === (add.course_no ?? null) &&
     (into.notes?.trim() || null) === (add.notes?.trim() || null) &&
+    sameAllergens(into.allergy_flags, add.allergy_flags) &&
     modifierChoiceKey(into.modifiers ?? [], { prices: true }) === modifierChoiceKey(add.modifiers ?? [], { prices: true })
   );
 }

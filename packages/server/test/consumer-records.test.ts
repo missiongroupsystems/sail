@@ -167,7 +167,7 @@ describe("a handler reads an order", () => {
     full = r;
     const snap = await apiOrder(o.id);
 
-    expect(r).toMatchObject({ version: "1.0", id: o.id, merchant_id: A.merchantId, outlet_id: A.outletId, brand_id: A.brandId, status: "completed", channel: "pos", order_type: "dine_in", table: { id: ids.table, name: "T7" }, pax: 2, customer_id: ids.customer, station_id: ids.station, notes: "Window seat", reopened: true, reopen_count: 1, currency: "SGD", currency_exponent: 2, cancelled_at: null });
+    expect(r).toMatchObject({ version: "1.1", id: o.id, merchant_id: A.merchantId, outlet_id: A.outletId, brand_id: A.brandId, status: "completed", channel: "pos", order_type: "dine_in", table: { id: ids.table, name: "T7" }, pax: 2, customer_id: ids.customer, station_id: ids.station, notes: "Window seat", reopened: true, reopen_count: 1, currency: "SGD", currency_exponent: 2, cancelled_at: null });
     expect(r.business_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(r.completed_at).toBe(new Date(r.completed_at!).toISOString());
     expect(r.opened_at).toBe(new Date(r.opened_at).toISOString());

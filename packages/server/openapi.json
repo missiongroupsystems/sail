@@ -54437,6 +54437,30 @@
                           "maxLength": 200,
                           "x-sail-untrusted": true
                         },
+                        "allergy_flags": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "gluten",
+                              "crustaceans",
+                              "eggs",
+                              "fish",
+                              "peanuts",
+                              "soy",
+                              "milk",
+                              "tree_nuts",
+                              "celery",
+                              "mustard",
+                              "sesame",
+                              "sulphites",
+                              "lupin",
+                              "molluscs"
+                            ]
+                          },
+                          "maxItems": 14,
+                          "description": "A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), each once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`."
+                        },
                         "seat_no": {
                           "type": [
                             "integer",
@@ -56555,6 +56579,30 @@
                           "maxLength": 200,
                           "x-sail-untrusted": true
                         },
+                        "allergy_flags": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "gluten",
+                              "crustaceans",
+                              "eggs",
+                              "fish",
+                              "peanuts",
+                              "soy",
+                              "milk",
+                              "tree_nuts",
+                              "celery",
+                              "mustard",
+                              "sesame",
+                              "sulphites",
+                              "lupin",
+                              "molluscs"
+                            ]
+                          },
+                          "maxItems": 14,
+                          "description": "A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), each once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`."
+                        },
                         "seat_no": {
                           "type": [
                             "integer",
@@ -56950,7 +56998,7 @@
           "orders"
         ],
         "operationId": "lines.update",
-        "description": "Quantity, notes, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen: a sent line is refused with 409 `state_conflict`, \"A sent line cannot be changed\" and `details.reason: \"line_sent\"`. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A pending line moved into a course that already has a held unsent line is held with it, unless the request says `hold`; a held line moved out keeps its status. Caps are re-checked on a quantity increase. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.",
+        "description": "Quantity, notes, allergy flags, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen: a sent line is refused with 409 `state_conflict`, \"A sent line cannot be changed\" and `details.reason: \"line_sent\"`. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A pending line moved into a course that already has a held unsent line is held with it, unless the request says `hold`; a held line moved out keeps its status. Caps are re-checked on a quantity increase. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.",
         "summary": "Update an unsent line",
         "x-sail": {
           "op": "lines.update",
@@ -57026,6 +57074,30 @@
                     ],
                     "maxLength": 200,
                     "x-sail-untrusted": true
+                  },
+                  "allergy_flags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "gluten",
+                        "crustaceans",
+                        "eggs",
+                        "fish",
+                        "peanuts",
+                        "soy",
+                        "milk",
+                        "tree_nuts",
+                        "celery",
+                        "mustard",
+                        "sesame",
+                        "sulphites",
+                        "lupin",
+                        "molluscs"
+                      ]
+                    },
+                    "maxItems": 14,
+                    "description": "Replaces the line's allergy flags; left out keeps them, empty clears them. Not on a sent line."
                   },
                   "seat_no": {
                     "type": [
@@ -82025,6 +82097,30 @@
                           "maxLength": 200,
                           "x-sail-untrusted": true
                         },
+                        "allergy_flags": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "gluten",
+                              "crustaceans",
+                              "eggs",
+                              "fish",
+                              "peanuts",
+                              "soy",
+                              "milk",
+                              "tree_nuts",
+                              "celery",
+                              "mustard",
+                              "sesame",
+                              "sulphites",
+                              "lupin",
+                              "molluscs"
+                            ]
+                          },
+                          "maxItems": 14,
+                          "description": "The guest's allergies, for the kitchen: codes from the allergen list, each once. Left out or empty: none."
+                        },
                         "seat_no": {
                           "type": [
                             "integer",
@@ -82444,6 +82540,30 @@
                           ],
                           "maxLength": 200,
                           "x-sail-untrusted": true
+                        },
+                        "allergy_flags": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "gluten",
+                              "crustaceans",
+                              "eggs",
+                              "fish",
+                              "peanuts",
+                              "soy",
+                              "milk",
+                              "tree_nuts",
+                              "celery",
+                              "mustard",
+                              "sesame",
+                              "sulphites",
+                              "lupin",
+                              "molluscs"
+                            ]
+                          },
+                          "maxItems": 14,
+                          "description": "The guest's allergies, for the kitchen: codes from the allergen list, each once. Left out or empty: none."
                         },
                         "seat_no": {
                           "type": [
@@ -94924,6 +95044,12 @@
                                   ],
                                   "x-sail-untrusted": true
                                 },
+                                "allergy_flags": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
                                 "seat_no": {
                                   "type": [
                                     "integer",
@@ -94955,6 +95081,7 @@
                                 "voided_quantity",
                                 "modifiers",
                                 "notes",
+                                "allergy_flags",
                                 "seat_no",
                                 "source"
                               ]
@@ -95156,6 +95283,12 @@
                                 ],
                                 "x-sail-untrusted": true
                               },
+                              "allergy_flags": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
                               "seat_no": {
                                 "type": [
                                   "integer",
@@ -95187,6 +95320,7 @@
                               "voided_quantity",
                               "modifiers",
                               "notes",
+                              "allergy_flags",
                               "seat_no",
                               "source"
                             ]
@@ -96085,6 +96219,12 @@
                                 ],
                                 "x-sail-untrusted": true
                               },
+                              "allergy_flags": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
                               "seat_no": {
                                 "type": [
                                   "integer",
@@ -96116,6 +96256,7 @@
                               "voided_quantity",
                               "modifiers",
                               "notes",
+                              "allergy_flags",
                               "seat_no",
                               "source"
                             ]
@@ -96686,6 +96827,12 @@
                                 ],
                                 "x-sail-untrusted": true
                               },
+                              "allergy_flags": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
                               "seat_no": {
                                 "type": [
                                   "integer",
@@ -96717,6 +96864,7 @@
                               "voided_quantity",
                               "modifiers",
                               "notes",
+                              "allergy_flags",
                               "seat_no",
                               "source"
                             ]
@@ -97287,6 +97435,12 @@
                                 ],
                                 "x-sail-untrusted": true
                               },
+                              "allergy_flags": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
                               "seat_no": {
                                 "type": [
                                   "integer",
@@ -97318,6 +97472,7 @@
                               "voided_quantity",
                               "modifiers",
                               "notes",
+                              "allergy_flags",
                               "seat_no",
                               "source"
                             ]

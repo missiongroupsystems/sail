@@ -99,6 +99,8 @@ export const kitchenTicketLines = pgTable(
     voidedQuantity: integer("voided_quantity").notNull().default(0),
     modifiers: text("modifiers").array().notNull().default([]),
     notes: text("notes"),
+    /** The line's allergy flags when it was sent (allergen codes). */
+    allergyFlags: text("allergy_flags").array().notNull().default([]),
     seatNo: integer("seat_no"),
     /**
      * The line's course when it was sent, and the course's name then, so a later rename never changes a ticket under the

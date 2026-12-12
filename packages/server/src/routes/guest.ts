@@ -1,7 +1,7 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { modifierLabel } from "../lib/modifier-label.js";
 import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
-import { price, registerOperations, roleAtLeast, type OperationSpec, type OrderType } from "@sail/shared";
+import { AllergyFlagsSchema, price, registerOperations, roleAtLeast, type OperationSpec, type OrderType } from "@sail/shared";
 import { db, markDryRun, settleInvariants, tx, withTransaction, type RequestTx } from "../db/client.js";
 import { channelLinks, guestRounds, guestSessions, orderLines, orders, outlets, printers, serviceRequests, tableQrTokens, tables } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -129,7 +129,7 @@ registerOrderClosedHook(async (orderId) => {
   });
 });
 
-const LineInputSchema = z.object({ line_id: z.uuid(), product_id: z.uuid(), quantity: z.number().int().min(1).max(50), modifiers: z.array(z.object({ group_id: z.uuid(), product_id: z.uuid(), quantity: z.number().int().min(1).max(20).optional() })).max(40).optional(), notes: untrusted(z.string().max(200).nullable().optional()), seat_no: z.number().int().min(1).max(99).nullable().optional() });
+const LineInputSchema = z.object({ line_id: z.uuid(), product_id: z.uuid(), quantity: z.number().int().min(1).max(50), modifiers: z.array(z.object({ group_id: z.uuid(), product_id: z.uuid(), quantity: z.number().int().min(1).max(20).optional() })).max(40).optional(), notes: untrusted(z.string().max(200).nullable().optional()), allergy_flags: AllergyFlagsSchema.optional().describe("The guest's allergies, for the kitchen: codes from the allergen list, each once. Left out or empty: none."), seat_no: z.number().int().min(1).max(99).nullable().optional() });
 
 const REJECTED_CANCEL_REASON = "QR order rejected";
 
@@ -346,7 +346,7 @@ export function guestRoutes(app: OpenAPIHono<AppEnv>) {
     const names = rows.length ? await courseNamesFor(p.merchantId) : [];
     const orderTypes = names.length ? new Map((await db().select({ id: orders.id, orderType: orders.orderType }).from(orders).where(inArray(orders.id, [...new Set(rows.map((r) => r.orderId))]))).map((o) => [o.id, o.orderType])) : new Map<string, string>();
     const course = (r: typeof guestRounds.$inferSelect, l: typeof orderLines.$inferSelect) => (names.length ? { course_no: presentedCourseNo(l.courseNo, names, orderTypes.get(r.orderId) ?? "dine_in") } : {});
-    return c.json({ data: rows.map((r) => ({ ...toRound(r), table_name: tableRows.find((t) => t.id === r.tableId)?.name ?? null, lines: r.lineIds.flatMap((lid) => lines.filter((l) => l.id === lid)).map((l) => ({ id: l.id, product_id: l.productId, name: l.name, quantity: l.quantity, modifiers: l.modifiers.map(modifierLabel), notes: l.notes, status: l.status, ...course(r, l) })) })), next_cursor: null }, 200);
+    return c.json({ data: rows.map((r) => ({ ...toRound(r), table_name: tableRows.find((t) => t.id === r.tableId)?.name ?? null, lines: r.lineIds.flatMap((lid) => lines.filter((l) => l.id === lid)).map((l) => ({ id: l.id, product_id: l.productId, name: l.name, quantity: l.quantity, modifiers: l.modifiers.map(modifierLabel), notes: l.notes, allergy_flags: l.allergyFlags, status: l.status, ...course(r, l) })) })), next_cursor: null }, 200);
   });
 
   const decide = async (c: Parameters<Parameters<typeof defineOp>[2]>[0], roundId: string, action: "accept" | "reject", reason?: string, soldOutIds: string[] = [], holdLater = false, dryRun = false) => {

@@ -43,6 +43,8 @@ const TicketLineSchema = z.object({
   voided_quantity: z.number().int(),
   modifiers: z.array(z.string()),
   notes: untrusted(z.string().nullable()),
+  /** A guest's allergies flagged on the line when it was sent (allergen codes). Empty: none. */
+  allergy_flags: z.array(z.string()),
   seat_no: z.number().int().nullable(),
   /** The course the line was sent with, or null for none. Present only while the merchant has course names. */
   course_no: z.number().int().nullable().optional(),

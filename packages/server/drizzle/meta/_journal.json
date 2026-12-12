@@ -512,6 +512,13 @@
       "when": 1797096113069,
       "tag": "0072_product_images",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1797109533264,
+      "tag": "0073_order_line_allergy_flags",
+      "breakpoints": true
     }
   ]
 }
