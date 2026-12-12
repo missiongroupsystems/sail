@@ -8,7 +8,7 @@ import { merchantLocale } from "@/lib/locale";
 import { SessionProvider, type Session } from "@/lib/session-context";
 import { ProductSheet, type ProductSheetState } from "./ProductSheet";
 
-/** The product sheet's explanations, its "Prints to" read-out, the question before typed input is dropped, and a new modifier group made from it. */
+/** The product sheet's explanations, its "Prints to" read-out, the question before typed input is dropped, a new modifier group made from it, and its allergens. */
 
 const settings = { currency: "SGD", currency_exponent: 2, locale: "en-GB", timezone: "UTC" };
 const printer = (id: string, name: string, over: Record<string, unknown> = {}) => ({ id, outlet_id: "o-1", name, ip: "10.0.0.1", port: 9100, paper_width: "80mm", role: "kitchen", station_id: null, include_tags: [], exclude_tags: [], order_types: [], sources: [], copies: 1, backup_printer_id: null, is_default_kitchen: false, supports_status: true, code_page_cjk: false, cut: true, beep: false, archived: false, ...over });
@@ -17,7 +17,8 @@ const soup = { id: "p-soup", brand_id: null, kind: "product", name: "Soup", kitc
 
 async function open(state: ProductSheetState, { printers = usual as unknown[], outlets = [] as unknown[] } = {}) {
   const closed: number[] = [];
-  stubRegister((method, path) => {
+  const sent = stubRegister((method, path, body) => {
+    if (method === "PATCH" && path.startsWith("/v1/products/")) return { data: { ...soup, ...(body as object) }, events: [], warnings: [] };
     if (path === "/v1/merchant") return { data: { settings: { ...settings, course_names: [] } } };
     if (path.startsWith("/v1/printers")) return { data: printers, next_cursor: null };
     if (path.startsWith("/v1/outlets")) return { data: outlets, next_cursor: null };
@@ -36,7 +37,7 @@ async function open(state: ProductSheetState, { printers = usual as unknown[], o
     </QueryClientProvider>,
   );
   await settle(50);
-  return { view, closed };
+  return { view, closed, sent };
 }
 
 const sheets = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
@@ -133,4 +134,35 @@ test("New modifier group opens over the product, and Escape closes only it", asy
   await settle(50);
   assert.equal(sheets().length, 1, "the group sheet closed");
   assert.equal(s.closed.length, 0, "the product sheet stays");
+});
+
+const allergen = (name: string) => [...sheet().querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')].find((b) => b.textContent === name)!;
+
+test("allergens are 14 toggle buttons in a group named Allergens, one tap each, and saved with the product", async () => {
+  const s = await open({ mode: "edit", product: { ...soup, allergens: ["fish"] } });
+  const group = sheet().querySelector<HTMLElement>('[role="toolbar"]')!;
+  assert.equal(document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent, "Allergens");
+  const pills = [...group.querySelectorAll<HTMLButtonElement>("button")];
+  assert.equal(pills.length, 14);
+  assert.deepEqual(pills.filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent), ["Fish"], "the stored allergen is on");
+  await press(allergen("Milk"));
+  await press(allergen("Gluten"));
+  await press(allergen("Fish"));
+  assert.deepEqual(pills.filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent), ["Gluten", "Milk"]);
+  await press(button("Save changes", sheet()));
+  await settle(50);
+  const patch = s.sent.find((r) => r.method === "PATCH");
+  assert.deepEqual((patch?.body as { allergens: string[] }).allergens, ["gluten", "milk"]);
+});
+
+test("an allergen turned on is a change the discard question guards; turned off again it is not", async () => {
+  const s = await open({ mode: "edit", product: soup });
+  await press(allergen("Sesame"));
+  await press(button("Cancel", sheet()));
+  assert.equal(s.closed.length, 0);
+  assert.match(alert()?.textContent ?? "", /Discard changes\?/);
+  await press(button("Keep editing", alert()!));
+  await press(allergen("Sesame"));
+  await press(button("Cancel", sheet()));
+  assert.equal(s.closed.length, 1, "back as stored, it closes at once");
 });

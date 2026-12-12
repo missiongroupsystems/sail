@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { currencyExponent, registerOperations } from "@sail/shared";
+import { currencyExponent, registerOperations, sortAllergens } from "@sail/shared";
 import { db } from "../db/client.js";
 import { brands, importJobs, merchantSettings, productPrices, products, reportCategories, taxClasses, type ImportEntity } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -100,7 +100,7 @@ export function importRoutes(app: OpenAPIHono<AppEnv>) {
     const classNames = new Map((await db().select({ id: taxClasses.id, name: taxClasses.name }).from(taxClasses).where(eq(taxClasses.merchantId, p.merchantId))).map((x) => [x.id, x.name]));
     const csv = toCsv(
       // `sail_id` is the product's own id: the key a product without a SKU or legacy id is matched on when the file comes back.
-      ["sail_id", "legacy_id", "sku", "name", "kind", "price", "category_legacy_id", "brand_legacy_id", "tags", "has_deposit", "tax_class", "open_price", "description", "kitchen_name", ...ORDER_TYPES.map((t) => `price_${t}`)],
+      ["sail_id", "legacy_id", "sku", "name", "kind", "price", "category_legacy_id", "brand_legacy_id", "tags", "allergens", "has_deposit", "tax_class", "open_price", "description", "kitchen_name", ...ORDER_TYPES.map((t) => `price_${t}`)],
       rows.map((r) => [
         r.id,
         r.legacyId,
@@ -111,6 +111,7 @@ export function importRoutes(app: OpenAPIHono<AppEnv>) {
         r.categoryId ? (catLegacy.get(r.categoryId) ?? "") : "",
         r.brandId ? (brandLegacy.get(r.brandId) ?? "") : "",
         r.tags.join(";"),
+        sortAllergens(r.allergens).join(";"),
         r.hasDeposit ? "true" : "false",
         r.taxClassId ? (classNames.get(r.taxClassId) ?? "") : "",
         r.openPrice ? "true" : "false",

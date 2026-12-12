@@ -67,6 +67,7 @@
       "tags": [
         "kitchen"
       ],
+      "allergens": [],
       "has_deposit": false,
       "tax_class_id": "<id:10>",
       "open_price": false,
@@ -90,6 +91,7 @@
       "tags": [
         "kitchen"
       ],
+      "allergens": [],
       "has_deposit": false,
       "tax_class_id": "<id:10>",
       "open_price": false,
@@ -111,6 +113,7 @@
       "category_id": null,
       "parent_category_id": null,
       "tags": [],
+      "allergens": [],
       "has_deposit": false,
       "tax_class_id": "<id:10>",
       "open_price": true,
@@ -134,6 +137,7 @@
       "tags": [
         "kitchen"
       ],
+      "allergens": [],
       "has_deposit": false,
       "tax_class_id": "<id:10>",
       "open_price": false,
