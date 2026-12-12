@@ -95,6 +95,8 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
     };
   }, [api, order.id, lineId, unsent, quantity, chosenJson, currentKey, savedKey, offline, unmetNow]);
 
+  // What the line saves, as the sheet edits it: a change here from elsewhere puts the form back on the saved line.
+  const savedValues = line ? JSON.stringify([line.id, line.quantity, line.notes, line.seat_no, line.course_no ?? null, choiceSet(line.modifiers), [...new Set(line.allergy_flags ?? [])].sort()]) : null;
   useEffect(() => {
     setPriced(null);
     if (!line) return;
@@ -105,10 +107,10 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
     setSelection(selectionFromLine(line));
     setAllergies(line.allergy_flags ?? []);
     setRemoving(false);
-    // Reset when another line opens, not when a refetched snapshot hands over a new object for the same line: that would
-    // drop what was just tapped.
+    // Reset when another line opens or another till changes what this line saves, not when a refetched snapshot hands
+    // over a new object with the same saved values: that would drop what was just tapped.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lineId]);
+  }, [savedValues]);
 
   if (!line) return <Sheet labelledClose isOpen={false} onOpenChange={() => undefined} title="" children={null} />;
 
@@ -301,7 +303,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
           ) : line.allergy_flags?.length ? (
             <section>
               <h3 className="mb-2 text-[16px] font-medium text-ink">Allergy</h3>
-              <AllergyPills codes={line.allergy_flags} />
+              <AllergyPills codes={line.allergy_flags} tone="alert" />
             </section>
           ) : null}
         </div>

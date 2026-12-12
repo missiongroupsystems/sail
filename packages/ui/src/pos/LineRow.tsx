@@ -68,7 +68,7 @@ export function LineRow({ quantity, name, modifiers = [], notes, allergies, seat
             </span>
           ) : null}
         </span>
-        <AllergyPills codes={allergies} tone="alert" className="mt-1" />
+        {voided ? null : <AllergyPills codes={allergies} tone="alert" className="mt-1" />}
         {modifiers.map((m, i) => (
           <span key={i} className="mt-0.5 block truncate text-[13.5px] leading-[1.35] text-ink-2">
             · {m}

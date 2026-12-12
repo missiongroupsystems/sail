@@ -82,7 +82,11 @@ test("a sent line's sheet reads its flags and offers no pills to change them", a
   const l = line({ status: "fired", fire_round: 1, fired_at: "2026-11-30T19:00:00.000Z", allergy_flags: ["peanuts"] });
   await mountIn(<LineSheet order={order(l)} line={l} onClose={() => {}} actions={{ role: "manager" } as never} />);
   assert.equal(pills(), null);
-  assert.ok(document.querySelector('[role="dialog"] [role="group"][aria-label="Allergy: Peanuts"]'));
+  const group = document.querySelector('[role="dialog"] [role="group"][aria-label="Allergy: Peanuts"]');
+  assert.ok(group);
+  // In the alert tone, led by the warning sign, as on the order line.
+  assert.ok(group.firstElementChild?.matches("svg.lucide-triangle-alert"), group.innerHTML);
+  assert.match(group.querySelector("span[aria-hidden]")?.className ?? "", /bg-status-alert-tint text-status-alert/);
 });
 
 const LOCALE = { currency: "SGD", currencyExponent: 2, locale: "en-SG", timeZone: "Asia/Singapore" };
@@ -107,6 +111,43 @@ test("a snapshot refetched mid-edit (a new object for the same line) keeps the p
   assert.deepEqual(pressed(), ["Peanuts", "Milk"]);
   await rerender(sheet(line({ id: "line-2", allergy_flags: ["soy"] })));
   assert.deepEqual(pressed(), ["Soy"]);
+});
+
+const refetchable = (calls: unknown[][]) => {
+  const actions = { role: "manager", patchLine: async (...args: unknown[]) => (calls.push(args), order(line())) } as never;
+  return (x: SnapshotLine) => (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } })}>
+      <LocaleProvider settings={LOCALE}>
+        <PosProvider value={pos}>
+          <LineSheet order={order(x)} line={x} onClose={() => {}} actions={actions} />
+        </PosProvider>
+      </LocaleProvider>
+    </QueryClientProvider>
+  );
+};
+
+test("another till adds a flag to the open line: the sheet shows it, and saving a note alone does not take it off", async () => {
+  const calls: unknown[][] = [];
+  const sheet = refetchable(calls);
+  const l = line({ allergy_flags: ["milk"] });
+  const { rerender } = await mount(sheet(l));
+  await rerender(sheet({ ...l, allergy_flags: ["milk", "sesame"] } as SnapshotLine));
+  assert.deepEqual(pressed(), ["Milk", "Sesame"]);
+  await press(button(QUICK_NOTES[0]!));
+  await press(button("Save changes"));
+  assert.deepEqual(calls[0]?.[1], { notes: QUICK_NOTES[0] });
+});
+
+test("another till changes the open line's note: the sheet shows it, and saving a flag alone does not put the old note back", async () => {
+  const calls: unknown[][] = [];
+  const sheet = refetchable(calls);
+  const l = line({ allergy_flags: ["milk"] });
+  const { rerender } = await mount(sheet(l));
+  await rerender(sheet({ ...l, notes: QUICK_NOTES[0] } as SnapshotLine));
+  assert.equal(button(QUICK_NOTES[0]!).getAttribute("aria-pressed"), "true");
+  await press(button("Peanuts", pills()!));
+  await press(button("Save changes"));
+  assert.deepEqual(calls[0]?.[1], { allergy_flags: ["peanuts", "milk"] });
 });
 
 test("the quick notes no longer offer an allergy note: the Allergy pills say it", () => {

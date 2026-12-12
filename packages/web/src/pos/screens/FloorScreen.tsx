@@ -44,11 +44,6 @@ function tone(kind: "new" | "alert") {
 }
 
 /**
- * The floor plan: area tabs, tables drawn at their positions with
- * status as colour + icon, pax and elapsed time, the legend, and the Now rail
- * with QR orders, table requests and ready pickups, each with its action inline.
- */
-/**
  * A waiting QR round's lines on the Now rail: four, then "+N more". A line with allergy flags is shown with them under
  * its own dish, so flagged lines come first here (every one of them, past the fourth if need be); the summary row carries
  * no flags, only the notes of the lines it stands for, each with its dish.
@@ -64,6 +59,11 @@ export function roundPreview(lines: GuestRound["lines"]): NowLine[] {
   ];
 }
 
+/**
+ * The floor plan: area tabs, tables drawn at their positions with
+ * status as colour + icon, pax and elapsed time, the legend, and the Now rail
+ * with QR orders, table requests and ready pickups, each with its action inline.
+ */
 export function FloorScreen() {
   const { clock } = useLocale();
   const api = useApi();
