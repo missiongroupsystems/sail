@@ -60,6 +60,20 @@ describe("product allergens", () => {
     expect(cleared.body.data.allergens).toEqual([]);
   });
 
+  it("the product.updated event carries the stored list, sorted and once each", async () => {
+    const id = (await create({ name: "Laksa" })).body.data.id;
+    const upd = await call<{ data: Product }>("PATCH", `/v1/products/${id}`, { token: A.admin.token, body: { allergens: ["milk", "crustaceans", "milk"] } });
+    expect(upd.status).toBe(200);
+    const events = await db.sql<{ payload: { allergens?: string[] } }[]>`select payload from events where aggregate_id = ${id} and type = 'product.updated' order by seq`;
+    expect(events.map((e) => e.payload.allergens)).toEqual([["crustaceans", "milk"]]);
+  });
+
+  it("refuses more codes than the list has", async () => {
+    const r = await create({ name: "Everything", allergens: [...Array(15)].map(() => "milk") });
+    expect(r.status).toBe(400);
+    expect(r.body.code).toBe("validation");
+  });
+
   it("the compiled menu the POS and guest app read lists each product's allergens", async () => {
     const satay = (await create({ name: "Satay", allergens: ["peanuts", "soy"] })).body.data.id;
     const rice = (await create({ name: "Rice" })).body.data.id;

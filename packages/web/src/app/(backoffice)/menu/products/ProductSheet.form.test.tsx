@@ -15,7 +15,7 @@ const printer = (id: string, name: string, over: Record<string, unknown> = {}) =
 const usual = [printer("p-kitchen", "Kitchen", { include_tags: ["kitchen"] }), printer("p-bar", "Bar", { include_tags: ["bar"] }), printer("p-pass", "Pass", { is_default_kitchen: true }), printer("p-till", "Till", { role: "receipt" })];
 const soup = { id: "p-soup", brand_id: null, kind: "product", name: "Soup", kitchen_name: null, sku: "S-1", description: null, price: 500, prices_by_order_type: {}, category_id: null, tags: ["kitchen"], has_deposit: false, tax_class_id: null, open_price: false, modifier_group_ids: [], default_course_no: null, legacy_id: null, archived: false, updated_at: "2026-11-01T00:00:00.000Z" } as unknown as Product;
 
-async function open(state: ProductSheetState, { printers = usual as unknown[], outlets = [] as unknown[] } = {}) {
+async function open(state: ProductSheetState, { printers = usual as unknown[], outlets = [] as unknown[], role = "admin" } = {}) {
   const closed: number[] = [];
   const sent = stubRegister((method, path, body) => {
     if (method === "PATCH" && path.startsWith("/v1/products/")) return { data: { ...soup, ...(body as object) }, events: [], warnings: [] };
@@ -26,7 +26,7 @@ async function open(state: ProductSheetState, { printers = usual as unknown[], o
     return undefined;
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  const session = { me: { role: "admin" }, merchant: { settings }, scope: {}, brands: [] } as unknown as Session;
+  const session = { me: { role }, merchant: { settings }, scope: {}, brands: [] } as unknown as Session;
   const view = await mount(
     <QueryClientProvider client={qc}>
       <SessionProvider value={session}>
@@ -153,6 +153,15 @@ test("allergens are 14 toggle buttons in a group named Allergens, one tap each, 
   await settle(50);
   const patch = s.sent.find((r) => r.method === "PATCH");
   assert.deepEqual((patch?.body as { allergens: string[] }).allergens, ["gluten", "milk"]);
+});
+
+test("for a role that may not change products, the form is locked and the allergen pills with it", async () => {
+  await open({ mode: "edit", product: { ...soup, allergens: ["fish"] } }, { role: "server" });
+  const pills = [...sheet().querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')];
+  assert.equal(pills.length, 14);
+  assert.ok(pills.every((b) => b.disabled), "every pill is off-limits");
+  await press(allergen("Milk"));
+  assert.deepEqual(pills.filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent), ["Fish"], "a tap changes nothing");
 });
 
 test("an allergen turned on is a change the discard question guards; turned off again it is not", async () => {

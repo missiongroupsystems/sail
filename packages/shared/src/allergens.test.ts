@@ -14,6 +14,9 @@ describe("allergens", () => {
     expect(sortAllergens(["milk", "eggs", "milk"])).toEqual(["eggs", "milk"]);
   });
   it("names the codes in the list's order", () => {
-    expect(allergenNames(["tree_nuts", "milk", "eggs", "unknown"])).toEqual(["Eggs", "Milk", "Tree nuts"]);
+    expect(allergenNames(["tree_nuts", "milk", "eggs"])).toEqual(["Eggs", "Milk", "Tree nuts"]);
+  });
+  it("shows a code not in the list as its own text, capitalised, after the listed ones", () => {
+    expect(allergenNames(["kiwi_fruit", "milk", "kiwi_fruit"])).toEqual(["Milk", "Kiwi fruit"]);
   });
 });

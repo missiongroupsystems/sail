@@ -32,7 +32,15 @@ export function sortAllergens(codes: readonly string[]): AllergenCode[] {
   return ALLERGEN_CODES.filter((c) => codes.includes(c));
 }
 
-/** The names of the codes in the list's order; a code not in the list is left out. */
+/**
+ * The names of the codes in the list's order. A code not in the list (one added after this build) is shown as its own
+ * text, capitalised, after the listed ones, so an older screen never shows such a dish as having no allergens.
+ */
 export function allergenNames(codes: readonly string[]): string[] {
-  return ALLERGENS.filter((a) => codes.includes(a.code)).map((a) => a.name);
+  const listed: readonly string[] = ALLERGEN_CODES;
+  const unknown = [...new Set(codes)].filter((c) => c.trim() && !listed.includes(c)).map((c) => {
+    const text = c.trim().replace(/_/g, " ");
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  });
+  return [...ALLERGENS.filter((a) => codes.includes(a.code)).map((a) => a.name), ...unknown];
 }

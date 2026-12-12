@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { AllergenCodeSchema, AmountSchema, changedPrice, CourseNoSchema, MAX_AMOUNT, ORDER_TYPES, OrderTypeSchema, registerOperations, sortAllergens, type OperationSpec, type PriceChange } from "@sail/shared";
+import { ALLERGEN_CODES, AllergenCodeSchema, AmountSchema, changedPrice, CourseNoSchema, MAX_AMOUNT, ORDER_TYPES, OrderTypeSchema, registerOperations, sortAllergens, type OperationSpec, type PriceChange } from "@sail/shared";
 import { db, tx } from "../db/client.js";
 import { availabilityRules, menuItems, menuSections, menus, modifierGroups, modifierOptions, productModifierGroups, productPrices, products, reportCategories, stockStatus } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -92,7 +92,7 @@ const ProductCreate = z.object({
   prices_by_order_type: z.partialRecord(OrderTypeSchema, AmountSchema).optional(),
   category_id: z.uuid().nullable().optional(),
   tags: z.array(z.string().min(1)).optional(),
-  allergens: z.array(AllergenCodeSchema).optional().describe("Allergen codes from the shared list (gluten, crustaceans, eggs, fish, peanuts, soy, milk, tree_nuts, celery, mustard, sesame, sulphites, lupin, molluscs). Stored once each, in the list's order; an empty list clears them."),
+  allergens: z.array(AllergenCodeSchema).max(ALLERGEN_CODES.length).optional().describe("Allergen codes from the shared list (gluten, crustaceans, eggs, fish, peanuts, soy, milk, tree_nuts, celery, mustard, sesame, sulphites, lupin, molluscs). Stored once each, in the list's order; an empty list clears them."),
   has_deposit: z.boolean().optional(),
   tax_class_id: z.uuid().nullable().optional(),
   open_price: z.boolean().optional(),
@@ -427,7 +427,7 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
     if (!row) throw AppError.notFound("product", id);
     await writePricesAndGroups(p.merchantId, id, b.prices_by_order_type, b.modifier_group_ids);
     const data = (await loadProducts([row]))[0]!;
-    const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "product.updated", aggregate: { kind: "product", id }, operationId: "products.update", payload: b, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
+    const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "product.updated", aggregate: { kind: "product", id }, operationId: "products.update", payload: b.allergens ? { ...b, allergens: data.allergens } : b, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
     await recordAudit(p, { action: "products.update", targetKind: "product", targetId: id, details: b });
     return c.json({ data, events: [ev], warnings: [] }, 200);
   });
