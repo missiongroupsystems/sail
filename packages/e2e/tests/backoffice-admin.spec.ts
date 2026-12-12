@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { devLocal, expect, keepsAppCookies, register, SG_ADMIN, shot, signInBackOffice, test, TWIN_ADMIN, WEB } from "./fixtures";
+import { devLocal, expect, keepsAppCookies, leaveToday, register, SG_ADMIN, shot, signInBackOffice, test, TWIN_ADMIN, WEB } from "./fixtures";
 
 /**
  * What two Admins found driving the back office: the scope picker, archived customers, the floor's save status, a
@@ -312,6 +312,8 @@ test.describe("back office, as an Admin", () => {
     const listed = (from: string, to: string) => page.waitForRequest((r) => /\/v1\/outlets\/[^/]+\/orders\?/.test(r.url()) && r.url().includes(`business_date_from=${from}`) && r.url().includes(`business_date_to=${to}`));
     try {
       await signIn(page);
+      // Today's own reads and prefetches finish before the page moves on: in WebKit a cut-off one is a console error.
+      await leaveToday(page);
       await test.step("today's range lists the order, and a reload keeps the range", async () => {
         const asked = listed(today, today);
         await page.goto(`${WEB}/orders?range=all&from=${today}&to=${today}`);
