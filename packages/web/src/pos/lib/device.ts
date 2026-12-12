@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { idleLockSeconds } from "./auto-lock";
 
 /** Screen Wake Lock while signed in; re-acquired when the tab becomes visible again. */
@@ -99,4 +99,18 @@ export function useNow(intervalMs = 1000): number {
     return () => clearInterval(t);
   }, [intervalMs]);
   return now;
+}
+
+const onlineEvents = (onChange: () => void) => {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+};
+
+/** Whether the device says it is online (true on the server and until it says otherwise). */
+export function useOnline(): boolean {
+  return useSyncExternalStore(onlineEvents, () => navigator.onLine !== false, () => true);
 }

@@ -97,7 +97,7 @@ const deliveryHeader: TicketHeader = {
 };
 
 const kitchenTicket: KitchenTicket = {
-  header: dineInHeader,
+  header: { ...dineInHeader, order_notes: "Allergy: shellfish. Birthday, candle on the dessert" },
   kind: "kitchen",
   lines: [
     { quantity: 2, name: "Laksa", modifiers: ["Extra chilli", "No cockles"], notes: "less spicy please", seat_no: 1 },
@@ -271,7 +271,15 @@ describe("templates (golden text at both widths)", () => {
         for (const needle of ["P-0042", "Dine-in", "Table 12, 4 pax", "Round 2", "Server: Amy", "7:42 pm", "Job 8f3a2c1d", "S1", "* LESS SPICY PLEASE", "+ Extra chilli", "Copy 1 of 2"]) {
           expect(out.text).toContain(needle);
         }
+        // The order's note, in the header for every line (wrapped at 58mm).
+        expect(out.text.replace(/\s+/g, " ")).toContain("Order note: Allergy: shellfish. Birthday, candle on the dessert");
         expect(out.text).not.toContain("VOID");
+      });
+
+      it("an order note prints on kitchen tickets, never on a bill", () => {
+        const bill = renderBill({ ...receiptExclusive, header: { ...receiptExclusive.header, order_notes: "Allergy: shellfish" } }, profile);
+        expect(bill.text).not.toContain("shellfish");
+        expect(renderKitchenTicket({ ...voidTicket, header: { ...voidTicket.header, order_notes: "Allergy: shellfish" } }, profile).text).toContain("Order note: Allergy: shellfish");
       });
 
       it("void ticket", () => {

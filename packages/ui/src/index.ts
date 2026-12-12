@@ -3,7 +3,7 @@
  * Import the tokens and Tailwind layer from "@sail/ui/styles.css".
  */
 export { cx } from "./lib/cx";
-export { onAccent, accentText, contrastRatio, hexToRgb, luminance, type Rgb } from "./lib/contrast";
+export { onAccent, accentText, brandAccentStyle, contrastRatio, hexToRgb, luminance, type Rgb } from "./lib/contrast";
 
 export { Icon, AgentMark, type IconProps } from "./components/Icon";
 export { SailMark, SailLogo, type SailMarkProps, type SailLogoProps, type SailLogoSize } from "./components/SailLogo";

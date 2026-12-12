@@ -530,4 +530,7 @@ export type ServiceRequest = {
   table_name: string | null;
 };
 
+/** An open table request as a locked station reads it: no guest name, no order. */
+export type WaitingServiceRequest = { id: string; table_name: string | null; type: string; created_at: string };
+
 export type StockEntry = { outlet_id: string; product_id: string; sold_out: boolean; sold_out_until: string | null; daily_cap: number | null; cap_remaining: number | null; cap_date: string | null };

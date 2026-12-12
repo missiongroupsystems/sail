@@ -9,7 +9,7 @@ import { posKeys } from "../hooks/queries";
 import { useStationStore } from "../state/station";
 import { LockScreen } from "./LockScreen";
 
-/** The lock screen sets the brand's logo before the outlet's name; without one, the name is placed as it always was. */
+/** The lock screen sets the brand's logo before the outlet's name, under the station's; without one, the outlet's name stands alone. */
 
 // A logo with a size: the test DOM reads an image with no width as one that failed to load, as a browser does.
 const LOGO = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIvPg==";
@@ -30,7 +30,8 @@ async function lockScreen(logo_url: string | null) {
     </QueryClientProvider>,
   );
   await settle(20);
-  const heading = document.querySelector("h1")!;
+  // The outlet's name: the line under the station's name.
+  const heading = [...document.querySelectorAll("p")].find((p) => p.textContent === "Juniper Kitchen · Quay")!;
   return { view, heading };
 }
 
@@ -43,12 +44,13 @@ test("with a logo, it sits beside the outlet's name", async () => {
   await view.unmount();
 });
 
-test("without one, the outlet's name is placed as before, with nothing beside it", async () => {
+test("without one, the outlet's name stands alone under the station's", async () => {
   const { view, heading } = await lockScreen(null);
   assert.equal(heading.textContent, "Juniper Kitchen · Quay");
   assert.equal(document.querySelectorAll("img[data-brand-logo]").length, 0);
-  assert.match(heading.className, /\bmt-5\b/, "the heading keeps its own top margin");
+  assert.match(heading.className, /\bmt-1\.5\b/, "the line keeps its own top margin");
   assert.equal(heading.parentElement!.tagName, "SECTION");
+  assert.equal(heading.previousElementSibling?.textContent, "Front till");
   await view.unmount();
 });
 

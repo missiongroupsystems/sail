@@ -28,7 +28,7 @@ export function CourseHeader({ course, courses, late, closed, offline, onSend, o
   const can = courseActions(course, closed);
   const menu = courseMenu(course, courses, closed);
   // When the ⋯ menu empties while its button has the focus (after "Send and hold the rest", say, the register's answer
-  // leaves nothing to hold or release), the button goes and the focus would fall to the page: it goes to the course's
+  // leaves nothing to hold), the button goes and the focus would fall to the page: it goes to the course's
   // Send, or to the header itself.
   const root = useRef<HTMLDivElement>(null);
   // Whether the ⋯ button was the last thing focused. Kept by focusin alone: a browser may or may not send blur for a

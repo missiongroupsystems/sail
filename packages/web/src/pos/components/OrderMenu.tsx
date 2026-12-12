@@ -16,13 +16,13 @@ import { useNavStore } from "../state/nav";
 import { useSessionStore } from "../state/session";
 import { usePos } from "./PosContext";
 
-type Open = "type" | "move" | "customer" | "cancel" | "invoice" | null;
+type Open = "type" | "move" | "note" | "customer" | "cancel" | "invoice" | null;
 /** Sheets the order screen owns (they need its sheet state): Refund, Reopen, Reprint. */
 export type OrderMenuAction = "refund" | "reopen" | "reprint";
 
 const CANCEL_REASONS = ["Customer changed mind", "Opened by mistake", "Duplicate order", "Walked out"];
 
-/** The order menu: Change type · Move table · Customer · Refund · Reopen · Get invoice · Reprint ticket · Cancel. */
+/** The order menu: Change type · Move table · Order note · Customer · Refund · Reopen · Get invoice · Reprint ticket · Cancel. */
 export function OrderMenu({ order, actions, onOpen, waitingRounds = 0 }: { order: OrderSnapshot; actions: ReturnType<typeof useOrderActions>; onOpen: (action: OrderMenuAction) => void; waitingRounds?: number }) {
   const { offline } = usePos();
   const [open, setOpen] = useState<Open>(null);
@@ -56,6 +56,9 @@ export function OrderMenu({ order, actions, onOpen, waitingRounds = 0 }: { order
               Move table
             </MenuItem>
           ) : null}
+          <MenuItem id="note" isDisabled={closed}>
+            Order note
+          </MenuItem>
           <MenuItem id="customer" isDisabled={closed}>
             Customer
           </MenuItem>
@@ -81,6 +84,7 @@ export function OrderMenu({ order, actions, onOpen, waitingRounds = 0 }: { order
       </MenuTrigger>
       <ChangeTypeSheet isOpen={open === "type"} onClose={() => setOpen(null)} order={order} actions={actions} />
       <MoveTableSheet isOpen={open === "move"} onClose={() => setOpen(null)} order={order} actions={actions} />
+      <OrderNoteSheet isOpen={open === "note"} onClose={() => setOpen(null)} order={order} actions={actions} />
       <CustomerSheet isOpen={open === "customer"} onClose={() => setOpen(null)} order={order} actions={actions} />
       <CancelSheet isOpen={open === "cancel"} onClose={() => setOpen(null)} actions={actions} waitingRounds={waitingRounds} />
       <Sheet labelledClose isOpen={open === "invoice"} onOpenChange={(o) => (!o ? setOpen(null) : undefined)} title="Get invoice" description="Which bill is the invoice for?">
@@ -207,6 +211,39 @@ function ChangeTypeSheet({ isOpen, onClose, order, actions }: SheetProps) {
         {needsCustomer ? <TextField label="Ready by (optional)" value={readyBy} onChange={setReadyBy} placeholder={example} inputClassName="min-h-14 text-line tabular" isInvalid={Boolean(readyBy && !ready)} errorMessage={readyBy && !ready ? `Use a time, for example ${example}` : undefined} /> : null}
         {type === "delivery" ? <TextField label="Delivery address" value={address} onChange={setAddress} multiline rows={2} inputClassName="text-line" maxLength={400} /> : null}
       </div>
+    </Sheet>
+  );
+}
+
+/** Order note: one note for the whole order (allergies, a birthday), printed on the kitchen tickets. Empty clears it. */
+export function OrderNoteSheet({ isOpen, onClose, order, actions }: SheetProps) {
+  const [note, setNote] = useState(order.notes ?? "");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (isOpen) setNote(order.notes ?? "");
+  }, [isOpen, order.notes]);
+  const changed = (note.trim() || null) !== (order.notes ?? null);
+  const save = async () => {
+    setBusy(true);
+    const snap = await actions.updateDetails({ notes: note.trim() || null });
+    setBusy(false);
+    if (snap) onClose();
+  };
+  return (
+    <Sheet
+      labelledClose
+      isOpen={isOpen}
+      onOpenChange={(o) => (!o ? onClose() : undefined)}
+      title="Order note"
+      description="Allergies, a birthday: anything the kitchen should know. It prints on the kitchen tickets."
+      isDismissable={!busy}
+      footer={
+        <Button variant="primary" size="lg" isDisabled={!changed || busy} isPending={busy} onPress={save}>
+          Save note
+        </Button>
+      }
+    >
+      <TextField label="Note" value={note} onChange={setNote} multiline rows={3} autoFocus inputClassName="text-line" maxLength={400} />
     </Sheet>
   );
 }

@@ -57,3 +57,13 @@ export function accentText(hex: string): string {
   }
   return "#000000";
 }
+
+/**
+ * A brand's accent as inline custom properties: `--brand-accent`, `--on-brand-accent` (onAccent) and
+ * `--brand-accent-text` (accentText). Set on the element that carries the brand (the guest page, the POS lock screen).
+ * No accent, or one that is not `#rrggbb`, sets nothing, so the surface keeps its own defaults.
+ */
+export function brandAccentStyle(accent: string | null | undefined): Record<string, string> {
+  if (!accent || !HEX_RE.test(accent)) return {};
+  return { "--brand-accent": accent, "--on-brand-accent": onAccent(accent), "--brand-accent-text": accentText(accent) };
+}
