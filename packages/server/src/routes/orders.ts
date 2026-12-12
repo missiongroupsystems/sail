@@ -2,7 +2,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { AmountSchema, CourseNoSchema, MAX_COURSES, modifierChoiceKey, toE164, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
 import { db, markDryRun, settleInvariants, tx } from "../db/client.js";
-import { areas, channelLinks, customerGroupMembers, customers, guestRounds, kitchenTickets, orderLines, orderManualApplications, orders, outlets, stations, tables, voidReasons } from "../db/schema/index.js";
+import { areas, channelLinks, checks, customerGroupMembers, customers, events, guestRounds, kitchenTickets, orderLines, orderManualApplications, orders, outlets, stations, tables, voidReasons } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import type { AppContext, AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutationResponse, z, untrusted } from "../lib/openapi.js";
@@ -437,13 +437,30 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     return finish(c, p, id, [() => emit(c, p, o, "order.moved", { from_table_id: o.tableId, to_table_id: b.table_id })]);
   });
 
-  defineOp(app, { op: "lines.add", method: "post", path: "/v1/orders/{id}/lines", tags: ["orders"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(Mutation.extend({ lines: z.array(LineInputSchema).min(1).max(100), merge: z.boolean().optional().describe("Add a line to the same item already on the order, unsent, by raising its quantity, instead of as a new line. The same item: same product, pending or held as the new line would be, same seat, course, notes and choices, at the same price; never an open price, a guest's QR item or a line on an order with a payment. Lines of one request merge with each other too. Left out: every line is a new line.") })) }, responses: { 200: jsonResponse(LinesAddResponse), ...errorResponses } }, async (c) => {
+  defineOp(app, { op: "lines.add", method: "post", path: "/v1/orders/{id}/lines", tags: ["orders"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(Mutation.extend({ lines: z.array(LineInputSchema).min(1).max(100), merge: z.boolean().optional().describe("Add a line to the same item already on the order, unsent, by raising its quantity, instead of as a new line. The same item: same product, pending or held as the new line would be, same seat, course, notes and choices, at the same price and the same choice prices, added by the same staff member; never an open price, a guest's QR item, a line on an order with a payment, a line named by a discount or comp applied to chosen lines, or a line of an order split into more than one bill. Lines of one request merge with each other too. A line_id already merged into a line of the order is not added again: the request answers as the first time, with no new version. Left out: every line is a new line.") })) }, responses: { 200: jsonResponse(LinesAddResponse), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
     const { id } = c.req.valid("param");
     const b = c.req.valid("json");
     dryRunFrom(c, b);
     const o = await lockOrder(id, b.expected_version);
     assertOpen(o);
+    // A line_id merged into a line of this order before has no row of its own for the primary key to refuse: a replay
+    // (another signed-in user, or a new idempotency key) adds nothing again and answers as the first time. Merges are
+    // recorded in their line.updated events.
+    const requested = b.lines.map((l) => l.line_id);
+    const mergedBefore = await db()
+      .select({ payload: events.payload })
+      .from(events)
+      .where(and(eq(events.aggregateKind, "order"), eq(events.aggregateId, id), eq(events.type, "line.updated"), sql`exists (select 1 from jsonb_array_elements(case when jsonb_typeof(${events.payload}->'merged') = 'array' then ${events.payload}->'merged' else '[]'::jsonb end) m where m->>'line_id' in (${sql.join(requested.map((r) => sql`${r}`), sql`, `)}))`));
+    const repeated: Record<string, string> = {};
+    for (const e of mergedBefore) {
+      const ev = e.payload as { line_id: string; merged: { line_id: string }[] };
+      for (const m of ev.merged) if (requested.includes(m.line_id)) repeated[m.line_id] = ev.line_id;
+    }
+    if (Object.keys(repeated).length) {
+      b.lines = b.lines.filter((l) => !(l.line_id in repeated));
+      if (!b.lines.length) return c.json({ data: await loadSnapshot(id), events: [], warnings: [], ...(b.merge ? { merged: repeated } : {}) }, 200);
+    }
     const role = principalRole(p);
     const wantsOpenPrice = b.lines.some((l) => l.open_price != null);
     let approval: { id: string; name: string | null } | null = null;
@@ -469,17 +486,30 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     }
     // With `merge`, a line joins the same item already unsent on the order (or added earlier in this request): its
     // quantity goes up instead of a new line. The daily cap was taken for it above, as a quantity increase takes it.
-    const merged: Record<string, string> = {};
+    const merged: Record<string, string> = { ...repeated };
     const raised = new Map<string, { line: typeof orderLines.$inferSelect; from: { id: string; quantity: number }[] }>();
     let added = built;
     if (b.merge && !o.pricingFrozenAt) {
-      const sameItem = (a: { productId: string; status?: string | null; seatNo?: number | null; courseNo?: number | null; notes?: string | null; unitPrice: number; openPrice?: number | null; modifiers?: { group_id: string; product_id: string; quantity?: number }[] | null }, l: BuiltLine) =>
-        a.openPrice == null && l.openPrice == null && a.productId === l.productId && a.status === l.status && (a.seatNo ?? null) === (l.seatNo ?? null) && (a.courseNo ?? null) === (l.courseNo ?? null) && (a.notes?.trim() || null) === (l.notes?.trim() || null) && a.unitPrice === l.unitPrice && modifierChoiceKey(a.modifiers ?? []) === modifierChoiceKey(l.modifiers ?? []);
-      const unsent = await db()
-        .select()
-        .from(orderLines)
-        .where(and(eq(orderLines.orderId, id), inArray(orderLines.status, ["pending", "held"]), isNull(orderLines.roundId), isNull(orderLines.openPrice)))
-        .orderBy(asc(orderLines.sort));
+      // When in doubt, a new line. Choices at other prices than this add's are not the same item, and a line is only
+      // raised by the staff member who added it (sales by staff count each line for the person who added it).
+      const sameItem = (a: { productId: string; status?: string | null; seatNo?: number | null; courseNo?: number | null; notes?: string | null; unitPrice: number; openPrice?: number | null; addedBy?: string | null; modifiers?: { group_id: string; product_id: string; quantity?: number; price?: number }[] | null }, l: BuiltLine) =>
+        a.openPrice == null && l.openPrice == null && a.productId === l.productId && a.status === l.status && (a.seatNo ?? null) === (l.seatNo ?? null) && (a.courseNo ?? null) === (l.courseNo ?? null) && (a.notes?.trim() || null) === (l.notes?.trim() || null) && a.unitPrice === l.unitPrice && (a.addedBy ?? null) === (l.addedBy ?? null) && modifierChoiceKey(a.modifiers ?? [], { prices: true }) === modifierChoiceKey(l.modifiers ?? [], { prices: true });
+      // Lines on the order are raised only when: this add has a staff member to match, the order is one bill (a line on a
+      // split bill would grow on that bill), and no discount or comp applied to chosen lines names the line (it would
+      // cover the new quantity with no approval or audit).
+      const addedBy = p.type === "staff" ? p.id : null;
+      const [bills, manual] = await Promise.all([db().select({ id: checks.id }).from(checks).where(eq(checks.orderId, id)), db().select({ lineIds: orderManualApplications.lineIds }).from(orderManualApplications).where(and(eq(orderManualApplications.orderId, id), isNull(orderManualApplications.removedAt)))]);
+      const named = new Set(manual.flatMap((a) => a.lineIds ?? []));
+      const unsent =
+        addedBy && bills.length <= 1
+          ? (
+              await db()
+                .select()
+                .from(orderLines)
+                .where(and(eq(orderLines.orderId, id), inArray(orderLines.status, ["pending", "held"]), isNull(orderLines.roundId), isNull(orderLines.openPrice), eq(orderLines.addedBy, addedBy)))
+                .orderBy(asc(orderLines.sort))
+            ).filter((u) => !named.has(u.id))
+          : [];
       added = [];
       for (const l of built) {
         // A line never grows past the quantity one request may ask for.

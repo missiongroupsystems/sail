@@ -22466,7 +22466,7 @@ export interface operations {
                         hold?: boolean;
                         open_price?: number | null;
                     }[];
-                    /** @description Add a line to the same item already on the order, unsent, by raising its quantity, instead of as a new line. The same item: same product, pending or held as the new line would be, same seat, course, notes and choices, at the same price; never an open price, a guest's QR item or a line on an order with a payment. Lines of one request merge with each other too. Left out: every line is a new line. */
+                    /** @description Add a line to the same item already on the order, unsent, by raising its quantity, instead of as a new line. The same item: same product, pending or held as the new line would be, same seat, course, notes and choices, at the same price and the same choice prices, added by the same staff member; never an open price, a guest's QR item, a line on an order with a payment, a line named by a discount or comp applied to chosen lines, or a line of an order split into more than one bill. Lines of one request merge with each other too. A line_id already merged into a line of the order is not added again: the request answers as the first time, with no new version. Left out: every line is a new line. */
                     merge?: boolean;
                 };
             };

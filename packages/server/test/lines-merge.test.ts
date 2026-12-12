@@ -204,13 +204,113 @@ describe("lines.add with merge", () => {
   });
 
   it("two tills adding the same item at once end with one line of 2: none lost, none doubled", async () => {
+    // The same staff member, signed in on the second till too.
+    const serverStation2 = (await must<{ data: { session_token: string } }>("POST", "/v1/stations/sessions", w.station2Token, { pin: "444444" })).data.session_token;
     for (let round = 0; round < 5; round++) {
       const id = await takeaway();
       const body = () => ({ merge: true, lines: [{ line_id: randomUUID(), product_id: w.ids.kopi, quantity: 1 }] });
-      const [a, b] = await Promise.all([call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.server, body: body() }), call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.cashierStation2, body: body() })]);
+      const [a, b] = await Promise.all([call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.server, body: body() }), call<Res>("POST", `/v1/orders/${id}/lines`, { token: serverStation2, body: body() })]);
       expect([a.status, b.status]).toEqual([200, 200]);
       const lines = (await snap(id)).lines.filter((l) => l.status !== "voided");
       expect(lines).toEqual([expect.objectContaining({ product_id: w.ids.kopi, quantity: 2 })]);
     }
+  });
+
+  it("a line named by a discount or comp applied to chosen lines is never raised: the add is a new line, outside the comp", async () => {
+    const id = await takeaway();
+    const first = await add(id, [{ product_id: w.ids.kopi }]);
+    const comp = await call<Res>("POST", `/v1/orders/${id}/adjustments`, { token: w.pins.manager, body: { application_id: randomUUID(), rule_key: "seed:staff-meal", reason: "Lunch", line_ids: [first.ids[0]] } });
+    expect(comp.status, JSON.stringify(comp.body)).toBe(200);
+    const r = await add(id, [{ product_id: w.ids.kopi }]);
+    expect(r.body.merged).toEqual({});
+    expect(live(r).map((l) => [l.id, l.quantity])).toEqual([
+      [first.ids[0], 1],
+      [r.ids[0], 1],
+    ]);
+    // A comp applied to the whole order names no line: it covers a new line anyway, so the line is raised as before.
+    const order = await takeaway();
+    const a = await add(order, [{ product_id: w.ids.kopi }]);
+    expect((await call("POST", `/v1/orders/${order}/adjustments`, { token: w.pins.manager, body: { application_id: randomUUID(), rule_key: "seed:staff-meal", reason: "Lunch" } })).status).toBe(200);
+    const again = await add(order, [{ product_id: w.ids.kopi }]);
+    expect(again.body.merged).toEqual({ [again.ids[0]!]: a.ids[0] });
+  });
+
+  it("a removed comp no longer keeps its line from being raised", async () => {
+    const id = await takeaway();
+    const first = await add(id, [{ product_id: w.ids.kopi }]);
+    const app = randomUUID();
+    expect((await call("POST", `/v1/orders/${id}/adjustments`, { token: w.pins.manager, body: { application_id: app, rule_key: "seed:staff-meal", reason: "Lunch", line_ids: [first.ids[0]] } })).status).toBe(200);
+    const removed = await call("DELETE", `/v1/orders/${id}/adjustments/${app}`, { token: w.pins.manager, body: { reason: "Wrong line" } });
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    const r = await add(id, [{ product_id: w.ids.kopi }]);
+    expect(r.body.merged).toEqual({ [r.ids[0]!]: first.ids[0] });
+  });
+
+  it("a line of an order split into bills is never raised", async () => {
+    const id = await takeaway();
+    const first = await add(id, [{ product_id: w.ids.kopi }, { product_id: w.ids.laksa }]);
+    const split = await call("POST", `/v1/orders/${id}/checks/split-even`, { token: w.pins.manager, body: { n: 2 } });
+    expect(split.status, JSON.stringify(split.body)).toBe(200);
+    const r = await add(id, [{ product_id: w.ids.kopi }]);
+    expect(r.body.merged).toEqual({});
+    expect(live(r).filter((l) => l.product_id === w.ids.kopi).map((l) => [l.id, l.quantity])).toEqual([
+      [first.ids[0], 1],
+      [r.ids[0], 1],
+    ]);
+  });
+
+  it("the same choices at another price than the line's are a new line", async () => {
+    const id = await takeaway();
+    const cheese = [{ group_id: ids.extras, product_id: ids.cheese }];
+    const a = await add(id, [{ product_id: ids.burger, modifiers: cheese }]);
+    await must("PATCH", `/v1/products/${ids.cheese}`, w.m.admin.token, { price: 200 });
+    try {
+      const r = await add(id, [{ product_id: ids.burger, modifiers: cheese }]);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.merged).toEqual({});
+      expect(live(r).map((l) => [l.id, l.quantity])).toEqual([
+        [a.ids[0], 1],
+        [r.ids[0], 1],
+      ]);
+    } finally {
+      await must("PATCH", `/v1/products/${ids.cheese}`, w.m.admin.token, { price: 150 });
+    }
+  });
+
+  it("a line is raised only by the staff member who added it: another's tap is a line of its own", async () => {
+    const id = await takeaway();
+    const mine = await add(id, [{ product_id: w.ids.kopi }]);
+    const theirs = await call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.cashier, body: { merge: true, lines: [{ line_id: randomUUID(), product_id: w.ids.kopi, quantity: 1 }] } });
+    expect(theirs.status).toBe(200);
+    expect(theirs.body.merged).toEqual({});
+    expect(live({ body: theirs.body })).toHaveLength(2);
+    const again = await add(id, [{ product_id: w.ids.kopi }]);
+    expect(again.body.merged).toEqual({ [again.ids[0]!]: mine.ids[0] });
+    expect(live(again).map((l) => l.quantity)).toEqual([2, 1]);
+  });
+
+  it("a merged add sent again, by another signed-in user or under a new key, raises the line once and answers as the first time", async () => {
+    const id = await takeaway();
+    const first = await add(id, [{ product_id: w.ids.kopi }]);
+    const body = { merge: true, lines: [{ line_id: randomUUID(), product_id: w.ids.kopi, quantity: 1 }] };
+    const once = await call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.server, body });
+    expect(once.body.merged).toEqual({ [body.lines[0]!.line_id]: first.ids[0] });
+    for (const replay of [{ token: w.pins.cashier }, { token: w.pins.server, idempotencyKey: randomUUID() }]) {
+      const r = await call<Res>("POST", `/v1/orders/${id}/lines`, { ...replay, body });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.merged).toEqual(once.body.merged);
+      expect(r.body.events).toEqual([]);
+      expect(r.body.data.version).toBe(once.body.data.version);
+      expect(live(r).map((l) => [l.id, l.quantity])).toEqual([[first.ids[0], 2]]);
+    }
+    // The rest of a request still goes on.
+    const fresh = randomUUID();
+    const mixed = await call<Res>("POST", `/v1/orders/${id}/lines`, { token: w.pins.cashier, body: { merge: true, lines: [...body.lines, { line_id: fresh, product_id: w.ids.laksa, quantity: 1 }] } });
+    expect(mixed.status, JSON.stringify(mixed.body)).toBe(200);
+    expect(mixed.body.merged).toEqual(once.body.merged);
+    expect(live(mixed).map((l) => [l.id, l.quantity])).toEqual([
+      [first.ids[0], 2],
+      [fresh, 1],
+    ]);
   });
 });

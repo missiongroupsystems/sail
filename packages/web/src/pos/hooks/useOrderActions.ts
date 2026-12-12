@@ -15,7 +15,7 @@ import { needsSignedIn } from "../lib/format";
 import { releasableHeldIds } from "../lib/waiting-lines";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
-import { applySnapshot, dropPendingLine, holdPendingLine, posKeys, refreshStock, releasePendingLine, withPendingLines } from "./queries";
+import { applySnapshot, dropPendingLine, holdPendingLine, markPendingSent, posKeys, refreshStock, releasePendingLine, withPendingLines } from "./queries";
 import { useApi } from "./useApi";
 
 /**
@@ -363,15 +363,20 @@ export function useOrderActions(orderId: string) {
         tags: input.product.tags,
         category_id: input.product.category_id,
         sort: Number.MAX_SAFE_INTEGER,
-        added_by: null,
+        added_by: useSessionStore.getState().staff?.name ?? null,
         created_at: now,
         optimistic: true,
       };
       // The same item as an unsent line on the order raises that line, as the register will (`merge`): same product, seat,
       // course, notes and choices, pending or held as this one. Its price and the rest are the register's to judge.
-      const choices = modifierChoiceKey(optimistic.modifiers);
+      // When in doubt, a line of its own: never a line another staff member added, a line named by a discount or comp on
+      // chosen lines, a line of an order split into bills, or choices at other prices.
+      const choices = modifierChoiceKey(optimistic.modifiers, { prices: true });
       const notes = optimistic.notes?.trim() || null;
-      const same = input.openPrice == null && snapshot()?.pricing_status !== "frozen" ? snapshot()?.lines.find((l) => l.product_id === optimistic.product_id && l.status === optimistic.status && l.round_id == null && l.open_price == null && (l.seat_no ?? null) === optimistic.seat_no && (l.course_no ?? null) === (courseNo ?? null) && (l.notes?.trim() || null) === notes && modifierChoiceKey(l.modifiers) === choices) : undefined;
+      const s0 = snapshot();
+      const me = optimistic.added_by;
+      const named = new Set((s0?.manual_applications ?? []).flatMap((a) => a.line_ids ?? []));
+      const same = input.openPrice == null && s0 && s0.pricing_status !== "frozen" && me && (s0.checks?.length ?? 0) <= 1 ? s0.lines.find((l) => l.product_id === optimistic.product_id && l.status === optimistic.status && l.round_id == null && l.open_price == null && l.added_by === me && !named.has(l.id) && (l.seat_no ?? null) === optimistic.seat_no && (l.course_no ?? null) === (courseNo ?? null) && (l.notes?.trim() || null) === notes && modifierChoiceKey(l.modifiers, { prices: true }) === choices) : undefined;
       holdPendingLine(orderId, optimistic, same?.id ?? null);
       qc.setQueryData<OrderSnapshot>(key, (s) => (s ? withPendingLines(s) : s));
       const body: reg.LineInput = {
@@ -416,6 +421,7 @@ export function useOrderActions(orderId: string) {
                 b.open = false;
                 // A version conflict proves the request did not land, so its unversioned retry (expected null) goes as it is.
                 sent = b.maybeLanded && expected !== null ? sent : expected;
+                markPendingSent(orderId, b.bodies.map((one) => one.line_id), snapshot()?.version ?? null);
                 return reg.addLines(api, orderId, b.bodies, { key: b.key, expectedVersion: sent, overrideId, merge: true }).then((res) => landed(b.bodies, res));
               },
               {
@@ -438,7 +444,7 @@ export function useOrderActions(orderId: string) {
             let snap: OrderSnapshot | null = null;
             for (const one of b.bodies) {
               try {
-                snap = (await run((expected) => reg.addLines(api, orderId, [one], { expectedVersion: expected, overrideId, merge: true }).then((res) => landed([one], res)), { onConflict: "retry-unversioned" })) ?? snap;
+                snap = (await run((expected) => (markPendingSent(orderId, [one.line_id], snapshot()?.version ?? null), reg.addLines(api, orderId, [one], { expectedVersion: expected, overrideId, merge: true }).then((res) => landed([one], res))), { onConflict: "retry-unversioned" })) ?? snap;
               } catch (err) {
                 refused.set(one.line_id, err);
               }
