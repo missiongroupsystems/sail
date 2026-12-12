@@ -34,10 +34,12 @@ describe("a blind close stays blind (S-9, R A-N3)", () => {
       expect(z.body.data).not.toHaveProperty("tenders");
       expect(z.body.data).not.toHaveProperty("tenders_summary");
       expect(z.body.data).not.toHaveProperty("reconciliation");
-      // No figure in the whole answer equals the expected cash or the cash taken.
-      const text = JSON.stringify(z.body.data);
-      expect(text).not.toContain(String(expected));
-      expect(text).not.toContain(String(o.balance));
+      // No figure in the whole answer equals the expected cash or the cash taken. Figures, not text: the digits of an
+      // amount can turn up inside a random id ("…-174470dc1a7e" for 1744).
+      const figures: number[] = [];
+      JSON.stringify(z.body.data, (_k, v: unknown) => (typeof v === "number" && figures.push(v), v));
+      expect(figures).not.toContain(expected);
+      expect(figures).not.toContain(o.balance);
     }
 
     const manager = await call<{ data: { withheld?: string; cash: { open_shifts: { expected: number } } } }>("GET", `/v1/outlets/${w.m.outletId}/z-report`, { token: w.pins.manager });
