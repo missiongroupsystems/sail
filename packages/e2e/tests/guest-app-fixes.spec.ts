@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { devLocal, expect, freeTable, GUEST, register, settleOrder, shot, test } from "./fixtures";
+import { API, devLocal, expect, freeTable, GUEST, register, settleOrder, shot, test } from "./fixtures";
 
 /**
  * The guest app as a guest holds it: a phone at 390 × 844 in WebKit and one at 412 × 915 in Chromium
@@ -380,8 +380,14 @@ test("a refused staff request and a sold-out line show in the inline notice, not
     // Load the page again so the menu is read with Kopi sold out. A navigation the app starts at that moment can abort
     // this one, so it is retried.
     await expect(async () => {
+      // The sold-out notice needs only the menu and the basket, so it can show while the page's own reads of the order
+      // are still on their way: the one on load, then the one on the stream's hello. Settling the order (finally) before
+      // they are answered gets them a 401, as the session ends with the order. After them the stream says `ended`.
+      const caughtUp = page.waitForResponse((r) => r.url() === `${API}/v1/guest/stream`, { timeout: 20_000 }).then(() => page.waitForResponse((r) => r.url() === `${API}/v1/guest/order`, { timeout: 20_000 }));
+      caughtUp.catch(() => undefined);
       await page.goto(`${GUEST}/t/${token}`);
       await page.getByRole("button", { name: /^View your order, 1 item/ }).click({ timeout: 20_000 });
+      await caughtUp;
     }).toPass({ timeout: 90_000 });
     const gone = page.getByRole("alert").filter({ hasText: "Sold out." });
     await expect(gone).toContainText("Remove it to send the rest.");
