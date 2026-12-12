@@ -22,6 +22,18 @@ import { useCan } from "@/lib/can";
 
 const HOME_LABEL: Record<string, string> = { floor: "Floor plan", takeaway: "New takeaway order" };
 
+/** "Lock after": seconds as the select's key; "default" is the register's idle limit, "0" locks after each order. */
+const LOCK_AFTER = [
+  { id: "default", label: "Default" },
+  { id: "0", label: "After each order" },
+  { id: "30", label: "30 seconds" },
+  { id: "60", label: "1 minute" },
+  { id: "180", label: "3 minutes" },
+  { id: "300", label: "5 minutes" },
+  { id: "900", label: "15 minutes" },
+];
+const lockAfterKey = (seconds: number | null | undefined) => (seconds == null ? "default" : String(seconds));
+
 type SheetState = { mode: "create" } | { mode: "edit"; station: Station } | null;
 
 // A station has no brand of its own to choose: it is on its outlet's brand, shown read-only in the sheet.
@@ -30,13 +42,14 @@ const Schema = z.object({
   pay_before_firing: z.boolean(),
   seats_enabled: z.boolean(),
   home: z.enum(["floor", "takeaway"]),
+  auto_lock: z.string(),
   kind: z.enum(["pos", "display"]),
   display_destination_ids: z.array(z.string()),
 });
 type Values = z.infer<typeof Schema>;
 
 function defaults(s: Station | null): Values {
-  return { name: s?.name ?? "", pay_before_firing: s?.pay_before_firing ?? false, seats_enabled: s?.seats_enabled ?? true, home: s?.home ?? "floor", kind: s?.kind ?? "pos", display_destination_ids: s?.display_destination_ids ?? [] };
+  return { name: s?.name ?? "", pay_before_firing: s?.pay_before_firing ?? false, seats_enabled: s?.seats_enabled ?? true, home: s?.home ?? "floor", auto_lock: lockAfterKey(s?.auto_lock_seconds), kind: s?.kind ?? "pos", display_destination_ids: s?.display_destination_ids ?? [] };
 }
 
 export function StationsView({
@@ -159,7 +172,9 @@ function StationSheet({ state, live, outletId, brand, onClose }: { state: SheetS
     mutationFn: async (v) => {
       const display = v.kind === "display";
       // A display shows destinations and has no menu or service settings of its own.
-      const body = display ? { name: v.name.trim(), display_destination_ids: v.display_destination_ids } : { name: v.name.trim(), pay_before_firing: v.pay_before_firing, seats_enabled: v.seats_enabled, home: v.home };
+      // The lock is sent only when changed, so a station saved before the register's limit was lowered still saves.
+      const autoLock = v.auto_lock !== lockAfterKey(station?.auto_lock_seconds) ? { auto_lock_seconds: v.auto_lock === "default" ? null : Number(v.auto_lock) } : {};
+      const body = display ? { name: v.name.trim(), display_destination_ids: v.display_destination_ids } : { name: v.name.trim(), pay_before_firing: v.pay_before_firing, seats_enabled: v.seats_enabled, home: v.home, ...autoLock };
       const res = station
         ? await req(api.PATCH("/v1/stations/{id}", { params: { path: { id: station.id } }, body }))
         : await req(api.POST("/v1/stations", { body: { ...body, kind: v.kind, outlet_id: outletId } }));
@@ -259,6 +274,7 @@ function StationSheet({ state, live, outletId, brand, onClose }: { state: SheetS
               <RhfSwitch control={form.control} name="seats_enabled">
                 Seats
               </RhfSwitch>
+              <RhfSelect control={form.control} name="auto_lock" label="Lock after" items={LOCK_AFTER} description="How long the iPad stays signed in without a touch. After each order locks once an order is sent or paid." />
             </SheetSection>
           </>
         )}

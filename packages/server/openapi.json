@@ -9297,6 +9297,12 @@
                           "text_size": {
                             "type": "string"
                           },
+                          "auto_lock_seconds": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
                           "kind": {
                             "type": "string",
                             "enum": [
@@ -9341,6 +9347,7 @@
                           "home",
                           "receipt_printer_id",
                           "text_size",
+                          "auto_lock_seconds",
                           "kind",
                           "display_destination_ids",
                           "paired",
@@ -9725,6 +9732,14 @@
                       "large"
                     ]
                   },
+                  "auto_lock_seconds": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Seconds without a touch before the POS locks, 0 to lock after each order (after Send, a completed payment, or leaving an order with nothing unsent), null for the register's idle limit. At most the register's idle limit, which stays the ceiling."
+                  },
                   "kind": {
                     "type": "string",
                     "enum": [
@@ -9803,6 +9818,12 @@
                         "text_size": {
                           "type": "string"
                         },
+                        "auto_lock_seconds": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
                         "kind": {
                           "type": "string",
                           "enum": [
@@ -9847,6 +9868,7 @@
                         "home",
                         "receipt_printer_id",
                         "text_size",
+                        "auto_lock_seconds",
                         "kind",
                         "display_destination_ids",
                         "paired",
@@ -10264,6 +10286,14 @@
                       "large"
                     ]
                   },
+                  "auto_lock_seconds": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Seconds without a touch before the POS locks, 0 to lock after each order (after Send, a completed payment, or leaving an order with nothing unsent), null for the register's idle limit. At most the register's idle limit, which stays the ceiling."
+                  },
                   "display_destination_ids": {
                     "type": "array",
                     "items": {
@@ -10334,6 +10364,12 @@
                         "text_size": {
                           "type": "string"
                         },
+                        "auto_lock_seconds": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
                         "kind": {
                           "type": "string",
                           "enum": [
@@ -10378,6 +10414,7 @@
                         "home",
                         "receipt_printer_id",
                         "text_size",
+                        "auto_lock_seconds",
                         "kind",
                         "display_destination_ids",
                         "paired",

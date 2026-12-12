@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { AmountSchema, currencyExponent, LOGO_HINT, LOGO_MAX_BYTES, logoUrlProblem, MAX_COURSES, TaxModeSchema, TaxRoundingSchema } from "@sail/shared";
+import { config } from "../config.js";
 import { db, tx } from "../db/client.js";
 import { withEveryOutlet } from "../db/every-outlet.js";
 import { brands, channelLinks, displayDestinations, merchantSettings, merchants, orders, outlets, staffSessions, stationPairingCodes, stations } from "../db/schema/index.js";
@@ -145,6 +146,8 @@ export const StationSchema = z.object({
   home: z.enum(["floor", "takeaway"]),
   receipt_printer_id: z.string().nullable(),
   text_size: z.string(),
+  /** Seconds without a touch before the POS locks; 0 locks after each order; null follows the register's idle limit. */
+  auto_lock_seconds: z.number().int().nullable(),
   /** `display`: a kitchen display, which shows and bumps tickets without a PIN. */
   kind: z.enum(["pos", "display"]),
   /** The kitchen display destinations a display station shows. */
@@ -166,6 +169,14 @@ const StationInput = z.object({
   home: z.enum(["floor", "takeaway"]).optional(),
   receipt_printer_id: z.uuid().nullable().optional(),
   text_size: z.enum(["standard", "large"]).optional(),
+  auto_lock_seconds: z
+    .number()
+    .int()
+    .min(0)
+    .refine((v) => v === 0 || v >= 15, "0, or at least 15 seconds")
+    .nullable()
+    .optional()
+    .describe("Seconds without a touch before the POS locks, 0 to lock after each order (after Send, a completed payment, or leaving an order with nothing unsent), null for the register's idle limit. At most the register's idle limit, which stays the ceiling."),
   kind: z.enum(["pos", "display"]).optional(),
   display_destination_ids: z.array(z.uuid()).max(20).optional(),
 });
@@ -207,6 +218,7 @@ export const toStation = (s: typeof stations.$inferSelect) => ({
   home: s.home,
   receipt_printer_id: s.receiptPrinterId,
   text_size: s.textSize,
+  auto_lock_seconds: s.autoLockSeconds,
   kind: s.kind,
   display_destination_ids: s.displayDestinationIds,
   paired: s.tokenHash != null,
@@ -253,6 +265,12 @@ async function assertDestinations(st: typeof stations.$inferSelect) {
 
 function stationBrandIsOutlets() {
   return AppError.validation("A station is on its outlet's brand", { remedy: "Leave brand_id out, or send the outlet's brand. To sell another brand, add the station at one of that brand's outlets.", details: { field: "brand_id" } });
+}
+
+/** A station's auto-lock is at most the register's idle limit: a longer one would only meet the session's own expiry. */
+function assertAutoLock(seconds: number | null | undefined) {
+  const max = config().PIN_SESSION_IDLE_SECONDS;
+  if (seconds != null && seconds > max) throw AppError.validation(`auto_lock_seconds is at most the register's idle limit (${max})`, { remedy: "Pick a shorter time, or leave it empty for the register's idle limit.", details: { field: "auto_lock_seconds" } });
 }
 
 /** Locks an outlet's stations, then the outlet, and reads its brand again. */
@@ -552,9 +570,10 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     if (!outlet) throw AppError.notFound("outlet", body.outlet_id);
     // A station is on its outlet's brand, whatever its kind. brand_id may be left out; another brand is refused.
     if (body.brand_id && body.brand_id !== outlet.brandId) throw stationBrandIsOutlets();
+    assertAutoLock(body.auto_lock_seconds);
     const [row] = await db()
       .insert(stations)
-      .values({ id: body.id, merchantId: p.merchantId, outletId: body.outlet_id, name: body.name, brandId: outlet.brandId, layoutId: body.layout_id ?? null, payBeforeFiring: body.pay_before_firing ?? false, seatsEnabled: body.seats_enabled ?? false, home: body.home ?? "floor", receiptPrinterId: body.receipt_printer_id ?? null, textSize: body.text_size ?? "standard", kind: body.kind ?? "pos", displayDestinationIds: body.display_destination_ids ?? [] })
+      .values({ id: body.id, merchantId: p.merchantId, outletId: body.outlet_id, name: body.name, brandId: outlet.brandId, layoutId: body.layout_id ?? null, payBeforeFiring: body.pay_before_firing ?? false, seatsEnabled: body.seats_enabled ?? false, home: body.home ?? "floor", receiptPrinterId: body.receipt_printer_id ?? null, textSize: body.text_size ?? "standard", autoLockSeconds: body.auto_lock_seconds ?? null, kind: body.kind ?? "pos", displayDestinationIds: body.display_destination_ids ?? [] })
       .returning();
     await assertDestinations(row!);
     const ev = await appendEvent({ merchantId: p.merchantId, outletId: body.outlet_id, type: "station.created", aggregate: { kind: "station", id: row!.id }, operationId: "stations.create", payload: toStation(row!), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: await businessDayInputs(p.merchantId, body.outlet_id) }, p);
@@ -570,6 +589,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     const body: Omit<typeof sent, "brand_id"> & { brand_id?: string } = { ...sent, brand_id: sent.brand_id ?? undefined };
     if (body.brand_id === undefined) delete body.brand_id;
     if (Object.keys(body).length === 0) throw AppError.validation("Nothing to update");
+    assertAutoLock(body.auto_lock_seconds);
     // A station's brand is its outlet's: it changes with the outlet (outlets.update), never on its own.
     if (body.brand_id !== undefined) {
       const [current] = await db().select({ outletBrand: outlets.brandId }).from(stations).innerJoin(outlets, eq(outlets.id, stations.outletId)).where(and(eq(stations.id, id), eq(stations.merchantId, p.merchantId))).limit(1);
@@ -587,6 +607,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
         ...(body.home !== undefined && { home: body.home }),
         ...(body.receipt_printer_id !== undefined && { receiptPrinterId: body.receipt_printer_id }),
         ...(body.text_size !== undefined && { textSize: body.text_size }),
+        ...(body.auto_lock_seconds !== undefined && { autoLockSeconds: body.auto_lock_seconds }),
         ...(body.display_destination_ids !== undefined && { displayDestinationIds: body.display_destination_ids }),
         ...(body.archived !== undefined && { archivedAt: body.archived ? new Date() : null }),
         ...(body.archived === true && { tokenHash: null }),

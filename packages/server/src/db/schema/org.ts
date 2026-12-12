@@ -126,6 +126,8 @@ export const stations = pgTable(
     home: stationHomeEnum("home").notNull().default("floor"),
     receiptPrinterId: uuid("receipt_printer_id"),
     textSize: text("text_size").notNull().default("standard"),
+    /** Seconds without a touch before the POS locks; 0 locks after each order; null follows the register's idle limit. */
+    autoLockSeconds: integer("auto_lock_seconds"),
     /** Set when an iPad is paired (v0.4). */
     pairedAt: timestamp("paired_at", { withTimezone: true }),
     deviceLabel: text("device_label"),

@@ -8,6 +8,7 @@ import { openOrder } from "../api/register";
 import { useApplySnapshot, useChannelLink, useFloor, useLayout, useMenu, useMerchant, useOutlet, useStations } from "../hooks/queries";
 import { useApi } from "../hooks/useApi";
 import { useOutletStream } from "../hooks/useOutletStream";
+import { idleLockSeconds, idleWarns } from "../lib/auto-lock";
 import { useIdleLock, useWakeLock } from "../lib/device";
 import { lockStation } from "../lib/lock";
 import { layoutFromMenu } from "../lib/menu";
@@ -83,7 +84,9 @@ function SignedInShell() {
   useThemeScheduler(outlet.data?.service_theme_from);
   useWakeLock(true);
   // The timer follows the person's own input; locking ends the session on the register too, so background reads stop using it.
-  const idle = useIdleLock(true, expiresInSeconds, () => void lockStation(api, "Locked after inactivity. Sign in to continue."));
+  // The station's own timer, when shorter than the register's limit, locks first.
+  const idleSeconds = idleLockSeconds(station.auto_lock_seconds, expiresInSeconds);
+  const idle = useIdleLock(true, idleSeconds, () => void lockStation(api, "Locked after inactivity. Sign in to continue."));
 
   // A counter station opens on a new takeaway order, once per sign-in.
   const homed = useRef(false);
@@ -127,7 +130,7 @@ function SignedInShell() {
       </div>
       <NoticeHost />
       <OverrideSheet />
-      {idle.warning ? <IdleOverlay secondsLeft={idle.secondsLeft} onTouch={idle.touch} /> : null}
+      {idle.warning && idleWarns(idleSeconds) ? <IdleOverlay secondsLeft={idle.secondsLeft} onTouch={idle.touch} /> : null}
     </PosProvider>
   );
 }

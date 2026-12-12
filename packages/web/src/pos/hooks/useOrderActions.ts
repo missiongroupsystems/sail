@@ -11,6 +11,7 @@ import { reportUnreachable } from "../events/stream";
 import type { CheckPayment, CheckSnapshot, CompiledProduct, ManualRule, MutationResult, OrderSnapshot, OrderType, OverrideAction, OverrideSubject, PaymentIntent, PaymentResult, ReceiptChannel, RefundRequest, RefundResult, Role, SnapshotLine } from "../api/types";
 import { acceptHoldLaterBody, courseRefusal, courseWriteStep, fireCourseBody, fireHoldLaterBody, joinsHeldCourse, SENT_LINE } from "../lib/courses";
 import { needsSignedIn } from "../lib/format";
+import { lockAfterOrder } from "../lib/lock";
 import { releasableHeldIds } from "../lib/waiting-lines";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
@@ -578,6 +579,8 @@ export function useOrderActions(orderId: string) {
         // voided a sent line as "Undo", with no reason asked, for a Manager (final visual review 2).
         if (res) useUiStore.getState().clearUndo();
         if (res) notify({ text: "Sent to the kitchen", tone: "success", orderId }, 3000);
+        // The order as the station has it now: a line added while the Send was on the wire keeps the station open.
+        if (res) lockAfterOrder(api, "sent", snapshot() ?? res);
         return res;
       } catch (e) {
         fail(e);
@@ -588,7 +591,7 @@ export function useOrderActions(orderId: string) {
     })();
     sending.set(k, request);
     return request;
-  }, [api, fail, notify, orderId, run]);
+  }, [api, fail, notify, orderId, run, snapshot]);
 
   const holdAllNew = useCallback(async () => {
     const s = snapshot();

@@ -477,6 +477,13 @@
       "when": 1796989330630,
       "tag": "0067_backoffice_links_emailed_at",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1797057787790,
+      "tag": "0068_station_auto_lock",
+      "breakpoints": true
     }
   ]
 }

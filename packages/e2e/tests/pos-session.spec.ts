@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, expect, keyIn, pairAndSignIn, shot, test } from "./fixtures";
+import { API, devLocal, expect, keyIn, pairAndSignIn, register, settleOrder, shot, test } from "./fixtures";
 
 /**
  * PIN sessions: the register keeps one alive only while a person acts on it, and every lock ends it there too, so a
@@ -94,6 +94,50 @@ test("the inactivity lock ends the session on the register too", async ({ page }
   await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible({ timeout: 40_000 });
   await expect(page.getByText("Locked after inactivity. Sign in to continue.")).toBeVisible();
   await expect.poll(() => meStatus(token), { message: "the idle session is ended, not left to expire" }).toBe(401);
+});
+
+/** A POS station of its own at the demo outlet with its own auto-lock, so the timer it sets stays there. */
+async function stationLockingAfter(seconds: number): Promise<string> {
+  const { outletId, brandId } = devLocal();
+  const st = await register<{ data: { id: string } }>("POST", "/v1/stations", { name: `Auto-lock ${crypto.randomUUID().slice(0, 4)}`, kind: "pos", outlet_id: outletId, brand_id: brandId, home: "floor", auto_lock_seconds: seconds });
+  return st.data.id;
+}
+
+test("a station's own short timer locks before the register's limit, without the dim warning", async ({ page }) => {
+  test.setTimeout(300_000);
+  await pairAndSignIn(page, CASHIER_PIN, "sg", await stationLockingAfter(15));
+  const token = await pinToken(page);
+  // Past the point where a 10-second warning would have dimmed the screen, it has not.
+  await page.waitForTimeout(8_000);
+  await expect(page.getByRole("button", { name: "Stay signed in" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Destinations" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Locked after inactivity. Sign in to continue.")).toBeVisible();
+  await expect.poll(() => meStatus(token), { message: "the idle session is ended" }).toBe(401);
+});
+
+test("After each order locks the station once the order is sent, not while it is unsent", async ({ page }) => {
+  test.setTimeout(300_000);
+  await pairAndSignIn(page, CASHIER_PIN, "sg", await stationLockingAfter(0));
+  const token = await pinToken(page);
+  const opened = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/v1/orders");
+  await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Floor", exact: true }).click();
+  await page.getByRole("button", { name: "Takeaway order", exact: true }).click();
+  const orderId = ((await (await opened).json()) as { data: { id: string } }).data.id;
+  try {
+    await page.getByRole("button", { name: /^Mee Goreng,/ }).click();
+    await expect(page.getByRole("button", { name: "Send 1 to kitchen" })).toBeVisible();
+    // An unsent order keeps the station open.
+    await expect(page.getByRole("navigation", { name: "Menu sections" })).toBeVisible();
+    expect(await meStatus(token)).toBe(200);
+    await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
+    await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+    await expect.poll(() => meStatus(token), { message: "the session ended with the lock" }).toBe(401);
+    const order = await register<{ data: { lines: { status: string }[] } }>("GET", `/v1/orders/${orderId}`);
+    expect(order.data.lines.map((l) => l.status)).toEqual(["fired"]);
+  } finally {
+    await settleOrder(orderId).catch(() => undefined);
+  }
 });
 
 test("Switch user promises the order stays open only when an order is open", async ({ page }) => {

@@ -20,8 +20,10 @@ import { RejectRoundSheet, ReopenSheet, WaitingRoundSheet } from "../components/
 import { ReprintSheet } from "../components/ReprintSheet";
 import { useLateCourses, useLateJobs, useManualRules, useOrder, useOrderPrintJobs, usePendingRounds, useReadyLineIds } from "../hooks/queries";
 import { roleAtLeast, useOrderActions } from "../hooks/useOrderActions";
+import { useApi } from "../hooks/useApi";
 import { useNow } from "../lib/device";
 import { countItems, formatElapsed, ORDER_TYPE_LABEL } from "../lib/format";
+import { lockAfterOrder } from "../lib/lock";
 import { useNavStore } from "../state/nav";
 import { useUiStore } from "../state/ui";
 
@@ -33,6 +35,7 @@ export function OrderScreen({ orderId }: { orderId: string }) {
   const { tablesById, station, offline, staff } = usePos();
   const screen = useNavStore((s) => s.screen);
   const back = useNavStore((s) => s.back);
+  const api = useApi();
   const openBill = useNavStore((s) => s.openBill);
   const openPay = useNavStore((s) => s.openPay);
   const order = useOrder(orderId);
@@ -96,7 +99,13 @@ export function OrderScreen({ orderId }: { orderId: string }) {
   return (
     <Frame
       sub={{
-        back: { label: from === "orders" ? "Orders" : "Floor", onPress: back },
+        back: {
+          label: from === "orders" ? "Orders" : "Floor",
+          onPress: () => {
+            back();
+            lockAfterOrder(api, "left", snap);
+          },
+        },
         title,
         meta,
         actions: snap ? (
