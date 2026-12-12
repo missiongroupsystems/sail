@@ -616,23 +616,33 @@ export function useOrderActions(orderId: string) {
 
   /**
    * Fire held lines: send them to the kitchen now, in one request (`orders.fire` with `line_ids`). With `waiting` (a
-   * waiting QR round's lines, which stay held for Accept), Fire all: every held line of the order's own; with a line id,
-   * that line alone (`name` for the notice).
+   * waiting QR round's lines, which stay held for Accept), Fire all: every held line of the order's own; with `ids`, a
+   * group's Fire all: those lines, as shown under it; with a line id, that line alone (`name` for the notice). A second
+   * tap while the first is on the wire joins it: sent again, it named lines already sent and came back "Nothing to send".
    */
-  const fireHeld = useCallback(async (waiting: ReadonlySet<string>, only?: { id: string; name: string }) => {
+  const fireHeld = useCallback((waiting: ReadonlySet<string>, only?: { id: string; name: string } | { ids: readonly string[] }) => {
     const s = snapshot();
-    if (!s) return null;
-    const ids = only ? [only.id] : firableHeldIds(s.lines, waiting);
-    if (!ids.length) return null;
-    try {
-      const res = await run((expected) => reg.fireOrder(api, orderId, { line_ids: ids }, { expectedVersion: expected }));
-      if (res) useUiStore.getState().clearUndo();
-      if (res) notify({ text: only ? `${only.name} sent to the kitchen` : "Sent to the kitchen", tone: "success", orderId }, 3000);
-      return res;
-    } catch (e) {
-      fail(e);
-      return null;
-    }
+    if (!s) return Promise.resolve(null);
+    const ids = only ? ("ids" in only ? [...only.ids] : [only.id]) : firableHeldIds(s.lines, waiting);
+    if (!ids.length) return Promise.resolve(null);
+    const k = `${orderId}|held|${[...ids].sort().join(",")}`;
+    const inFlight = sending.get(k);
+    if (inFlight) return inFlight;
+    const request = (async () => {
+      try {
+        const res = await run((expected) => reg.fireOrder(api, orderId, { line_ids: ids }, { expectedVersion: expected }));
+        if (res) useUiStore.getState().clearUndo();
+        if (res) notify({ text: only && "name" in only ? `${only.name} sent to the kitchen` : "Sent to the kitchen", tone: "success", orderId }, 3000);
+        return res;
+      } catch (e) {
+        fail(e);
+        return null;
+      } finally {
+        sending.delete(k);
+      }
+    })();
+    sending.set(k, request);
+    return request;
   }, [api, fail, notify, orderId, run, snapshot]);
 
   /**
