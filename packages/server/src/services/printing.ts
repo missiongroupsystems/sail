@@ -55,6 +55,7 @@ async function headerFor(order: typeof orders.$inferSelect, extra: { stationId: 
     ready_by: order.readyBy?.toISOString(),
     delivery_address: order.deliveryAddress ?? undefined,
     delivery_notes: order.deliveryNotes ?? undefined,
+    order_notes: order.notes ?? undefined,
     time_zone: settings.timezone,
     locale: settings.locale,
     outlet: outlet ?? null,

@@ -24,6 +24,9 @@ exports[`templates (golden text at both widths) > 58mm > kitchen ticket 1`] = `
 --------------------------------
 P-0042                   Dine-in
 Table 12, 4 pax          Round 2
+Order note: Allergy: shellfish.
+  Birthday, candle on the
+  dessert
 Server: Amy
           Station: Front counter
 4 Nov 2026, 7:42 pm Job 8f3a2c1d
@@ -307,6 +310,8 @@ exports[`templates (golden text at both widths) > 80mm > kitchen ticket 1`] = `
 ------------------------------------------------
 P-0042                                   Dine-in
 Table 12, 4 pax                          Round 2
+Order note: Allergy: shellfish. Birthday, candle
+  on the dessert
 Server: Amy               Station: Front counter
 4 Nov 2026, 7:42 pm                 Job 8f3a2c1d
 ------------------------------------------------

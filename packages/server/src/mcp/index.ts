@@ -25,7 +25,7 @@ type OpenApiOperation = {
   description?: string;
   parameters?: { name: string; in: "path" | "query" | "header"; required?: boolean; schema?: JsonSchema; description?: string }[];
   requestBody?: { required?: boolean; content?: Record<string, { schema?: JsonSchema }> };
-  "x-sail": { op: string; tier: string; min_role: Role | null; override_allowed: boolean; reason_required: boolean; dry_run: boolean; principals: string[]; emits: string[]; mcp: { expose: boolean; toolsets: string[] } };
+  "x-sail": { op: string; tier: string; min_role: Role | null; override_allowed: boolean; reason_required: boolean; reason_required_when?: string; dry_run: boolean; principals: string[]; emits: string[]; mcp: { expose: boolean; toolsets: string[] } };
 };
 
 export type ToolDef = {
@@ -128,7 +128,7 @@ export function buildToolCatalog(doc: OpenApiDoc): ToolDef[] {
         props.rationale = { type: "string", maxLength: 500, description: "Why you are doing this, shown to staff if the operation becomes a proposal. Plain text." };
       }
       if (x.dry_run) props.dry_run = { type: "boolean", description: "Validate and price without committing; returns what WOULD happen (events have seq -1)." };
-      const lines = [o.summary ?? x.op, "", o.description ?? "", "", `Risk tier ${x.tier}.${x.min_role ? ` Needs role ${x.min_role} or above.` : ""}${x.reason_required ? " A reason is required." : ""}${x.emits.length ? ` Emits ${x.emits.join(", ")}.` : ""}`];
+      const lines = [o.summary ?? x.op, "", o.description ?? "", "", `Risk tier ${x.tier}.${x.min_role ? ` Needs role ${x.min_role} or above.` : ""}${x.reason_required ? ` A reason is required${x.reason_required_when ? ` ${x.reason_required_when}` : ""}.` : ""}${x.emits.length ? ` Emits ${x.emits.join(", ")}.` : ""}`];
       if (x.tier !== "T0") lines.push("Above your identity's ceiling this creates a proposal for a human (response code requires_confirmation); poll proposals_get for the outcome.");
       const untrusted = [...new Set([...marked.all, ...(marked.byGroup.get(x.op.split(".")[0]!) ?? [])])].sort();
       tools.push({ name, op: x.op, method: method.toUpperCase(), path, description: lines.join("\n").trim(), inputSchema: { type: "object", properties: props, required, additionalProperties: false }, tier: x.tier, min_role: x.min_role, toolsets: x.mcp.toolsets, emits: x.emits, path_params: pathParams, query_params: queryParams, has_body: hasBody, untrusted });

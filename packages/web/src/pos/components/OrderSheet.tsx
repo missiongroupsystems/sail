@@ -14,6 +14,7 @@ import { roundPrintStatus } from "../lib/print-status";
 import { acceptFirstCourse, courseChip, groupByCourse, lineMark, roundCourseCaptions, showsCourses, type CourseChip } from "../lib/courses";
 import { opensLineSheet } from "../lib/waiting-lines";
 import { CourseHeader } from "./CourseHeader";
+import { OrderNoteSheet } from "./OrderMenu";
 
 export type OrderSheetProps = {
   order: OrderSnapshot;
@@ -86,6 +87,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
   const { station, offline, staff, menu } = usePos();
   const pricing = usePricing(order.id);
   const closed = order.status === "completed";
+  const [editingNote, setEditingNote] = useState(false);
 
   const pendingLineIds = useMemo(() => new Set(pendingRounds.flatMap((r) => r.line_ids)), [pendingRounds]);
   const live = order.lines.filter((l) => l.status !== "voided");
@@ -240,6 +242,12 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {/* A reopen's reversed payments: the first row of the order, in the flow of the lines, never over one (review 5 W4). */}
         {closed ? null : <ReopenedNote checks={order.checks} className="mx-2 mt-1 border-b border-rule-subtle" />}
+        {/* The order's note first, as a round's note is shown (an allergy stands out); a tap edits it. */}
+        {order.notes ? (
+          <button type="button" aria-label={`Order note: ${order.notes}`} disabled={closed || offline} onClick={() => setEditingNote(true)} className="mx-2 mt-2 block w-[calc(100%-1rem)] rounded-tile px-2 py-2 text-left outline-none hover:enabled:bg-surface-2 focus-visible:outline-2 focus-visible:outline-focus">
+            <span className={cx("block text-caption break-words whitespace-pre-wrap", mentionsAllergy(order.notes) ? ALLERGY_NOTE_CLASS : "text-ink-2 italic")}>{order.notes}</span>
+          </button>
+        ) : null}
         {empty ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
             <Icon icon={Utensils} size={22} className="text-ink-2" />
@@ -310,7 +318,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
             ) : null}
             {looseHeld.length ? (
               <>
-                <GroupHeader label="Held" action={closed ? undefined : { label: "Release all", onPress: () => void actions.releaseHeld(pendingLineIds), isDisabled: offline }} />
+                <GroupHeader label="Held" action={closed ? undefined : { label: "Fire all", onPress: () => void actions.fireHeld(pendingLineIds, { ids: looseHeld.map((l) => l.id) }), isDisabled: offline }} />
                 {looseHeld.map((l) => row(l, "held"))}
               </>
             ) : null}
@@ -328,7 +336,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
                     closed={closed}
                     offline={offline}
                     onSend={() => void actions.sendCourse(course.course_no, course.name)}
-                    onMenu={(k) => void (k === "hold-rest" ? actions.sendCourse(course.course_no, course.name, { holdLater: true }) : k === "hold" ? actions.holdCourse(course.course_no, course.name) : actions.releaseCourse(course.course_no, course.name))}
+                    onMenu={(k) => void (k === "hold-rest" ? actions.sendCourse(course.course_no, course.name, { holdLater: true }) : actions.holdCourse(course.course_no, course.name))}
                   />
                   {lines.map((l) => (
                     <Fragment key={l.id}>
@@ -356,7 +364,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
             ) : null}
             {held.length ? (
               <>
-                <GroupHeader label="Held" action={closed ? undefined : { label: "Release all", onPress: () => void actions.releaseHeld(pendingLineIds), isDisabled: offline }} />
+                <GroupHeader label="Held" action={closed ? undefined : { label: "Fire all", onPress: () => void actions.fireHeld(pendingLineIds, { ids: held.map((l) => l.id) }), isDisabled: offline }} />
                 {held.map((l) => row(l, "held"))}
               </>
             ) : null}
@@ -420,6 +428,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
           ]}
         />
       )}
+      <OrderNoteSheet isOpen={editingNote} onClose={() => setEditingNote(false)} order={order} actions={actions} />
     </section>
   );
 }
