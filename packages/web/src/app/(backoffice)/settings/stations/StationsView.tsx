@@ -11,6 +11,7 @@ import { applyServerErrors } from "@/components/office/server-errors";
 import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
 import { useScope } from "@/components/ScopeState";
 import { PairingPanel } from "@/components/backoffice/PairingPanel";
+import { plural } from "@/components/backoffice/register";
 import { RhfCheckboxGroup, RhfSelect, RhfSwitch, RhfTextField } from "@/components/forms/fields";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
@@ -22,6 +23,31 @@ import { useCan } from "@/lib/can";
 
 const HOME_LABEL: Record<string, string> = { floor: "Floor plan", takeaway: "New takeaway order" };
 
+/** "Lock after": seconds as the select's key; "default" is the register's idle limit, "0" locks after each order. */
+const LOCK_AFTER = [
+  { id: "default", label: "Default" },
+  { id: "0", label: "After each order" },
+  { id: "30", label: "30 seconds" },
+  { id: "60", label: "1 minute" },
+  { id: "180", label: "3 minutes" },
+  { id: "300", label: "5 minutes" },
+  { id: "900", label: "15 minutes" },
+];
+const lockAfterKey = (seconds: number | null | undefined) => (seconds == null ? "default" : String(seconds));
+/**
+ * The choices for a station: a time saved through the API that is none of them (20 seconds, 2 minutes) shows as its
+ * own choice, in its place by length, rather than an empty select. The register's idle limit is not known here; a
+ * longer choice is refused under the field when saved.
+ */
+function lockAfterItems(seconds: number | null | undefined): { id: string; label: string }[] {
+  if (seconds == null || LOCK_AFTER.some((o) => o.id === String(seconds))) return LOCK_AFTER;
+  const label = seconds % 60 === 0 ? plural(seconds / 60, "minute") : plural(seconds, "second");
+  const at = LOCK_AFTER.findIndex((o) => o.id !== "default" && Number(o.id) > seconds);
+  const items = [...LOCK_AFTER];
+  items.splice(at < 0 ? items.length : at, 0, { id: String(seconds), label });
+  return items;
+}
+
 type SheetState = { mode: "create" } | { mode: "edit"; station: Station } | null;
 
 // A station has no brand of its own to choose: it is on its outlet's brand, shown read-only in the sheet.
@@ -30,13 +56,14 @@ const Schema = z.object({
   pay_before_firing: z.boolean(),
   seats_enabled: z.boolean(),
   home: z.enum(["floor", "takeaway"]),
+  auto_lock: z.string(),
   kind: z.enum(["pos", "display"]),
   display_destination_ids: z.array(z.string()),
 });
 type Values = z.infer<typeof Schema>;
 
 function defaults(s: Station | null): Values {
-  return { name: s?.name ?? "", pay_before_firing: s?.pay_before_firing ?? false, seats_enabled: s?.seats_enabled ?? true, home: s?.home ?? "floor", kind: s?.kind ?? "pos", display_destination_ids: s?.display_destination_ids ?? [] };
+  return { name: s?.name ?? "", pay_before_firing: s?.pay_before_firing ?? false, seats_enabled: s?.seats_enabled ?? true, home: s?.home ?? "floor", auto_lock: lockAfterKey(s?.auto_lock_seconds), kind: s?.kind ?? "pos", display_destination_ids: s?.display_destination_ids ?? [] };
 }
 
 export function StationsView({
@@ -159,7 +186,9 @@ function StationSheet({ state, live, outletId, brand, onClose }: { state: SheetS
     mutationFn: async (v) => {
       const display = v.kind === "display";
       // A display shows destinations and has no menu or service settings of its own.
-      const body = display ? { name: v.name.trim(), display_destination_ids: v.display_destination_ids } : { name: v.name.trim(), pay_before_firing: v.pay_before_firing, seats_enabled: v.seats_enabled, home: v.home };
+      // The lock is sent only when changed, so a station saved before the register's limit was lowered still saves.
+      const autoLock = v.auto_lock !== lockAfterKey(station?.auto_lock_seconds) ? { auto_lock_seconds: v.auto_lock === "default" ? null : Number(v.auto_lock) } : {};
+      const body = display ? { name: v.name.trim(), display_destination_ids: v.display_destination_ids } : { name: v.name.trim(), pay_before_firing: v.pay_before_firing, seats_enabled: v.seats_enabled, home: v.home, ...autoLock };
       const res = station
         ? await req(api.PATCH("/v1/stations/{id}", { params: { path: { id: station.id } }, body }))
         : await req(api.POST("/v1/stations", { body: { ...body, kind: v.kind, outlet_id: outletId } }));
@@ -167,7 +196,7 @@ function StationSheet({ state, live, outletId, brand, onClose }: { state: SheetS
     },
     onSuccess: settle,
     // A refusal that names a field shows under it; the message also stays at the foot of the form.
-    onError: (e) => applyServerErrors(form.setError, e, Object.keys(form.getValues())),
+    onError: (e) => applyServerErrors(form.setError, e, Object.keys(form.getValues()), { auto_lock_seconds: "auto_lock" }),
   });
   const archive = useMutation<Station, ApiError, boolean>({
     mutationFn: async (archived) => (await req(api.PATCH("/v1/stations/{id}", { params: { path: { id: station!.id } }, body: { archived } }))).data,
@@ -259,6 +288,7 @@ function StationSheet({ state, live, outletId, brand, onClose }: { state: SheetS
               <RhfSwitch control={form.control} name="seats_enabled">
                 Seats
               </RhfSwitch>
+              <RhfSelect control={form.control} name="auto_lock" label="Lock after" items={lockAfterItems(station?.auto_lock_seconds)} description="How long the iPad stays signed in without a touch. After each order locks once an order is sent, paid or left." />
             </SheetSection>
           </>
         )}

@@ -7196,6 +7196,7 @@ export interface operations {
                             home: "floor" | "takeaway";
                             receipt_printer_id: string | null;
                             text_size: string;
+                            auto_lock_seconds: number | null;
                             /** @enum {string} */
                             kind: "pos" | "display";
                             display_destination_ids: string[];
@@ -7340,6 +7341,8 @@ export interface operations {
                     receipt_printer_id?: string | null;
                     /** @enum {string} */
                     text_size?: "standard" | "large";
+                    /** @description Seconds without a touch before the POS locks, 0 to lock after each order (after Send, a completed payment, or leaving an order with nothing unsent), null for the register's idle limit. At most the register's idle limit, which stays the ceiling. */
+                    auto_lock_seconds?: number | null;
                     /** @enum {string} */
                     kind?: "pos" | "display";
                     display_destination_ids?: string[];
@@ -7366,6 +7369,7 @@ export interface operations {
                             home: "floor" | "takeaway";
                             receipt_printer_id: string | null;
                             text_size: string;
+                            auto_lock_seconds: number | null;
                             /** @enum {string} */
                             kind: "pos" | "display";
                             display_destination_ids: string[];
@@ -7515,6 +7519,8 @@ export interface operations {
                     receipt_printer_id?: string | null;
                     /** @enum {string} */
                     text_size?: "standard" | "large";
+                    /** @description Seconds without a touch before the POS locks, 0 to lock after each order (after Send, a completed payment, or leaving an order with nothing unsent), null for the register's idle limit. At most the register's idle limit, which stays the ceiling. */
+                    auto_lock_seconds?: number | null;
                     display_destination_ids?: string[];
                     archived?: boolean;
                 };
@@ -7540,6 +7546,7 @@ export interface operations {
                             home: "floor" | "takeaway";
                             receipt_printer_id: string | null;
                             text_size: string;
+                            auto_lock_seconds: number | null;
                             /** @enum {string} */
                             kind: "pos" | "display";
                             display_destination_ids: string[];

@@ -25,6 +25,8 @@ export type Station = {
   home: "floor" | "takeaway";
   receipt_printer_id: string | null;
   text_size: string;
+  /** Seconds without a touch before the station locks; 0 locks after each order; null follows the register's limit. */
+  auto_lock_seconds: number | null;
   /** `display`: a kitchen display (the /kds screen), not a POS. */
   kind: "pos" | "display";
   display_destination_ids: string[];

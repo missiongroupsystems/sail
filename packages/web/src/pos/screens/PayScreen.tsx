@@ -11,7 +11,9 @@ import { GREY_PILL, PANEL } from "../components/styles";
 import { ReceiptChooser } from "../components/ReceiptChooser";
 import { VoidPaymentSheet } from "../components/ReasonSheets";
 import { useMerchant, useOrder, usePaymentIntents, useShifts, useTenderTypes } from "../hooks/queries";
+import { useApi } from "../hooks/useApi";
 import { likelyTendered, useCashDenominations } from "../lib/cash";
+import { lockAfterOrder } from "../lib/lock";
 import { roleAtLeast, useOrderActions } from "../hooks/useOrderActions";
 import { useNavStore } from "../state/nav";
 import { useUiStore } from "../state/ui";
@@ -53,6 +55,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   const go = useNavStore((s) => s.go);
   const openBill = useNavStore((s) => s.openBill);
   const order = useOrder(orderId);
+  const api = useApi();
   const tenders = useTenderTypes(station.outlet_id);
   const intents = usePaymentIntents(orderId);
   const denominations = useCashDenominations();
@@ -131,6 +134,14 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   useEffect(() => {
     paymentId.current = idempotencyKey();
   }, [tenderId, amount, tendered, reference, tip]);
+
+  // While the guest is at the terminal, the station neither idles out nor locks after the order (PosShell, lib/lock.ts).
+  const onTerminalNow = watched?.state === "pending";
+  useEffect(() => {
+    if (!onTerminalNow) return;
+    useUiStore.getState().setTerminalWaiting(true);
+    return () => useUiStore.getState().setTerminalWaiting(false);
+  }, [onTerminalNow]);
 
   // The terminal answered: approved shows the paid screen once the bill shows the payment; anything else says why.
   const refetchOrder = order.refetch;
@@ -373,7 +384,10 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                   setTip({ kind: "none" });
                   padTo("amount");
                 }
-              : leave
+              : () => {
+                  leave();
+                  lockAfterOrder(api, "paid", order.data ?? done.order);
+                }
           }
           doneLabel={partPaid ? `Pay the rest of ${done.check.label}` : done.order.status === "completed" ? (screen.kind === "pay" && screen.from === "orders" ? "Back to orders" : "Back to floor") : done.order.checks.some((c) => c.status === "open") ? "Next bill" : "Back to the order"}
         />
