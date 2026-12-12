@@ -6,7 +6,7 @@ The importer (`packages/server/src/services/importer.ts`) loads data exported fr
 
 1. An Admin uploads one or more CSV files with a mapping (`POST /v1/imports`, `dry_run: true`). Each file names its **entity** and maps Sail field → their column name. Missing fields can take a `defaults` value.
 2. The worker runs the job: files are processed in dependency order (brands → outlets → categories → products → modifier groups → modifier options → menus → sections → items → areas → tables → tender types → void reasons → staff → customers → layouts). Rows are matched by **`legacy_id`** (or **SKU** for products, **mobile** for customers) and classified as *create*, *update*, *unchanged* or *rejected (with a reason)*. A dry run rolls everything back and stores the report.
-3. The Admin reviews the report (counts per entity, every rejected row with its reason and data) in the back office or via `GET /v1/imports/{id}`, fixes the export or mapping, and re-runs. When satisfied, `POST /v1/imports/{id}/apply` queues the same files for real.
+3. The Admin reviews the report (counts per entity, every rejected row with its reason and data, and `renamed_products`: every row that would update a product whose name differs from the row's, with the old and new name; the back office asks for one tick to confirm these before Apply) in the back office or via `GET /v1/imports/{id}`, fixes the export or mapping, and re-runs. When satisfied, `POST /v1/imports/{id}/apply` queues the same files for real.
 4. Re-running an unchanged export produces zero creates and updates. Re-running after an edit updates only the changed rows.
 
 **What an update changes.** When a row matches a record already there, a column the file does not have (not mapped, or mapped to a header the file lacks, with no `defaults` value) leaves that field as stored. A column the file has with a blank cell clears the field or sets its default (for example no description, no tags, not archived, no parent, no email, 4 seats, every outlet), as it does when a row creates a record.
@@ -22,7 +22,7 @@ Values: prices are in the merchant's currency with its own decimals and `.` as t
 | `brands` | `name` | `legacy_id`, `accent_color` (hex) | `legacy_id`, else `name` |
 | `outlets` | `name`; `brand_legacy_id` when the merchant has more than one brand | `legacy_id`, `brand_legacy_id` (a legacy id, Sail id or name; without it the outlet takes the merchant's only brand; an outlet already there keeps its brand), `address`, `phone`, `legal_name` (the registered company name, when the outlet is its own company; at most 200 characters), `business_registration_no`, `tax_registration_no`, `business_day_cutoff` (HH:MM) | `legacy_id`, else `name` |
 | `categories` | `name` | `legacy_id`, `parent_legacy_id` (parents must appear first), `sort` | `legacy_id`, else `name` |
-| `products` | `name`, `price`, and `sku`, `legacy_id` or `sail_id` | `kind` (`product`/`component`), `description`, `category_legacy_id`, `brand_legacy_id`, `tags`, `has_deposit`, `tax_class` (a tax class name; blank is the merchant's default), `open_price`, `kitchen_name`, `course` (the default course: a course name or its number from Settings > Merchant; blank is no course), `archived`, `price_dine_in`, `price_takeaway`, `price_pickup`, `price_delivery` (a blank cell in a mapped column removes that order type's price) | `sail_id` if it is one of the merchant's products, else `legacy_id` if given, else `sku` |
+| `products` | `name`, `price` | `kind` (`product`/`component`), `description`, `category_legacy_id`, `brand_legacy_id`, `tags`, `has_deposit`, `tax_class` (a tax class name; blank is the merchant's default), `open_price`, `kitchen_name`, `course` (the default course: a course name or its number from Settings > Merchant; blank is no course), `archived`, `price_dine_in`, `price_takeaway`, `price_pickup`, `price_delivery` (a blank cell in a mapped column removes that order type's price) | `sail_id` if it is one of the merchant's products, else `legacy_id` if given, else `sku`; a row with none of the three always creates a new product (see below) |
 | `modifier_groups` | `name` | `legacy_id`, `min_select`, `max_select`, `max_per_modifier` | `legacy_id`, else `name` |
 | `modifier_options` | `group_legacy_id`, and `product_legacy_id` or `product_sku` | `price_override`, `child_group_legacy_id` (2 levels max), `is_default`, `sort`, `parent_product_legacy_id`/`parent_product_sku` + `group_sort` (attaches the group to that product) | group + product |
 | `menus` | `name`, `brand_legacy_id` (or `options.brand_legacy_id`) | `legacy_id` | `legacy_id`, else `name` |
@@ -36,7 +36,16 @@ Values: prices are in the merchant's currency with its own decimals and `.` as t
 | `customers` | `name`, and `mobile` or `legacy_id` | `email`, `marketing_consent` | `legacy_id` if given, else `mobile` |
 | `layouts` | `label` or `folder`, `brand_legacy_id`; one row per tile | `layout_legacy_id`, `layout_name`, `page`, `folder`, `product_legacy_id`/`product_sku`, `colour` (name or hex, mapped to the 12 tile colours), `access_level` | `layout_legacy_id` |
 
+## Encoding and names
+
+- Files are UTF-8. The back office refuses a file in another encoding rather than read it with replacement characters: save it from the spreadsheet as **CSV UTF-8**. A byte-order mark is fine.
+- Headers map to fields by name ignoring case, accents, spaces and punctuation (`Name`, `NAME` and `Námé` all map to `name`; `Category ID` maps to `category_legacy_id`).
+- Names (`name`, `kitchen_name`, `layout_name`, `label`, `folder`) are stored in Unicode NFC, so an accent written as a separate mark matches the same name typed as one character.
+- Sail's export and the templates on the import page start with a UTF-8 byte-order mark, so a spreadsheet app opens accented and Chinese names as written.
+
 ## Rules for deep or messy exports
+
+- A product row with no `sku`, `legacy_id` or `sail_id` creates a new product with a SKU made up as the register makes one (after the merchant's highest numeric SKU of up to 6 digits, skipping any SKU the file gives). It creates a new product on every run, and the report's warnings say how many rows do. Two such rows with the same name (in any case) are both refused: give each a SKU.
 
 - Modifier groups nested deeper than two levels are rejected with a reason; the row is listed for manual re-keying (the database also refuses depth > 2).
 - Legacy tile colours are mapped to the nearest of the 12 curated colours; `options.tile_colour_map` overrides the mapping per legacy value.

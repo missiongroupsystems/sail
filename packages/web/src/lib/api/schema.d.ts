@@ -19288,6 +19288,11 @@ export interface operations {
                                     };
                                 };
                                 warnings: string[];
+                                renamed_products?: {
+                                    row: number;
+                                    old_name: string;
+                                    new_name: string;
+                                }[];
                             } | null;
                             error: string | null;
                             created_by: string | null;
@@ -19499,6 +19504,11 @@ export interface operations {
                                     };
                                 };
                                 warnings: string[];
+                                renamed_products?: {
+                                    row: number;
+                                    old_name: string;
+                                    new_name: string;
+                                }[];
                             } | null;
                             error: string | null;
                             created_by: string | null;
@@ -19680,6 +19690,11 @@ export interface operations {
                                     };
                                 };
                                 warnings: string[];
+                                renamed_products?: {
+                                    row: number;
+                                    old_name: string;
+                                    new_name: string;
+                                }[];
                             } | null;
                             error: string | null;
                             created_by: string | null;
@@ -19860,6 +19875,11 @@ export interface operations {
                                     };
                                 };
                                 warnings: string[];
+                                renamed_products?: {
+                                    row: number;
+                                    old_name: string;
+                                    new_name: string;
+                                }[];
                             } | null;
                             error: string | null;
                             created_by: string | null;

@@ -345,7 +345,13 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
       if (q.kind) conds.push(eq(products.kind, q.kind));
       if (q.tag) conds.push(sql`${q.tag} = any(${products.tags})`);
       if (q.q) conds.push(or(ilike(products.name, `%${q.q}%`), ilike(products.sku, `%${q.q}%`))!);
-      if (q.cursor) conds.push(sql`(${products.name}, ${products.id}) > (${q.cursor.split("|")[0]}, ${q.cursor.split("|")[1]}::uuid)`);
+      // `name|id`: a name may itself hold "|", so the id is what follows the last one.
+      if (q.cursor) {
+        const bar = q.cursor.lastIndexOf("|");
+        const after = { name: q.cursor.slice(0, bar), id: q.cursor.slice(bar + 1) };
+        if (bar < 0 || !z.uuid().safeParse(after.id).success) throw AppError.validation("cursor is not one this list gave", { remedy: "Start the list again without a cursor." });
+        conds.push(sql`(${products.name}, ${products.id}) > (${after.name}, ${after.id}::uuid)`);
+      }
       const [count] = await db().select({ n: sql<number>`count(*)::int` }).from(products).where(and(...conds.filter((x) => !q.cursor || x !== conds[conds.length - 1])));
       const rows = await db()
         .select()

@@ -23,7 +23,7 @@ const MappingSchema = z.object({
   files: z.array(z.object({ name: z.string().trim().min(1), entity: z.enum(ENTITIES), columns: z.record(z.string(), z.string()), defaults: z.record(z.string(), z.string()).optional() })).min(1),
   options: z.object({ brand_legacy_id: z.string().optional(), outlet_legacy_id: z.string().optional(), tile_colour_map: z.record(z.string(), z.string()).optional() }).optional(),
 });
-const ReportSchema = z.object({ entities: z.record(z.string(), z.object({ creates: z.number().int(), updates: z.number().int(), unchanged: z.number().int(), rejected: z.array(z.object({ row: z.number().int(), reason: untrusted(z.string()), data: z.record(z.string(), z.string()) })) })), warnings: z.array(z.string()) });
+const ReportSchema = z.object({ entities: z.record(z.string(), z.object({ creates: z.number().int(), updates: z.number().int(), unchanged: z.number().int(), rejected: z.array(z.object({ row: z.number().int(), reason: untrusted(z.string()), data: z.record(z.string(), z.string()) })) })), warnings: z.array(z.string()), renamed_products: z.array(z.object({ row: z.number().int(), old_name: z.string(), new_name: z.string() })).optional() });
 const JobSchema = z.object({ id: z.string(), status: z.enum(["queued", "running", "dry_run_complete", "applied", "failed"]), dry_run: z.boolean(), mapping: MappingSchema, file_names: z.array(z.string()), report: ReportSchema.nullable(), error: z.string().nullable(), created_by: z.string().nullable(), created_at: z.string(), finished_at: z.string().nullable() });
 
 const toJob = (j: typeof importJobs.$inferSelect) => ({ id: j.id, status: j.status, dry_run: j.dryRun, mapping: j.mapping, file_names: Object.keys(j.files), report: j.report ?? null, error: j.error, created_by: j.createdBy, created_at: j.createdAt.toISOString(), finished_at: j.finishedAt?.toISOString() ?? null });
@@ -122,7 +122,8 @@ export function importRoutes(app: OpenAPIHono<AppEnv>) {
         }),
       ]),
     );
-    return c.body(csv, 200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="products.csv"' });
+    // A byte-order mark, as the report exports have, so a spreadsheet opens accented and Chinese names as UTF-8.
+    return c.body(`\uFEFF${csv}`, 200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="products.csv"' });
   });
 }
 
