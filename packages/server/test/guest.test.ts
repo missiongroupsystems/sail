@@ -301,6 +301,24 @@ describe("Scan to Order", () => {
     await resetGuestRateLimitsForTests();
   });
 
+  it("the locked station's list needs a station token, and a station of another merchant reads none of this one's requests", async () => {
+    const s = await call<{ data: Session }>("POST", "/v1/guest/sessions", { body: { token: tokenFrom(qrUrl13), device_id: "device-lock-0011" }, idempotencyKey: null });
+    const water = await guestCall<{ data: { id: string } }>("POST", "/v1/guest/requests", s.body.data.guest_token, { type: "Water" });
+    expect(water.status, JSON.stringify(water.body)).toBe(201);
+    expect((await call<{ data: { id: string }[] }>("GET", "/v1/stations/service-requests", { token: stationToken })).body.data.map((r) => r.id)).toContain(water.body.data.id);
+    expect((await call("GET", "/v1/stations/service-requests", {})).status).toBe(401);
+    const B = await seedMerchant(db.sql, "Bravo");
+    const other = randomUUID();
+    expect((await call("POST", "/v1/stations", { token: B.admin.token, body: { id: other, outlet_id: B.outletId, brand_id: B.brandId, name: "Bravo till" } })).status).toBe(201);
+    const code = await call<{ data: { code: string } }>("POST", `/v1/stations/${other}/pairing-code`, { token: B.admin.token, body: {} });
+    const paired = await call<{ data: { station_token: string } }>("POST", "/v1/stations/pair", { body: { code: code.body.data.code, device_label: "iPad B" }, idempotencyKey: null });
+    const elsewhere = await call<{ data: unknown[] }>("GET", "/v1/stations/service-requests", { token: paired.body.data.station_token });
+    expect(elsewhere.status).toBe(200);
+    expect(elsewhere.body.data).toEqual([]);
+    await call("POST", `/v1/service-requests/${water.body.data.id}/acknowledge`, { token: serverPin, body: {} });
+    await resetGuestRateLimitsForTests();
+  });
+
   it("a guest and a station adding to the same order at once both succeed with no lost lines; the session ends when the order is paid", async () => {
     const orderId = (await call<{ data: Snap[] }>("GET", `/v1/outlets/${A.outletId}/orders?table_id=${ids.table12}&open_only=true`, { token: serverPin })).body.data[0]!.id;
     const s = await call<{ data: Session }>("POST", "/v1/guest/sessions", { body: { token: tokenFrom(qrUrl12), device_id: "device-dddd-0004" }, idempotencyKey: null });
