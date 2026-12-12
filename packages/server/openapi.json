@@ -15861,6 +15861,7 @@
                         "molluscs"
                       ]
                     },
+                    "maxItems": 14,
                     "description": "Allergen codes from the shared list (gluten, crustaceans, eggs, fish, peanuts, soy, milk, tree_nuts, celery, mustard, sesame, sulphites, lupin, molluscs). Stored once each, in the list's order; an empty list clears them."
                   },
                   "has_deposit": {
@@ -17014,6 +17015,7 @@
                         "molluscs"
                       ]
                     },
+                    "maxItems": 14,
                     "description": "Allergen codes from the shared list (gluten, crustaceans, eggs, fish, peanuts, soy, milk, tree_nuts, celery, mustard, sesame, sulphites, lupin, molluscs). Stored once each, in the list's order; an empty list clears them."
                   },
                   "has_deposit": {

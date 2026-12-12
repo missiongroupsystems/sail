@@ -184,18 +184,28 @@ export function ModifierSheet({ product, orderType, onClose, onAdd }: { product:
 }
 
 /** Open-price items: the amount pad, then Add (Manager approval when the role is below Manager). */
-function OpenPriceSheet({ product, onClose, onAdd }: { product: CompiledProduct; onClose: () => void; onAdd: (cents: number) => Promise<void> }) {
+export function OpenPriceSheet({ product, onClose, onAdd }: { product: CompiledProduct; onClose: () => void; onAdd: (cents: number) => Promise<void> }) {
   const { money } = useLocale();
   const { staff } = usePos();
   const [digits, setDigits] = useState("");
   const cents = Number(digits || "0");
   const needsApproval = !["manager", "finance", "admin"].includes(staff.role);
+  const contains = containsText(product.allergens);
   return (
     <Sheet labelledClose
       isOpen
       onOpenChange={(o) => (!o ? onClose() : undefined)}
       title={product.name}
-      description="Enter the price"
+      description={
+        contains ? (
+          <>
+            Enter the price
+            <span className="block">{contains}</span>
+          </>
+        ) : (
+          "Enter the price"
+        )
+      }
       footer={
         <Button variant="primary" size="lg" isDisabled={cents <= 0} onPress={() => void onAdd(cents)} className="min-w-[260px]">
           Add {product.name} at {money(cents)}
