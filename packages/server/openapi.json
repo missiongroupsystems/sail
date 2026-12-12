@@ -15349,6 +15349,28 @@
                               "type": "string"
                             }
                           },
+                          "allergens": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "gluten",
+                                "crustaceans",
+                                "eggs",
+                                "fish",
+                                "peanuts",
+                                "soy",
+                                "milk",
+                                "tree_nuts",
+                                "celery",
+                                "mustard",
+                                "sesame",
+                                "sulphites",
+                                "lupin",
+                                "molluscs"
+                              ]
+                            }
+                          },
                           "has_deposit": {
                             "type": "boolean"
                           },
@@ -15398,6 +15420,7 @@
                           "prices_by_order_type",
                           "category_id",
                           "tags",
+                          "allergens",
                           "has_deposit",
                           "tax_class_id",
                           "open_price",
@@ -15817,6 +15840,29 @@
                       "minLength": 1
                     }
                   },
+                  "allergens": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "gluten",
+                        "crustaceans",
+                        "eggs",
+                        "fish",
+                        "peanuts",
+                        "soy",
+                        "milk",
+                        "tree_nuts",
+                        "celery",
+                        "mustard",
+                        "sesame",
+                        "sulphites",
+                        "lupin",
+                        "molluscs"
+                      ]
+                    },
+                    "description": "Allergen codes from the shared list (gluten, crustaceans, eggs, fish, peanuts, soy, milk, tree_nuts, celery, mustard, sesame, sulphites, lupin, molluscs). Stored once each, in the list's order; an empty list clears them."
+                  },
                   "has_deposit": {
                     "type": "boolean"
                   },
@@ -15940,6 +15986,28 @@
                             "type": "string"
                           }
                         },
+                        "allergens": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "gluten",
+                              "crustaceans",
+                              "eggs",
+                              "fish",
+                              "peanuts",
+                              "soy",
+                              "milk",
+                              "tree_nuts",
+                              "celery",
+                              "mustard",
+                              "sesame",
+                              "sulphites",
+                              "lupin",
+                              "molluscs"
+                            ]
+                          }
+                        },
                         "has_deposit": {
                           "type": "boolean"
                         },
@@ -15989,6 +16057,7 @@
                         "prices_by_order_type",
                         "category_id",
                         "tags",
+                        "allergens",
                         "has_deposit",
                         "tax_class_id",
                         "open_price",
@@ -16438,6 +16507,28 @@
                             "type": "string"
                           }
                         },
+                        "allergens": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "gluten",
+                              "crustaceans",
+                              "eggs",
+                              "fish",
+                              "peanuts",
+                              "soy",
+                              "milk",
+                              "tree_nuts",
+                              "celery",
+                              "mustard",
+                              "sesame",
+                              "sulphites",
+                              "lupin",
+                              "molluscs"
+                            ]
+                          }
+                        },
                         "has_deposit": {
                           "type": "boolean"
                         },
@@ -16487,6 +16578,7 @@
                         "prices_by_order_type",
                         "category_id",
                         "tags",
+                        "allergens",
                         "has_deposit",
                         "tax_class_id",
                         "open_price",
@@ -16782,7 +16874,7 @@
           "catalogue"
         ],
         "operationId": "products.update",
-        "description": "Changes a product, its prices per order type, tags, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).",
+        "description": "Changes a product, its prices per order type, tags, allergens, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).",
         "summary": "Update a product",
         "x-sail": {
           "op": "products.update",
@@ -16900,6 +16992,29 @@
                       "type": "string",
                       "minLength": 1
                     }
+                  },
+                  "allergens": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "gluten",
+                        "crustaceans",
+                        "eggs",
+                        "fish",
+                        "peanuts",
+                        "soy",
+                        "milk",
+                        "tree_nuts",
+                        "celery",
+                        "mustard",
+                        "sesame",
+                        "sulphites",
+                        "lupin",
+                        "molluscs"
+                      ]
+                    },
+                    "description": "Allergen codes from the shared list (gluten, crustaceans, eggs, fish, peanuts, soy, milk, tree_nuts, celery, mustard, sesame, sulphites, lupin, molluscs). Stored once each, in the list's order; an empty list clears them."
                   },
                   "has_deposit": {
                     "type": "boolean"
@@ -17023,6 +17138,28 @@
                             "type": "string"
                           }
                         },
+                        "allergens": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "gluten",
+                              "crustaceans",
+                              "eggs",
+                              "fish",
+                              "peanuts",
+                              "soy",
+                              "milk",
+                              "tree_nuts",
+                              "celery",
+                              "mustard",
+                              "sesame",
+                              "sulphites",
+                              "lupin",
+                              "molluscs"
+                            ]
+                          }
+                        },
                         "has_deposit": {
                           "type": "boolean"
                         },
@@ -17072,6 +17209,7 @@
                         "prices_by_order_type",
                         "category_id",
                         "tags",
+                        "allergens",
                         "has_deposit",
                         "tax_class_id",
                         "open_price",

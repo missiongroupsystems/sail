@@ -83,6 +83,8 @@ export type CompiledProduct = {
   category_id: string | null;
   parent_category_id: string | null;
   tags: string[];
+  /** Allergen codes from the shared list, in its order. */
+  allergens: string[];
   /** The course a new line of it takes on a dine-in order (its own, else its menu section's); absent while courses are off. */
   default_course_no?: number | null;
   has_deposit: boolean;

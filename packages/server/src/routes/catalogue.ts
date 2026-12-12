@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { AmountSchema, changedPrice, CourseNoSchema, MAX_AMOUNT, ORDER_TYPES, OrderTypeSchema, registerOperations, type OperationSpec, type PriceChange } from "@sail/shared";
+import { AllergenCodeSchema, AmountSchema, changedPrice, CourseNoSchema, MAX_AMOUNT, ORDER_TYPES, OrderTypeSchema, registerOperations, sortAllergens, type OperationSpec, type PriceChange } from "@sail/shared";
 import { db, tx } from "../db/client.js";
 import { availabilityRules, menuItems, menuSections, menus, modifierGroups, modifierOptions, productModifierGroups, productPrices, products, reportCategories, stockStatus } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -30,7 +30,7 @@ ops({
   "products.list": { op: "products.list", summary: "Search products", description: "Products and components of the merchant, searchable by name, SKU or tag; paginated. Use menu.get for what a station or guest may order.", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "products.get": { op: "products.get", summary: "Get a product", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "products.create": { op: "products.create", summary: "Create a product", description: "Creates a product. With no `sku` (or a blank one) it gets the next free number: at least four digits, after the highest all-numeric SKU of up to 6 digits; past 999999 it is refused with 409 `state_conflict` (type a SKU). A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["product.created"] },
-  "products.update": { op: "products.update", summary: "Update a product", description: "Changes a product, its prices per order type, tags, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["product.updated"] },
+  "products.update": { op: "products.update", summary: "Update a product", description: "Changes a product, its prices per order type, tags, allergens, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["product.updated"] },
   "products.bulk_price": { op: "products.bulk_price", summary: "Bulk price edit", description: "Changes base prices for many products at once. Send either `changes` (each product's new price) or `product_ids` with one `change` that the register applies to each product's stored price: `set` one price, `add` a signed amount, or `percent` a signed change in basis points (-500 lowers each price by 5%, rounded to the nearest minor unit; a percentage that would make a price zero is refused with 400, set the price instead). Send `expected`, the prices the change was worked out from: a stored price that differs refuses the whole edit with 409 `state_conflict`, `details.reason` `prices_changed` and `details.current`, so a change sent twice is not applied twice. Prices are integers in the currency's minor units.", emits: ["product.updated"] },
   "modifier_groups.list": { op: "modifier_groups.list", summary: "List modifier groups", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "modifier_groups.get": { op: "modifier_groups.get", summary: "Get a modifier group with its options", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
@@ -65,6 +65,8 @@ export const ProductSchema = z.object({
   prices_by_order_type: z.partialRecord(OrderTypeSchema, z.number().int()),
   category_id: z.string().nullable(),
   tags: z.array(z.string()),
+  /** Allergen codes from the shared list, in its order. */
+  allergens: z.array(AllergenCodeSchema),
   /** The product carries a deposit (the scope of deposit fees). */
   has_deposit: z.boolean(),
   /** Null = the merchant's default tax class. */
@@ -89,6 +91,7 @@ const ProductCreate = z.object({
   prices_by_order_type: z.partialRecord(OrderTypeSchema, AmountSchema).optional(),
   category_id: z.uuid().nullable().optional(),
   tags: z.array(z.string().min(1)).optional(),
+  allergens: z.array(AllergenCodeSchema).optional().describe("Allergen codes from the shared list (gluten, crustaceans, eggs, fish, peanuts, soy, milk, tree_nuts, celery, mustard, sesame, sulphites, lupin, molluscs). Stored once each, in the list's order; an empty list clears them."),
   has_deposit: z.boolean().optional(),
   tax_class_id: z.uuid().nullable().optional(),
   open_price: z.boolean().optional(),
@@ -134,6 +137,7 @@ const toProduct = (p: typeof products.$inferSelect, prices: (typeof productPrice
   prices_by_order_type: Object.fromEntries(prices.filter((x) => x.productId === p.id).map((x) => [x.orderType, x.price])),
   category_id: p.categoryId,
   tags: p.tags,
+  allergens: sortAllergens(p.allergens),
   has_deposit: p.hasDeposit,
   tax_class_id: p.taxClassId,
   open_price: p.openPrice,
@@ -371,7 +375,7 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
     const b = c.req.valid("json");
     if (b.tax_class_id) await assertTaxClass(p.merchantId, b.tax_class_id, "tax_class_id");
     await assertDefaultCourses(p.merchantId, [[b.default_course_no, undefined]], "default_course_no");
-    const values = { id: b.id, merchantId: p.merchantId, brandId: b.brand_id ?? null, kind: b.kind ?? "product", name: b.name, kitchenName: b.kitchen_name ?? null, defaultCourseNo: b.default_course_no ?? null, description: b.description ?? null, price: b.price, categoryId: b.category_id ?? null, tags: b.tags ?? [], hasDeposit: b.has_deposit ?? false, taxClassId: b.tax_class_id ?? null, openPrice: b.open_price ?? false, legacyId: b.legacy_id ?? null };
+    const values = { id: b.id, merchantId: p.merchantId, brandId: b.brand_id ?? null, kind: b.kind ?? "product", name: b.name, kitchenName: b.kitchen_name ?? null, defaultCourseNo: b.default_course_no ?? null, description: b.description ?? null, price: b.price, categoryId: b.category_id ?? null, tags: b.tags ?? [], allergens: sortAllergens(b.allergens ?? []), hasDeposit: b.has_deposit ?? false, taxClassId: b.tax_class_id ?? null, openPrice: b.open_price ?? false, legacyId: b.legacy_id ?? null };
     // A typed SKU is kept as typed (a taken one is refused); none gets the next free number.
     const sku = b.sku?.trim() ? b.sku : await nextSku(tx(), p.merchantId);
     const [row] = await db().insert(products).values({ ...values, sku }).returning();
@@ -396,7 +400,7 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
       const [cur] = await db().select({ defaultCourseNo: products.defaultCourseNo }).from(products).where(and(eq(products.id, id), eq(products.merchantId, p.merchantId))).limit(1);
       await assertDefaultCourses(p.merchantId, [[b.default_course_no, cur?.defaultCourseNo]], "default_course_no");
     }
-    const set = compact({ brandId: b.brand_id, kind: b.kind, name: b.name, kitchenName: b.kitchen_name, defaultCourseNo: b.default_course_no, sku: b.sku, description: b.description, price: b.price, categoryId: b.category_id, tags: b.tags, hasDeposit: b.has_deposit, taxClassId: b.tax_class_id, openPrice: b.open_price, legacyId: b.legacy_id, archivedAt: b.archived === undefined ? undefined : b.archived ? new Date() : null });
+    const set = compact({ brandId: b.brand_id, kind: b.kind, name: b.name, kitchenName: b.kitchen_name, defaultCourseNo: b.default_course_no, sku: b.sku, description: b.description, price: b.price, categoryId: b.category_id, tags: b.tags, allergens: b.allergens && sortAllergens(b.allergens), hasDeposit: b.has_deposit, taxClassId: b.tax_class_id, openPrice: b.open_price, legacyId: b.legacy_id, archivedAt: b.archived === undefined ? undefined : b.archived ? new Date() : null });
     const [row] = await db()
       .update(products)
       .set({ ...set, updatedAt: new Date() })

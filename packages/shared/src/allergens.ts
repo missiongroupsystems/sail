@@ -1,0 +1,38 @@
+import { z } from "zod";
+
+/**
+ * The 14 allergens a dish can be marked with, in the order they are listed everywhere. A product stores the codes,
+ * which never change; screens show the names.
+ */
+export const ALLERGENS = [
+  { code: "gluten", name: "Gluten" },
+  { code: "crustaceans", name: "Crustaceans" },
+  { code: "eggs", name: "Eggs" },
+  { code: "fish", name: "Fish" },
+  { code: "peanuts", name: "Peanuts" },
+  { code: "soy", name: "Soy" },
+  { code: "milk", name: "Milk" },
+  { code: "tree_nuts", name: "Tree nuts" },
+  { code: "celery", name: "Celery" },
+  { code: "mustard", name: "Mustard" },
+  { code: "sesame", name: "Sesame" },
+  { code: "sulphites", name: "Sulphites" },
+  { code: "lupin", name: "Lupin" },
+  { code: "molluscs", name: "Molluscs" },
+] as const;
+
+export type AllergenCode = (typeof ALLERGENS)[number]["code"];
+
+export const ALLERGEN_CODES = ALLERGENS.map((a) => a.code) as [AllergenCode, ...AllergenCode[]];
+
+export const AllergenCodeSchema = z.enum(ALLERGEN_CODES);
+
+/** The codes once each, in the list's order. */
+export function sortAllergens(codes: readonly string[]): AllergenCode[] {
+  return ALLERGEN_CODES.filter((c) => codes.includes(c));
+}
+
+/** The names of the codes in the list's order; a code not in the list is left out. */
+export function allergenNames(codes: readonly string[]): string[] {
+  return ALLERGENS.filter((a) => codes.includes(a.code)).map((a) => a.name);
+}

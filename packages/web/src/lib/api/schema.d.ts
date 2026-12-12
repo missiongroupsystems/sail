@@ -667,7 +667,7 @@ export interface paths {
         head?: never;
         /**
          * Update a product
-         * @description Changes a product, its prices per order type, tags, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).
+         * @description Changes a product, its prices per order type, tags, allergens, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).
          */
         patch: operations["products.update"];
         trace?: never;
@@ -9200,6 +9200,7 @@ export interface operations {
                             };
                             category_id: string | null;
                             tags: string[];
+                            allergens: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                             has_deposit: boolean;
                             tax_class_id: string | null;
                             open_price: boolean;
@@ -9349,6 +9350,8 @@ export interface operations {
                     /** Format: uuid */
                     category_id?: string | null;
                     tags?: string[];
+                    /** @description Allergen codes from the shared list (gluten, crustaceans, eggs, fish, peanuts, soy, milk, tree_nuts, celery, mustard, sesame, sulphites, lupin, molluscs). Stored once each, in the list's order; an empty list clears them. */
+                    allergens?: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                     has_deposit?: boolean;
                     /** Format: uuid */
                     tax_class_id?: string | null;
@@ -9385,6 +9388,7 @@ export interface operations {
                             };
                             category_id: string | null;
                             tags: string[];
+                            allergens: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                             has_deposit: boolean;
                             tax_class_id: string | null;
                             open_price: boolean;
@@ -9545,6 +9549,7 @@ export interface operations {
                             };
                             category_id: string | null;
                             tags: string[];
+                            allergens: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                             has_deposit: boolean;
                             tax_class_id: string | null;
                             open_price: boolean;
@@ -9692,6 +9697,8 @@ export interface operations {
                     /** Format: uuid */
                     category_id?: string | null;
                     tags?: string[];
+                    /** @description Allergen codes from the shared list (gluten, crustaceans, eggs, fish, peanuts, soy, milk, tree_nuts, celery, mustard, sesame, sulphites, lupin, molluscs). Stored once each, in the list's order; an empty list clears them. */
+                    allergens?: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                     has_deposit?: boolean;
                     /** Format: uuid */
                     tax_class_id?: string | null;
@@ -9729,6 +9736,7 @@ export interface operations {
                             };
                             category_id: string | null;
                             tags: string[];
+                            allergens: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                             has_deposit: boolean;
                             tax_class_id: string | null;
                             open_price: boolean;

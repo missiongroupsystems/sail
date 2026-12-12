@@ -17,3 +17,4 @@ export * from "./events.js";
 export * from "./audit.js";
 export * from "./network.js";
 export * from "./logo.js";
+export * from "./allergens.js";
