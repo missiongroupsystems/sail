@@ -13,6 +13,8 @@ export const importJobs = pgTable(
       .references(() => merchants.id, { onDelete: "cascade" }),
     status: importStatusEnum("status").notNull().default("queued"),
     dryRun: boolean("dry_run").notNull().default(true),
+    /** An apply that renames a product runs only with this set (the Admin ticked the renames the dry run listed). */
+    confirmRenames: boolean("confirm_renames").notNull().default(false),
     /** Which entity each file holds and how its columns map: { files: [{ name, entity, columns: { ourField: "Their Column" } }] } */
     mapping: jsonb("mapping").$type<ImportMapping>().notNull(),
     /** Uploaded CSV contents keyed by file name. */

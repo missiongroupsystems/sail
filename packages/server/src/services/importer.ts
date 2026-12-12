@@ -50,8 +50,19 @@ class DryRunRollback extends Error {}
 const AUDIT_IDS_PER_ENTITY = 100;
 /** A row the import created or updated (an update only counts when something changed). */
 type Touched = { entity: string; id: string; created: boolean; outletId?: string };
-/** Fields that hold a name people read: stored in NFC, so an accented name typed on one system matches one typed on another. */
-const NAME_FIELDS = new Set(["name", "kitchen_name", "layout_name", "label", "folder"]);
+/**
+ * Every cell is read in NFC, so an accented name or key typed on one system matches one typed on another. Keys stored
+ * before (legacy ids, SKUs) are matched in NFC too but never rewritten: `keyColumn` is the SQL a key column is compared by.
+ */
+const nfc = (s: string) => s.normalize("NFC");
+const keyColumn = (column: string) => (column === "legacy_id" || column === "sku" ? `normalize(${column}, NFC)` : column);
+/** An apply that would rename a product, run without `confirm_renames`. */
+class RenamesNotConfirmed extends Error {
+  constructor(readonly renames: NonNullable<ImportReport["renamed_products"]>) {
+    const shown = renames.slice(0, 20).map((r) => `row ${r.row}: "${r.old_name}" → "${r.new_name}"`);
+    super(`Nothing was applied: the import would rename ${renames.length === 1 ? "a product" : `${renames.length} products`} and the renames were not confirmed (${shown.join("; ")}${renames.length > shown.length ? `; and ${renames.length - shown.length} more` : ""}). Run a dry run, check the renames, tick to confirm them and apply.`);
+  }
+}
 
 /**
  * A value for a column the file does not have (not mapped, or mapped to a header the file lacks, and no `defaults`
@@ -84,6 +95,8 @@ export async function runImportJob(jobId: string): Promise<ImportReport> {
         const touched: Touched[] = [];
         await importInto(t, job.merchantId, job.mapping, job.files, { actorId: job.createdBy, dryRun: job.dryRun, report, touched });
         if (job.dryRun) throw new DryRunRollback();
+        // Renames are worked out again on the live data: an apply that renames any product needs them confirmed.
+        if (report.renamed_products?.length && !job.confirmRenames) throw new RenamesNotConfirmed(report.renamed_products);
         await recordImport(job, report, touched);
       });
     } catch (e) {
@@ -93,10 +106,11 @@ export async function runImportJob(jobId: string): Promise<ImportReport> {
     return report;
   } catch (e) {
     // The API shows the job's error: the database's own words stay in the log.
-    logger.error({ err: e, jobId }, "import failed");
+    if (!(e instanceof RenamesNotConfirmed)) logger.error({ err: e, jobId }, "import failed");
     // Everything the job wrote was rolled back, so it reports nothing applied; the refused rows it reached stay listed.
-    const rolledBack: ImportReport = { entities: Object.fromEntries(Object.entries(report.entities).map(([e, r]) => [e, { ...r, creates: 0, updates: 0, unchanged: 0 }])), warnings: report.warnings };
-    await withTransaction((t) => t.db.update(importJobs).set({ status: "failed", error: "The import stopped on an unexpected error. Nothing was changed.", report: rolledBack, finishedAt: new Date() }).where(eq(importJobs.id, jobId)));
+    const rolledBack: ImportReport = { entities: Object.fromEntries(Object.entries(report.entities).map(([e, r]) => [e, { ...r, creates: 0, updates: 0, unchanged: 0 }])), warnings: report.warnings, renamed_products: report.renamed_products };
+    const error = e instanceof RenamesNotConfirmed ? e.message : "The import stopped on an unexpected error. Nothing was changed.";
+    await withTransaction((t) => t.db.update(importJobs).set({ status: "failed", error, report: rolledBack, finishedAt: new Date() }).where(eq(importJobs.id, jobId)));
     throw e;
   }
 }
@@ -130,8 +144,13 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
   const touched = opts.touched ?? [];
   // Product rows that would update a product under another name (an old file's SKU now on a product made by hand).
   const renamed = (report.renamed_products ??= []);
-  // SKUs made up for product rows with no key, numbered as the register numbers them (nextSku): its lock is taken once,
-  // here, and held to the end of the import; a number a products file gives as a SKU is skipped.
+  // Products this run created: a later row with the same SKU names it again, which is not renaming a product.
+  const createdProducts = new Set<string>();
+  // The brand or outlet every row falls back to is a key like any other cell.
+  mapping = { ...mapping, options: mapping.options && { ...mapping.options, ...(mapping.options.brand_legacy_id != null ? { brand_legacy_id: nfc(mapping.options.brand_legacy_id) } : {}), ...(mapping.options.outlet_legacy_id != null ? { outlet_legacy_id: nfc(mapping.options.outlet_legacy_id) } : {}) } };
+  // SKUs made up for product rows with no key, numbered as the register numbers them (nextSku). An apply takes its lock
+  // once and holds it to the end of the import; a dry run is rolled back, so it reads the number without the lock. A
+  // number any products file in the import gives as a SKU is skipped.
   let madeUp: { next: bigint; taken: Set<string> } | string | null = null;
   const makeUpSku = (): string => {
     if (typeof madeUp === "string") throw new Error(madeUp);
@@ -172,10 +191,10 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
   // Pre-load existing legacy IDs so references resolve across re-runs and across files.
   const preload = async (entity: string, table: string) => {
     const rows = await sql.unsafe<{ id: string; legacy_id: string }[]>(`select id, legacy_id from ${table} where merchant_id = $1 and legacy_id is not null`, [merchantId]);
-    legacy[entity] = new Map(rows.map((r) => [r.legacy_id, r.id]));
+    legacy[entity] = new Map(rows.map((r) => [nfc(r.legacy_id), r.id]));
   };
   for (const [entity, table] of Object.entries({ brands: "brands", outlets: "outlets", categories: "report_categories", products: "products", modifier_groups: "modifier_groups", menus: "menus", menu_sections: "menu_sections", areas: "areas", tables: "tables", tender_types: "tender_types", void_reasons: "void_reasons", staff: "staff", customers: "customers", layouts: "pos_layouts" })) await preload(entity, table);
-  for (const r of await sql<{ id: string; sku: string }[]>`select id, sku from products where merchant_id = ${merchantId} and sku is not null`) skuToProduct.set(r.sku, r.id);
+  for (const r of await sql<{ id: string; sku: string }[]>`select id, sku from products where merchant_id = ${merchantId} and sku is not null`) skuToProduct.set(nfc(r.sku), r.id);
   // A category or brand without a legacy id is named in Sail's own export by its name (A P4); a name two records share
   // names neither (null), and the row says so.
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -184,7 +203,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
   const byName = async (table: string) => {
     const map = new Map<string, string | null>();
     for (const r of await sql.unsafe<{ id: string; name: string }[]>(`select id, name from ${table} where merchant_id = $1 and legacy_id is null`, [merchantId])) {
-      const k = r.name.trim().toLowerCase();
+      const k = nfc(r.name).trim().toLowerCase();
       map.set(k, map.has(k) ? null : r.id);
     }
     return map;
@@ -204,21 +223,31 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
 
   const files_ = mapping.files.filter((f) => files[f.name] != null);
   for (const f of mapping.files) if (files[f.name] == null) report.warnings.push(`file ${f.name} was not uploaded; skipped`);
+  // Every cell in NFC, once, as the file is read.
+  const parsed = new Map(
+    files_.map((f) => {
+      const { headers, rows } = parseCsv(files[f.name]!);
+      return [f, { headers, rows: rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, nfc(v)]))) }];
+    }),
+  );
+  /** A row's value for a field: its cell, else the mapping's default, trimmed. */
+  const cell = (file: ImportMapping["files"][number], row: Row, field: string): string => {
+    const col = file.columns[field];
+    const v = col ? row[col] : undefined;
+    return (v ?? nfc(file.defaults?.[field] ?? "")).trim();
+  };
+  // SKUs typed in any products file, so a number made up for one file is never one another file gives.
+  const typedSkus = new Set(files_.filter((f) => f.entity === "products").flatMap((f) => parsed.get(f)!.rows.map((row) => cell(f, row, "sku")).filter(Boolean)));
 
   for (const entity of ENTITY_ORDER) {
     for (const file of files_.filter((f) => f.entity === entity)) {
-      const { headers, rows } = parseCsv(files[file.name]!);
+      const { headers, rows } = parsed.get(file)!;
       const rep: EntityReport = (report.entities[entity] ??= { creates: 0, updates: 0, unchanged: 0, rejected: [] });
       const missing = Object.values(file.columns).filter((col) => !headers.includes(col));
       if (missing.length) {
         report.warnings.push(`${file.name}: mapped columns not found: ${missing.join(", ")}`);
       }
-      const get = (row: Row, field: string): string => {
-        const col = file.columns[field];
-        const v = col ? row[col] : undefined;
-        const value = (v ?? file.defaults?.[field] ?? "").trim();
-        return NAME_FIELDS.has(field) ? value.normalize("NFC") : value;
-      };
+      const get = (row: Row, field: string): string => cell(file, row, field);
       const reject = (i: number, reason: string, row: Row) => rep.rejected.push({ row: i + 2, reason, data: row });
       const ref = (ent: string, key: string): string | undefined => legacy[ent]?.get(key);
       /** The file gives this field: a column that is in the file, or a default in the mapping. */
@@ -237,7 +266,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
        */
       const upsert = async (table: string, legacyId: string, values: Record<string, unknown>, o: { match?: { column: string; value: string }; refuse?: (existing: Record<string, unknown>) => string | null; counted?: boolean } = {}) => {
         const matchBy = o.match ?? { column: "legacy_id", value: legacyId };
-        const [existing] = await sql.unsafe<Record<string, unknown>[]>(`select * from ${table} where merchant_id = $1 and ${matchBy.column} = $2 limit 1`, [merchantId, matchBy.value]);
+        const [existing] = await sql.unsafe<Record<string, unknown>[]>(`select * from ${table} where merchant_id = $1 and ${keyColumn(matchBy.column)} = $2 limit 1`, [merchantId, matchBy.value]);
         const outletId = typeof values["outlet_id"] === "string" ? values["outlet_id"] : undefined;
         if (!existing) {
           const id = randomUUID();
@@ -250,31 +279,30 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
         const id = existing["id"] as string;
         const refusal = o.refuse?.(existing);
         if (refusal) throw new Error(refusal);
-        const changed = Object.keys(values).filter((c) => !(values[c] instanceof OnCreate) && !same(existing[c], values[c]));
+        // A stored SKU that is the row's in another Unicode form is the same key, and stays as stored.
+        const changed = Object.keys(values).filter((c) => !(values[c] instanceof OnCreate) && !same(existing[c], values[c]) && !(c === "sku" && typeof existing[c] === "string" && nfc(existing[c]) === values[c]));
+        const storedKey = typeof existing["legacy_id"] === "string" ? nfc(existing["legacy_id"]) : existing["legacy_id"];
         // `counted`: an update even with no column changed (a dry run's PIN, which is never compared).
-        if (changed.length === 0 && (existing["legacy_id"] === legacyId || !legacyId) && !o.counted) {
+        if (changed.length === 0 && (storedKey === legacyId || !legacyId) && !o.counted) {
           rep.unchanged++;
           return { id, created: false };
         }
-        // An empty legacy id (a product matched on its Sail id) keeps the one stored.
-        const sets = ["legacy_id = coalesce(nullif($3, ''), legacy_id)", ...changed.map((c, i) => `${c} = $${i + 4}`), ...(table === "products" || table === "customers" ? ["updated_at = now()"] : [])];
+        // An empty legacy id (a product matched on its Sail id) keeps the one stored, as does one in another Unicode form.
+        const sets = ["legacy_id = case when nullif($3, '') is null or normalize(legacy_id, NFC) = $3 then legacy_id else $3 end", ...changed.map((c, i) => `${c} = $${i + 4}`), ...(table === "products" || table === "customers" ? ["updated_at = now()"] : [])];
         await sql.unsafe(`update ${table} set ${sets.join(", ")} where id = $1 and merchant_id = $2`, [id, merchantId, legacyId, ...changed.map((c) => serialise(values[c]))] as never);
         rep.updates++;
         touched.push({ entity, id, created: false, outletId });
         return { id, created: false };
       };
 
-      // A product row with no sku, legacy_id or sail_id creates a new product every run; two such rows with one name are
-      // refused, since nothing would tell them apart.
+      // A product row with no sku, legacy_id or sail_id creates a new product; two such rows with one name are refused,
+      // since nothing would tell them apart, and so is one named as a live product (a re-run of the same file).
       const keyless = new Map<string, number>();
+      let keylessCreated = 0;
       if (entity === "products") {
         const free = rows.filter((row) => !get(row, "sku") && !get(row, "legacy_id") && !get(row, "sail_id"));
         for (const row of free) if (get(row, "name")) keyless.set(get(row, "name").toLowerCase(), (keyless.get(get(row, "name").toLowerCase()) ?? 0) + 1);
-        if (free.length) {
-          report.warnings.push(`${file.name}: ${free.length === 1 ? "1 row has" : `${free.length} rows have`} no sku, legacy_id or sail_id, so ${free.length === 1 ? "it creates a new product" : "each creates a new product"} with a made-up SKU, on every run`);
-          if (madeUp === null) madeUp = await nextSku(t.sql, merchantId).then((next) => ({ next: BigInt(next), taken: new Set<string>() }), (e: Error) => e.message);
-          if (typeof madeUp !== "string") for (const row of rows) if (get(row, "sku")) madeUp.taken.add(get(row, "sku"));
-        }
+        if (free.length && madeUp === null) madeUp = await nextSku(t.sql, merchantId, { lock: !opts.dryRun }).then((next) => ({ next: BigInt(next), taken: typedSkus }), (e: Error) => e.message);
       }
 
       for (let i = 0; i < rows.length; i++) {
@@ -302,7 +330,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               // that is already there keeps its brand: an import does not move an outlet to another brand.
               const brandKey = get(row, "brand_legacy_id") || mapping.options?.brand_legacy_id || "";
               const named = brandKey ? refOrName("brands", brandKey, "brand") : null;
-              const [there] = await sql.unsafe<{ brand_id: string }[]>(`select brand_id from outlets where merchant_id = $1 and legacy_id = $2 limit 1`, [merchantId, lid]);
+              const [there] = await sql.unsafe<{ brand_id: string }[]>(`select brand_id from outlets where merchant_id = $1 and normalize(legacy_id, NFC) = $2 limit 1`, [merchantId, lid]);
               if (there && named && named !== there.brand_id) throw new Error("an outlet's brand cannot be changed by an import: change it in Settings > Outlets");
               // A new outlet goes on a brand that trades: the register refuses an archived one too.
               if (!there && named) {
@@ -352,6 +380,10 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               const keyLess = !lid && !sailId;
               const sameName = keyLess && name ? (keyless.get(name.toLowerCase()) ?? 0) : 0;
               if (sameName > 1) errors.push(`${sameName} rows without a sku, legacy_id or sail_id are named "${name}": give each a sku`);
+              else if (keyLess && name) {
+                const [live] = await sql<{ sku: string | null }[]>`select sku from products where merchant_id = ${merchantId} and archived_at is null and normalize(btrim(name), NFC) = ${name} limit 1`;
+                if (live) errors.push(live.sku ? `a product named "${name}" is already there: add its sku ${live.sku} to this row to update it` : `a product named "${name}" is already there: give it a sku, then add that sku to this row to update it`);
+              }
               const priceCents = check(() => amountCell("price", get(row, "price")), 0);
               const catKey = get(row, "category_legacy_id");
               const categoryId = catKey ? check(() => refOrName("categories", catKey, "category"), null) : given("category_legacy_id", null);
@@ -383,11 +415,12 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               // create a new copy on every run, so it is refused instead.
               if (sailId && !bySailId && !lid) throw new Error(`sail_id ${sailId} is not a product of this business: give the row a sku or legacy_id`);
               const match = madeUpSku ? { column: "sku", value: madeUpSku } : bySailId ? { column: "id", value: bySailId.id } : sku && !get(row, "legacy_id") ? { column: "sku", value: sku } : { column: "legacy_id", value: lid };
-              const [current] = await sql.unsafe<{ name: string }[]>(`select name from products where merchant_id = $1 and ${match.column} = $2 limit 1`, [merchantId, match.value]);
+              const [current] = await sql.unsafe<{ name: string }[]>(`select name from products where merchant_id = $1 and ${keyColumn(match.column)} = $2 limit 1`, [merchantId, match.value]);
               const unchangedBefore = rep.unchanged;
               // Matched on its Sail id, a product keeps the legacy id it has unless the row gives one (its SKU is not one).
               const { id, created } = await upsert("products", bySailId ? get(row, "legacy_id") : lid, values, { match });
-              if (!created && current && current.name.normalize("NFC") !== name) renamed.push({ row: i + 2, old_name: current.name, new_name: name });
+              if (created) createdProducts.add(id);
+              else if (current && !createdProducts.has(id) && nfc(current.name) !== name) renamed.push({ row: i + 2, old_name: current.name, new_name: name });
               if (lid) legacy.products!.set(lid, id);
               if (sku || madeUpSku) skuToProduct.set((sku || madeUpSku)!, id);
               let pricesChanged = false;
@@ -404,6 +437,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
                 rep.updates++;
                 touched.push({ entity, id, created: false });
               }
+              if (madeUpSku) keylessCreated++;
               break;
             }
             case "modifier_groups": {
@@ -534,7 +568,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               const opensDrawer = isCash === true && !mapped("opens_drawer") ? true : opt(row, "opens_drawer", (v) => bool(v) || isCash === true, valueOnCreate(isCash));
               // A house account (neither cash nor a card terminal) needs a Manager's approval, as when created by hand: a
               // new one, or one the file turns into a house account. Otherwise approval is set in Settings only.
-              const [stored] = await sql<{ is_cash: boolean; is_terminal: boolean }[]>`select is_cash, is_terminal from tender_types where merchant_id = ${merchantId} and legacy_id = ${lid} limit 1`;
+              const [stored] = await sql<{ is_cash: boolean; is_terminal: boolean }[]>`select is_cash, is_terminal from tender_types where merchant_id = ${merchantId} and normalize(legacy_id, NFC) = ${lid} limit 1`;
               const house = (cash: unknown, terminal: unknown) => !cash && !terminal;
               const becomesHouse = !!stored && (mapped("is_cash") || mapped("is_terminal")) && !house(stored.is_cash, stored.is_terminal) && house(mapped("is_cash") ? valueOnCreate(isCash) : stored.is_cash, mapped("is_terminal") ? valueOnCreate(isTerminal) : stored.is_terminal);
               const requiresApproval = becomesHouse ? true : new OnCreate(house(valueOnCreate(isCash), valueOnCreate(isTerminal)));
@@ -561,7 +595,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               if (outletIds.some((x) => !x)) throw new Error(`outlet not found in ${outletKeys.join(";")}`);
               const pin = get(row, "pin");
               if (pin && !/^\d{6}$/.test(pin)) throw new Error("pin must be 6 digits");
-              const [there] = await sql<{ id: string; role: string; active: boolean; pin_lookup: string | null }[]>`select id, role, active, pin_lookup from staff where merchant_id = ${merchantId} and legacy_id = ${lid} limit 1`;
+              const [there] = await sql<{ id: string; role: string; active: boolean; pin_lookup: string | null }[]>`select id, role, active, pin_lookup from staff where merchant_id = ${merchantId} and normalize(legacy_id, NFC) = ${lid} limit 1`;
               // No outlets is every outlet, as on the Team page: a blank cell gives that; a file without the column keeps
               // the outlets they have. Initials are made from the name once and then belong to the Team page.
               const values: Record<string, unknown> = { name, email: opt(row, "email", (v) => v.toLowerCase(), null), role, outlet_ids: given("outlet_legacy_ids", outletIds as string[]), initials: new OnCreate(initialsFor(name)), active: opt(row, "active", bool, true) };
@@ -574,7 +608,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
                 // run of many rows cannot list colleagues' PINs. The count commits on its own, dry run or not.
                 const scope = `pin_taken:${opts.actorId ? `staff:${opts.actorId}` : "import"}`;
                 await takePinAttempt(merchantId, scope, PIN_TAKEN_LIMITS);
-                const [holder] = await sql<{ id: string }[]>`select id from staff where merchant_id = ${merchantId} and pin_lookup = ${lookup} and legacy_id is distinct from ${lid} limit 1`;
+                const [holder] = await sql<{ id: string }[]>`select id from staff where merchant_id = ${merchantId} and pin_lookup = ${lookup} and normalize(legacy_id, NFC) is distinct from ${lid} limit 1`;
                 if (holder) throw new Error("Someone at this business already uses that PIN");
                 await returnPinAttempt(merchantId, scope);
                 // A new PIN starts with no failed attempts, as on the Team page.
@@ -582,7 +616,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               }
               const email = values["email"];
               if (typeof email === "string") {
-                const [taken] = await sql<{ id: string }[]>`select id from staff where merchant_id = ${merchantId} and lower(email) = ${email} and legacy_id is distinct from ${lid} limit 1`;
+                const [taken] = await sql<{ id: string }[]>`select id from staff where merchant_id = ${merchantId} and lower(email) = ${email} and normalize(legacy_id, NFC) is distinct from ${lid} limit 1`;
                 if (taken) throw new Error(`email ${email} is already used by another staff member`);
               }
               // The Team page's guards: an Admin does not lower their own role.
@@ -634,6 +668,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
           sql = t.sql;
         }
       }
+      if (keylessCreated) report.warnings.push(`${file.name}: ${keylessCreated === 1 ? "1 row has" : `${keylessCreated} rows have`} no sku, legacy_id or sail_id, so ${keylessCreated === 1 ? "it creates a new product" : "each creates a new product"} with a made-up SKU`);
     }
   }
 
@@ -658,7 +693,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
     const rep: EntityReport = (report.entities["layouts"] ??= { creates: 0, updates: 0, unchanged: 0, rejected: [] });
     for (const [key, l] of byLayout) {
       const pages: LayoutPage[] = [...l.pages.entries()].map(([name, p], i) => ({ id: `p-${i + 1}`, name, tiles: p.tiles }));
-      const [existing] = await sql<{ id: string; pages: LayoutPage[] }[]>`select id, pages from pos_layouts where merchant_id = ${merchantId} and legacy_id = ${key}`;
+      const [existing] = await sql<{ id: string; pages: LayoutPage[] }[]>`select id, pages from pos_layouts where merchant_id = ${merchantId} and normalize(legacy_id, NFC) = ${key}`;
       if (!existing) {
         await sql`insert into pos_layouts (merchant_id, brand_id, name, pages, legacy_id) values (${merchantId}, ${l.brandId}, ${l.name}, ${JSON.stringify(pages)}::jsonb, ${key})`;
         rep.creates++;

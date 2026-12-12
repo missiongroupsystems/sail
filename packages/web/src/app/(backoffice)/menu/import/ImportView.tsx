@@ -108,8 +108,9 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
         const entity = guessEntity(f.name);
         next.push({ name: f.name, text, headers, rows: csvRowCount(text), entity, columns: entity ? autoMap(fieldsFor(entity, hasCoursesNow.current), headers) : {} });
       }
-      // One file per entity: a file chosen for an entity already here replaces the earlier one (final2 A P-A6).
-      setUploads((prev) => [...prev.filter((u) => !next.some((n) => n.name === u.name || (n.entity && n.entity === u.entity))), ...next]);
+      // One file per entity: a file chosen for an entity already here replaces the earlier one (final2 A P-A6). A refused
+      // file drops the earlier one of its name too, so an old copy is not mapped and run in its place.
+      setUploads((prev) => [...prev.filter((u) => !notUtf8.includes(u.name) && !next.some((n) => n.name === u.name || (n.entity && n.entity === u.entity))), ...next]);
       if (notUtf8.length) setReadError(`${notUtf8.join(", ")} ${notUtf8.length === 1 ? "is" : "are"} not UTF-8. Save as CSV UTF-8 and choose again.`);
     } catch (e) {
       setReadError(e instanceof Error ? e.message : "The file could not be read");
@@ -143,8 +144,8 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
       await qc.invalidateQueries({ queryKey: keys.imports });
     },
   });
-  const apply = useMutation<{ data: ImportJob }, ApiError, string>({
-    mutationFn: (id) => req(api.POST("/v1/imports/{id}/apply", { params: { path: { id } }, body: {} })),
+  const apply = useMutation<{ data: ImportJob }, ApiError, { id: string; confirmRenames: boolean }>({
+    mutationFn: ({ id, confirmRenames }) => req(api.POST("/v1/imports/{id}/apply", { params: { path: { id } }, body: { confirm_renames: confirmRenames } })),
     onSuccess: async (r) => {
       setJobId(r.data.id);
       await qc.invalidateQueries({ queryKey: keys.imports });
@@ -292,7 +293,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
                 key={job.data.id}
                 job={job.data}
                 canApply={me.role === "admin"}
-                onApply={() => apply.mutate(job.data!.id)}
+                onApply={(confirmRenames) => apply.mutate({ id: job.data!.id, confirmRenames })}
                 applying={apply.isPending}
                 applyError={apply.error}
               />
@@ -350,7 +351,7 @@ function summarise(report: ImportReport): string {
   return `${c} new · ${u} updated · ${r} rejected`;
 }
 
-function JobReport({ job, canApply, onApply, applying, applyError }: { job: ImportJob; canApply: boolean; onApply: () => void; applying: boolean; applyError: ApiError | null }) {
+function JobReport({ job, canApply, onApply, applying, applyError }: { job: ImportJob; canApply: boolean; onApply: (confirmRenames: boolean) => void; applying: boolean; applyError: ApiError | null }) {
   const { dayClock } = useLocale();
   const [entityFilter, setEntityFilter] = useState<string>(ANY);
   const report = job.report;
@@ -498,7 +499,7 @@ function JobReport({ job, canApply, onApply, applying, applyError }: { job: Impo
                 <p className="font-medium text-ink">Apply this import</p>
                 <p className="text-[13px] text-ink-2">{!canApply ? "Only an Admin can apply an import." : nothingToApply ? "Nothing to apply: every row is unchanged or rejected." : "Runs the same files and mapping for real. Rejected rows stay out."}</p>
               </div>
-              <Button variant="primary" isDisabled={!canApply || nothingToApply || (renames.length > 0 && !renamesChecked)} isPending={applying} onPress={onApply}>
+              <Button variant="primary" isDisabled={!canApply || nothingToApply || (renames.length > 0 && !renamesChecked)} isPending={applying} onPress={() => onApply(renames.length > 0 && renamesChecked)}>
                 Apply {totals.creates + totals.updates} {totals.creates + totals.updates === 1 ? "change" : "changes"}
               </Button>
               <InlineError error={applyError} className="basis-full" />
