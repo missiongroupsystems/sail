@@ -17,6 +17,7 @@ beforeAll(async () => {
 });
 afterAll(async () => db.drop());
 
+type Shift = { id: string; business_date: string };
 type Cash = { float: number; cash_payments: number; rounding: number; tips: number; refunds: number; expected: number; open_shifts?: { float: number; cash_payments: number; rounding: number; tips: number; refunds: number; expected: number } };
 
 async function merchant(name: string, currency: string, rounding: number | null, price: number, tips = true) {
@@ -36,13 +37,13 @@ async function merchant(name: string, currency: string, rounding: number | null,
 }
 
 async function tippedCashSale(w: Awaited<ReturnType<typeof merchant>>, pay: { amount?: number; tendered?: number; tip: number }) {
-  const shift = await call<{ data: { id: string } }>("POST", "/v1/shifts", { token: w.token, body: { outlet_id: w.m.outletId, float_cents: 10_000 } });
+  const shift = await call<{ data: Shift }>("POST", "/v1/shifts", { token: w.token, body: { outlet_id: w.m.outletId, float_cents: 10_000 } });
   expect(shift.status, JSON.stringify(shift.body)).toBe(201);
   const o = await call<{ data: { id: string } }>("POST", "/v1/orders", { token: w.token, body: { order_id: randomUUID(), order_type: "takeaway", takeaway_ref: "T", outlet_id: w.m.outletId, brand_id: w.m.brandId } });
   const s = await call<{ data: { checks: { id: string; balance: number }[] } }>("POST", `/v1/orders/${o.body.data.id}/lines`, { token: w.token, body: { lines: [{ line_id: randomUUID(), product_id: w.ids.item, quantity: 1 }] } });
   const check = s.body.data.checks[0]!;
   const paid = await call<{ payment: { amount: number; rounding_cents: number; tip_cents: number; change_due: number; due_cents: number }; code?: string; message?: string; details?: { due_cents: number } }>("POST", `/v1/checks/${check.id}/payments`, { token: w.token, body: { payment_id: randomUUID(), tender_type_id: w.ids.cash, amount: pay.amount ?? check.balance, tendered: pay.tendered, tip_cents: pay.tip } });
-  return { shiftId: shift.body.data.id, checkId: check.id, balance: check.balance, paid };
+  return { shift: shift.body.data, checkId: check.id, balance: check.balance, paid };
 }
 
 async function receiptPayment(w: Awaited<ReturnType<typeof merchant>>, checkId: string) {
@@ -52,10 +53,18 @@ async function receiptPayment(w: Awaited<ReturnType<typeof merchant>>, checkId: 
   return doc.body.data.document.payments[0]!;
 }
 
-async function closeAgrees(w: Awaited<ReturnType<typeof merchant>>, shiftId: string, drawer: number) {
-  const z = await call<{ data: { cash: Cash } }>("GET", `/v1/outlets/${w.m.outletId}/z-report`, { token: w.m.manager.token });
+/**
+ * The Z-report of the shift's own business day. A payment in a shift is dated on that shift's day, so once the clock
+ * passes the cutoff (04:00 here) the outlet's current day is the next one, and the default report would not hold it.
+ */
+function zReportOf<T>(w: Awaited<ReturnType<typeof merchant>>, shift: Shift) {
+  return call<{ data: T }>("GET", `/v1/outlets/${w.m.outletId}/z-report?business_date=${shift.business_date}`, { token: w.m.manager.token });
+}
+
+async function closeAgrees(w: Awaited<ReturnType<typeof merchant>>, shift: Shift, drawer: number) {
+  const z = await zReportOf<{ cash: Cash }>(w, shift);
   expect(wholeDayCash(z.body.data.cash).expected).toBe(drawer);
-  const closed = await call<{ data: { variance_cents: number; report: { cash: Cash } } }>("POST", `/v1/shifts/${shiftId}/close`, { token: w.token, body: { counted_cash_cents: drawer } });
+  const closed = await call<{ data: { variance_cents: number; report: { cash: Cash } } }>("POST", `/v1/shifts/${shift.id}/close`, { token: w.token, body: { counted_cash_cents: drawer } });
   expect(closed.status, JSON.stringify(closed.body)).toBe(200);
   expect(closed.body.data.variance_cents).toBe(0);
   const c = closed.body.data.report.cash;
@@ -66,18 +75,18 @@ async function closeAgrees(w: Awaited<ReturnType<typeof merchant>>, shiftId: str
 describe("cash tips stay in the drawer", () => {
   it("two decimals, no cash rounding: the change leaves the tip in, and receipt, Z-report and shift agree", async () => {
     const w = await merchant("Two decimals", "EUR", null, 1744);
-    const { shiftId, checkId, paid } = await tippedCashSale(w, { tendered: 3000, tip: 500 });
+    const { shift, checkId, paid } = await tippedCashSale(w, { tendered: 3000, tip: 500 });
     expect(paid.status, JSON.stringify(paid.body)).toBe(200);
     expect(paid.body.payment).toMatchObject({ amount: 1744, rounding_cents: 0, tip_cents: 500, change_due: 3000 - 1744 - 500 });
     const r = await receiptPayment(w, checkId);
     expect(r).toMatchObject({ tender: "Cash", amount: 1744, tip: 500, change: 756 });
     expect(r.amount + (r.rounding_cents ?? 0) + r.tip! + r.change!).toBe(3000);
-    expect(await closeAgrees(w, shiftId, 10_000 + 1744 + 500)).toMatchObject({ cash_payments: 1744, tips: 500 });
+    expect(await closeAgrees(w, shift, 10_000 + 1744 + 500)).toMatchObject({ cash_payments: 1744, tips: 500 });
   });
 
   it("two decimals with 5-cent rounding: the tip goes on top of the rounded bill; cash short of bill and tip is refused", async () => {
     const w = await merchant("Rounded", "CHF", 5, 1743);
-    const { shiftId, checkId, paid, balance } = await tippedCashSale(w, { tendered: 2244, tip: 500 });
+    const { shift, checkId, paid, balance } = await tippedCashSale(w, { tendered: 2244, tip: 500 });
     expect(balance).toBe(1743);
     expect(paid.body).toMatchObject({ code: "validation" });
     expect(paid.body.details!.due_cents).toBe(1745 + 500);
@@ -88,32 +97,32 @@ describe("cash tips stay in the drawer", () => {
     expect(again.status, JSON.stringify(again.body)).toBe(200);
     expect(again.body.payment).toMatchObject({ rounding_cents: 2, change_due: 5 });
     expect(await receiptPayment(w, checkId)).toMatchObject({ amount: 1743, rounding_cents: 2, tip: 500, change: 5 });
-    await closeAgrees(w, shiftId, 10_000 + 1745 + 500);
+    await closeAgrees(w, shift, 10_000 + 1745 + 500);
   });
 
   it("no decimals with rounding to 10: cash handed over as the amount is split into bill, tip and change", async () => {
     const w = await merchant("No decimals", "JPY", 10, 1234);
-    const { shiftId, checkId, paid } = await tippedCashSale(w, { amount: 2000, tip: 100 });
+    const { shift, checkId, paid } = await tippedCashSale(w, { amount: 2000, tip: 100 });
     expect(paid.status, JSON.stringify(paid.body)).toBe(200);
     expect(paid.body.payment).toMatchObject({ amount: 1234, rounding_cents: -4, tip_cents: 100, change_due: 2000 - 1230 - 100 });
     expect(await receiptPayment(w, checkId)).toMatchObject({ amount: 1234, rounding_cents: -4, tip: 100, change: 670 });
-    await closeAgrees(w, shiftId, 10_000 + 1230 + 100);
+    await closeAgrees(w, shift, 10_000 + 1230 + 100);
   });
 
   it("three decimals: exact cash for bill and tip gives no change", async () => {
     const w = await merchant("Three decimals", "KWD", null, 2750);
-    const { shiftId, checkId, paid } = await tippedCashSale(w, { tendered: 3000, tip: 250 });
+    const { shift, checkId, paid } = await tippedCashSale(w, { tendered: 3000, tip: 250 });
     expect(paid.status, JSON.stringify(paid.body)).toBe(200);
     expect(paid.body.payment).toMatchObject({ amount: 2750, tip_cents: 250, change_due: 0 });
     const r = await receiptPayment(w, checkId);
     expect(r).toMatchObject({ amount: 2750, tip: 250 });
     expect(r.change).toBeUndefined();
-    await closeAgrees(w, shiftId, 10_000 + 2750 + 250);
+    await closeAgrees(w, shift, 10_000 + 2750 + 250);
   });
 
   it("a percentage tip is worked out by the register on the amount applied, rounded to the cash step in cash; the dry run shows it before anything is taken", async () => {
     const w = await merchant("Percent tip", "CHF", 5, 1744);
-    const shift = await call<{ data: { id: string } }>("POST", "/v1/shifts", { token: w.token, body: { outlet_id: w.m.outletId, float_cents: 10_000 } });
+    const shift = await call<{ data: Shift }>("POST", "/v1/shifts", { token: w.token, body: { outlet_id: w.m.outletId, float_cents: 10_000 } });
     expect(shift.status).toBe(201);
     const o = await call<{ data: { id: string } }>("POST", "/v1/orders", { token: w.token, body: { order_id: randomUUID(), order_type: "takeaway", takeaway_ref: "T", outlet_id: w.m.outletId, brand_id: w.m.brandId } });
     const s = await call<{ data: { checks: { id: string; balance: number }[] } }>("POST", `/v1/orders/${o.body.data.id}/lines`, { token: w.token, body: { lines: [{ line_id: randomUUID(), product_id: w.ids.item, quantity: 1 }] } });
@@ -133,7 +142,7 @@ describe("cash tips stay in the drawer", () => {
     const paid = await call<Paid>("POST", `/v1/checks/${check.id}/payments`, { token: w.token, body: { payment_id: randomUUID(), tender_type_id: w.ids.cash, amount: check.balance, tendered: 2100, tip_cents: preview.body.payment.tip_cents } });
     expect(paid.status, JSON.stringify(paid.body)).toBe(200);
     expect(paid.body.payment).toMatchObject({ tip_cents: 315, change_due: 2100 - 1745 - 315 });
-    await closeAgrees(w, shift.body.data.id, 10_000 + 1745 + 315);
+    await closeAgrees(w, shift.body.data, 10_000 + 1745 + 315);
   });
 });
 
@@ -177,11 +186,11 @@ describe("tips with refunds and the Z-report, in 0, 2 and 3 decimals", () => {
       // Cash back is the bill as taken (rounded on the payment's running total) plus the tip, never more than was taken.
       expect(cashOut).toBeLessThanOrEqual(p.amount + p.rounding_cents + tip);
       expect(cashOut).toBeGreaterThanOrEqual(p.amount + p.rounding_cents + tip - (rounding ?? 1));
-      const z = (await call<{ data: { cash: Cash; reconciliation: { tenders: number; sales_total: number; paid_on_other_orders: number; paid_elsewhere: number }; tenders_summary: { tips: number } } }>("GET", `/v1/outlets/${w.m.outletId}/z-report`, { token: w.m.manager.token })).body.data;
+      const z = (await zReportOf<{ cash: Cash; reconciliation: { tenders: number; sales_total: number; paid_on_other_orders: number; paid_elsewhere: number }; tenders_summary: { tips: number } }>(w, sale.shift)).body.data;
       expect(z.tenders_summary.tips).toBe(tip);
       expect(wholeDayCash(z.cash).expected).toBe(10_000 + p.amount + p.rounding_cents + tip - cashOut);
       expect(z.reconciliation.tenders).toBe(z.reconciliation.sales_total + z.reconciliation.paid_on_other_orders - z.reconciliation.paid_elsewhere);
-      await closeAgrees(w, sale.shiftId, wholeDayCash(z.cash).expected);
+      await closeAgrees(w, sale.shift, wholeDayCash(z.cash).expected);
     });
   }
 });
