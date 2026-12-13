@@ -130,3 +130,35 @@ test("the accent colour's empty field reads Default, never a product's name", as
   assert.equal(accent?.getAttribute("placeholder"), "Default");
   await view.unmount();
 });
+
+test("the background colour is saved as typed, in capitals, and Reset puts the default back", async () => {
+  const { view, sent } = await open();
+  await press(row("Juniper Kitchen"));
+  const reset = () => [...dialog().querySelectorAll("button")].find((b) => b.textContent === "Reset");
+  assert.equal(reset(), undefined, "nothing to reset while it is the default");
+  await type("Background colour", "#f6f1e7", dialog());
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  assert.equal((sent.filter((s) => s.method === "PATCH").at(-1)!.body as { background_color: unknown }).background_color, "#F6F1E7");
+
+  await press(row("Juniper Kitchen"));
+  await type("Background colour", "#14213D", dialog());
+  assert.ok(reset());
+  await press(reset()!);
+  assert.equal(reset(), undefined);
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  assert.equal((sent.filter((s) => s.method === "PATCH").at(-1)!.body as { background_color: unknown }).background_color, null);
+  await view.unmount();
+});
+
+test("a background colour that is not a 6-digit hex is refused under the field, and nothing is sent", async () => {
+  const { view, sent } = await open();
+  await press(row("Juniper Kitchen"));
+  await type("Background colour", "#fff", dialog());
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  assert.match(dialog().textContent ?? "", /Use a 6-digit hex colour, like #F6F1E7/);
+  assert.equal(sent.filter((s) => s.method === "PATCH").length, 0);
+  await view.unmount();
+});

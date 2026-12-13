@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { accentText, brandAccentStyle, contrastRatio, hexToRgb, onAccent, type Rgb } from "./lib/contrast";
+import { accentText, brandAccentStyle, brandBackground, contrastRatio, hexToRgb, onAccent, THEME_TEXT, type Rgb } from "./lib/contrast";
 
 /*
  * WCAG AA for every text-and-fill pair the components wear, in Day and in Service. The values are read from
@@ -198,5 +198,72 @@ describe("brandAccentStyle", () => {
     expect(brandAccentStyle("")).toEqual({});
     expect(brandAccentStyle("red")).toEqual({});
     expect(brandAccentStyle("#fff")).toEqual({});
+  });
+});
+
+describe("brandBackground", () => {
+  const LIGHT = "#F6F1E7";
+  const DARK = "#14213D";
+  const MID = "#777777";
+  /** The guest's tokens with a background applied: its theme's tokens from styles.css, then the brand's. */
+  const applied = (background: string, accent: string | null = null) => {
+    const b = brandBackground(background, accent)!;
+    return { theme: b.theme, vars: { ...(b.theme === "service" ? SERVICE : DAY), ...block('[data-surface="guest"]'), ...b.style } };
+  };
+
+  it("sets nothing without a background or with one that is not #rrggbb, so the guest app keeps its white page", () => {
+    for (const none of [null, undefined, "", "white", "#fff", "#12345G"]) expect(brandBackground(none, "#173527")).toBeNull();
+  });
+
+  it("reads its Day and Service starting values from styles.css, so it cannot drift from the themes", () => {
+    for (const [token, hex] of Object.entries(THEME_TEXT.day)) expect(DAY[token], token).toBe(hex);
+    for (const [token, hex] of Object.entries(THEME_TEXT.service)) expect(SERVICE[token], token).toBe(hex);
+  });
+
+  it("picks dark ink on a light background, light ink on a dark one, and the better of the two on a mid tone", () => {
+    expect(applied(LIGHT).theme).toBe("day");
+    expect(applied(LIGHT).vars["--ink"]).toBe(DAY["--ink"]);
+    expect(applied(DARK).theme).toBe("service");
+    expect(applied(DARK).vars["--ink"]).toBe(SERVICE["--ink"]);
+    // On a mid grey Day's ink falls short of 4.5:1 as it is, so it is moved toward black until it reaches it.
+    expect(applied(MID).theme).toBe("day");
+    expect(contrastRatio(hexToRgb(DAY["--ink"]!)!, hexToRgb(MID)!)).toBeLessThan(4.5);
+    expect(applied(MID).vars["--ink"]).not.toBe(DAY["--ink"]);
+    expect(contrastRatio(hexToRgb(applied(MID).vars["--ink"]!)!, hexToRgb(MID)!)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  for (const bg of [LIGHT, DARK, MID, "#FFFFFF", "#000000", "#B4235E", "#5B4CD6", "#2E8B57", "#808080"]) {
+    it(`${bg}: every text and mark pair the components wear clears its bar on it`, () => {
+      const { vars } = applied(bg);
+      for (const p of PAIRS) {
+        const ratio = contrastRatio(seen(p.fg, vars, p.bg), seen(p.bg, vars));
+        expect(ratio, `${p.fg} on ${p.bg} (${p.where}): ${ratio.toFixed(2)}:1, needs ${p.bar}:1`).toBeGreaterThanOrEqual(p.bar);
+      }
+    });
+  }
+
+  it("gives every background, light, dark and mid, text at 4.5:1 on the page and its fills", () => {
+    for (let r = 0; r <= 255; r += 51)
+      for (let g = 0; g <= 255; g += 51)
+        for (let b = 0; b <= 255; b += 51) {
+          const bg = `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+          const { vars } = applied(bg, "#B4235E");
+          for (const fg of ["--ink", "--ink-2", "--ink-3", "--status-alert", "--brand-accent-text"])
+            for (const ground of ["--bg", "--surface-2", "--surface-3"]) expect(contrastRatio(seen(fg, vars), seen(ground, vars)), `${fg} on ${ground} of ${bg}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(seen("--on-brand-accent", vars), seen("--brand-accent", vars)), `order bar on ${bg}`).toBeGreaterThanOrEqual(4.5);
+        }
+  });
+
+  it("keeps an accent that stands out on the page, and gives the ink's fill to one lost on it", () => {
+    const kept = applied(LIGHT, "#B4235E").vars;
+    expect(kept["--brand-accent"]).toBe("#B4235E");
+    expect(kept["--on-brand-accent"]).toBe(onAccent("#B4235E"));
+    // A dark accent on a dark page, and the default ink accent on one: the fill turns light, the label takes the page.
+    for (const accent of ["#1B2A4A", null]) {
+      const lost = applied(DARK, accent).vars;
+      expect(lost["--brand-accent"]).toBe(lost["--ink"]);
+      expect(lost["--on-brand-accent"]).toBe(DARK.toLowerCase());
+      expect(contrastRatio(seen("--brand-accent", lost), seen("--bg", lost))).toBeGreaterThanOrEqual(3);
+    }
   });
 });

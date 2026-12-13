@@ -6399,6 +6399,13 @@
                               "null"
                             ]
                           },
+                          "background_color": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "The guest app's page background (hex); null for the default white."
+                          },
                           "display_font": {
                             "type": [
                               "string",
@@ -6429,6 +6436,7 @@
                           "id",
                           "name",
                           "accent_color",
+                          "background_color",
                           "display_font",
                           "logo_url",
                           "has_logo",
@@ -6772,6 +6780,13 @@
                     ],
                     "pattern": "^#[0-9a-fA-F]{6}$"
                   },
+                  "background_color": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
                   "display_font": {
                     "type": [
                       "string",
@@ -6822,6 +6837,13 @@
                             "null"
                           ]
                         },
+                        "background_color": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "The guest app's page background (hex); null for the default white."
+                        },
                         "display_font": {
                           "type": [
                             "string",
@@ -6852,6 +6874,7 @@
                         "id",
                         "name",
                         "accent_color",
+                        "background_color",
                         "display_font",
                         "logo_url",
                         "has_logo",
@@ -7184,7 +7207,7 @@
           "organisation"
         ],
         "operationId": "brands.update",
-        "description": "Renames a brand or changes its accent colour or logo; archive by setting archived (refused while the brand has outlets that are not archived).",
+        "description": "Renames a brand or changes its accent or background colour or logo; archive by setting archived (refused while the brand has outlets that are not archived).",
         "summary": "Update a brand",
         "x-sail": {
           "op": "brands.update",
@@ -7228,6 +7251,13 @@
                     "minLength": 1
                   },
                   "accent_color": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "background_color": {
                     "type": [
                       "string",
                       "null"
@@ -7284,6 +7314,13 @@
                             "null"
                           ]
                         },
+                        "background_color": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "The guest app's page background (hex); null for the default white."
+                        },
                         "display_font": {
                           "type": [
                             "string",
@@ -7314,6 +7351,7 @@
                         "id",
                         "name",
                         "accent_color",
+                        "background_color",
                         "display_font",
                         "logo_url",
                         "has_logo",

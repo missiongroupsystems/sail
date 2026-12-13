@@ -7,7 +7,7 @@ import { AlertTriangle, Ban, CheckCheck, Clock, QrCode } from "lucide-react";
 import { useStore } from "zustand";
 import { API_URL, ApiError, createGuestApi, createSession, getMenu, getOrder, submitRound, toApiError } from "@/lib/api";
 import { createBasketStore, type BasketItem } from "@/lib/basket";
-import { brandStyle } from "@/lib/brand";
+import { brandStyle, brandTheme } from "@/lib/brand";
 import { QueryProvider, keys } from "@/lib/query";
 import { offendingKey, type SendError } from "@/lib/send-errors";
 import { clearSession, deviceId, loadSession, saveSession } from "@/lib/storage";
@@ -286,18 +286,22 @@ function GuestAppInner({ token }: { token: string }) {
   /* ---- Brand theming: tokens on the root element, so sheets rendered in a portal get them too. ---- */
   const brandId = menu?.brand.id ?? null;
   const brandAccent = menu?.brand.accent_color ?? null;
+  const brandBackground = menu?.brand.background_color ?? null;
   const brandFont = menu?.brand.display_font ?? null;
   useEffect(() => {
     if (!brandId) return;
     const root = document.documentElement;
-    const style = brandStyle({ accent_color: brandAccent, display_font: brandFont }) as Record<string, string>;
+    const style = brandStyle({ accent_color: brandAccent, background_color: brandBackground, display_font: brandFont }) as Record<string, string>;
+    const theme = brandTheme({ accent_color: brandAccent, background_color: brandBackground });
     root.dataset.brand = brandId;
+    if (theme === "service") root.dataset.theme = theme;
     for (const [k, v] of Object.entries(style)) root.style.setProperty(k, v);
     return () => {
       delete root.dataset.brand;
+      delete root.dataset.theme;
       for (const k of Object.keys(style)) root.style.removeProperty(k);
     };
-  }, [brandId, brandAccent, brandFont]);
+  }, [brandId, brandAccent, brandBackground, brandFont]);
 
   /* ---- Live updates: the stream when an order exists, polling otherwise. ---- */
   const sessionId = session?.session_id ?? null;

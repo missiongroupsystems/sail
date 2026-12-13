@@ -27,6 +27,7 @@ const schemaFor = (savedLogo: string) =>
   z.object({
     name: z.string().trim().min(1, "Enter a name"),
     accent_color: z.string().refine((v) => v === "" || HEX_RE.test(v), "Use a 6-digit hex colour, like #B4235E"),
+    background_color: z.string().refine((v) => v === "" || HEX_RE.test(v), "Use a 6-digit hex colour, like #F6F1E7"),
     /** A data URL (or an https address) of the logo; empty for none. */
     logo_url: z.string().superRefine((v, ctx) => {
       const problem = v && v !== savedLogo ? logoUrlProblem(v) : null;
@@ -49,6 +50,26 @@ function AccentProblem({ hex }: { hex: string | null }) {
   const check = hex ? checkAccent(hex) : null;
   if (!check || check.passes) return null;
   return <StatusDot status="alert" label={`Button text ${formatRatio(check.ratio)} · below 4.5:1`} />;
+}
+
+/** A hex colour: typed, or picked from the swatch beside it; empty for the default. Reset empties it. */
+function ColourField({ form, name, label, picker, isDisabled, reset }: { form: UseFormReturn<Values>; name: "accent_color" | "background_color"; label: string; picker: string; isDisabled: boolean; reset?: boolean }) {
+  const hex = form.watch(name);
+  const set = (value: string) => form.setValue(name, value, { shouldDirty: true, shouldValidate: true });
+  return (
+    <div className="flex items-end gap-3">
+      <RhfTextField control={form.control} name={name} label={label} placeholder="Default" mono className="flex-1" />
+      <label className="relative flex size-11 shrink-0 cursor-default items-center justify-center rounded-full hairline" style={{ background: HEX_RE.test(hex) ? hex : "var(--surface-2)" }}>
+        <span className="sr-only">Pick {label.toLowerCase()}</span>
+        <input type="color" disabled={isDisabled} value={HEX_RE.test(hex) ? hex : picker} onChange={(e) => set(e.target.value.toUpperCase())} className="absolute inset-0 size-full cursor-default opacity-0" />
+      </label>
+      {reset && hex ? (
+        <Button variant="quiet" isDisabled={isDisabled} onPress={() => set("")}>
+          Reset
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -180,12 +201,12 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
   const brand = state?.mode === "edit" ? state.brand : null;
   const savedLogo = useRef("");
   savedLogo.current = brand?.logo_url ?? "";
-  const form = useForm<Values>({ resolver: (values, context, options) => zodResolver(schemaFor(savedLogo.current))(values, context, options), defaultValues: { name: brand?.name ?? "", accent_color: brand?.accent_color ?? "", logo_url: brand?.logo_url ?? "" } });
+  const form = useForm<Values>({ resolver: (values, context, options) => zodResolver(schemaFor(savedLogo.current))(values, context, options), defaultValues: { name: brand?.name ?? "", accent_color: brand?.accent_color ?? "", background_color: brand?.background_color ?? "", logo_url: brand?.logo_url ?? "" } });
   const reset = form.reset;
   useEffect(() => {
     if (state) {
       const b = state.mode === "edit" ? state.brand : null;
-      reset({ name: b?.name ?? "", accent_color: b?.accent_color ?? "", logo_url: b?.logo_url ?? "" });
+      reset({ name: b?.name ?? "", accent_color: b?.accent_color ?? "", background_color: b?.background_color ?? "", logo_url: b?.logo_url ?? "" });
     }
   }, [state, reset]);
 
@@ -203,7 +224,7 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
     mutationFn: async (v) => {
       // The logo goes only when it changed: it can be large, and an unchanged one is already the brand's.
       const logoChanged = brand ? v.logo_url !== (brand.logo_url ?? "") : v.logo_url !== "";
-      const body = { name: v.name.trim(), accent_color: v.accent_color ? v.accent_color.toUpperCase() : null, ...(logoChanged && { logo_url: v.logo_url || null }) };
+      const body = { name: v.name.trim(), accent_color: v.accent_color ? v.accent_color.toUpperCase() : null, background_color: v.background_color ? v.background_color.toUpperCase() : null, ...(logoChanged && { logo_url: v.logo_url || null }) };
       const res = brand ? await req(api.PATCH("/v1/brands/{id}", { params: { path: { id: brand.id } }, body })) : await req(api.POST("/v1/brands", { body }));
       return res.data;
     },
@@ -246,19 +267,7 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
       <form id="brand-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} className="flex flex-col gap-8">
         <SheetSection>
           <RhfTextField control={form.control} name="name" label="Name" placeholder="Brand name" autoFocus={!brand} />
-          <div className="flex items-end gap-3">
-            <RhfTextField control={form.control} name="accent_color" label="Accent colour" placeholder="Default" mono className="flex-1" />
-            <label className="relative flex size-11 shrink-0 cursor-default items-center justify-center rounded-full hairline" style={{ background: HEX_RE.test(accent) ? accent : "var(--surface-2)" }}>
-              <span className="sr-only">Pick accent colour</span>
-              <input
-                type="color"
-                disabled={!mayEdit.ok}
-                value={HEX_RE.test(accent) ? accent : "#5B4CD6"}
-                onChange={(e) => form.setValue("accent_color", e.target.value.toUpperCase(), { shouldDirty: true, shouldValidate: true })}
-                className="absolute inset-0 size-full cursor-default opacity-0"
-              />
-            </label>
-          </div>
+          <ColourField form={form} name="accent_color" label="Accent colour" picker="#5B4CD6" isDisabled={!mayEdit.ok} />
           {check ? (
             <div className="flex flex-col gap-3 rounded-panel bg-surface-2 px-4 py-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -290,6 +299,7 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
               ) : null}
             </div>
           ) : null}
+          <ColourField form={form} name="background_color" label="Background colour" picker="#FFFFFF" isDisabled={!mayEdit.ok} reset />
           <LogoField form={form} isDisabled={!mayEdit.ok} />
         </SheetSection>
         {mayEdit.reason ? <p className="text-body text-ink-2">{mayEdit.reason}</p> : null}

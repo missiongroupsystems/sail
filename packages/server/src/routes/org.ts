@@ -63,13 +63,14 @@ export const BrandSchema = z.object({
   id: z.string(),
   name: z.string(),
   accent_color: z.string().nullable(),
+  background_color: z.string().nullable().describe("The guest app's page background (hex); null for the default white."),
   display_font: z.string().nullable(),
   logo_url: z.string().nullable().describe("The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one."),
   has_logo: z.boolean(),
   legacy_id: z.string().nullable(),
   archived: z.boolean(),
 });
-const BrandInput = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1), accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(), display_font: z.string().nullable().optional(), logo_url: z.string().nullable().optional().describe("The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it."), legacy_id: z.string().nullable().optional() });
+const BrandInput = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1), accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(), background_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(), display_font: z.string().nullable().optional(), logo_url: z.string().nullable().optional().describe("The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it."), legacy_id: z.string().nullable().optional() });
 const BrandPatch = BrandInput.omit({ id: true }).partial().extend({ archived: z.boolean().optional() });
 /** A logo the register can keep in the brand's row (shared/logo.ts): refused under the field otherwise. */
 function assertLogo(url: string | null | undefined, was?: string | null) {
@@ -184,7 +185,7 @@ const StationPatch = StationInput.omit({ id: true, outlet_id: true, kind: true }
 
 /* ---- Mappers ------------------------------------------------------------ */
 
-export const toBrand = (b: typeof brands.$inferSelect) => ({ id: b.id, name: b.name, accent_color: b.accentColor, display_font: b.displayFont, logo_url: noEmptyLogo(b.logoUrl), has_logo: !!b.logoUrl, legacy_id: b.legacyId, archived: b.archivedAt != null });
+export const toBrand = (b: typeof brands.$inferSelect) => ({ id: b.id, name: b.name, accent_color: b.accentColor, background_color: b.backgroundColor, display_font: b.displayFont, logo_url: noEmptyLogo(b.logoUrl), has_logo: !!b.logoUrl, legacy_id: b.legacyId, archived: b.archivedAt != null });
 /** A brand as the caller reads it: an agent is given a logo's https address only, never a data URL's bytes (lib/agent-logo.ts). */
 const brandFor = (p: Pick<Principal, "type">) => (b: typeof brands.$inferSelect) => ({ ...toBrand(b), logo_url: logoFor(p, noEmptyLogo(b.logoUrl)) });
 /** A new brand as its brand.created event: the logo's marker only when one was set, and never its bytes. */
@@ -409,7 +410,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     if (brandScopeFor(p) !== "*") throw new AppError("permission_denied", "You work for some brands only, so you cannot add one", { remedy: "Ask someone who works for every brand to add it, and to give you that brand too." });
     const logoUrl = noEmptyLogo(body.logo_url) ?? null;
     assertLogo(logoUrl);
-    const [row] = await db().insert(brands).values({ id: body.id, merchantId: p.merchantId, name: body.name, accentColor: body.accent_color ?? null, displayFont: body.display_font ?? null, logoUrl, legacyId: body.legacy_id ?? null }).returning();
+    const [row] = await db().insert(brands).values({ id: body.id, merchantId: p.merchantId, name: body.name, accentColor: body.accent_color ?? null, backgroundColor: body.background_color ?? null, displayFont: body.display_font ?? null, logoUrl, legacyId: body.legacy_id ?? null }).returning();
     const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "brand.created", aggregate: { kind: "brand", id: row!.id }, operationId: "brands.create", payload: createdPayload(row!), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
     await recordAudit(p, { action: "brands.create", targetKind: "brand", targetId: row!.id, details: { name: row!.name, ...(row!.logoUrl && logoMarker(row!.logoUrl)) } });
     return c.json({ data: brandFor(p)(row!), events: [ev], warnings: [] }, 201);
@@ -438,6 +439,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
       .set({
         ...(body.name !== undefined && { name: body.name }),
         ...(body.accent_color !== undefined && { accentColor: body.accent_color }),
+        ...(body.background_color !== undefined && { backgroundColor: body.background_color }),
         ...(body.display_font !== undefined && { displayFont: body.display_font }),
         ...(body.logo_url !== undefined && { logoUrl: body.logo_url }),
         ...(body.legacy_id !== undefined && { legacyId: body.legacy_id }),

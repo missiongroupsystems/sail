@@ -67,3 +67,55 @@ export function brandAccentStyle(accent: string | null | undefined): Record<stri
   if (!accent || !HEX_RE.test(accent)) return {};
   return { "--brand-accent": accent, "--on-brand-accent": onAccent(accent), "--brand-accent-text": accentText(accent) };
 }
+
+/** The text-bearing tokens of Day and Service (styles.css), which a brand's background is read against. */
+export const THEME_TEXT = {
+  day: { "--accent": "#173527", "--ink": "#0d0d0d", "--ink-2": "#5d5d5d", "--ink-3": "#6a6a6a", "--status-seated": "#2b6cb0", "--status-sent": "#8f6410", "--status-bill": "#9c3f78", "--status-paid": "#2a7448", "--status-alert": "#c2362b", "--agent": "#5b50c8" },
+  service: { "--accent": "#7fc79a", "--ink": "#e9ece9", "--ink-2": "#b4bab5", "--ink-3": "#9aa19c", "--status-seated": "#86b0cf", "--status-sent": "#d6a85a", "--status-bill": "#e27ad8", "--status-paid": "#6fc88c", "--status-alert": "#f27a6c", "--agent": "#a99cff" },
+} as const;
+
+const toHex = (c: Rgb) => `#${[c.r, c.g, c.b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+/** `a` moved `t` of the way to `b`, in whole channels, so the contrast checked is the contrast drawn. */
+const mix = (a: Rgb, b: Rgb, t: number): Rgb => ({ r: Math.round(a.r + (b.r - a.r) * t), g: Math.round(a.g + (b.g - a.g) * t), b: Math.round(a.b + (b.b - a.b) * t) });
+
+/** `hex` as it is, or mixed toward `pole` in small steps until it reaches 4.5:1 on every ground. The pole always does. */
+function readable(hex: string, grounds: Rgb[], pole: Rgb): string {
+  const rgb = hexToRgb(hex)!;
+  for (let k = 0; k <= 100; k += 2) {
+    const c = mix(rgb, pole, k / 100);
+    if (grounds.every((g) => contrastRatio(c, g) >= 4.5)) return toHex(c);
+  }
+  return toHex(pole);
+}
+
+/**
+ * A brand's page background for the guest app. The foreground follows the background's luminance: Day's inks on a
+ * light one, Service's on a dark one. The page and the sheets take the background; the fills
+ * are it moved a step toward the foreground (or away from it, on a mid tone where that would cost the text its 4.5:1).
+ * Each text token keeps its theme value where it reaches 4.5:1 on the page and the fills, and is otherwise moved toward
+ * black or white until it does. An accent under 3:1 against the page (lost on it) gives its fill to the ink, with the
+ * page colour as the label; the accent as text is moved like the other text. Null without a `#rrggbb` background, so
+ * the guest app keeps its white page exactly.
+ */
+export function brandBackground(background: string | null | undefined, accent: string | null | undefined): { theme: "day" | "service"; style: Record<string, string> } | null {
+  const bg = background ? hexToRgb(background) : null;
+  if (!bg) return null;
+  const black = { r: 0, g: 0, b: 0 };
+  // Whichever of white and black reads better on it (one always reaches 4.5:1), and the theme of that polarity.
+  const theme = contrastRatio(WHITE, bg) > contrastRatio(black, bg) ? "service" : "day";
+  const [pole, away] = theme === "service" ? [WHITE, black] : [black, WHITE];
+  const toward = contrastRatio(pole, mix(bg, pole, 0.08)) >= 4.5 ? pole : away;
+  const fills = [mix(bg, toward, 0.05), mix(bg, toward, 0.08)];
+  const grounds = [bg, ...fills];
+  const style: Record<string, string> = { "--bg": toHex(bg), "--surface": toHex(bg), "--surface-2": toHex(fills[0]!), "--surface-3": toHex(fills[1]!) };
+  for (const [token, hex] of Object.entries(THEME_TEXT[theme])) style[token] = readable(hex, grounds, pole);
+  const ink = style["--ink"]!;
+  // A control's edge and the switch's off track take the hint ink, which clears their 3:1 with room to spare.
+  Object.assign(style, { "--primary": ink, "--on-primary": toHex(bg), "--focus": ink, "--line-input": style["--ink-3"]!, "--control-off": style["--ink-3"]! });
+  const fill = accent && HEX_RE.test(accent) ? accent : "#0d0d0d";
+  const lost = contrastRatio(hexToRgb(fill)!, bg) < 3;
+  style["--brand-accent"] = lost ? ink : fill;
+  style["--on-brand-accent"] = lost ? toHex(bg) : onAccent(fill);
+  style["--brand-accent-text"] = readable(fill, grounds, pole);
+  return { theme, style };
+}
