@@ -463,16 +463,20 @@ test("a dish stays where it is when the table's order is read after the menu", a
 
 /*
  * The order's bar can also come after the guest has scrolled down the menu: staff add the table's first line, and later
- * void it. WebKit keeps no scroll anchor, so each time the bar came or went, every dish moved by its height under the
- * guest's tap. A dish on screen stays where it is, to the pixel, and a tap there opens it.
+ * void it. In browsers without scroll anchoring (Safari up to 18), each time the bar came or went, every dish moved by
+ * its height under the guest's tap. A dish on screen stays where it is, to the pixel, and a tap there opens it. The
+ * Chromium and WebKit builds here anchor by themselves, so the page is made a browser without anchoring first: the test
+ * checks the app's own keeping of the place.
  */
 test("a dish on screen stays where it is when the order's bar comes and goes while the guest is scrolled down", async ({ page }) => {
   const { token, orderId } = await seatedTable();
   const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
   const bar = page.getByRole("button", { name: "See what the table has ordered" });
+  await withoutScrollAnchoring(page);
   try {
     await page.goto(`${GUEST}/t/${token}`);
     await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
+    await page.addStyleTag({ content: "html, body, * { overflow-anchor: none !important }" });
     await expect(bar).toHaveCount(0);
     await page.evaluate(() => window.scrollTo({ top: 900, behavior: "instant" }));
     await scrollSettled(page);
@@ -509,6 +513,84 @@ test("a dish on screen stays where it is when the order's bar comes and goes whi
     await settleOrder(orderId);
   }
 });
+
+/*
+ * A sheet goes Back when it closes (so the phone's Back closes it). Left to the browser, going Back put the page back
+ * where it was when the sheet opened: when the bar came or went behind the sheet and the page moved with it, closing
+ * the sheet moved every dish by the bar's height. A dish that was on screen under the sheet is where it was before the
+ * sheet opened, closed by its close control or by Back.
+ */
+test("a dish stays where it is when a sheet closes after the order's bar came or went behind it", async ({ page }) => {
+  const { token, orderId } = await seatedTable();
+  const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
+  const bar = page.getByRole("button", { name: "See what the table has ordered" });
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
+    await expect(bar).toHaveCount(0);
+    await page.evaluate(() => window.scrollTo({ top: 900, behavior: "instant" }));
+    await scrollSettled(page);
+    // Two dishes on screen: one in the middle, under the sheet once it is open, and one below it to open the sheet.
+    const opener = await page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll<HTMLElement>("main section button[aria-label]"));
+      const i = rows.findIndex((r) => r.getBoundingClientRect().top > window.innerHeight / 3);
+      rows[i]!.dataset.probe = "";
+      return rows[i + 1]!.getAttribute("aria-label")!;
+    });
+    const top = () => page.locator("[data-probe]").evaluate((el) => el.getBoundingClientRect().top);
+    const sheet = page.getByRole("dialog", { name: opener.split(",")[0] });
+    /**
+     * Opens the sheet, changes the order behind it, closes the sheet and waits for its history entry to be gone; how far
+     * the dish moved on screen from where it was before the sheet opened.
+     */
+    const behindSheet = async (change: () => Promise<void>, close: () => Promise<void>) => {
+      const before = await top();
+      await page.getByRole("button", { name: opener, exact: true }).click();
+      await expect(sheet).toBeVisible();
+      await change();
+      await close();
+      await expect(sheet).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => (window.history.state as { sailSheet?: string } | null)?.sailSheet ?? null)).toBeNull();
+      await scrollSettled(page);
+      return Math.abs((await top()) - before);
+    };
+
+    const lineId = crypto.randomUUID();
+    const came = await behindSheet(
+      async () => {
+        await register("POST", `/v1/orders/${orderId}/lines`, { lines: [{ line_id: lineId, product_id: kopiProduct!.id, quantity: 1 }] });
+        await expect(bar).toHaveCount(1);
+      },
+      () => sheet.getByRole("button", { name: "Close" }).click(),
+    );
+    expect(came, "the dish's place once the bar came and the sheet was closed").toBeLessThanOrEqual(1);
+
+    const went = await behindSheet(
+      async () => {
+        await register("POST", `/v1/orders/${orderId}/lines/${lineId}/void`, { reason_text: "Wrong table" });
+        await expect(bar).toHaveCount(0);
+      },
+      async () => {
+        await page.goBack();
+      },
+    );
+    expect(went, "the dish's place once the bar went and Back closed the sheet").toBeLessThanOrEqual(1);
+  } finally {
+    await page.goto("about:blank");
+    await settleOrder(orderId);
+  }
+});
+
+/**
+ * Makes the page a browser without scroll anchoring (Safari up to 18), before the app loads: it says it has none. The
+ * anchoring itself is turned off with a style once the page is in.
+ */
+async function withoutScrollAnchoring(page: Page) {
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS) as (...args: string[]) => boolean;
+    CSS.supports = ((...args: string[]) => (args[0]!.includes("overflow-anchor") ? false : supports(...args))) as typeof CSS.supports;
+  });
+}
 
 /** Notes in the page whether the loading skeleton is ever put back, from now on. */
 async function watchSkeleton(page: Page): Promise<() => Promise<boolean>> {
