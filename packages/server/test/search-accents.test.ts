@@ -38,8 +38,8 @@ beforeAll(async () => {
   const menuId = randomUUID();
   expect((await call("POST", "/v1/menus", { token: t, body: { id: menuId, brand_id: A.brandId, name: "All day", sections: [{ name: "Mains", items: [{ product_id: ids.plain }] }] } })).status).toBe(201);
   expect((await call("POST", "/v1/channel-links", { token: t, body: { channel: "pos", outlet_id: A.outletId, brand_id: A.brandId, menu_id: menuId } })).status).toBe(201);
-  for (const [id, name] of [[orderIds.renee, "Renée Façon"], [orderIds.nunez, "Ana Nunez"]] as const) {
-    const o = await call("POST", "/v1/orders", { token: t, body: { order_id: id, order_type: "pickup", outlet_id: A.outletId, brand_id: A.brandId, customer_ref: { name } } });
+  for (const [id, customer_ref] of [[orderIds.renee, { name: "Renée Façon" }], [orderIds.nunez, { name: "Ana Nunez", mobile: "+65 9123 4567" }]] as const) {
+    const o = await call("POST", "/v1/orders", { token: t, body: { order_id: id, order_type: "pickup", outlet_id: A.outletId, brand_id: A.brandId, customer_ref } });
     expect(o.status, JSON.stringify(o.body)).toBe(201);
   }
 });
@@ -100,5 +100,13 @@ describe("search ignores accents and case", () => {
     const path = `/v1/outlets/${A.outletId}/orders`;
     expect(await list(path, "renee facon")).toEqual([orderIds.renee]);
     expect(await list(path, "Núñez")).toEqual([orderIds.nunez]);
+  });
+
+  it("orders.list: by the customer's name and mobile as shown, never by the keys they are stored under", async () => {
+    const path = `/v1/outlets/${A.outletId}/orders`;
+    expect(await list(path, "name")).toEqual([]);
+    expect(await list(path, "mobile")).toEqual([]);
+    expect(await list(path, "Ana")).toEqual([orderIds.nunez]);
+    expect(await list(path, "+65 9123")).toEqual([orderIds.nunez]);
   });
 });

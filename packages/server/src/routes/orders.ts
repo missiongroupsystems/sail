@@ -330,7 +330,8 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       if (q.business_date_to) conds.push(lte(orders.businessDate, q.business_date_to));
       if (q.table_id) conds.push(eq(orders.tableId, q.table_id));
       const typed = foldQuery(q.q ?? "");
-      if (typed) conds.push(or(foldedLike(orders.orderNo, typed), foldedLike(sql`${orders.customerRef}::text`, typed))!);
+      // The values the order shows (customer_ref is { name?, mobile? }), not its keys.
+      if (typed) conds.push(or(foldedLike(orders.orderNo, typed), foldedLike(sql`${orders.customerRef}->>'name'`, typed), foldedLike(sql`${orders.customerRef}->>'mobile'`, typed))!);
       const rows = await db()
         .select({ id: orders.id })
         .from(orders)
