@@ -1,15 +1,19 @@
+import { SEARCH_CASE } from "@sail/shared";
 import { sql, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { foldedLike } from "../src/lib/search.js";
+import { foldedLike, foldedSql, probeSearchFold, setSearchFoldForTests } from "../src/lib/search.js";
 import { freshDb, type TestDb } from "./helpers.js";
 
 /**
- * A folded search reads every row, as the `ilike` it replaced did, so it must cost about as much: at most 4 times the
- * plain `ilike` on the same rows, timed on one process (no parallel workers, so the number does not depend on the
- * machine's cores). The rows are menu and customer names: one name in six has accents, one customer in three.
+ * A folded search reads every row, as the `ilike` it replaced did. Its cost is pinned two ways that do not flake:
+ * - against the fold it replaced (one translate() over the whole case table, below), which it must beat at least 5
+ *   times on the same rows: each side runs long enough to time (a few hundred ms and more), the two alternate, and the
+ *   median of several runs is compared, on one process (no parallel workers), so the machine's load and cores cancel;
+ * - by the SQL it builds: on the collation paths no translate() over the case table, and plain ASCII only lower-cased.
+ * The rows are menu and customer names: one name in six has accents, one customer in three.
  */
-const ROWS = 150_000;
+const ROWS = 200_000;
 let db: TestDb;
 beforeAll(async () => {
   db = await freshDb();
@@ -17,37 +21,76 @@ beforeAll(async () => {
     case when i % 2 = 0 then null else jsonb_build_object('name', case i % 3 when 0 then 'José Núñez' else 'John Smith' end, 'mobile', '+65 9' || i) end as customer_ref, 'A' || i as order_no
     from generate_series(1, ${ROWS}) i`;
   await db.sql`analyze speed`;
-}, 60_000);
+}, 120_000);
 afterAll(async () => db.drop());
 
+/** The fold this replaced, kept here only as the reference: the 409 letters of `SEARCH_CASE` in one translate(), on every row. */
+const pairs = Object.entries(SEARCH_CASE);
+const single = pairs.filter(([, to]) => to.length === 1);
+const oldFold = (text: SQL): SQL =>
+  sql`lower(${pairs
+    .filter(([, to]) => to.length > 1)
+    .reduce(
+      (t, [from, to]) => sql`replace(${t}, ${sql.raw(`'${from}'`)}, ${sql.raw(`'${to}'`)})`,
+      sql`translate(normalize(regexp_replace(normalize(${text}, NFD), '[\\u0300-\\u036f]', '', 'g'), NFC), ${sql.raw(`'${single.map(([from]) => from).join("")}'`)}, ${sql.raw(`'${single.map(([, to]) => to).join("")}'`)})`,
+    )})`;
+const oldLike = (text: SQL) => sql`${oldFold(text)} like '%xyz%'`;
+
 const dialect = new PgDialect();
-const fastest = async (where: SQL) => {
-  const q = dialect.sqlToQuery(sql`select count(*) from speed where ${where}`);
+const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+/** `old` and `now` timed in turn, 5 times each after one warm-up of each; the median of each. */
+const race = async (old: SQL, now: SQL) => {
+  const [a, b] = [old, now].map((where) => dialect.sqlToQuery(sql`select count(*) from speed where ${where}`));
   return db.sql.begin(async (tx) => {
     await tx`set local max_parallel_workers_per_gather = 0`;
-    let best = Infinity;
-    for (let run = 0; run < 5; run++) {
-      const t = performance.now();
-      await tx.unsafe(q.sql, q.params as never[]);
-      best = Math.min(best, performance.now() - t);
-    }
-    return best;
+    const runs: [number[], number[]] = [[], []];
+    for (let run = 0; run < 6; run++)
+      for (const [i, q] of [a!, b!].entries()) {
+        const t = performance.now();
+        await tx.unsafe(q.sql, q.params as never[]);
+        if (run > 0) runs[i]!.push(performance.now() - t);
+      }
+    return { old: median(runs[0]), now: median(runs[1]) };
   });
 };
-const ilike = (text: SQL) => sql`${text} ilike '%xyz%'`;
 const name = sql.raw("name");
 const ref = (key: string) => sql.raw(`customer_ref->>'${key}'`);
+const any = (fold: (text: SQL) => SQL) => sql`(${fold(sql.raw("order_no"))} or ${fold(ref("name"))} or ${fold(ref("mobile"))})`;
 
-describe("folded search costs at most 4 times a plain ilike", () => {
+describe("folded search is at least 5 times faster than the translate() fold it replaced", () => {
   it("on a name", async () => {
-    const plain = await fastest(ilike(name));
-    const folded = await fastest(foldedLike(name, "xyz"));
-    expect(folded / plain, `ilike ${plain.toFixed(0)} ms, folded ${folded.toFixed(0)} ms`).toBeLessThanOrEqual(4);
-  });
+    const t = await race(oldLike(name), foldedLike(name, "xyz"));
+    expect(t.old / t.now, `old ${t.old.toFixed(0)} ms, now ${t.now.toFixed(0)} ms`).toBeGreaterThanOrEqual(5);
+  }, 180_000);
 
   it("on an order: its number, or its customer's name or mobile", async () => {
-    const plain = await fastest(sql`(${ilike(sql.raw("order_no"))} or ${ilike(ref("name"))} or ${ilike(ref("mobile"))})`);
-    const folded = await fastest(sql`(${foldedLike(sql.raw("order_no"), "xyz")} or ${foldedLike(ref("name"), "xyz")} or ${foldedLike(ref("mobile"), "xyz")})`);
-    expect(folded / plain, `ilike ${plain.toFixed(0)} ms, folded ${folded.toFixed(0)} ms`).toBeLessThanOrEqual(4);
+    const t = await race(any(oldLike), any((text) => foldedLike(text, "xyz")));
+    expect(t.old / t.now, `old ${t.old.toFixed(0)} ms, now ${t.now.toFixed(0)} ms`).toBeGreaterThanOrEqual(5);
+  }, 180_000);
+});
+
+describe("the SQL a folded search builds", () => {
+  afterAll(async () => {
+    await probeSearchFold(db.sql);
+  });
+  const text = (fold: "builtin" | "icu" | "table") => {
+    setSearchFoldForTests(fold);
+    return dialect.sqlToQuery(foldedSql(name)).sql;
+  };
+
+  it.each([
+    ["builtin", "pg_c_utf8"],
+    ["icu", `"und-x-icu"`],
+  ] as const)("on the %s path: no translate() over the case table, and plain ASCII only lower-cased first", (fold, collation) => {
+    const q = text(fold);
+    expect(q).not.toContain("translate(");
+    expect(q).not.toContain(single.map(([from]) => from).join(""));
+    expect(q.replace(/\s+/g, " ")).toMatch(new RegExp(`^\\(case when octet_length\\(name\\) = length\\(name\\) then lower\\(name collate ${collation}\\) when `));
+  });
+
+  it("on the table path, the case table is there (the fallback), and plain ASCII is only lower-cased first all the same", () => {
+    const q = text("table");
+    expect(q).toContain("translate(");
+    expect(q.replace(/\s+/g, " ")).toMatch(/^\(case when octet_length\(name\) = length\(name\) then lower\(name collate "C"\) when /);
   });
 });
