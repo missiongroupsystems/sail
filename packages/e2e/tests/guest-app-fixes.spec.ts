@@ -418,3 +418,38 @@ test("an unmet choice the guest pressed Add on keeps its rule on a tint", async 
     await settleOrder(orderId);
   }
 });
+
+/*
+ * A second phone at a table that has ordered: the menu and the table's order are read at once, and the order's bar
+ * ("See what the table has ordered") goes above the dishes. When the bar came after the dishes, it pushed every dish
+ * down under the guest's tap; WebKit keeps no scroll anchor, so the tap opened another dish or none (the requests and
+ * pairing check's second phone, whose Kopi sheet never opened). Here the order's first read is held, and Kopi's place on
+ * the page is the same before the bar shows as after.
+ */
+test("a dish stays where it is when the table's order is read after the menu", async ({ page }) => {
+  const { token, orderId } = await seatedTable();
+  const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
+  await register("POST", `/v1/orders/${orderId}/lines`, { lines: [{ line_id: crypto.randomUUID(), product_id: kopiProduct!.id, quantity: 1 }] });
+  try {
+    let held = false;
+    await page.route(`${API}/v1/guest/order`, async (route) => {
+      if (!held) {
+        held = true;
+        await new Promise((r) => setTimeout(r, 2_000));
+      }
+      await route.continue().catch(() => undefined);
+    });
+    const kopi = page.getByRole("button", { name: /^Kopi,/ });
+    const top = () => kopi.evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY));
+    await page.goto(`${GUEST}/t/${token}`);
+    await expect(kopi).toBeVisible();
+    const before = await top();
+    await expect(page.getByRole("button", { name: "See what the table has ordered" })).toBeVisible();
+    expect(held).toBe(true);
+    expect(await top(), "Kopi's place on the page once the table's order is in").toBe(before);
+  } finally {
+    // Off the guest page first: the order it is still reading would answer 401 once settled.
+    await page.goto("about:blank");
+    await settleOrder(orderId);
+  }
+});

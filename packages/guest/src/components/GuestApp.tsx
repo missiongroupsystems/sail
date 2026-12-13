@@ -495,7 +495,11 @@ function GuestAppInner({ token }: { token: string }) {
       </Notice>
     );
   }
-  if (!menu) return <LoadingMenu />;
+  // The table's order is read with the menu, and its bar ("Your order", "See what the table has ordered") goes above the
+  // dishes: the menu waits for that first read, so the bar does not arrive later and push every dish down under a
+  // guest's tap (Safari keeps no scroll anchor, so a tap meant for one dish lands on another or on none). A first read
+  // that fails does not hold the menu up while it is tried again.
+  if (!menu || (orderQuery.isLoading && orderQuery.failureCount === 0)) return <LoadingMenu />;
 
   const editing: BasketItem | null = itemSheet?.editKey ? (basket.items.find((i) => i.key === itemSheet.editKey) ?? null) : null;
   const product = itemSheet ? menu.products[itemSheet.productId] : undefined;
