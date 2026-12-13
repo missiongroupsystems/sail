@@ -10,7 +10,7 @@ import { sha256, signSailToken } from "../auth/tokens.js";
 import { orderTaxSettings } from "./tax.js";
 import { config } from "../config.js";
 import type { Principal } from "../auth/principal.js";
-import { embedPdfFonts, pdfText, savePdf } from "../lib/pdf-text.js";
+import { drawPdfText, embedPdfFonts, pdfText, savePdf } from "../lib/pdf-text.js";
 import { plural } from "@sail/shared";
 
 /**
@@ -126,7 +126,8 @@ export async function qrSheetPdf(outletId: string, merchantId: string): Promise<
   const entries = await currentTableTokens(outletId, merchantId);
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Scan to order · ${outlet?.name ?? ""}`);
-  const { font, bold } = await embedPdfFonts(pdf);
+  const fonts = await embedPdfFonts(pdf, [brandName, outlet?.name, entries.map((e) => e.table.name)]);
+  const { font, bold } = fonts;
   const perPage = 6; // 2 × 3 cards on A4
   for (let i = 0; i < entries.length; i += perPage) {
     const page = pdf.addPage([595.28, 841.89]);
@@ -141,8 +142,8 @@ export async function qrSheetPdf(outletId: string, merchantId: string): Promise<
       const png = await QRCode.toBuffer(guestUrl(token), { type: "png", margin: 1, width: 400, errorCorrectionLevel: "M" });
       const img = await pdf.embedPng(png);
       page.drawImage(img, { x: x + 55, y: y + 70, width: 140, height: 140 });
-      page.drawText(pdfText(brandName ?? outlet?.name ?? ""), { x: x + 16, y: y + 220, size: 12, font: bold, color: rgb(0.11, 0.11, 0.12) });
-      page.drawText(pdfText(`Table ${table.name}`), { x: x + 16, y: y + 48, size: 18, font: bold, color: rgb(0.11, 0.11, 0.12) });
+      drawPdfText(page, fonts, pdfText(brandName ?? outlet?.name ?? "", fonts), { x: x + 16, y: y + 220, size: 12, font: bold, color: rgb(0.11, 0.11, 0.12) });
+      drawPdfText(page, fonts, pdfText(`Table ${table.name}`, fonts), { x: x + 16, y: y + 48, size: 18, font: bold, color: rgb(0.11, 0.11, 0.12) });
       page.drawText("Scan to order from your phone", { x: x + 16, y: y + 30, size: 9, font, color: rgb(0.37, 0.35, 0.33) });
       page.drawText("Pay at the counter or ask your server for the bill", { x: x + 16, y: y + 16, size: 8, font, color: rgb(0.37, 0.35, 0.33) });
     }

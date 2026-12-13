@@ -6,6 +6,7 @@ import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
 import { resetGuestRateLimitsForTests, revokeStaleSessions } from "../src/services/guest.js";
 import { startListener, stopListener } from "../src/sse/listener.js";
+import { pdfEmbeddedFonts, pdfStrings } from "./pdf-strings.js";
 import { advancePinnedClock, api, freshDb, pinBusinessDay, readSse, seedMerchant, TEST_SECRETS, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
 
 let db: TestDb;
@@ -106,6 +107,19 @@ describe("Scan to Order", () => {
     expect((await call<{ message: string }>("POST", "/v1/guest/sessions", { body: { token: "not-a-code-at-all", device_id: "device-dead-0003" }, idempotencyKey: null })).body.message).not.toMatch(/new QR code/);
     qrUrl12 = (await call<{ data: { url: string } }>("POST", `/v1/tables/${ids.table12}/qr/rotate`, { token: A.admin.token, body: {} })).body.data.url;
     qrUrl13 = (await call<{ data: { url: string } }>("POST", `/v1/tables/${ids.table13}/qr/rotate`, { token: A.admin.token, body: {} })).body.data.url;
+  });
+
+  it("the QR sheet prints a table's Chinese, Japanese or Korean name in the embedded CJK face", async () => {
+    await db.sql`update tables set name = '十三番 테이블' where id = ${ids.table13}`;
+    try {
+      const res = await app.request(`/v1/outlets/${A.outletId}/qr-sheet.pdf`, { method: "POST", headers: { authorization: `Bearer ${A.admin.token}`, "content-type": "application/json", "idempotency-key": randomUUID() }, body: "{}" });
+      expect(res.status).toBe(200);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      expect(await pdfEmbeddedFonts(bytes)).toContain("SAILAC+SansCJK-Regular");
+      expect((await pdfStrings(bytes)).join("")).toContain("Table 十三番 테이블");
+    } finally {
+      await db.sql`update tables set name = '13' where id = ${ids.table13}`;
+    }
   });
 
   it("a photographed QR code for a table with no open order cannot create an order (default setting), but can browse the menu", async () => {

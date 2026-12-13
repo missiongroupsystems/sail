@@ -8,8 +8,8 @@ export async function pdfStrings(bytes: Uint8Array): Promise<string[]> {
   return (await pdfTextRuns(bytes)).map((r) => r.text);
 }
 
-/** A string a PDF draws, with where it is drawn: its font (bold or regular), its size and its baseline origin. */
-export type PdfTextRun = { text: string; bold: boolean; size: number; x: number; y: number };
+/** A string a PDF draws, with where it is drawn: its font (bold or regular, and its resource name), its size and its baseline origin. */
+export type PdfTextRun = { text: string; bold: boolean; font: string; size: number; x: number; y: number };
 
 /** Each string a PDF draws, in order, with its font, size and position (from the `Tf` and `Tm` before its `Tj`). */
 export async function pdfTextRuns(bytes: Uint8Array): Promise<PdfTextRun[]> {
@@ -38,17 +38,28 @@ export async function pdfTextRuns(bytes: Uint8Array): Promise<PdfTextRun[]> {
     const contents = page.node.Contents();
     const streams = contents instanceof PDFArray ? contents.asArray().map((r) => pdf.context.lookup(r)) : [contents];
     let current = new Map<number, string>();
-    let font = { bold: false, size: 0 };
+    let font = { bold: false, font: "", size: 0 };
     let at = { x: 0, y: 0 };
     for (const s of streams) {
       for (const m of raw(s).matchAll(/(\/[\w.+-]+) ([\d.]+) Tf|[-\d.]+ [-\d.]+ [-\d.]+ [-\d.]+ ([-\d.]+) ([-\d.]+) Tm|<([0-9A-Fa-f]*)> Tj/g)) {
         if (m[1]) {
           current = maps.get(m[1]) ?? new Map();
-          font = { bold: /semibold|bold/i.test(m[1]), size: Number(m[2]) };
+          font = { bold: /semibold|bold/i.test(m[1]), font: m[1].slice(1), size: Number(m[2]) };
         } else if (m[3]) at = { x: Number(m[3]), y: Number(m[4]) };
         else out.push({ text: (m[5]!.match(/.{4}/g) ?? []).map((g) => current.get(parseInt(g, 16)) ?? "�").join(""), ...font, ...at });
       }
     }
   }
   return out;
+}
+
+/** The fonts a PDF embeds a font file for, by name ("SAILAA+InstrumentSans-Regular"). */
+export async function pdfEmbeddedFonts(bytes: Uint8Array): Promise<string[]> {
+  const pdf = await PDFDocument.load(bytes);
+  const out: string[] = [];
+  for (const [, obj] of pdf.context.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFDict) || obj.get(PDFName.of("Type")) !== PDFName.of("FontDescriptor")) continue;
+    if (obj.get(PDFName.of("FontFile2")) || obj.get(PDFName.of("FontFile3"))) out.push(obj.lookup(PDFName.of("FontName"), PDFName).decodeText());
+  }
+  return out.sort();
 }

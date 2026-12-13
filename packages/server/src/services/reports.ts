@@ -4,7 +4,7 @@ import { tx } from "../db/client.js";
 import { toCsv } from "./csv.js";
 import { businessDayInputs } from "./business-day.js";
 import { shiftDate } from "../lib/time.js";
-import { embedPdfFonts, pdfMoney, pdfText, savePdf } from "../lib/pdf-text.js";
+import { drawPdfText, embedPdfFonts, pdfMoney, pdfText, pdfTextWidth, savePdf } from "../lib/pdf-text.js";
 import type { ZReport } from "./shifts.js";
 import { taxInPrices } from "../lib/tax-in-prices.js";
 import { taxDue } from "./tax-due.js";
@@ -220,11 +220,12 @@ export async function dailySummaryPdf(input: { outletName: string; businessDate:
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Daily summary · ${input.outletName} · ${input.businessDate}`);
   const page = pdf.addPage([595.28, 841.89]);
-  const { font, bold } = await embedPdfFonts(pdf);
-  const safe = pdfText;
+  const fonts = await embedPdfFonts(pdf, input);
+  const { font, bold } = fonts;
+  const safe = (s: string) => pdfText(s, fonts);
   let y = 790;
-  const text = (s: string, x: number, size = 10, f = font) => page.drawText(safe(s), { x, y, size, font: f, color: rgb(0.11, 0.11, 0.12) });
-  const right = (s: string, xRight: number, size = 10, f = font) => page.drawText(safe(s), { x: xRight - f.widthOfTextAtSize(safe(s), size), y, size, font: f, color: rgb(0.11, 0.11, 0.12) });
+  const text = (s: string, x: number, size = 10, f = font) => drawPdfText(page, fonts, safe(s), { x, y, size, font: f, color: rgb(0.11, 0.11, 0.12) });
+  const right = (s: string, xRight: number, size = 10, f = font) => drawPdfText(page, fonts, safe(s), { x: xRight - pdfTextWidth(fonts, safe(s), size, f), y, size, font: f, color: rgb(0.11, 0.11, 0.12) });
   const row = (label: string, value: string, f = font) => {
     text(label, 60, 10, f);
     right(value, 535, 10, f);

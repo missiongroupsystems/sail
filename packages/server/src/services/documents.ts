@@ -1,7 +1,7 @@
 import { PDFDocument, rgb } from "pdf-lib";
 import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { BillDocument } from "@sail/shared";
-import { embedPdfFonts, pdfDateTime, pdfMoney, pdfText, savePdf } from "../lib/pdf-text.js";
+import { drawPdfText, embedPdfFonts, pdfDateTime, pdfMoney, pdfText, pdfTextWidth, savePdf } from "../lib/pdf-text.js";
 import { db, tx } from "../db/client.js";
 import { checks, digitalReceipts, invoiceCancellations, merchants, outlets, refunds } from "../db/schema/index.js";
 import type { Principal } from "../auth/principal.js";
@@ -140,16 +140,18 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
   pdf.setCreationDate(new Date(doc.invoice.issued_at));
   pdf.setModificationDate(new Date(doc.invoice.issued_at));
   const page = pdf.addPage([595.28, 841.89]);
-  const { font, bold } = await embedPdfFonts(pdf);
+  const fonts = await embedPdfFonts(pdf, [doc, extra]);
+  const { font, bold } = fonts;
   const ink = rgb(0.11, 0.11, 0.12);
   const grey = rgb(0.37, 0.35, 0.33);
   let y = 790;
-  // What the embedded font can draw (see `pdfText`).
-  const safe = pdfText;
-  const text = (raw: string, x: number, size = 10, f = font, color = ink) => page.drawText(safe(raw), { x, y, size, font: f, color });
+  // What the embedded fonts can draw (see `pdfText`), measured and drawn run by run in the font each run is drawn with.
+  const safe = (raw: string) => pdfText(raw, fonts);
+  const width = (s: string, size: number, f = font) => pdfTextWidth(fonts, s, size, f);
+  const text = (raw: string, x: number, size = 10, f = font, color = ink) => drawPdfText(page, fonts, safe(raw), { x, y, size, font: f, color });
   const right = (raw: string, xRight: number, size = 10, f = font) => {
     const s = safe(raw);
-    page.drawText(s, { x: xRight - f.widthOfTextAtSize(s, size), y, size, font: f, color: ink });
+    drawPdfText(page, fonts, s, { x: xRight - width(s, size, f), y, size, font: f, color: ink });
   };
   const money = pdfMoney({ currency: doc.currency, locale: doc.header.locale });
   const rule = () => {
@@ -161,11 +163,11 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
   if (extra.cancelled_by) titleColumn.push([`Cancelled by credit note ${extra.cancelled_by}`, 9, bold]);
   // The seller's name wraps in the left column, a clear gap before the title column's widest line: a registered company
   // name can be long. Each line it takes after the first moves everything below it down by one line.
-  const nameWidth = Math.min(...titleColumn.map(([s, size, f]) => 547 - f.widthOfTextAtSize(safe(s), size))) - 24 - 48;
-  const nameLines = wrapToWidth(safe(doc.invoice.merchant_name || doc.header.brand_name), (s) => bold.widthOfTextAtSize(s, 16), nameWidth);
+  const nameWidth = Math.min(...titleColumn.map(([s, size, f]) => 547 - width(safe(s), size, f))) - 24 - 48;
+  const nameLines = wrapToWidth(safe(doc.invoice.merchant_name || doc.header.brand_name), (s) => width(s, 16, bold), nameWidth);
   for (const [i, line] of nameLines.entries()) {
     if (i) y -= 20;
-    page.drawText(line, { x: 48, y, size: 16, font: bold, color: ink });
+    drawPdfText(page, fonts, line, { x: 48, y, size: 16, font: bold, color: ink });
   }
   const nameExtra = 790 - y;
   y -= 18;
@@ -236,8 +238,8 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
   // A long label ("Consumption tax 8% (reduced) (included)") starts further left rather than running into its amount.
   const row = (label: string, amount: number, f = font) => {
     const shown = money(amount);
-    const room = 547 - f.widthOfTextAtSize(safe(shown), 10) - 12;
-    text(label, Math.max(48, Math.min(340, room - f.widthOfTextAtSize(safe(label), 10))), 10, f);
+    const room = 547 - width(safe(shown), 10, f) - 12;
+    text(label, Math.max(48, Math.min(340, room - width(safe(label), 10, f))), 10, f);
     right(shown, 547, 10, f);
     y -= 14;
   };
@@ -250,18 +252,11 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
   row(kind === "CREDIT NOTE" ? "Credit total" : "Total", doc.totals.total, bold);
   if (doc.totals.tax_mode === "inclusive") for (const t of taxes) row(`${t.name} (included)`, t.amount);
   if (doc.tax_note) {
-    // In the totals column, from where its labels start, wrapped to its width.
-    const words = safe(doc.tax_note).split(" ");
-    let lineText = "";
-    for (const w of words) {
-      const next = lineText ? `${lineText} ${w}` : w;
-      if (lineText && font.widthOfTextAtSize(next, 8) > 547 - 340) {
-        text(lineText, 340, 8, font, grey);
-        y -= 11;
-        lineText = w;
-      } else lineText = next;
+    // In the totals column, from where its labels start, wrapped to its width (between characters in a note with no spaces).
+    for (const [i, line] of wrapToWidth(safe(doc.tax_note), (s) => width(s, 8), 547 - 340).entries()) {
+      if (i) y -= 11;
+      text(line, 340, 8, font, grey);
     }
-    if (lineText) text(lineText, 340, 8, font, grey);
     y -= 12;
   }
   if (doc.payments?.length) {
