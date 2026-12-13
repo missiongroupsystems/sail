@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { useForm, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 import { CellWithLogo, greyPill, greyPillAlert, SheetSection, TwoLine } from "@/components/office/parts";
-import { applyServerErrors } from "@/components/office/server-errors";
+import { applyServerErrors, serverFieldErrors } from "@/components/office/server-errors";
 import { RhfTextField } from "@/components/forms/fields";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
@@ -22,18 +22,18 @@ import { useCan } from "@/lib/can";
 
 type SheetState = { mode: "create" } | { mode: "edit"; brand: Brand } | null;
 
-/** The form's rules; the logo is checked only once it differs from the brand's own, so an old one never blocks a save. */
-const schemaFor = (savedLogo: string) =>
+/** The form's rules; the logo and the background are checked only once they differ from the brand's own, so an old one never blocks a save. */
+const schemaFor = (saved: { logo: string; background: string }) =>
   z.object({
     name: z.string().trim().min(1, "Enter a name"),
     accent_color: z.string().refine((v) => v === "" || HEX_RE.test(v), "Use a 6-digit hex colour, like #B4235E"),
     background_color: z
       .string()
       .refine((v) => v === "" || HEX_RE.test(v), "Use a 6-digit hex colour, like #F6F1E7")
-      .refine((v) => !HEX_RE.test(v) || backgroundAllowed(v), BACKGROUND_PROBLEM),
+      .refine((v) => !HEX_RE.test(v) || v.toUpperCase() === saved.background.toUpperCase() || backgroundAllowed(v), BACKGROUND_PROBLEM),
     /** A data URL (or an https address) of the logo; empty for none. */
     logo_url: z.string().superRefine((v, ctx) => {
-      const problem = v && v !== savedLogo ? logoUrlProblem(v) : null;
+      const problem = v && v !== saved.logo ? logoUrlProblem(v) : null;
       if (problem) ctx.addIssue({ code: "custom", message: problem });
     }),
   });
@@ -196,9 +196,9 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
   const qc = useQueryClient();
   const router = useRouter();
   const brand = state?.mode === "edit" ? state.brand : null;
-  const savedLogo = useRef("");
-  savedLogo.current = brand?.logo_url ?? "";
-  const form = useForm<Values>({ resolver: (values, context, options) => zodResolver(schemaFor(savedLogo.current))(values, context, options), defaultValues: { name: brand?.name ?? "", accent_color: brand?.accent_color ?? "", background_color: brand?.background_color ?? "", logo_url: brand?.logo_url ?? "" } });
+  const saved = useRef({ logo: "", background: "" });
+  saved.current = { logo: brand?.logo_url ?? "", background: brand?.background_color ?? "" };
+  const form = useForm<Values>({ resolver: (values, context, options) => zodResolver(schemaFor(saved.current))(values, context, options), defaultValues: { name: brand?.name ?? "", accent_color: brand?.accent_color ?? "", background_color: brand?.background_color ?? "", logo_url: brand?.logo_url ?? "" } });
   const reset = form.reset;
   useEffect(() => {
     if (state) {
@@ -213,7 +213,8 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
   const background = form.watch("background_color");
   const page = HEX_RE.test(background) && check ? brandBackground(background, check.hex) : null;
   const lost = page !== null && accentOnBackground(check!.hex, background)!.lost;
-  const blocked = check !== null && !check.passes;
+  // An accent lost on the page is not used by the guest app, so its own button text does not block the save.
+  const blocked = check !== null && !check.passes && !lost;
 
   const settle = async () => {
     await qc.invalidateQueries({ queryKey: ["brands"] });
@@ -230,7 +231,7 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
       return res.data;
     },
     onSuccess: settle,
-    // A refusal that names a field shows under it; the message also stays at the foot of the form.
+    // A refusal that names a field shows under it, and only there.
     onError: (e) => applyServerErrors(form.setError, e, Object.keys(form.getValues())),
   });
   const archive = useMutation<Brand, ApiError, boolean>({
@@ -238,6 +239,7 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
     onSuccess: settle,
   });
   const busy = save.isPending || archive.isPending;
+  const onField = serverFieldErrors(save.error).some((e) => e.field in form.getValues());
 
   const mayEdit = useCan("brands.update");
   useFreshErrors(state, form.watch(), save, archive);
@@ -274,18 +276,18 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
             <div className="flex flex-col gap-3 rounded-panel bg-surface-2 px-4 py-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="text-body">
-                  {!check.passes ? (
-                    <StatusDot status="alert" label={`Contrast ${formatRatio(check.ratio)} for button text. Below 4.5:1.`} />
-                  ) : lost ? (
+                  {lost ? (
                     <StatusDot status="sent" label={`Lost on this background (${formatRatio(accentOnBackground(check.hex, background)!.ratio)}). The guest app uses the text colour instead.`} />
+                  ) : !check.passes ? (
+                    <StatusDot status="alert" label={`Contrast ${formatRatio(check.ratio)} for button text. Below 4.5:1.`} />
                   ) : (
                     <StatusDot status="paid" label={`Contrast ${formatRatio(check.ratio)} with ${check.textOn} text. Passes 4.5:1.`} />
                   )}
                 </span>
-                <span aria-hidden className="rounded-tile p-1.5 hairline" style={page ? { background: page.style["--bg"] } : { background: "#FFFFFF" }}>
+                <span aria-hidden className="rounded-full p-1 hairline" style={page ? { background: page.style["--bg"] } : { background: "#FFFFFF" }}>
                   <span
                     data-accent-preview
-                    className="inline-flex min-h-9 max-sm:min-h-11 items-center rounded-tile px-3 text-caption"
+                    className="inline-flex min-h-9 max-sm:min-h-11 items-center rounded-full px-3 text-caption"
                     style={page ? { background: page.style["--brand-accent"], color: page.style["--on-brand-accent"] } : { background: check.hex, color: check.textOn === "white" ? "#FFFFFF" : "#0D0D0D" }}
                   >
                     Add to order
@@ -308,7 +310,7 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
           <LogoField form={form} isDisabled={!mayEdit.ok} />
         </SheetSection>
         {mayEdit.reason ? <p className="text-body text-ink-2">{mayEdit.reason}</p> : null}
-        <InlineError error={save.error ?? archive.error} />
+        <InlineError error={(onField ? null : save.error) ?? archive.error} />
       </form>
       {confirm.dialog}
     </Sheet>
