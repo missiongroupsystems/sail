@@ -66,3 +66,11 @@ test("folds each product once a search, not again while sorting", () => {
   // Two normalize() a fold: the query once, then each product's name, SKU and kitchen name once.
   assert.ok(calls <= 2 * (1 + 3 * 200), `${calls} normalize() calls`);
 });
+
+test("ranks every match before the limit cuts, so a name that starts with the query is kept", () => {
+  const others = Array.from({ length: 70 }, (_, i) => product(`o${i}`, `Iced cafe ${String(i).padStart(2, "0")}`));
+  const long = menuOf([...others, product("late", "Café crème")]);
+  const found = searchMenu(long, "cafe").map((p) => p.id);
+  assert.equal(found.length, 60);
+  assert.equal(found[0], "late");
+});

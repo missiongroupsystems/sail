@@ -42,9 +42,12 @@ export function searchMenu(menu: CompiledMenu, query: string, limit = 60): Compi
     if (!p) continue;
     const name = foldForSearch(p.name);
     if (name.includes(q) || foldForSearch(p.sku ?? "").includes(q) || foldForSearch(p.kitchen_name ?? "").includes(q)) out.push({ p, first: name.startsWith(q) });
-    if (out.length >= limit) break;
   }
-  return out.sort((a, b) => Number(b.first) - Number(a.first) || a.p.name.localeCompare(b.p.name)).map((r) => r.p);
+  // Rank every match, then cut, so a name that starts with the query is never left out by the limit.
+  return out
+    .sort((a, b) => Number(b.first) - Number(a.first) || a.p.name.localeCompare(b.p.name))
+    .slice(0, limit)
+    .map((r) => r.p);
 }
 
 /** When the station has no layout, build pages from the menu's top-level sections. */
