@@ -13,6 +13,8 @@ const { outletId, brandId, admin_password } = devLocal();
 const SHOTS = resolve(import.meta.dirname, "..", "screenshots", "feat", "guest-background-colour");
 const DARK = "#14213D";
 const LIGHT = "#F6F1E7";
+/** A deep brand colour: forest green, white text on it at 7.55:1. */
+const FOREST = "#2C5F2D";
 const ACCENT = "#B4235E";
 type Link = { id: string; channel: string; outlet_id: string; brand_id: string; service_requests: string[] };
 
@@ -79,6 +81,7 @@ test("a brand's background colour is set in the back office and the guest app is
       { name: "after-light", background: LIGHT, accent: null },
       { name: "after-dark-accent", background: DARK, accent: ACCENT },
       { name: "after-light-accent", background: LIGHT, accent: ACCENT },
+      { name: "after-forest", background: FOREST, accent: null },
     ] as const;
     for (const { name, background, accent } of runs) {
       await test.step(`the guest app, ${background ?? "default"} with ${accent ?? "no"} accent: menu, item sheet, basket`, async () => {
@@ -98,7 +101,7 @@ test("a brand's background colour is set in the back office and the guest app is
           // The page takes the background, or stays white; a light background keeps Day, a dark one reads in Service;
           // the phone's browser bar takes the page colour.
           await expect.poll(async () => (await colours(column)).background).toBe(rgb(pageHex));
-          expect(await phone.evaluate(() => document.documentElement.dataset.theme ?? null)).toBe(background === DARK ? "service" : null);
+          expect(await phone.evaluate(() => document.documentElement.dataset.theme ?? null)).toBe(background === DARK || background === FOREST ? "service" : null);
           await expect(phone.locator('meta[name="theme-color"]')).toHaveAttribute("content", pageHex.toLowerCase());
           const pageBg = (await colours(column)).background;
           // On the light page the ink is Day's own, unchanged.
@@ -122,7 +125,9 @@ test("a brand's background colour is set in the back office and the guest app is
           const key = await colours(fewer);
           const keyBg = key.background === "rgba(0, 0, 0, 0)" ? sheetBg : key.background;
           expect(contrast(key.color, keyBg), `disabled ${key.color} on ${keyBg}`).toBeGreaterThanOrEqual(1.8);
-          await snap(phone, `guest-item-sheet-${name}.png`);
+          // On the forest page only the menu is shot; the checks run on every screen.
+          const shoot = name !== "after-forest";
+          if (shoot) await snap(phone, `guest-item-sheet-${name}.png`);
           if (name === "before" || name === "after-dark") await snap(fewer.locator("xpath=../.."), `guest-disabled-${name}.png`);
           const add = sheet.getByRole("button", { name: /^Add (to order|·)/ });
           const addColours = await colours(add);
@@ -141,7 +146,7 @@ test("a brand's background colour is set in the back office and the guest app is
           if (name === "after-dark-accent") expect(barColours.background).toBe(rgb("#E9ECE9"));
           if (name === "after-light-accent") expect(barColours.background).toBe(rgb(ACCENT));
           await still(phone);
-          await snap(phone, `guest-menu-bar-${name}.png`);
+          if (shoot) await snap(phone, `guest-menu-bar-${name}.png`);
           await bar.click();
           const send = phone.getByRole("button", { name: /^Send/ }).first();
           await expect(send).toBeVisible();
@@ -151,7 +156,7 @@ test("a brand's background colour is set in the back office and the guest app is
           expect(contrast(sendColours.background, pageBg)).toBeGreaterThanOrEqual(3);
           expect(contrast(sendColours.color, sendColours.background)).toBeGreaterThanOrEqual(4.5);
           await still(phone);
-          await snap(phone, `guest-basket-${name}.png`);
+          if (shoot) await snap(phone, `guest-basket-${name}.png`);
 
           if (name === "after-dark") {
             // A toast on the dark page: it stands 3:1 off the page and its words read on it.
