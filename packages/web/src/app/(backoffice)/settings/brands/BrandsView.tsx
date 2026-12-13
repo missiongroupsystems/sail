@@ -48,10 +48,21 @@ function Swatch({ hex }: { hex: string | null }) {
   );
 }
 
-/** Button text contrast, said only when the accent fails it: a passing accent needs no line. */
-function AccentProblem({ hex }: { hex: string | null }) {
-  const check = hex ? checkAccent(hex) : null;
-  if (!check || check.passes) return null;
+/**
+ * The accent as the guest app draws it on the brand's page, for the list and the sheet alike. On a background it is
+ * lost on (under 3:1) the ink takes its fill, so its own button text does not block the save.
+ */
+function judgeAccent(accent: string, background: string) {
+  const check = HEX_RE.test(accent) ? checkAccent(accent) : null;
+  const page = HEX_RE.test(background) && check ? brandBackground(background, check.hex) : null;
+  const lost = page !== null && accentOnBackground(check!.hex, background)!.lost;
+  return { check, page, lost, blocked: check !== null && !check.passes && !lost };
+}
+
+/** Button text contrast, said only when the accent fails it where the guest app draws it: a passing accent needs no line. */
+function AccentProblem({ brand }: { brand: Brand }) {
+  const { check, blocked } = judgeAccent(brand.accent_color ?? "", brand.background_color ?? "");
+  if (!check || !blocked) return null;
   return <StatusDot status="alert" label={`Button text ${formatRatio(check.ratio)} · below 4.5:1`} />;
 }
 
@@ -134,7 +145,7 @@ const columns: DataTableColumn<Brand>[] = [
     render: (b) => (
       <span className="inline-flex flex-wrap items-center gap-x-4 gap-y-1">
         <Swatch hex={b.accent_color} />
-        <AccentProblem hex={b.accent_color} />
+        <AccentProblem brand={b} />
       </span>
     ),
   },
@@ -207,14 +218,8 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
     }
   }, [state, reset]);
 
-  const accent = form.watch("accent_color");
-  const check = HEX_RE.test(accent) ? checkAccent(accent) : null;
-  // The accent as the guest app draws it on the chosen page: on a background it is lost on (under 3:1), the ink takes its fill.
   const background = form.watch("background_color");
-  const page = HEX_RE.test(background) && check ? brandBackground(background, check.hex) : null;
-  const lost = page !== null && accentOnBackground(check!.hex, background)!.lost;
-  // An accent lost on the page is not used by the guest app, so its own button text does not block the save.
-  const blocked = check !== null && !check.passes && !lost;
+  const { check, page, lost, blocked } = judgeAccent(form.watch("accent_color"), background);
 
   const settle = async () => {
     await qc.invalidateQueries({ queryKey: ["brands"] });
@@ -284,14 +289,13 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
                     <StatusDot status="paid" label={`Contrast ${formatRatio(check.ratio)} with ${check.textOn} text. Passes 4.5:1.`} />
                   )}
                 </span>
-                <span aria-hidden className="rounded-full p-1 hairline" style={page ? { background: page.style["--bg"] } : { background: "#FFFFFF" }}>
-                  <span
-                    data-accent-preview
-                    className="inline-flex min-h-9 max-sm:min-h-11 items-center rounded-full px-3 text-caption"
-                    style={page ? { background: page.style["--brand-accent"], color: page.style["--on-brand-accent"] } : { background: check.hex, color: check.textOn === "white" ? "#FFFFFF" : "#0D0D0D" }}
-                  >
-                    Add to order
-                  </span>
+                <span
+                  aria-hidden
+                  data-accent-preview
+                  className="inline-flex min-h-9 max-sm:min-h-11 items-center rounded-full px-3 text-caption hairline"
+                  style={page ? { background: page.style["--brand-accent"], color: page.style["--on-brand-accent"] } : { background: check.hex, color: check.textOn === "white" ? "#FFFFFF" : "#0D0D0D" }}
+                >
+                  Add to order
                 </span>
               </div>
               {check.suggestion ? (

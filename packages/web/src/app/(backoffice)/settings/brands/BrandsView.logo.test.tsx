@@ -1,4 +1,4 @@
-import { button, mount, press, settle, stubRegister, type } from "../../../../../test/dom";
+import { button, buttons, mount, press, settle, stubRegister, type } from "../../../../../test/dom";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { act } from "react";
@@ -248,5 +248,32 @@ test("a background the register refuses says so once, under the field, not again
   assert.equal((dialog().textContent ?? "").split(MESSAGE).length - 1, 1);
   const field = [...dialog().querySelectorAll("input")].find((i) => i.labels?.[0]?.textContent === "Background colour")!;
   assert.equal(field.getAttribute("aria-invalid"), "true");
+  await view.unmount();
+});
+
+test("the list and the sheet judge the accent by the one rule: on the page the guest app draws it on", async () => {
+  // #777777 fails 4.5:1 with white or ink text; on #4A4A4A it is lost (2.0:1), so the guest app draws the ink instead.
+  const lostOnPage = { ...brand("b-4", "Ash House", null), accent_color: "#777777", background_color: "#4A4A4A" } as Brand;
+  const onWhite = { ...brand("b-5", "Grey Cafe", null), accent_color: "#777777", background_color: null } as Brand;
+  const { view } = await open([lostOnPage, onWhite]);
+  const flagged = (name: string) => /below 4\.5:1/.test(row(name).textContent ?? "");
+  for (const [name, blocked] of [["Ash House", false], ["Grey Cafe", true]] as const) {
+    assert.equal(flagged(name), blocked, `${name} in the list`);
+    await press(row(name));
+    assert.equal(buttons(dialog()).includes("Fix the accent to save"), blocked, `${name} in the sheet`);
+    await press(button("Cancel", dialog()));
+    await settle(50);
+  }
+  await view.unmount();
+});
+
+test("the accent's preview is a quiet swatch: a hairline edge, no ring around it", async () => {
+  const { view } = await open();
+  await press(row("Juniper Kitchen"));
+  await type("Accent colour", "#B4235E", dialog());
+  const preview = dialog().querySelector<HTMLElement>("[data-accent-preview]")!;
+  assert.ok(preview.classList.contains("hairline"));
+  assert.doesNotMatch(preview.className, /ring|shadow/);
+  assert.doesNotMatch(preview.parentElement!.className, /rounded-full|hairline|ring|shadow/, "no ring of the page colour around it");
   await view.unmount();
 });
