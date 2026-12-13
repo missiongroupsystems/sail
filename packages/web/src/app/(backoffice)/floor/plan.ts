@@ -179,8 +179,8 @@ export function growToward(view: View, target: View): View {
 }
 
 export type Shape = "rect" | "square" | "round";
-/** A ready-made table: what the palette offers to drag onto the plan. Only shapes the register already stores. */
-export type Preset = { id: string; label: string; shape: Shape; seats: number; w: number; h: number };
+/** A ready-made table: what the palette offers to drag onto the plan. Only shapes the register already stores. A preset with a `kind` is a decor rectangle (seats 0). */
+export type Preset = { id: string; label: string; shape: Shape; seats: number; w: number; h: number; kind?: "wall" | "bar" | "counter" | "pillar" };
 export const PRESETS: readonly Preset[] = [
   { id: "square-2", label: "Square for 2", shape: "square", seats: 2, w: 2, h: 2 },
   { id: "square-4", label: "Square for 4", shape: "square", seats: 4, w: 3, h: 3 },
@@ -188,6 +188,14 @@ export const PRESETS: readonly Preset[] = [
   { id: "long-6", label: "Long for 6", shape: "rect", seats: 6, w: 5, h: 3 },
   { id: "long-8", label: "Long for 8", shape: "rect", seats: 8, w: 6, h: 3 },
   { id: "bar-1", label: "Bar seat", shape: "round", seats: 1, w: 2, h: 2 },
+];
+
+/** Decor rectangles to add: drawn behind the tables, in one quiet colour; each kind only sets the size it starts at. */
+export const DECOR_PRESETS: readonly Preset[] = [
+  { id: "wall", label: "Wall", kind: "wall", shape: "rect", seats: 0, w: 6, h: 1 },
+  { id: "bar", label: "Bar", kind: "bar", shape: "rect", seats: 0, w: 6, h: 2 },
+  { id: "counter", label: "Counter", kind: "counter", shape: "rect", seats: 0, w: 4, h: 1 },
+  { id: "pillar", label: "Pillar", kind: "pillar", shape: "rect", seats: 0, w: 1, h: 1 },
 ];
 
 /** The next T number no table of the outlet has, so two areas do not both get a T1. */

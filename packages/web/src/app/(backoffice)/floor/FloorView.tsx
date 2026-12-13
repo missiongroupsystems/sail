@@ -13,13 +13,13 @@ import { QrSheetButton, RotateQrButton } from "@/components/backoffice/QrTools";
 import { roleIs } from "@/components/backoffice/register";
 import { idempotencyKey, req, toApiError, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
-import type { Area, Outlet, Table, TablePatch } from "@/lib/api/types";
+import type { Area, Decor, DecorPatch, Outlet, Table, TablePatch } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
 import { keys } from "@/lib/query";
 import { useSession } from "@/lib/session-context";
 import { useCan } from "@/lib/can";
-import { FloorCanvas, TablePalette, type Incoming, type PlanHandle } from "./FloorCanvas";
-import { PRESETS, clampTable, freeCell, nearestFree, nextName, overlaps, type Preset } from "./plan";
+import { DECOR_NAMES, FloorCanvas, TablePalette, type Incoming, type PlanHandle } from "./FloorCanvas";
+import { DECOR_PRESETS, PRESETS, clampTable, freeCell, nearestFree, nextName, overlaps, type Preset } from "./plan";
 
 /** Every table change shares this key, so the last one to settle can be told apart from those still queued. */
 const PATCH_TABLE = ["floor-table-patch"];
@@ -36,12 +36,14 @@ export function FloorIntro() {
 }
 
 /** Floor plan editor (FloorCanvas / TableShape, editor variant). Grid units are what the API stores. */
-export function FloorView({ outlets, scope, initialOutletId, initialAreas, initialTables }: { outlets: Outlet[]; scope: Scope; initialOutletId: string | null; initialAreas: Area[]; initialTables: Table[] }) {
+export function FloorView({ outlets, scope, initialOutletId, initialAreas, initialTables, initialDecor = [] }: { outlets: Outlet[]; scope: Scope; initialOutletId: string | null; initialAreas: Area[]; initialTables: Table[]; initialDecor?: Decor[] }) {
   const canCreate = useCan("areas.create");
   // What a role below Admin cannot do is left out or turned off with the reason, not refused after the act (R new 1).
   const canAddTable = useCan("tables.create");
   const canRenameArea = useCan("areas.update");
   const canEditTable = useCan("tables.update");
+  const canAddDecor = useCan("decor.create");
+  const canEditDecor = useCan("decor.update");
   const qc = useQueryClient();
   const { me } = useSession();
   const admin = roleIs(me, "admin");
@@ -79,6 +81,14 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
     initialData: outletId === initialOutletId ? initialTables : undefined,
   });
 
+  // Decor rectangles (walls, the bar): live ones only, as a deleted one is gone from the plan.
+  const decor = useQuery({
+    queryKey: keys.decor(outletId ?? ""),
+    queryFn: () => req(api.GET("/v1/decor", { params: { query: { outlet_id: outletId! } } })).then((r) => r.data),
+    enabled: outletId !== null,
+    initialData: outletId === initialOutletId ? initialDecor : undefined,
+  });
+
   // Printed codes order nothing until the outlet has a Scan to order channel switched on: say so here, where the
   // codes are printed, not only on the guest's phone.
   const qrLinks = useQuery({
@@ -97,6 +107,8 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
   // frame and the panel's fields, which take longer to build, come in the one after.
   const panelId = useDeferredValue(selected);
   const selectedTable = areaTables.find((t) => t.id === panelId) ?? null;
+  const areaDecor = useMemo(() => (decor.data ?? []).filter((d) => d.area_id === area?.id), [decor.data, area]);
+  const selectedDecor = areaDecor.find((d) => d.id === panelId) ?? null;
 
   const invalidate = () => Promise.all([qc.invalidateQueries({ queryKey: keys.areas(outletId ?? "") }), qc.invalidateQueries({ queryKey: keys.tables(outletId ?? "") })]);
 
@@ -225,15 +237,60 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
       el.focus();
     }
   });
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  // A decor change shows at once and queues for the register, as a table's does; a refused one reads the plan again.
+  const decorKey = keys.decor(outletId ?? "");
+  const creatingDecor = useRef(new Map<string, Promise<boolean>>());
+  const patchDecor = useMutation<unknown, ApiError, { id: string; body: DecorPatch }>({
+    mutationKey: ["floor-decor-patch"],
+    scope: { id: "floor-decor-patch" },
+    mutationFn: async ({ id, body }) => {
+      if ((await creatingDecor.current.get(id)) === false) return null;
+      return req(api.PATCH("/v1/decor/{id}", { params: { path: { id } }, body, headers: { "Idempotency-Key": idempotencyKey() } }));
+    },
+    onSettled: () => (qc.isMutating({ mutationKey: ["floor-decor-patch"] }) === 1 ? qc.invalidateQueries({ queryKey: decorKey }) : undefined),
+  });
+  const changeDecor = (id: string, body: DecorPatch) => {
+    void qc.cancelQueries({ queryKey: decorKey });
+    qc.setQueryData<Decor[]>(decorKey, (prev) => (body.archived ? prev?.filter((d) => d.id !== id) : prev?.map((d) => (d.id === id ? { ...d, ...body } : d))));
+    if (body.archived) setSelected((s) => (s === id ? null : s));
+    patchDecor.mutate({ id, body });
+  };
+  const changePiece = (id: string, box: TablePatch & DecorPatch) => ((decor.data ?? []).some((d) => d.id === id) ? changeDecor(id, box) : changeTable(id, box));
+  /** A decor rectangle from its tray: placed, selected and focused at once, as a table from the palette is. */
+  const addDecor = (preset: Preset, at?: { x: number; y: number }) => {
+    if (!outletId || !area || !preset.kind) return;
+    void qc.cancelQueries({ queryKey: decorKey });
+    const taken = [...areaTables, ...areaDecor];
+    const { w, h } = preset;
+    const { x, y } = !at ? freeCell(taken, w, h) : taken.some((t) => overlaps({ ...at, w, h }, t)) ? nearestFree(taken, at, w, h) : at;
+    const item: Decor = { id: crypto.randomUUID(), outlet_id: outletId, area_id: area.id, kind: preset.kind, label: null, x, y, w, h, archived: false };
+    qc.setQueryData<Decor[]>(decorKey, (prev) => [...(prev ?? []), item]);
+    setSelected(item.id);
+    focusNew.current = item.id;
+    setAddError(null);
+    const saved = req(api.POST("/v1/decor", { body: { id: item.id, outlet_id: outletId, area_id: area.id, kind: preset.kind, x, y, w, h }, headers: { "Idempotency-Key": idempotencyKey() } })).then(
+      () => true,
+      (error: unknown) => {
+        qc.setQueryData<Decor[]>(decorKey, (prev) => prev?.filter((d) => d.id !== item.id));
+        setSelected((s) => (s === item.id ? null : s));
+        setAddError(toApiError(error));
+        return false;
+      },
+    );
+    creatingDecor.current.set(item.id, saved);
+    void saved.then((ok) => ok && creatingDecor.current.delete(item.id));
+  };
+  const [paletteOpen, setPaletteOpen] = useState<"tables" | "decor" | null>(null);
   const [incoming, setIncoming] = useState<Incoming | null>(null);
   const plan = useRef<PlanHandle | null>(null);
   const addButtonId = useId();
   const trayId = useId();
+  const addDecorId = useId();
   const closeTray = () => {
-    setPaletteOpen(false);
+    const was = paletteOpen;
+    setPaletteOpen(null);
     setIncoming(null);
-    document.getElementById(addButtonId)?.focus();
+    document.getElementById(was === "decor" ? addDecorId : addButtonId)?.focus();
   };
 
   // Another area starts with nothing selected, unless the selected table was just moved there: then the plan follows it.
@@ -266,8 +323,13 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
             Add area
           </Button>
           ) : null}
+          {canAddDecor.ok ? (
+            <Button id={addDecorId} size="sm" onPress={() => setPaletteOpen((o) => (o === "decor" ? null : "decor"))} isDisabled={!area} aria-expanded={paletteOpen === "decor"} aria-controls={paletteOpen === "decor" ? trayId : undefined}>
+              Add decor
+            </Button>
+          ) : null}
           {canAddTable.ok ? (
-            <Button id={addButtonId} size="sm" variant="primary" onPress={() => setPaletteOpen((o) => !o)} isDisabled={!area} aria-expanded={paletteOpen} aria-controls={paletteOpen ? trayId : undefined}>
+            <Button id={addButtonId} size="sm" variant="primary" onPress={() => setPaletteOpen((o) => (o === "tables" ? null : "tables"))} isDisabled={!area} aria-expanded={paletteOpen === "tables"} aria-controls={paletteOpen === "tables" ? trayId : undefined}>
               Add table
             </Button>
           ) : null}
@@ -313,36 +375,41 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
                 </Button>
               ) : null}
             </nav>
-            {paletteOpen && canAddTable.ok && area ? (
+            {paletteOpen === "tables" && canAddTable.ok && area ? (
               <TablePalette id={trayId} presets={PRESETS} handle={plan} onIncoming={setIncoming} onAdd={addTable} onClose={closeTray} />
+            ) : paletteOpen === "decor" && canAddDecor.ok && area ? (
+              <TablePalette key="decor" id={trayId} label="Decor to add" presets={DECOR_PRESETS} handle={plan} onIncoming={setIncoming} onAdd={addDecor} onClose={closeTray} />
             ) : null}
             <FloorCanvas
               key={area?.id}
               label={`Floor plan for ${area?.name ?? "area"}`}
               tables={areaTables}
+              decor={areaDecor}
               selected={selected}
               canEdit={canEditTable.ok}
               onSelect={setSelected}
-              onChange={changeTable}
+              onChange={changePiece}
               incoming={incoming}
               handle={plan}
               empty={
                 <div className="flex max-w-[320px] flex-col items-center gap-1 text-center">
                   <p className="text-[15px] font-medium text-ink">No tables in {area?.name} yet</p>
-                  {canAddTable.ok ? <p className="text-[13px] text-ink-2">{paletteOpen ? "Drag a table onto the plan, or select one above." : "Select Add table to choose one."}</p> : null}
+                  {canAddTable.ok ? <p className="text-[13px] text-ink-2">{paletteOpen === "tables" ? "Drag a table onto the plan, or select one above." : "Select Add table to choose one."}</p> : null}
                 </div>
               }
             />
-            <InlineError error={addError ?? patchTable.error ?? areas.error ?? tables.error} />
+            <InlineError error={addError ?? patchTable.error ?? patchDecor.error ?? areas.error ?? tables.error ?? decor.error} />
           </div>
 
           <aside className="flex flex-col gap-4 self-start rounded-panel border border-rule bg-surface p-4">
             <div className="flex items-start justify-between gap-3">
-              <h2 className="min-w-0 font-heading text-[17px] leading-[1.3] font-semibold text-ink [overflow-wrap:anywhere]">{selectedTable ? selectedTable.name : "Table"}</h2>
+              <h2 className="min-w-0 font-heading text-[17px] leading-[1.3] font-semibold text-ink [overflow-wrap:anywhere]">{selectedDecor ? DECOR_NAMES[selectedDecor.kind] : selectedTable ? selectedTable.name : "Table"}</h2>
               {/* The seats are a field just below; the head marks only an archived table. */}
               {selectedTable?.archived ? <Pill size="sm" tone="neutral">Archived</Pill> : null}
             </div>
-            {selectedTable ? (
+            {selectedDecor ? (
+              <DecorPanel key={selectedDecor.id} decor={selectedDecor} onSave={(body) => changeDecor(selectedDecor.id, body)} denied={canEditDecor.reason} />
+            ) : selectedTable ? (
               <TablePanel key={selectedTable.id} table={selectedTable} areas={sortedAreas} onSave={(body) => saveSelected(selectedTable, body)} saving={patchTable.isPending && patchTable.variables?.id === selectedTable.id} canRotateQr={admin} denied={canEditTable.reason} refusal={refusals[selectedTable.id] ?? null} onSynced={(fields) => settleRefusal(selectedTable.id, fields)} />
             ) : (
               <p className="text-[14px] text-ink-2">{canEditTable.ok ? "Select a table to edit it. Drag to move, drag a corner to resize; arrow keys nudge a focused table." : `Select a table to see its details. ${canEditTable.reason}`}</p>
@@ -510,6 +577,47 @@ function TablePanel({ table, areas, onSave, saving, canRotateQr, denied, refusal
         <SectionLabel>QR code</SectionLabel>
         {canRotateQr ? <RotateQrButton table={table} canRotate /> : <p className="text-[12.5px] text-ink-3">The code on {table.name} is printed on the QR sheet. Downloading the sheet and rotating a code need an Admin.</p>}
       </section>
+    </form>
+  );
+}
+
+/** A decor rectangle's details: its optional text, saved as a table's name is (on leaving the field, Enter or a pause), and Delete. */
+function DecorPanel({ decor, onSave, denied }: { decor: Decor; onSave: (body: DecorPatch) => void; denied: string | null }) {
+  const confirm = useConfirm();
+  const [text, setText] = useState(decor.label ?? "");
+  const tooLong = text.trim().length > 24 ? "Up to 24 characters" : undefined;
+  const latest = useRef({ decor, text, tooLong, onSave, denied });
+  latest.current = { decor, text, tooLong, onSave, denied };
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const send = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const now = latest.current;
+    const label = now.text.trim() || null;
+    if (now.denied === null && !now.tooLong && label !== now.decor.label) now.onSave({ label });
+  }, []);
+  useEffect(() => () => {
+    if (timer.current) send();
+  }, [send]);
+  const name = DECOR_NAMES[decor.kind].toLowerCase();
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        send();
+      }}
+    >
+      <FieldsLocked locked={denied !== null}>
+        <TextField label="Text" value={text} onChange={(v) => { setText(v); if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(send, TYPING_PAUSE_MS); }} onBlur={send} isInvalid={!!tooLong} errorMessage={tooLong} />
+      </FieldsLocked>
+      <div>
+        <Button variant="secondary" className={greyPillAlert} isDisabled={denied !== null} onPress={() => confirm.ask({ title: `Delete this ${name}?`, body: "It leaves the floor plan here and on the POS.", confirmLabel: `Delete ${name}`, cancelLabel: `Keep the ${name}`, onConfirm: () => onSave({ archived: true }) })}>
+          Delete
+        </Button>
+        {confirm.dialog}
+      </div>
+      {denied ? <p className="text-[12.5px] text-ink-3">{denied}</p> : null}
     </form>
   );
 }

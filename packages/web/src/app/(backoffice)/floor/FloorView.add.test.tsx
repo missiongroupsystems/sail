@@ -54,6 +54,7 @@ async function open(opts: { delay?: number; fail?: boolean } = {}) {
     }
     if (request.method === "GET" && path === "/v1/tables") return json(200, { data: rows });
     if (request.method === "GET" && path === "/v1/areas") return json(200, { data: [area] });
+    if (request.method === "GET" && path === "/v1/decor") return json(200, { data: [] });
     if (request.method === "GET" && path === "/v1/channel-links") return json(200, { data: [{ id: "l-1", enabled: true, outlet_id: OUTLET }] });
     return json(404, { code: "not_found", message: `Not stubbed: ${request.method} ${path}` });
   }) as typeof fetch;

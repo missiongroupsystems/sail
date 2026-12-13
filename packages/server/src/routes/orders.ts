@@ -2,7 +2,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
 import { AllergyFlagsSchema, AmountSchema, canMergeInto, sameAllergens, sortAllergens, CourseNoSchema, MAX_COURSES, toE164, type MergeLine, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
 import { db, markDryRun, settleInvariants, tx } from "../db/client.js";
-import { areas, channelLinks, checks, customerGroupMembers, customers, events, guestRounds, kitchenTickets, orderLines, orderManualApplications, orders, outlets, stations, tables, voidReasons } from "../db/schema/index.js";
+import { areas, channelLinks, checks, customerGroupMembers, customers, events, floorDecor, guestRounds, kitchenTickets, orderLines, orderManualApplications, orders, outlets, stations, tables, voidReasons } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import type { AppContext, AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutationResponse, z, untrusted } from "../lib/openapi.js";
@@ -49,7 +49,7 @@ registerOperations({
   "lines.void": op({ op: "lines.void", summary: "Remove or void a line", description: "Before sending: Server+, no reason needed, and the daily cap is released. After sending: a reason is required (400 `validation` without one), Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment. Not on an item of a guest's QR order waiting for staff (409 `state_conflict`, `details.waiting_round`): reject the QR order to remove its items, or accept it first. Removing the last unsent (pending or held) line settles an order that waited only for it: paid in full, a dine-in or takeaway order completes (`order.completed`), as sending its last item would; else, once every display ticket it sent is bumped, it turns ready (`order.status_changed`), as the last bump would.", tier: "T1", overrideAllowed: true, reasonRequired: true, reasonRequiredWhen: "to void a sent line", emits: ["line.voided", "order.repriced", "print_job.created", "order.completed", "order.status_changed"] }),
   "adjustments.apply_manual": op({ op: "adjustments.apply_manual", summary: "Apply a manual pricing rule", description: "Applies a manual discount or waiver (for example staff meal, % off item, service-charge waiver) with its entered value and lines. The rule's own minimum role, override and reason settings apply. Automatic rules never need applying. `line_ids` naming an item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`).", tier: "T2", overrideAllowed: true, emits: ["adjustment.applied", "order.repriced"] }),
   "adjustments.remove": op({ op: "adjustments.remove", summary: "Remove a manual pricing rule from an order", description: "Blocked when the adjustment is frozen by a payment.", tier: "T2", emits: ["adjustment.removed", "order.repriced"] }),
-  "floor.snapshot": op({ op: "floor.snapshot", summary: "Floor plan snapshot", description: "Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the business date new orders are dated on, and `day_closed` once the clock's business day was closed early.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
+  "floor.snapshot": op({ op: "floor.snapshot", summary: "Floor plan snapshot", description: "Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the areas' decor rectangles (walls, the bar), drawn behind the tables; the business date new orders are dated on, and `day_closed` once the clock's business day was closed early.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
 });
 
 /* ---- Schemas ----------------------------------------------------------- */
@@ -855,9 +855,10 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     if (!(await outletVisible(p, id))) throw AppError.notFound("outlet", id);
     // None of these reads depends on another: they go together, not one round trip after the other.
-    const [areaRows, tableRows, open, extras, day] = await Promise.all([
+    const [areaRows, tableRows, decorRows, open, extras, day] = await Promise.all([
       db().select().from(areas).where(eq(areas.outletId, id)).orderBy(asc(areas.sort), asc(areas.name)),
       db().select().from(tables).where(and(eq(tables.outletId, id), isNull(tables.archivedAt))).orderBy(asc(tables.name), asc(tables.id)),
+      db().select().from(floorDecor).where(and(eq(floorDecor.outletId, id), isNull(floorDecor.archivedAt))).orderBy(asc(floorDecor.id)),
       db().select().from(orders).where(and(eq(orders.outletId, id), inArray(orders.status, [...OPEN_STATUSES]))).orderBy(asc(orders.openedAt), asc(orders.id)),
       Promise.all(floorExtras.map((f) => f(id))),
       businessDayState(p.merchantId, id),
@@ -896,6 +897,8 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
           : null;
         return { id: t.id, area_id: t.areaId, name: t.name, seats: t.seats, shape: t.shape, x: t.x, y: t.y, w: t.w, h: t.h, status, order, requests_waiting: requestsByTable.get(t.id) ?? 0 };
       }),
+      /** Plain rectangles (walls, the bar) drawn behind the tables; nothing is ordered at them. */
+      decor: decorRows.map((d) => ({ id: d.id, area_id: d.areaId, kind: d.kind, label: d.label, x: d.x, y: d.y, w: d.w, h: d.h })),
       open_orders: open.length,
       other_orders: open.filter((o) => !o.tableId).map((o) => ({ id: o.id, order_no: o.orderNo, order_type: o.orderType, status: o.status, ready_by: o.readyBy?.toISOString() ?? null, customer_ref: o.customerRef, total: o.total })),
       ...Object.assign({}, ...extras.map((e) => e.extra ?? {})),

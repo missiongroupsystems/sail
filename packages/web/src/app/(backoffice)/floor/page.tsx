@@ -9,13 +9,13 @@ export default async function FloorPage() {
   const scope = await getScope();
   const outlets = await orSignIn(scopedOutlets().then((data) => ({ data })));
   const outletId = outlets.data.find((o) => o.id === scope.outletId)?.id ?? outlets.data[0]?.id ?? null;
-  const [areas, tables] = outletId
-    ? await orSignIn(Promise.all([req(api.GET("/v1/areas", { params: { query: { outlet_id: outletId } } })), req(api.GET("/v1/tables", { params: { query: { outlet_id: outletId, include_archived: "true" } } }))]))
-    : [null, null];
+  const [areas, tables, decor] = outletId
+    ? await orSignIn(Promise.all([req(api.GET("/v1/areas", { params: { query: { outlet_id: outletId } } })), req(api.GET("/v1/tables", { params: { query: { outlet_id: outletId, include_archived: "true" } } })), req(api.GET("/v1/decor", { params: { query: { outlet_id: outletId } } }))]))
+    : [null, null, null];
   return (
     <>
       <FloorIntro />
-      <FloorView outlets={outlets.data} scope={scope} initialOutletId={outletId} initialAreas={areas?.data ?? []} initialTables={tables?.data ?? []} />
+      <FloorView outlets={outlets.data} scope={scope} initialOutletId={outletId} initialAreas={areas?.data ?? []} initialTables={tables?.data ?? []} initialDecor={decor?.data ?? []} />
     </>
   );
 }

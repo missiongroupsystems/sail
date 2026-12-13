@@ -4,7 +4,7 @@ import { AccessLevelSchema, ChannelTypeSchema, registerOperations } from "@sail/
 import { db, tx } from "../db/client.js";
 import { withEveryOutlet } from "../db/every-outlet.js";
 import { paymentProvider } from "../payments/provider.js";
-import { areas, channelLinks, outlets, posLayouts, tables, tenderTypes, voidReasons, type LayoutPage, type LayoutTile } from "../db/schema/index.js";
+import { areas, channelLinks, floorDecor, outlets, posLayouts, tables, tenderTypes, voidReasons, type LayoutPage, type LayoutTile } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import type { AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutationResponse, z } from "../lib/openapi.js";
@@ -90,6 +90,28 @@ export function floorRoutes(app: OpenAPIHono<AppEnv>) {
     fromPatch: (b) => compact({ areaId: b.area_id, name: b.name, seats: b.seats, shape: b.shape, x: b.x, y: b.y, w: b.w, h: b.h, legacyId: b.legacy_id }),
     listQuery: z.object({ area_id: z.uuid().optional() }),
     listWhere: (q) => (q.area_id ? [eq(tables.areaId, q.area_id as string)] : []),
+  });
+
+  // Plain rectangles drawn behind the tables (a wall, the bar): outlet scoped, read and written as tables are.
+  const DecorSchema = z.object({ id: z.string(), outlet_id: z.string(), area_id: z.string(), kind: z.enum(floorDecor.kind.enumValues), label: z.string().nullable(), x: z.number().int(), y: z.number().int(), w: z.number().int(), h: z.number().int(), archived: z.boolean() });
+  const decorLabel = z.string().trim().min(1).max(24).nullable().optional().describe("Short text drawn in its middle; null for none.");
+  const decorBox = { x: z.number().int().min(0).max(10_000).optional(), y: z.number().int().min(0).max(10_000).optional(), w: z.number().int().min(1).max(1_000).optional(), h: z.number().int().min(1).max(1_000).optional() };
+  defineCrud(app, {
+    group: "decor",
+    path: "/v1/decor",
+    tag: "floor",
+    noun: "decor item",
+    table: floorDecor,
+    columns: { id: floorDecor.id, merchantId: floorDecor.merchantId, outletId: floorDecor.outletId, archivedAt: floorDecor.archivedAt },
+    api: DecorSchema,
+    create: z.object({ id: z.uuid().optional(), outlet_id: z.uuid(), area_id: z.uuid(), kind: z.enum(floorDecor.kind.enumValues), label: decorLabel, ...decorBox }),
+    patch: z.object({ label: decorLabel, ...decorBox }),
+    aggregateKind: "decor",
+    toApi: (r) => ({ id: r.id, outlet_id: r.outletId, area_id: r.areaId, kind: r.kind, label: r.label, x: r.x, y: r.y, w: r.w, h: r.h, archived: r.archivedAt != null }),
+    fromCreate: (b) => ({ id: b.id, merchantId: "", outletId: b.outlet_id, areaId: b.area_id, kind: b.kind, label: b.label ?? null, x: b.x ?? 0, y: b.y ?? 0, w: b.w ?? 2, h: b.h ?? 1 }),
+    fromPatch: (b) => compact({ label: b.label, x: b.x, y: b.y, w: b.w, h: b.h }),
+    listQuery: z.object({ area_id: z.uuid().optional() }),
+    listWhere: (q) => (q.area_id ? [eq(floorDecor.areaId, q.area_id as string)] : []),
   });
 
   const TenderSchema = z.object({ id: z.string(), name: z.string(), is_cash: z.boolean(), opens_drawer: z.boolean(), is_terminal: z.boolean(), requires_approval: z.boolean(), requires_reference: z.boolean(), provider: z.string().nullable(), terminal_id: z.string().nullable(), sort: z.number().int(), legacy_id: z.string().nullable(), archived: z.boolean() });

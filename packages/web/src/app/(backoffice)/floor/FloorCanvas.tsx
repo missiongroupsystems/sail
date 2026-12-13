@@ -3,8 +3,14 @@
 import { Icon, cx } from "@sail/ui";
 import { Users } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import type { Table } from "@/lib/api/types";
+import type { Decor, Table } from "@/lib/api/types";
 import { PAD, cellSize, clampTable, clampTravel, growToward, holds, inset, joinViews, liveSize, nearestFree, planNeeds, planView, sameView, snapMove, snapResize, tableRect, type Box, type Preset, type View } from "./plan";
+
+/** What the plan places: a table, or a decor rectangle (a wall, the bar) that is moved and resized the same way. */
+export type Piece = Table | Decor;
+export const isDecor = (p: Piece): p is Decor => "kind" in p;
+/** How a decor rectangle is named, by its kind. */
+export const DECOR_NAMES: Record<Decor["kind"], string> = { wall: "Wall", bar: "Bar", counter: "Counter", pillar: "Pillar" };
 
 /** How long a table takes to ease into its cell after a drop or a nudge. */
 const SETTLE_MS = 150;
@@ -52,7 +58,9 @@ function edgeStep(at: number, lo: number, hi: number) {
  * it while the drag lasts, and the page or frame scrolls when the pointer is held at its edge. Saved values stay whole
  * grid units.
  */
-export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChange, incoming, handle, empty }: { label: string; tables: Table[]; selected: string | null; canEdit: boolean; onSelect: (id: string | null) => void; onChange: (id: string, box: Box) => void; incoming: Incoming | null; handle: MutableRefObject<PlanHandle | null>; empty: ReactNode }) {
+export function FloorCanvas({ label, tables: tableRows, decor = [], selected, canEdit, onSelect, onChange, incoming, handle, empty }: { label: string; tables: Table[]; decor?: Decor[]; selected: string | null; canEdit: boolean; onSelect: (id: string | null) => void; onChange: (id: string, box: Box) => void; incoming: Incoming | null; handle: MutableRefObject<PlanHandle | null>; empty: ReactNode }) {
+  // Decor first, so it is drawn behind the tables; otherwise every piece is placed alike.
+  const tables: Piece[] = decor.length ? [...decor, ...tableRows] : tableRows;
   const frameRef = useRef<HTMLDivElement>(null);
   const planRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -139,7 +147,7 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
   /** A point on screen in grid units, as the plan is drawn now. */
   const toGrid = (clientX: number, clientY: number) => gridAt(view, clientX, clientY);
 
-  const start = (e: ReactPointerEvent, t: Table, kind: Drag["kind"]) => {
+  const start = (e: ReactPointerEvent, t: Piece, kind: Drag["kind"]) => {
     e.stopPropagation();
     if (holder.current !== null) return;
     // A tap always opens the table's details, for a role that may only read them too (L1); only a drag needs the right.
@@ -287,7 +295,7 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
           }}
         />
         <div className="absolute" style={{ left, top: PAD, width: gridW, height: gridH }}>
-          {ghost ? <span aria-hidden data-ghost data-x={ghost.x} data-y={ghost.y} className={cx("pointer-events-none absolute border border-dashed border-ink-3/50", (drag ? tables.find((t) => t.id === drag.id)?.shape : incoming?.preset.shape) === "round" ? "rounded-full" : "rounded-[12px]")} style={tableRect(ghost, view, cell)} /> : null}
+          {ghost ? <span aria-hidden data-ghost data-x={ghost.x} data-y={ghost.y} className={cx("pointer-events-none absolute border border-dashed border-ink-3/50", (drag ? (tables.find((t) => t.id === drag.id) as Table | undefined)?.shape : incoming?.preset.shape) === "round" ? "rounded-full" : "rounded-[12px]")} style={tableRect(ghost, view, cell)} /> : null}
           {tables.map((t) => (
             <Tile key={t.id} t={t} view={view} viewKey={viewKey} cell={cell} drag={drag?.id === t.id ? (now ?? { dx: 0, dy: 0, ...drag }) : null} selected={t.id === selected} canEdit={canEdit} onStart={start} onSelect={onSelect} onNudge={(box) => onChange(t.id, box)} />
           ))}
@@ -308,7 +316,7 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
 
 type Rect = { left: number; top: number; width: number; height: number };
 
-function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSelect, onNudge }: { t: Table; view: View; viewKey: string; cell: number; drag: Live | null; selected: boolean; canEdit: boolean; onStart: (e: ReactPointerEvent, t: Table, kind: Drag["kind"]) => void; onSelect: (id: string) => void; onNudge: (box: Box) => void }) {
+function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSelect, onNudge }: { t: Piece; view: View; viewKey: string; cell: number; drag: Live | null; selected: boolean; canEdit: boolean; onStart: (e: ReactPointerEvent, t: Piece, kind: Drag["kind"]) => void; onSelect: (id: string) => void; onNudge: (box: Box) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const base = tableRect(drag ? drag.origin : t, view, cell);
   // While dragged, the table follows the pointer (kept inside the drawing); while resized, its corner does.
@@ -349,7 +357,7 @@ function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSele
       data-y={drag?.landing?.y ?? t.y}
       data-w={drag?.landing?.w ?? t.w}
       data-h={drag?.landing?.h ?? t.h}
-      aria-label={`${t.name}, ${t.seats} ${t.seats === 1 ? "seat" : "seats"}, ${t.shape}${t.archived ? ", archived" : ""}`}
+      aria-label={isDecor(t) ? [DECOR_NAMES[t.kind], t.label].filter(Boolean).join(", ") : `${t.name}, ${t.seats} ${t.seats === 1 ? "seat" : "seats"}, ${t.shape}${t.archived ? ", archived" : ""}`}
       aria-pressed={selected}
       onPointerDown={(e) => onStart(e, t, "move")}
       onKeyDown={(e) => {
@@ -366,8 +374,8 @@ function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSele
       }}
       className={cx(
         "absolute flex items-center justify-center border p-1 text-center outline-none",
-        t.shape === "round" ? "rounded-full" : "rounded-[12px]",
-        t.archived ? "border-dashed border-rule-dashed bg-surface-2/60 text-ink-3" : "border-dashed border-ink-3/60 bg-surface text-ink hover:border-ink-2",
+        isDecor(t) ? "rounded-[6px] border-transparent bg-surface-3 text-ink-2" : t.shape === "round" ? "rounded-full" : "rounded-[12px]",
+        isDecor(t) ? null : t.archived ? "border-dashed border-rule-dashed bg-surface-2/60 text-ink-3" : "border-dashed border-ink-3/60 bg-surface text-ink hover:border-ink-2",
         selected && "border-solid border-ink outline-solid outline-2 outline-offset-2 outline-ink",
         drag && "z-10 cursor-grabbing",
         !t.archived && !drag && canEdit && "cursor-grab",
@@ -375,6 +383,9 @@ function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSele
       )}
       style={{ left: base.left, top: base.top, width: shown.width, height: shown.height, transform: travel.dx || travel.dy ? `translate(${travel.dx}px, ${travel.dy}px)` : undefined }}
     >
+      {isDecor(t) ? (
+        t.label ? <span className="max-w-full truncate text-[12px] leading-none font-medium">{t.label}</span> : null
+      ) : (
       <span className="flex min-w-0 flex-col items-center gap-1 overflow-hidden leading-none">
         <span className="max-w-full truncate font-heading font-semibold" style={{ fontSize: nameSize }}>
           {t.name}
@@ -386,6 +397,7 @@ function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSele
           </span>
         ) : null}
       </span>
+      )}
       {selected && !t.archived && canEdit ? (
         <span role="presentation" aria-hidden data-resize onPointerDown={(e) => onStart(e, t, "resize")} className="absolute right-0 bottom-0 size-4 translate-x-1/3 translate-y-1/3 cursor-nwse-resize rounded-full border-2 border-surface bg-ink" />
       ) : null}
@@ -405,7 +417,7 @@ export function PresetShape({ preset }: { preset: Preset }) {
   const h = preset.h * TRAY_CELL;
   const x = (DRAW_W - w) / 2;
   const y = (DRAW_H - h) / 2;
-  const line = { fill: "var(--surface)", stroke: "currentColor", strokeWidth: 1.5 };
+  const line = preset.kind ? { fill: "var(--line-strong)", stroke: "none" } : { fill: "var(--surface)", stroke: "currentColor", strokeWidth: 1.5 };
   return (
     <svg aria-hidden width={DRAW_W} height={DRAW_H} viewBox={`0 0 ${DRAW_W} ${DRAW_H}`} className="shrink-0 overflow-visible text-ink">
       {preset.shape === "round" ? <ellipse cx={DRAW_W / 2} cy={DRAW_H / 2} rx={w / 2 - 0.75} ry={h / 2 - 0.75} {...line} /> : <rect x={x + 0.75} y={y + 0.75} width={w - 1.5} height={h - 1.5} rx={3} {...line} />}
@@ -420,7 +432,7 @@ const seatsLabel = (n: number) => `${n} ${n === 1 ? "seat" : "seats"}`;
  * Enter or Space) to put it on the first free place. Each shows its shape to scale and its seats; the arrow keys move
  * between them and Escape closes the tray. How to use it is said to assistive technology only.
  */
-export function TablePalette({ id, presets, handle, onIncoming, onAdd, onClose }: { id?: string; presets: readonly Preset[]; handle: MutableRefObject<PlanHandle | null>; onIncoming: (i: Incoming | null) => void; onAdd: (preset: Preset, at?: { x: number; y: number }) => void; onClose: () => void }) {
+export function TablePalette({ id, label = "Tables to add", presets, handle, onIncoming, onAdd, onClose }: { id?: string; label?: string; presets: readonly Preset[]; handle: MutableRefObject<PlanHandle | null>; onIncoming: (i: Incoming | null) => void; onAdd: (preset: Preset, at?: { x: number; y: number }) => void; onClose: () => void }) {
   // One pointer at a time: a second finger on another preset leaves the first one's drag alone.
   const held = useRef<{ preset: Preset; pointer: number; x: number; y: number; moved: boolean } | null>(null);
   // A drag ends in a click on the item as well; that click must not add a second table.
@@ -447,7 +459,7 @@ export function TablePalette({ id, presets, handle, onIncoming, onAdd, onClose }
     <div
       id={id}
       role="toolbar"
-      aria-label="Tables to add"
+      aria-label={label}
       aria-describedby={hintId}
       className="flex animate-fade-in gap-1 overflow-x-auto rounded-panel bg-surface-2 p-1.5"
       onKeyDown={(e) => {
@@ -475,7 +487,7 @@ export function TablePalette({ id, presets, handle, onIncoming, onAdd, onClose }
           }}
           type="button"
           tabIndex={i === active ? 0 : -1}
-          aria-label={`${p.label}, ${seatsLabel(p.seats)}`}
+          aria-label={p.kind ? p.label : `${p.label}, ${seatsLabel(p.seats)}`}
           data-preset={p.id}
           className={cx(
             "press flex min-w-[76px] shrink-0 cursor-grab touch-none flex-col items-center gap-2 rounded-[10px] px-3 pt-3 pb-2 outline-none select-none hover:bg-surface-3 active:bg-surface-3 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus",
@@ -518,7 +530,7 @@ export function TablePalette({ id, presets, handle, onIncoming, onAdd, onClose }
           }}
         >
           <PresetShape preset={p} />
-          <span className="text-[12px] leading-4 text-ink-2 tabular">{seatsLabel(p.seats)}</span>
+          <span className="text-[12px] leading-4 text-ink-2 tabular">{p.kind ? p.label : seatsLabel(p.seats)}</span>
         </button>
       ))}
     </div>

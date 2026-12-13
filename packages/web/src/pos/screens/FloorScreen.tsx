@@ -7,7 +7,7 @@ import { Button as AriaButton } from "react-aria-components";
 import { idempotencyKey, toApiError } from "@/lib/api";
 import { OP_MIN_ROLE } from "@/lib/op-roles";
 import { openOrder } from "../api/register";
-import type { FloorTable, GuestRound } from "../api/types";
+import type { FloorDecor, FloorTable, GuestRound } from "../api/types";
 import { Frame } from "../components/Frame";
 import { usePos } from "../components/PosContext";
 import { RejectRoundSheet } from "../components/ReasonSheets";
@@ -85,6 +85,7 @@ export function FloorScreen() {
   const [areaId, setAreaId] = useState<string | null>(null);
   const area = snapshot?.areas.find((a) => a.id === areaId) ?? snapshot?.areas[0] ?? null;
   const tables = useMemo(() => (snapshot?.tables ?? []).filter((t) => t.area_id === area?.id), [snapshot, area]);
+  const decor = useMemo(() => (snapshot?.decor ?? []).filter((d) => d.area_id === area?.id), [snapshot, area]);
 
   const late = useLateCourses();
   const lateOrders = useMemo(() => new Set(late.courses.map((c) => c.order_id)), [late.courses]);
@@ -257,7 +258,7 @@ export function FloorScreen() {
               )}
             </Button>
           </div>
-          <FloorCanvas tables={tables} now={now} receivedAt={receivedAt} lateOrders={lateOrders} disabled={opening} onTable={(t) => (t.order ? openOrderScreen(t.order.id, "floor") : offline ? notify({ text: "Offline", remedy: "Seating a table needs the register. Reconnecting…", tone: "alert" }) : setSeating(t))} />
+          <FloorCanvas tables={tables} decor={decor} now={now} receivedAt={receivedAt} lateOrders={lateOrders} disabled={opening} onTable={(t) => (t.order ? openOrderScreen(t.order.id, "floor") : offline ? notify({ text: "Offline", remedy: "Seating a table needs the register. Reconnecting…", tone: "alert" }) : setSeating(t))} />
           <StatusLegend className="min-h-8 shrink-0" />
         </section>
         <NowRail
@@ -353,7 +354,7 @@ function PaxPicker({ suggested, isPending, onPick }: { suggested: number; isPend
 }
 
 /** A table's box on the plan; a round table stays round (its smaller side, centred in its slot). */
-function tableBox(t: FloorTable, cell: number, cellH: number, gap: number) {
+function tableBox(t: Pick<FloorTable, "x" | "y" | "w" | "h" | "shape">, cell: number, cellH: number, gap: number) {
   const left = t.x * (cell + gap);
   const top = t.y * (cellH + gap);
   const width = t.w * cell + (t.w - 1) * gap;
@@ -374,7 +375,7 @@ const MAX_CELL = 120;
  * Tables on a grid from x/y/w/h. The cell (and the gap) shrink with the width so a plan laid across the back office's
  * 24 columns fits an iPad in landscape. A plan too big for its smallest table to stay tappable scrolls, and says so.
  */
-function FloorCanvas({ tables, now, receivedAt, lateOrders, disabled, onTable }: { tables: FloorTable[]; now: number; receivedAt: number; lateOrders: ReadonlySet<string>; disabled: boolean; onTable: (t: FloorTable) => void }) {
+function FloorCanvas({ tables, decor, now, receivedAt, lateOrders, disabled, onTable }: { tables: FloorTable[]; decor: FloorDecor[]; now: number; receivedAt: number; lateOrders: ReadonlySet<string>; disabled: boolean; onTable: (t: FloorTable) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 800, height: 500 });
   const [overflow, setOverflow] = useState<{ x: boolean; y: boolean }>({ x: false, y: false });
@@ -395,8 +396,8 @@ function FloorCanvas({ tables, now, receivedAt, lateOrders, disabled, onTable }:
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const cols = Math.max(4, ...tables.map((t) => t.x + t.w));
-  const rows = Math.max(3, ...tables.map((t) => t.y + t.h));
+  const cols = Math.max(4, ...tables.map((t) => t.x + t.w), ...decor.map((d) => d.x + d.w));
+  const rows = Math.max(3, ...tables.map((t) => t.y + t.h), ...decor.map((d) => d.y + d.h));
   const span = Math.min(...tables.map((t) => Math.min(t.w, t.h)));
   const minCell = tables.length ? Math.ceil(MIN_TABLE / (span + (span - 1) * GAP_RATIO)) : 1;
   // The plan fills the canvas: the largest cell that fits both across and down (up to MAX_CELL), never below a 48pt table.
@@ -418,6 +419,12 @@ function FloorCanvas({ tables, now, receivedAt, lateOrders, disabled, onTable }:
       </p>
       <div ref={ref} className="relative min-h-0 flex-1 overflow-auto p-5">
         <div className="relative" style={{ height, minWidth: cols * cell + (cols - 1) * gap }}>
+          {/* Decor sits behind the tables: drawn only, never tapped or focused. */}
+          {decor.map((d) => (
+            <div key={d.id} aria-hidden data-decor-id={d.id} className="pointer-events-none absolute flex items-center justify-center overflow-hidden rounded-[6px] bg-surface-3 px-1 text-[12px] font-medium text-ink-3" style={tableBox({ ...d, shape: "rect" }, cell, cellH, gap)}>
+              {d.label ? <span className="truncate">{d.label}</span> : null}
+            </div>
+          ))}
           {tables.map((t) => {
             const elapsed = t.order ? t.order.elapsed_seconds + Math.max(0, (now - receivedAt) / 1000) : null;
             return (

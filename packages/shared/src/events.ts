@@ -33,6 +33,8 @@ export const EVENT_TYPES = [
   "customer_group.created",
   "customer_group.members_changed",
   "customer_group.updated",
+  "decor.created",
+  "decor.updated",
   "display_destination.created",
   "display_destination.updated",
   "event_consumer.disabled",
