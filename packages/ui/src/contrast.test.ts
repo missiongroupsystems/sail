@@ -281,7 +281,7 @@ describe("brandBackground", () => {
 
   it("keeps the error red and the warning amber: takes a page they still read on in colour, refuses one where they would turn grey", () => {
     // Measured on the page / its darker fill (--surface-3), the lowest of the grounds.
-    const TAKEN = {
+    const TAKEN: Record<string, [alert: string, sent: string]> = {
       "#2C5F2D": ["#fbd4d0", "#eedaba"], // red 5.55 / 4.52:1, amber 5.53 / 4.50:1
       "#4A5568": ["#fbd6d1", "#efdcbd"], // red 5.61 / 4.53:1, amber 5.61 / 4.53:1
       "#F6F1E7": ["#b43228", "#825b0f"], // red 5.44 / 4.56:1, amber 5.40 / 4.53:1
