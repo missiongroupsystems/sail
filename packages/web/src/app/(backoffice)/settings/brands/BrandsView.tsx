@@ -2,7 +2,7 @@
 
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { BrandLogo, Button, DataTable, EmptyState, fieldDescription, fieldError, fieldLabel, fieldWrap, InlineError, Sheet, StatusDot, Switch, type DataTableColumn, Pill, FieldsLocked } from "@sail/ui";
+import { accentOnBackground, BACKGROUND_PROBLEM, backgroundAllowed, brandBackground, BrandLogo, Button, DataTable, EmptyState, fieldDescription, fieldError, fieldLabel, fieldWrap, InlineError, Sheet, StatusDot, Switch, type DataTableColumn, Pill, FieldsLocked } from "@sail/ui";
 import { LOGO_HINT, LOGO_TYPES, logoFileProblem, logoUrlProblem } from "@sail/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -27,7 +27,10 @@ const schemaFor = (savedLogo: string) =>
   z.object({
     name: z.string().trim().min(1, "Enter a name"),
     accent_color: z.string().refine((v) => v === "" || HEX_RE.test(v), "Use a 6-digit hex colour, like #B4235E"),
-    background_color: z.string().refine((v) => v === "" || HEX_RE.test(v), "Use a 6-digit hex colour, like #F6F1E7"),
+    background_color: z
+      .string()
+      .refine((v) => v === "" || HEX_RE.test(v), "Use a 6-digit hex colour, like #F6F1E7")
+      .refine((v) => !HEX_RE.test(v) || backgroundAllowed(v), BACKGROUND_PROBLEM),
     /** A data URL (or an https address) of the logo; empty for none. */
     logo_url: z.string().superRefine((v, ctx) => {
       const problem = v && v !== savedLogo ? logoUrlProblem(v) : null;
@@ -52,22 +55,16 @@ function AccentProblem({ hex }: { hex: string | null }) {
   return <StatusDot status="alert" label={`Button text ${formatRatio(check.ratio)} · below 4.5:1`} />;
 }
 
-/** A hex colour: typed, or picked from the swatch beside it; empty for the default. Reset empties it. */
-function ColourField({ form, name, label, picker, isDisabled, reset }: { form: UseFormReturn<Values>; name: "accent_color" | "background_color"; label: string; picker: string; isDisabled: boolean; reset?: boolean }) {
+/** A hex colour: typed, or picked from the swatch beside it; empty for the default (clearing the text resets it). */
+function ColourField({ form, name, label, picker, isDisabled }: { form: UseFormReturn<Values>; name: "accent_color" | "background_color"; label: string; picker: string; isDisabled: boolean }) {
   const hex = form.watch(name);
-  const set = (value: string) => form.setValue(name, value, { shouldDirty: true, shouldValidate: true });
   return (
     <div className="flex items-end gap-3">
       <RhfTextField control={form.control} name={name} label={label} placeholder="Default" mono className="flex-1" />
       <label className="relative flex size-11 shrink-0 cursor-default items-center justify-center rounded-full hairline" style={{ background: HEX_RE.test(hex) ? hex : "var(--surface-2)" }}>
         <span className="sr-only">Pick {label.toLowerCase()}</span>
-        <input type="color" disabled={isDisabled} value={HEX_RE.test(hex) ? hex : picker} onChange={(e) => set(e.target.value.toUpperCase())} className="absolute inset-0 size-full cursor-default opacity-0" />
+        <input type="color" disabled={isDisabled} value={HEX_RE.test(hex) ? hex : picker} onChange={(e) => form.setValue(name, e.target.value.toUpperCase(), { shouldDirty: true, shouldValidate: true })} className="absolute inset-0 size-full cursor-default opacity-0" />
       </label>
-      {reset && hex ? (
-        <Button variant="quiet" isDisabled={isDisabled} onPress={() => set("")}>
-          Reset
-        </Button>
-      ) : null}
     </div>
   );
 }
@@ -212,6 +209,10 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
 
   const accent = form.watch("accent_color");
   const check = HEX_RE.test(accent) ? checkAccent(accent) : null;
+  // The accent as the guest app draws it on the chosen page: on a background it is lost on (under 3:1), the ink takes its fill.
+  const background = form.watch("background_color");
+  const page = HEX_RE.test(background) && check ? brandBackground(background, check.hex) : null;
+  const lost = page !== null && accentOnBackground(check!.hex, background)!.lost;
   const blocked = check !== null && !check.passes;
 
   const settle = async () => {
@@ -267,23 +268,28 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
       <form id="brand-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} className="flex flex-col gap-8">
         <SheetSection>
           <RhfTextField control={form.control} name="name" label="Name" placeholder="Brand name" autoFocus={!brand} />
+          <ColourField form={form} name="background_color" label="Background colour" picker="#FFFFFF" isDisabled={!mayEdit.ok} />
           <ColourField form={form} name="accent_color" label="Accent colour" picker="#5B4CD6" isDisabled={!mayEdit.ok} />
           {check ? (
             <div className="flex flex-col gap-3 rounded-panel bg-surface-2 px-4 py-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="text-body">
-                  {check.passes ? (
-                    <StatusDot status="paid" label={`Contrast ${formatRatio(check.ratio)} with ${check.textOn} text. Passes 4.5:1.`} />
-                  ) : (
+                  {!check.passes ? (
                     <StatusDot status="alert" label={`Contrast ${formatRatio(check.ratio)} for button text. Below 4.5:1.`} />
+                  ) : lost ? (
+                    <StatusDot status="sent" label={`Lost on this background (${formatRatio(accentOnBackground(check.hex, background)!.ratio)}). The guest app uses the text colour instead.`} />
+                  ) : (
+                    <StatusDot status="paid" label={`Contrast ${formatRatio(check.ratio)} with ${check.textOn} text. Passes 4.5:1.`} />
                   )}
                 </span>
-                <span
-                  aria-hidden
-                  className="inline-flex min-h-9 max-sm:min-h-11 items-center rounded-tile px-3 text-caption"
-                  style={{ background: check.hex, color: check.textOn === "white" ? "#FFFFFF" : "#0D0D0D" }}
-                >
-                  Add to order
+                <span aria-hidden className="rounded-tile p-1.5 hairline" style={page ? { background: page.style["--bg"] } : { background: "#FFFFFF" }}>
+                  <span
+                    data-accent-preview
+                    className="inline-flex min-h-9 max-sm:min-h-11 items-center rounded-tile px-3 text-caption"
+                    style={page ? { background: page.style["--brand-accent"], color: page.style["--on-brand-accent"] } : { background: check.hex, color: check.textOn === "white" ? "#FFFFFF" : "#0D0D0D" }}
+                  >
+                    Add to order
+                  </span>
                 </span>
               </div>
               {check.suggestion ? (
@@ -299,7 +305,6 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
               ) : null}
             </div>
           ) : null}
-          <ColourField form={form} name="background_color" label="Background colour" picker="#FFFFFF" isDisabled={!mayEdit.ok} reset />
           <LogoField form={form} isDisabled={!mayEdit.ok} />
         </SheetSection>
         {mayEdit.reason ? <p className="text-body text-ink-2">{mayEdit.reason}</p> : null}

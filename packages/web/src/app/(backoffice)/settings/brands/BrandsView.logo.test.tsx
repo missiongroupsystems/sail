@@ -131,24 +131,59 @@ test("the accent colour's empty field reads Default, never a product's name", as
   await view.unmount();
 });
 
-test("the background colour is saved as typed, in capitals, and Reset puts the default back", async () => {
+test("the background colour is saved as typed, in capitals, and clearing the text puts the default back, as the accent's does", async () => {
   const { view, sent } = await open();
   await press(row("Juniper Kitchen"));
-  const reset = () => [...dialog().querySelectorAll("button")].find((b) => b.textContent === "Reset");
-  assert.equal(reset(), undefined, "nothing to reset while it is the default");
+  const resets = () => [...dialog().querySelectorAll("button")].filter((b) => b.textContent === "Reset");
+  assert.equal(resets().length, 0, "no Reset beside either colour");
   await type("Background colour", "#f6f1e7", dialog());
+  assert.equal(resets().length, 0);
   await press(button("Save changes", dialog()));
   await settle(50);
   assert.equal((sent.filter((s) => s.method === "PATCH").at(-1)!.body as { background_color: unknown }).background_color, "#F6F1E7");
 
   await press(row("Juniper Kitchen"));
-  await type("Background colour", "#14213D", dialog());
-  assert.ok(reset());
-  await press(reset()!);
-  assert.equal(reset(), undefined);
+  await type("Background colour", "", dialog());
   await press(button("Save changes", dialog()));
   await settle(50);
   assert.equal((sent.filter((s) => s.method === "PATCH").at(-1)!.body as { background_color: unknown }).background_color, null);
+  await view.unmount();
+});
+
+test("both colours read Default when empty, the background first, and the accent's note sits under the accent", async () => {
+  const { view } = await open();
+  await press(row("Juniper Kitchen"));
+  const field = (label: string) => [...dialog().querySelectorAll("input")].find((i) => i.labels?.[0]?.textContent === label)!;
+  assert.equal(field("Background colour").getAttribute("placeholder"), "Default");
+  assert.equal(field("Accent colour").getAttribute("placeholder"), "Default");
+  await type("Accent colour", "#B4235E", dialog());
+  const order = [field("Background colour"), field("Accent colour"), dialog().querySelector("[data-accent-preview]")!];
+  for (let i = 1; i < order.length; i++) assert.ok(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING, "background, accent, then the accent's note");
+  await view.unmount();
+});
+
+test("the accent's note judges it against the chosen background and says when the guest app replaces it", async () => {
+  const { view } = await open();
+  await press(row("Juniper Kitchen"));
+  await type("Accent colour", "#1B2A4A", dialog());
+  // On the default white page the dark accent stands out: kept, and drawn on white.
+  assert.doesNotMatch(dialog().textContent ?? "", /Lost on this background/);
+  assert.equal(dialog().querySelector<HTMLElement>("[data-accent-preview]")!.style.background.toLowerCase(), "#1b2a4a");
+  // On a navy page it is lost: said, and the preview is the ink's fill the guest app draws instead.
+  await type("Background colour", "#14213D", dialog());
+  assert.match(dialog().textContent ?? "", /Lost on this background \(1\.\d:1\)\. The guest app uses the text colour instead\./);
+  assert.equal(dialog().querySelector<HTMLElement>("[data-accent-preview]")!.style.background.toLowerCase(), "#e9ece9");
+  await view.unmount();
+});
+
+test("a background the guest page cannot keep its text hierarchy on is refused under the field, and nothing is sent", async () => {
+  const { view, sent } = await open();
+  await press(row("Juniper Kitchen"));
+  await type("Background colour", "#777777", dialog());
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  assert.match(dialog().textContent ?? "", /Pick a lighter or darker colour so text stays readable\./);
+  assert.equal(sent.filter((s) => s.method === "PATCH").length, 0);
   await view.unmount();
 });
 
