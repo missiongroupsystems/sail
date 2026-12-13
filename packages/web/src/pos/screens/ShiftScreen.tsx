@@ -8,7 +8,7 @@ import { PrintersView } from "./shift/PrintersView";
 import { ShiftHome } from "./shift/ShiftHome";
 import { SoldOutView } from "./shift/SoldOutView";
 import { BlindNote, ZReportView } from "./shift/ZReportView";
-import { DayPanel } from "./shift/DayPanel";
+import { DayPanel, usePanelDay } from "./shift/DayPanel";
 import { ZFigures } from "./shift/ZFigures";
 import { useZReport } from "../hooks/queries";
 import { roleAtLeast } from "../hooks/useOrderActions";
@@ -58,9 +58,12 @@ export function ShiftScreen() {
 }
 
 /** "Z-report · figures so far" for this station, from the register, four panels in a row on a landscape iPad. */
-function FiguresSoFar({ blind }: { blind: boolean }) {
-  const { station, staff } = usePos();
-  const report = useZReport(station.outlet_id, station.id, null, roleAtLeast(staff.role, "cashier") && !blind);
+export function FiguresSoFar({ blind }: { blind: boolean }) {
+  const { station, staff, floor } = usePos();
+  // The day the day panel names (last night just after the cutoff), so the figures are those its close stores. A day
+  // shown closed is its stored whole-outlet snapshot, as on the Z-report tab: no station is sent.
+  const panel = usePanelDay(station.outlet_id, floor);
+  const report = useZReport(station.outlet_id, panel.closed ? null : station.id, panel.day, roleAtLeast(staff.role, "cashier") && !blind);
   // The Z-report needs a Cashier: a Server's Shift page leaves the section out rather than showing a refusal each visit.
   if (!roleAtLeast(staff.role, "cashier")) return null;
   if (blind) return <BlindNote />;

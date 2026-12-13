@@ -30,6 +30,17 @@ export function onMerchantEvent(qc: QueryClient, e: Pick<OutletEvent, "type" | "
 }
 
 /**
+ * Shift and business-day events in a batch: the shifts and Z-reports are read again, and so is the floor, whose day to
+ * close an opened shift or a close moves (the panel would otherwise show the night closed until the next poll).
+ */
+export function onDayEvents(qc: QueryClient, outletId: string, events: Pick<OutletEvent, "type" | "aggregate">[]) {
+  if (!events.some((e) => e.type.startsWith("shift.") || e.type.startsWith("business_day.") || e.aggregate.kind === "shift")) return;
+  void qc.invalidateQueries({ queryKey: ["pos", "shifts", outletId] });
+  void qc.invalidateQueries({ queryKey: ["pos", "z-report", outletId] });
+  void qc.invalidateQueries({ queryKey: posKeys.floor(outletId) });
+}
+
+/**
  * The outlet event store: one SSE stream per station that patches
  * TanStack Query caches. Orders you have open are refetched; the floor and the
  * orders list refresh; a one-line note says when another station changed the
@@ -55,7 +66,6 @@ export function useOutletStream(outletId: string | null, enabled: boolean, stati
       let layout = false;
       let now = false;
       let printing = false;
-      let shifts = false;
       for (const e of events) {
         const kind = e.aggregate.kind;
         if (ORDER_TYPES.has(kind) || ORDER_PREFIXES.some((p) => e.type.startsWith(p))) {
@@ -81,7 +91,6 @@ export function useOutletStream(outletId: string | null, enabled: boolean, stati
           }
         }
         if (e.type.startsWith("print_job.") || kind === "print_job" || kind === "relay" || kind === "printer") printing = true;
-        if (e.type.startsWith("shift.") || e.type.startsWith("business_day.") || kind === "shift") shifts = true;
         // A bump or recall on the kitchen display changes the ready marks of that order's lines.
         if (e.type.startsWith("kitchen_ticket.")) {
           const orderId = (e.payload as { order_id?: string } | undefined)?.order_id;
@@ -122,10 +131,7 @@ export function useOutletStream(outletId: string | null, enabled: boolean, stati
         void qc.invalidateQueries({ queryKey: posKeys.requests(outletId) });
       }
       if (printing) void qc.invalidateQueries({ queryKey: ["pos", "print-jobs", outletId] });
-      if (shifts) {
-        void qc.invalidateQueries({ queryKey: ["pos", "shifts", outletId] });
-        void qc.invalidateQueries({ queryKey: ["pos", "z-report", outletId] });
-      }
+      onDayEvents(qc, outletId, events);
     };
 
     const stream = new OutletStream({
@@ -146,6 +152,8 @@ export function useOutletStream(outletId: string | null, enabled: boolean, stati
           void qc.invalidateQueries({ queryKey: ["pos", "print-jobs", outletId] });
           void qc.invalidateQueries({ queryKey: posKeys.rounds(outletId) });
           void qc.invalidateQueries({ queryKey: posKeys.requests(outletId) });
+          void qc.invalidateQueries({ queryKey: ["pos", "shifts", outletId] });
+          void qc.invalidateQueries({ queryKey: ["pos", "z-report", outletId] });
         }
       },
       // Print jobs do not go through the event log's sequence; the relay's status changes arrive as `job` events.
