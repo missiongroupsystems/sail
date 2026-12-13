@@ -354,6 +354,9 @@ describe("shifts, business days and the Z-report", () => {
   });
 
   it("orders.reopen refuses to reverse a payment whose shift or business day is closed, as payments.void does", async () => {
+    // A reopen is first refused once its order's business day is over (reopen_same_business_day), and this case is about
+    // the refusals that come after that rule: it must not straddle the cutoff.
+    pinBusinessDay();
     const r = await regionMerchant("Reopen", { preset: "sg", timeZone: "Asia/Singapore" }, [2000]);
     const shift = await r.must<{ data: { id: string } }>("POST", "/v1/shifts", { outlet_id: r.m.outletId, station_id: null, float_cents: 10_000 });
     const s = await r.order([{ p: 0 }]);
@@ -373,17 +376,19 @@ describe("shifts, business days and the Z-report", () => {
 
   it("a voided payment shows in the Z-report and the exceptions report, with who reversed it and why", async () => {
     const r = await regionMerchant("Voids", { preset: "sg", timeZone: "Asia/Singapore" }, [1600]);
-    await r.must("POST", "/v1/shifts", { outlet_id: r.m.outletId, station_id: null, float_cents: 0 });
+    // The payment and its void are dated on the drawer's business day: past the cutoff the outlet's current day is the
+    // next one, so the reports name the drawer's.
+    const day = (await r.must<{ data: { business_date: string } }>("POST", "/v1/shifts", { outlet_id: r.m.outletId, station_id: null, float_cents: 0 })).data.business_date;
     const s = await r.order([{ p: 0 }]);
     const pid = randomUUID();
     await r.must("POST", `/v1/checks/${s.checks[0]!.id}/payments`, { payment_id: pid, tender_type_id: r.ids.cash, amount: s.balance });
     await r.must("POST", `/v1/payments/${pid}/void`, { reason: "wrong bill" });
-    const z = (await r.must<{ data: Z }>("GET", `/v1/outlets/${r.m.outletId}/z-report`)).data;
+    const z = (await r.must<{ data: Z }>("GET", `/v1/outlets/${r.m.outletId}/z-report?business_date=${day}`)).data;
     expect(z.cash.cash_payments).toBe(0);
     expect(z.reversals).toMatchObject({ count: 1, amount: s.balance, cash_amount: s.balance });
     expect(z.reversals.items[0]).toMatchObject({ payment_id: pid, amount: s.balance, tender: "Cash", reversed_by: "Ada Admin" });
     expect(z.reversals.items[0]!.reason).toMatch(/wrong bill/);
-    const ex = (await r.must<{ data: { payment_reversals: { order_no: string; amount: number; reason: string; reversed_by: string }[] } }>("GET", `/v1/reports/exceptions?outlet_id=${r.m.outletId}`)).data;
+    const ex = (await r.must<{ data: { payment_reversals: { order_no: string; amount: number; reason: string; reversed_by: string }[] } }>("GET", `/v1/reports/exceptions?outlet_id=${r.m.outletId}&from=${day}&to=${day}`)).data;
     expect(ex.payment_reversals).toHaveLength(1);
     expect(ex.payment_reversals[0]).toMatchObject({ amount: s.balance, reversed_by: "Ada Admin" });
   });
@@ -428,9 +433,10 @@ describe("shifts, business days and the Z-report", () => {
     }
     // One scope for a station's report (C-2): the order belongs to station 2, which settled it, so its sale and its
     // tender are both station 2's, and station 1's report has neither.
-    const [settled] = await db.sql<{ n: number }[]>`select count(*)::int as n from payments where order_id = ${o.body.data.id} and station_id = ${w.ids.station2}`;
+    const [settled] = await db.sql<{ n: number; day: string }[]>`select count(*)::int as n, min(business_date)::text as day from payments where order_id = ${o.body.data.id} and station_id = ${w.ids.station2}`;
     expect(settled!.n).toBe(1);
-    const z2 = (await call<{ data: Z }>("GET", `/v1/outlets/${w.m.outletId}/z-report?station_id=${w.ids.station2}`, { token: w.m.admin.token })).body.data;
+    // The report of the payment's own business day: past the cutoff the outlet's current day is the next one.
+    const z2 = (await call<{ data: Z }>("GET", `/v1/outlets/${w.m.outletId}/z-report?station_id=${w.ids.station2}&business_date=${settled!.day}`, { token: w.m.admin.token })).body.data;
     expect(z2.reconciliation.tenders).toBeGreaterThanOrEqual(a.body.data.balance);
     const z1 = (await call<{ data: Z }>("GET", `/v1/outlets/${w.m.outletId}/z-report?station_id=${w.ids.station}`, { token: w.m.admin.token })).body.data;
     reconciles(z1);

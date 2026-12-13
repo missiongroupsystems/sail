@@ -176,6 +176,8 @@ describe("tickets from the fire", () => {
   });
 
   it("cancelling the order cancels its tickets; they stay on the display marked cancelled until bumped", async () => {
+    // A finished order's tickets leave the board once its business day is over: the case must not straddle the cutoff.
+    pinBusinessDay();
     const o = await must<{ data: { id: string } }>("POST", "/v1/orders", tokens.server, { order_id: randomUUID(), order_type: "takeaway", takeaway_ref: "Bag 4" });
     const sent = await sendOrder([{ product_id: ids.laksa }], o.data.id);
     await must("POST", `/v1/orders/${o.data.id}/lines/${sent.lineIds[0]}/void`, tokens.manager, { reason_id: ids.reason });

@@ -6,7 +6,7 @@ import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
-import { api, freshDb, readSse, seedMerchant, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
+import { api, freshDb, pinBusinessDay, readSse, seedMerchant, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
 import { startListener, stopListener } from "../src/sse/listener.js";
 
 let db: TestDb;
@@ -222,6 +222,8 @@ describe("orders of every type with server-authoritative pricing", () => {
   });
 
   it("fire, hold, void before and after sending (void after sending needs Manager+), cancel", async () => {
+    // The floor's business day is compared with the day the order was filed under: the case must not straddle the cutoff.
+    pinBusinessDay();
     const o = await open(serverPin, { order_type: "dine_in", table_id: cat.table13, pax: 2 });
     const lines = [laksaLine(), { line_id: randomUUID(), product_id: cat.kopi, quantity: 1, hold: true }];
     const added = await call<Mut["body"]>("POST", `/v1/orders/${o.body.data.id}/lines`, { token: serverPin, body: { lines } });
