@@ -279,7 +279,10 @@ describe("M2, M20, M16: the Z-report reconciles on its face, per tender, and sta
     const cp = await pay(c.body.data.id, cl.body.data.checks[0]!.id, 1000);
     expect(cp.status, JSON.stringify(cp.body)).toBe(200);
 
-    const z = await zr();
+    // The payments, refund and void are dated on the open drawer's business day: past the cutoff the outlet's current
+    // day is the next one, so the report names the drawer's.
+    const [drawer] = await db.sql<{ day: string }[]>`select business_date::text as day from shifts where outlet_id = ${US.outletId} and status = 'open'`;
+    const z = await zr(`?business_date=${drawer!.day}`);
     const card = z.tenders.find((t) => t.tender_type_id === ids.card)!;
     expect(card).toMatchObject({ count: 1, amount: 3902, tips: 500, refunds: 1000, reversed: 4687, net: 3902 + 500 - 1000 });
     expect(z.reversals.items.map((x) => x.amount)).toContain(4687);
