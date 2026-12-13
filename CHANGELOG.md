@@ -4,6 +4,9 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Guest app: one allergen line at the foot of the menu
+A dish says "Contains: …" only where the kitchen listed its allergens, so a dish with none listed could read as free of them. The guest menu now ends with one quiet line, after the price note: "Allergens are shown where listed. Please tell staff about any allergy.", in the caption style, aligned with the note's text. It is said once, not on each dish or in the item sheet, and only when the menu has a dish; the page's bottom space keeps it clear of the order bar. Nothing is stored differently and no API changed.
+
 ### Guest app: the dishes stay put when the order bar comes or goes while a guest browses
 The bar above the dishes ("Your order · …", "See what the table has ordered") and the "isn't ready for ordering yet" banner can come or go while a guest is scrolled down the menu: another phone or staff add the table's first line, every line is voided while the guest has no round of their own, staff seat the table, or after Start again or Order again. In browsers without scroll anchoring (Safari up to 18), every dish moved by the block's height and a tap landed on another dish or on none. In those browsers the page now moves with the change in the same frame, so the dishes stay where they are on screen; a guest at the top of the menu, who can see the block, sees it arrive as before. Chrome already kept the guest's place and is left to do so. Closing a sheet no longer puts the page back where it was when the sheet opened, which moved the dishes in every browser when the bar came or went behind the sheet. Nothing looks different and no API changed.
 
