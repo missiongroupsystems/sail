@@ -132,16 +132,45 @@ export function merchantClockIn(minutes: number, timeZone = "Asia/Singapore"): s
  * day" stays on one even when the run passes the outlet's cutoff (04:00 local) meanwhile. Business dates are worked out
  * from this clock (src/lib/time.ts); Postgres' now() still ticks and stamps rows. A test that only reads a report reads it
  * for the shift's or order's own business_date instead.
+ *
+ * While pinned, Date does not move at all:
+ * - Two app stamps taken from `new Date()` (a ticket's bumped_at, an order's opened_at, a payment's reversed_at...) are
+ *   the same instant, so a list ordered by one of them falls back to Postgres' order for equal rows. Where a case checks
+ *   such an order, call `advancePinnedClock()` between the steps.
+ * - Date.now() is no deadline or duration: a `Date.now() - started < limit` loop never times out, and an elapsed time
+ *   reads 0. Do not pin a case that times itself by Date. `readSse`'s deadline below is Date-based too, so while pinned
+ *   it does not run down: each read still gives up after `timeoutMs`, but the loop only ends on `count` events or a
+ *   closed stream.
+ * - Pins do not nest: called while the clock is already faked (inside a block with `pinBusinessDayForSuite()`, or after
+ *   the test's own vi.useFakeTimers) it throws, since its end would put the real clock back for the rest of the block.
  */
 export function pinBusinessDay(): void {
+  if (vi.isFakeTimers()) throw new Error("pinBusinessDay: the clock is already pinned or faked (pinBusinessDayForSuite on the block?); pins do not nest");
   vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
   onTestFinished(() => void vi.useRealTimers());
 }
 
-/** pinBusinessDay for every test of the file or describe block it is called in, for cases that add up across tests. */
+/**
+ * pinBusinessDay for every test of the file or describe block it is called in, from its beforeAll to its afterAll, for
+ * cases that add up across tests. The same rules apply; it throws when the clock is already faked as its block starts
+ * (an enclosing block pinned too), and pinBusinessDay inside the block throws.
+ */
 export function pinBusinessDayForSuite(): void {
-  beforeAll(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.now() }));
+  beforeAll(() => {
+    if (vi.isFakeTimers()) throw new Error("pinBusinessDayForSuite: the clock is already pinned or faked (an enclosing block pinned?); pins do not nest");
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+  });
   afterAll(() => void vi.useRealTimers());
+}
+
+/**
+ * Moves a pinned clock on by `ms` (default 1 ms), so app stamps taken after it are later than those before (a bump
+ * after a bump). Throws when the clock is not pinned. A move of a few ms keeps the business day the pin holds, unless
+ * the pin sits within those ms of the cutoff.
+ */
+export function advancePinnedClock(ms = 1): void {
+  if (!vi.isFakeTimers()) throw new Error("advancePinnedClock: the clock is not pinned");
+  vi.setSystemTime(Date.now() + ms);
 }
 
 export { signSailToken };
