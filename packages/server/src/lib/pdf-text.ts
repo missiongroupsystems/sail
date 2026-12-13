@@ -36,7 +36,7 @@ export function assertCjkFontFile(): void {
 type Face = { bytes: Uint8Array; font: Coverage };
 let cjkFace: Promise<Face> | undefined;
 /** The CJK face, read, decompressed and parsed once, on first use; after any failure the next document tries again. */
-function loadCjkFace(): Promise<Face> {
+export function loadCjkFace(): Promise<Face> {
   return (cjkFace ??= readFile(CJK_FONT_FILE)
     .then((br) => {
       const bytes = brotliDecompressSync(br);
@@ -79,8 +79,12 @@ export async function embedPdfFonts(pdf: PDFDocument, content?: unknown): Promis
   // pdf-lib parses the bytes it is given with fontkit.create on every embed, the whole 8.9 MB face for each document:
   // this hands it the face parsed once. The face's glyph objects remember the character that first reached them, which
   // the PDF's text is read back with (U+301C and U+FF5E share one glyph): each document gets a view of the parsed face
-  // with its own glyphs and layout engine, so its bytes never depend on what was rendered before it.
-  const own = () => Object.assign(Object.create(face.font) as object, { _glyphs: {} });
+  // with its own glyphs and layout engine, so its bytes never depend on what was rendered before it. The engine is
+  // fontkit's lazily cached getter, taken from the class, so a view never inherits one cached on the shared face.
+  let cls = Object.getPrototypeOf(face.font) as object;
+  while (!Object.hasOwn(cls, "_layoutEngine")) cls = Object.getPrototypeOf(cls) as object;
+  const engine = { ...Object.getOwnPropertyDescriptor(cls, "_layoutEngine"), configurable: true };
+  const own = () => Object.create(face.font, { _glyphs: { value: {}, writable: true }, _layoutEngine: engine }) as object;
   pdf.registerFontkit({ create: (b: Uint8Array) => (b === face.bytes ? own() : fontkit.create(b)) } as unknown as typeof fontkit);
   return { font, bold, cjk: { font: await pdf.embedFont(face.bytes, { subset: true, customName: "SAILAC+SansCJK-Regular" }), coverage: face.font } };
 }

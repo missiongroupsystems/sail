@@ -310,6 +310,6 @@ export async function dailySummaryPdf(input: { outletName: string; businessDate:
   row(`${input.z.voids.count} void${input.z.voids.count === 1 ? "" : "s"}, ${input.z.voids.quantity} item(s)`, formatCents(input.z.voids.value));
   section("By order type");
   for (const t of input.summary.by_order_type) row(`${t.order_type} (${t.orders})`, formatCents(t.net));
-  numberPages(pdf, fonts, rgb(0.37, 0.35, 0.33));
+  numberPages(pdf, fonts, rgb(0.37, 0.35, 0.33), safe(title));
   return savePdf(pdf);
 }

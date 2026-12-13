@@ -196,6 +196,21 @@ describe("Chinese, Japanese and Korean text on the PDFs", () => {
     }
   });
 
+  it.each([
+    ["ﾗｰﾒﾝﾄｸｾｲｼﾞﾍﾞﾂ", "ﾗｰﾒﾝﾄｸｾｲｼﾞﾍﾞﾂ", "ﾍﾞﾂ"],
+    ["港湾特製海鮮ラーメン大盛り味玉チャーシュー追加 。白髪ねぎ", "港湾特製海鮮ラーメン大盛り味玉チャーシュー追加。白髪ねぎ", "チャー"],
+    ["Special set ー限定ー ）closing", "Specialsetー限定ー）closing", "closing"],
+  ])("%s: no line starts with a mark a line never starts with, half-width or after a space", (name, joined, widest) => {
+    const measure = (s: string) => pdfTextWidth(fonts, s, 10);
+    const start = /^ *[ｧｨｩｪｫｬｭｮｯｰﾞﾟ〜゛゜。）ー]/;
+    expect(pdfText(name, fonts)).toBe(name);
+    for (let width = Math.ceil(measure(widest)); width < measure(name); width++) {
+      const lines = wrapToWidth(pdfText(name, fonts), measure, width);
+      expect(lines.join("").replace(/ /g, ""), `${width}`).toBe(joined);
+      for (const line of lines.slice(1)) expect(line, `${width}: ${lines.join(" | ")}`).not.toMatch(start);
+    }
+  });
+
   it("the extra room under an option line is only where it or the next row is drawn in the CJK face", async () => {
     const doc = cjkInvoice();
     doc.lines = [

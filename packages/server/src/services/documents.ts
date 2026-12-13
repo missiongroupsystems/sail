@@ -133,7 +133,15 @@ function camel(r: Record<string, unknown>): typeof checks.$inferSelect {
 }
 
 /** Render a tax invoice or credit note as an A4 PDF from the stored document. Deterministic for the same document. */
-export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE" | "CREDIT NOTE" = "TAX INVOICE", extra: { credit_note_no?: string; original_invoice_no?: string; reason?: string; cancelled_by?: string } = {}): Promise<Uint8Array> {
+export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE" | "CREDIT NOTE" = "TAX INVOICE", extra: InvoiceExtra = {}): Promise<Uint8Array> {
+  const pdf = await drawInvoice(doc, kind, extra, false);
+  // A document that runs to more pages is laid out again with its footer a line higher, clear of the pages' numbers.
+  return savePdf(pdf.getPageCount() > 1 ? await drawInvoice(doc, kind, extra, true) : pdf);
+}
+
+type InvoiceExtra = { credit_note_no?: string; original_invoice_no?: string; reason?: string; cancelled_by?: string };
+
+async function drawInvoice(doc: InvoiceDocument, kind: "TAX INVOICE" | "CREDIT NOTE", extra: InvoiceExtra, numbered: boolean): Promise<PDFDocument> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`${kind} ${extra.credit_note_no ?? doc.invoice.number}`);
   pdf.setProducer("Sail");
@@ -148,20 +156,31 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
   // While `measuring`, nothing is drawn: `lowest` is the lowest baseline the text would stand on.
   let measuring = false;
   let lowest = y;
+  // While a block taller than a page is drawn: a line that would stand below BOTTOM starts a new page, set up by this.
+  let flowing: (() => void) | undefined;
+  const room = () => {
+    if (flowing && !measuring && y < BOTTOM) {
+      newPage();
+      flowing();
+    }
+  };
   // What the embedded fonts can draw (see `pdfText`), measured and drawn run by run in the font each run is drawn with.
   const safe = (raw: string) => pdfText(raw, fonts);
   const width = (s: string, size: number, f = font) => pdfTextWidth(fonts, s, size, f);
   const text = (raw: string, x: number, size = 10, f = font, color = ink) => {
+    room();
     lowest = Math.min(lowest, y);
     if (!measuring) drawPdfText(page, fonts, safe(raw), { x, y, size, font: f, color });
   };
   const right = (raw: string, xRight: number, size = 10, f = font) => {
     const s = safe(raw);
+    room();
     lowest = Math.min(lowest, y);
     if (!measuring) drawPdfText(page, fonts, s, { x: xRight - width(s, size, f), y, size, font: f, color: ink });
   };
   const money = pdfMoney({ currency: doc.currency, locale: doc.header.locale });
   const rule = () => {
+    room();
     if (!measuring) page.drawLine({ start: { x: 48, y: y + 4 }, end: { x: 547, y: y + 4 }, thickness: 0.5, color: rgb(0.85, 0.83, 0.8) });
   };
   // The title column: the title, the document's number and date, and the invoice it is against or cancelled by.
@@ -215,25 +234,39 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
     y -= 14;
   };
   columns();
+  // The footer's lines, each wrapped to the text width, end at 24 (36 on numbered pages, whose number stands at 24 on a
+  // line of its own); up to four start at 60 as they always have, more start higher.
+  const footer = (doc.footer_lines ?? []).flatMap((l) => wrapToWidth(safe(l), (s) => width(s, 9), 547 - 48));
+  const footTop = Math.max(60, (numbered ? 36 : 24) + 12 * (footer.length - 1));
   // No text stands below this baseline, clear of the footer: a row, or the totals block, that would not fit starts a new page.
-  const BOTTOM = 84;
-  const newPage = () => {
+  const BOTTOM = footTop + 24;
+  function newPage() {
     page = pdf.addPage([595.28, 841.89]);
     y = 790;
-  };
-  /** Runs `draw` once without drawing; when its text would reach below BOTTOM, starts a new page, then draws it. */
+  }
+  /**
+   * Runs `draw` once without drawing; when its text would reach below BOTTOM, starts a new page, then draws it. A block
+   * taller than an empty page would hold is drawn from where it is, line by line, continuing on new pages.
+   */
   const keepTogether = (draw: () => void, onNewPage = () => {}) => {
     const top = y;
     measuring = true;
     lowest = y;
     draw();
+    const height = top - lowest;
+    // Where an empty page's first block starts: below what `onNewPage` draws on it.
+    y = 790;
+    onNewPage();
+    const start = y;
     measuring = false;
     y = top;
-    if (lowest < BOTTOM) {
+    if (top - height < BOTTOM && start - height >= BOTTOM) {
       newPage();
       onNewPage();
     }
+    if (start - height < BOTTOM) flowing = onNewPage;
     draw();
+    flowing = undefined;
   };
   // Every row multiplies by eye: Qty × Unit = Amount. The unit price includes the item's options, which are listed under
   // it by name with their own price, never as a second amount. A bill's share of a line shows the share and names the
@@ -336,27 +369,30 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
       text(`Reason: ${extra.reason}`, 48, 9, font, grey);
     }
   });
-  y = 60;
-  for (const line of doc.footer_lines ?? []) {
+  y = footTop;
+  for (const line of footer) {
     text(line, 48, 9, font, grey);
     y -= 12;
   }
-  numberPages(pdf, fonts, grey);
-  return savePdf(pdf);
+  numberPages(pdf, fonts, grey, safe(extra.credit_note_no ?? doc.invoice.number));
+  return pdf;
 }
 
-/** "Page 2 of 3" at the foot of each page, in the footer's small grey, when a document runs to more than one page. */
-export function numberPages(pdf: PDFDocument, fonts: PdfFonts, color: Color): void {
+/**
+ * "INV-000042 · Page 2 of 3" at the foot of each page, on a line of its own in the footer's small grey, when a document
+ * runs to more than one page: `label` names the document on every page.
+ */
+export function numberPages(pdf: PDFDocument, fonts: PdfFonts, color: Color, label: string): void {
   const pages = pdf.getPages();
   if (pages.length < 2) return;
   for (const [i, page] of pages.entries()) {
-    const s = `Page ${i + 1} of ${pages.length}`;
-    drawPdfText(page, fonts, s, { x: 547 - pdfTextWidth(fonts, s, 9), y: 30, size: 9, font: fonts.font, color });
+    const s = `${label} · Page ${i + 1} of ${pages.length}`;
+    drawPdfText(page, fonts, s, { x: 547 - pdfTextWidth(fonts, s, 9), y: 24, size: 9, font: fonts.font, color });
   }
 }
 
 /** Marks a line never starts with (closing marks, the prolonged sound mark, small kana), and opening brackets it never ends with. */
-const NO_START = /^[\u3001\u3002\u3005\u3009\u300b\u300d\u300f\u3011\u3015\u3017\u3019\u301f\u309d\u309e\u30fb\u30fc\u30fd\u30fe\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087\u308e\u3095\u3096\u30a1\u30a3\u30a5\u30a7\u30a9\u30c3\u30e3\u30e5\u30e7\u30ee\u30f5\u30f6\u31f0-\u31ff\uff01\uff09\uff0c\uff0e\uff1a\uff1b\uff1f\uff3d\uff5d\uff63]/;
+const NO_START = /^[\u301c\u309b\u309c\uff67-\uff70\uff9e\uff9f\u3001\u3002\u3005\u3009\u300b\u300d\u300f\u3011\u3015\u3017\u3019\u301f\u309d\u309e\u30fb\u30fc\u30fd\u30fe\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087\u308e\u3095\u3096\u30a1\u30a3\u30a5\u30a7\u30a9\u30c3\u30e3\u30e5\u30e7\u30ee\u30f5\u30f6\u31f0-\u31ff\uff01\uff09\uff0c\uff0e\uff1a\uff1b\uff1f\uff3d\uff5d\uff63]/;
 const NO_END = /[\u3008\u300a\u300c\u300e\u3010\u3014\u3016\u3018\u301d\uff08\uff3b\uff5b\uff62]$/;
 
 /**
@@ -369,7 +405,7 @@ function breakPieces(word: string): string[] {
   for (const ch of word) {
     const cjk = CJK.test(ch);
     const last = out.at(-1);
-    if (last !== undefined && ((!cjk && latin) || (cjk && NO_START.test(ch)) || NO_END.test(last))) out[out.length - 1] = last + ch;
+    if (last !== undefined && ((!cjk && latin) || ch === " " || (cjk && NO_START.test(ch)) || NO_END.test(last))) out[out.length - 1] = last + ch;
     else out.push(ch);
     latin = !cjk;
   }
@@ -386,7 +422,13 @@ export function wrapToWidth(s: string, measure: (s: string) => number, width: nu
   if (measure(s) <= width) return [s];
   const lines: string[] = [];
   let line = "";
+  // A word starting with a mark a line never starts with stays with the word before it, across the space.
+  const words: string[] = [];
   for (const word of keepSpaces ? s.split(" ") : s.split(/ +/).filter(Boolean)) {
+    if (words.length && NO_START.test(word)) words[words.length - 1] += ` ${word}`;
+    else words.push(word);
+  }
+  for (const word of words) {
     const next = line ? `${line} ${word}` : word;
     if (measure(next) <= width) {
       line = next;

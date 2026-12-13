@@ -40,4 +40,16 @@ describe("a document's PDF does not depend on what was rendered before it", () =
     const both = await Promise.all([FULLWIDTH, WAVE, FULLWIDTH, WAVE, WAVE, FULLWIDTH].map(async (d) => sha(await renderInvoicePdf(d))));
     expect(both).toEqual([reference.fullwidth, reference.wave, reference.fullwidth, reference.wave, reference.wave, reference.fullwidth]);
   });
+
+  it("does not use a layout engine or glyphs cached on the shared parsed face", async () => {
+    const reference = await fresh(FULLWIDTH);
+    vi.resetModules();
+    const { loadCjkFace } = await import("../src/lib/pdf-text.js");
+    const { renderInvoicePdf } = await import("../src/services/documents.js");
+    // Laying out text on the shared face caches its engine there, with the wave dash's glyph reached through U+301C.
+    ((await loadCjkFace()).font as unknown as { layout(s: string): unknown }).layout("〜");
+    const fullwidth = await renderInvoicePdf(FULLWIDTH);
+    expect((await pdfStrings(fullwidth)).join("")).toContain("～限定～");
+    expect(sha(fullwidth)).toBe(reference);
+  });
 });
