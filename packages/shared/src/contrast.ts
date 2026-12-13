@@ -90,16 +90,11 @@ export const TEXT_MIN = 4.5;
 export const INK_MIN = 7;
 export const INK_STEP = 1.15;
 /**
- * An error or a warning stays red or amber: it may move toward black or white only while its hue stays within
- * STATUS_HUE_TOLERANCE degrees of the theme's and it keeps at least STATUS_HUE_KEEP of its colourfulness.
+ * An error or a warning stays red or amber: it may move toward black or white (which keeps its hue) only while it
+ * keeps at least STATUS_HUE_KEEP of its colourfulness.
  */
-export const STATUS_HUE_TOLERANCE = 10;
 export const STATUS_HUE_KEEP = 0.3;
 
-/** A colour's hue angle in degrees (0 red, 120 green, 240 blue). */
-export function hueAngle({ r, g, b }: Rgb): number {
-  return (Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180) / Math.PI;
-}
 /** A colour's colourfulness: its widest channel less its narrowest. */
 export function chroma({ r, g, b }: Rgb): number {
   return Math.max(r, g, b) - Math.min(r, g, b);
@@ -128,12 +123,9 @@ function reach(hex: string, target: number | number[], grounds: Rgb[], pole: Rgb
   return null;
 }
 
-/** Whether `c` is still recognisably `was`: its hue within STATUS_HUE_TOLERANCE, at least STATUS_HUE_KEEP of its colourfulness. */
+/** Whether `c` is still recognisably `was`: at least STATUS_HUE_KEEP of its colourfulness. */
 function keepsHue(was: Rgb): (c: Rgb) => boolean {
-  return (c) => {
-    const d = Math.abs(hueAngle(c) - hueAngle(was)) % 360;
-    return Math.min(d, 360 - d) <= STATUS_HUE_TOLERANCE && chroma(c) >= chroma(was) * STATUS_HUE_KEEP;
-  };
+  return (c) => chroma(c) >= chroma(was) * STATUS_HUE_KEEP;
 }
 
 const DAY_WHITE = hexToRgb(DAY_QUIET.surface)!;

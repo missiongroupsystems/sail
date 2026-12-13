@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { accentText, backgroundAllowed, brandAccentStyle, brandBackground, chroma, contrastRatio, DAY_QUIET, hexToRgb, hueAngle, INK_MIN, INK_STEP, onAccent, QUIET_MIN, STATUS_HUE_KEEP, STATUS_HUE_TOLERANCE, THEME_LINES, THEME_TEXT, type Rgb } from "./lib/contrast";
+import { accentText, backgroundAllowed, brandAccentStyle, brandBackground, contrastRatio, DAY_QUIET, hexToRgb, INK_MIN, INK_STEP, onAccent, QUIET_MIN, THEME_LINES, THEME_TEXT, type Rgb } from "./lib/contrast";
 
 /*
  * WCAG AA for every text-and-fill pair the components wear, in Day and in Service. The values are read from
@@ -271,17 +271,33 @@ describe("brandBackground", () => {
     }
   });
 
-  it("on every allowed background an error stays red and a warning amber: the theme's hue, enough of its colour, at 4.5:1", () => {
+  it("on every allowed background an error and a warning read at 4.5:1 on the page, its fills and their own tint", () => {
     for (const bg of [...ALLOWED, ...DEEP]) {
-      const { theme, vars } = applied(bg);
-      for (const t of ["--status-alert", "--status-sent"] as const) {
-        const was = THEME_TEXT[theme][t];
-        const now = hexToRgb(vars[t]!)!;
-        expect(chroma(now), `${t} on ${bg}: ${vars[t]}`).toBeGreaterThanOrEqual(chroma(hexToRgb(was)!) * STATUS_HUE_KEEP);
-        expect(Math.abs(hueAngle(now) - hueAngle(hexToRgb(was)!)), `${t} hue on ${bg}`).toBeLessThanOrEqual(STATUS_HUE_TOLERANCE);
+      const { vars } = applied(bg);
+      for (const t of ["--status-alert", "--status-sent"] as const)
         for (const ground of ["--bg", "--surface-2", "--surface-3", `${t}-tint`]) expect(c(t, ground, vars), `${t} on ${ground} of ${bg}`).toBeGreaterThanOrEqual(4.5);
-      }
     }
+  });
+
+  it("keeps the error red and the warning amber: takes a page they still read on in colour, refuses one where they would turn grey", () => {
+    // Measured on the page / its darker fill (--surface-3), the lowest of the grounds.
+    const TAKEN = {
+      "#2C5F2D": ["#fbd4d0", "#eedaba"], // red 5.55 / 4.52:1, amber 5.53 / 4.50:1
+      "#4A5568": ["#fbd6d1", "#efdcbd"], // red 5.61 / 4.53:1, amber 5.61 / 4.53:1
+      "#F6F1E7": ["#b43228", "#825b0f"], // red 5.44 / 4.56:1, amber 5.40 / 4.53:1
+      "#14213D": ["#f27a6c", "#d6a85a"], // red 5.91 / 4.66:1, amber 7.31 / 5.76:1
+    };
+    for (const [bg, [alert, sent]] of Object.entries(TAKEN)) {
+      const { vars } = applied(bg);
+      expect([vars["--status-alert"], vars["--status-sent"]], bg).toEqual([alert, sent]);
+      const red = hexToRgb(alert)!;
+      const amber = hexToRgb(sent)!;
+      expect(red.r > red.g && red.r > red.b, `${alert} is red`).toBe(true);
+      expect(amber.r > amber.g && amber.g > amber.b, `${sent} is amber`).toBe(true);
+    }
+    // The ink reads on these (white 7.46, 7.06 and 7.23:1), but the red, lightened as far as it stays red (#fbd6d1),
+    // reaches only 4.47, 4.45 and 4.48:1 on the darker fill; any lighter and it is grey, so the page is refused.
+    for (const bg of ["#555555", "#7733BB", "#1155AA"]) expect(backgroundAllowed(bg), bg).toBe(false);
   });
 
   it("on every allowed background every text and mark pair the components wear clears its bar", () => {
