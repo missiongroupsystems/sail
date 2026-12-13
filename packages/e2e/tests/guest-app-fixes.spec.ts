@@ -518,15 +518,19 @@ test("a dish on screen stays where it is when the order's bar comes and goes whi
  * A sheet goes Back when it closes (so the phone's Back closes it). Left to the browser, going Back put the page back
  * where it was when the sheet opened: when the bar came or went behind the sheet and the page moved with it, closing
  * the sheet moved every dish by the bar's height. A dish that was on screen under the sheet is where it was before the
- * sheet opened, closed by its close control or by Back.
+ * sheet opened, closed by its close control or by Back. As above, the page is made a browser without anchoring, so the
+ * app's own keeping of the place is what holds the dish: WebKit's native anchoring does not hold it when the page is
+ * clamped at its end behind the sheet.
  */
 test("a dish stays where it is when a sheet closes after the order's bar came or went behind it", async ({ page }) => {
   const { token, orderId } = await seatedTable();
   const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
   const bar = page.getByRole("button", { name: "See what the table has ordered" });
+  await withoutScrollAnchoring(page);
   try {
     await page.goto(`${GUEST}/t/${token}`);
     await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
+    await page.addStyleTag({ content: "html, body, * { overflow-anchor: none !important }" });
     await expect(bar).toHaveCount(0);
     await page.evaluate(() => window.scrollTo({ top: 900, behavior: "instant" }));
     await scrollSettled(page);
