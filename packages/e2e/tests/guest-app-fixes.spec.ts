@@ -515,6 +515,63 @@ test("a dish on screen stays where it is when the order's bar comes and goes whi
 });
 
 /*
+ * The bar can also come and go while the guest is scrolling mid-menu. WebKit fires the scroll event before the app's
+ * check of the bar; taking it as anything but the guest's own scroll put the page back where the guest was a moment
+ * before, so the dish under the finger jumped. The guest scrolls up and down by 10 px every 16 ms, as the bar comes and
+ * goes; once they stop, the dish is where their own scrolling alone put it.
+ */
+test("a dish under the finger stays with it when the order's bar comes and goes while the guest scrolls mid-menu", async ({ page }) => {
+  const { token, orderId } = await seatedTable();
+  const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
+  const bar = page.getByRole("button", { name: "See what the table has ordered" });
+  await withoutScrollAnchoring(page);
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
+    await page.addStyleTag({ content: "html, body, * { overflow-anchor: none !important }" });
+    await expect(bar).toHaveCount(0);
+    await page.evaluate(() => window.scrollTo({ top: 300, behavior: "instant" }));
+    await scrollSettled(page);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight), "the guest's scrolling stays clear of the page's end").toBeGreaterThan(650);
+    const before = await page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll<HTMLElement>("main section button[aria-label]"));
+      const row = rows.find((r) => r.getBoundingClientRect().top > window.innerHeight / 3)!;
+      row.dataset.probe = "";
+      return row.getBoundingClientRect().top;
+    });
+    // The guest's scrolling, in tasks of its own (as a finger's), between 300 and 500 px down; `moved` is how far.
+    await page.evaluate(() => {
+      const w = window as unknown as { moved: number; stopScrolling: () => void };
+      w.moved = 0;
+      let steps = 0;
+      const timer = setInterval(() => {
+        const by = Math.floor(steps++ / 20) % 2 ? -10 : 10;
+        window.scrollBy({ top: by, behavior: "instant" });
+        w.moved += by;
+      }, 16);
+      w.stopScrolling = () => clearInterval(timer);
+    });
+
+    const lineId = crypto.randomUUID();
+    await register("POST", `/v1/orders/${orderId}/lines`, { lines: [{ line_id: lineId, product_id: kopiProduct!.id, quantity: 1 }] });
+    await expect(bar).toHaveCount(1);
+    await page.waitForTimeout(300);
+    await register("POST", `/v1/orders/${orderId}/lines/${lineId}/void`, { reason_text: "Wrong table" });
+    await expect(bar).toHaveCount(0);
+    await page.waitForTimeout(300);
+    const { top, moved } = await page.evaluate(() => {
+      const w = window as unknown as { moved: number; stopScrolling: () => void };
+      w.stopScrolling();
+      return { top: document.querySelector<HTMLElement>("[data-probe]")!.getBoundingClientRect().top, moved: w.moved };
+    });
+    expect(Math.abs(top - (before - moved)), "the dish's place on screen, against where the guest's own scrolling put it").toBeLessThanOrEqual(2);
+  } finally {
+    await page.goto("about:blank");
+    await settleOrder(orderId);
+  }
+});
+
+/*
  * A sheet goes Back when it closes (so the phone's Back closes it). Left to the browser, going Back put the page back
  * where it was when the sheet opened: when the bar came or went behind the sheet and the page moved with it, closing
  * the sheet moved every dish by the bar's height. A dish that was on screen under the sheet is where it was before the

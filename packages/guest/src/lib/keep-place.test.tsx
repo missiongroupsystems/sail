@@ -14,12 +14,13 @@ function box(top: () => number, height: () => number) {
   return { getBoundingClientRect: () => ({ top: top() - window.scrollY, bottom: top() + height() - window.scrollY }) } as unknown as HTMLElement;
 }
 
-/** The brand row (70 px), the block under it, then the sticky bar (56 px) and the dishes. */
-function page(scrollY: number, initialBlock = 0) {
+/** The brand row (70 px), the block under it, then the sticky bar (56 px) and the dishes, which end the page. */
+function page(scrollY: number, initialBlock = 0, listHeight = 2000) {
   let block = initialBlock;
   window.scrollTo({ top: scrollY });
   const above = box(() => 0, () => 70 + block);
-  const list = box(() => 70 + block + 56, () => 2000);
+  const list = box(() => 70 + block + 56, () => listHeight);
+  Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, get: () => 70 + block + 56 + listHeight });
   const shift = vi.fn((to: number) => window.scrollTo({ top: to }));
   const { check, scrolled } = placeKeeper(above, list, shift);
   /** A dish's place on screen. */
@@ -29,6 +30,7 @@ function page(scrollY: number, initialBlock = 0) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  delete (document.documentElement as { scrollHeight?: number }).scrollHeight;
   window.scrollTo({ top: 0 });
 });
 
@@ -65,10 +67,10 @@ describe("keeping the dishes in place", () => {
   });
 
   it("ignores the scroll event of the page clamped at its end when the bar went, arriving before the check", () => {
-    // WebKit: the page is 1830 px high with the bar in, the reader 960 px down. The bar goes: the page is 60 px shorter,
-    // the browser clamps the scroll to the page's new end and fires its scroll event before the ResizeObserver's check.
-    document.body.style.height = "5000px";
-    const p = page(960, 60);
+    // WebKit: the page is 1754 px high with the bar in, the reader 960 px down (768 px screen, 26 px from the end). The
+    // bar goes: the page is 60 px shorter, the browser clamps the scroll to the page's new end and fires its scroll
+    // event before the ResizeObserver's check.
+    const p = page(960, 60, 1568);
     const before = p.dish();
     p.resize(0);
     window.scrollTo({ top: 926 });
@@ -78,14 +80,15 @@ describe("keeping the dishes in place", () => {
     expect(p.dish()).toBe(before);
   });
 
-  it("takes a reader's own scroll, with nothing above changed, as their place", () => {
-    document.body.style.height = "5000px";
+  it("takes a reader's own scroll mid-page as their place, though its event arrives after the bar moved the list", () => {
+    // WebKit fires the scroll event before the ResizeObserver's check: the guest scrolls 200 px as the bar comes.
     const p = page(900);
-    window.scrollTo({ top: 1200 });
-    p.scrolled();
+    window.scrollTo({ top: 1100 });
     const before = p.dish();
-    p.change(60);
-    expect(p.shift).toHaveBeenCalledWith(1260, 60);
+    p.resize(60);
+    p.scrolled();
+    p.check();
+    expect(p.shift).toHaveBeenCalledWith(1160, 60);
     expect(p.dish()).toBe(before);
   });
 
