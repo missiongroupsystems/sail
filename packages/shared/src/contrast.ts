@@ -85,12 +85,25 @@ export const THEME_LINES = {
   service: { ink: "#ffffff", "--line-subtle": 0.08, "--line": 0.12, "--line-strong": 0.18, "--line-dashed": 0.2 },
 } as const;
 
-/** Text on the page and its fills; the main ink; each step down the inks (ink, ink-2, ink-3) loses at least this share. */
+/** Text on the page and its fills; the main ink on the page; each step down the inks (ink, ink-2, ink-3) on the page loses at least this share. */
 export const TEXT_MIN = 4.5;
 export const INK_MIN = 7;
 export const INK_STEP = 1.15;
-/** An error or a warning keeps at least half its colour: it is mixed no more than halfway to black or white. */
-export const STATUS_HUE_KEEP = 0.5;
+/**
+ * An error or a warning stays red or amber: it may move toward black or white only while its hue stays within
+ * STATUS_HUE_TOLERANCE degrees of the theme's and it keeps at least STATUS_HUE_KEEP of its colourfulness.
+ */
+export const STATUS_HUE_TOLERANCE = 10;
+export const STATUS_HUE_KEEP = 0.3;
+
+/** A colour's hue angle in degrees (0 red, 120 green, 240 blue). */
+export function hueAngle({ r, g, b }: Rgb): number {
+  return (Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180) / Math.PI;
+}
+/** A colour's colourfulness: its widest channel less its narrowest. */
+export function chroma({ r, g, b }: Rgb): number {
+  return Math.max(r, g, b) - Math.min(r, g, b);
+}
 
 /** Refusal wording for a background the guest page cannot keep its text hierarchy on (back office and server). */
 export const BACKGROUND_PROBLEM = "Pick a lighter or darker colour so text stays readable.";
@@ -99,17 +112,28 @@ const BLACK: Rgb = { r: 0, g: 0, b: 0 };
 const toHex = (c: Rgb) => `#${[c.r, c.g, c.b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
 /** `a` moved `t` of the way to `b`, in whole channels, so the contrast checked is the contrast drawn. */
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => ({ r: Math.round(a.r + (b.r - a.r) * t), g: Math.round(a.g + (b.g - a.g) * t), b: Math.round(a.b + (b.b - a.b) * t) });
-/** The lowest contrast of `c` on any of `grounds`. */
-const least = (c: Rgb, grounds: Rgb[]) => Math.min(...grounds.map((g) => contrastRatio(c, g)));
 
-/** `hex` mixed toward `pole` in 1% steps (no further than `limit`) until it reaches `target` on every ground; null if it cannot. */
-function reach(hex: string, target: number, grounds: Rgb[], pole: Rgb, limit = 1): Rgb | null {
+/**
+ * `hex` mixed toward `pole` in 1% steps until it reaches its target on every ground (a number for all of them, or
+ * one per ground); null if it cannot, or if `keeps` fails first.
+ */
+function reach(hex: string, target: number | number[], grounds: Rgb[], pole: Rgb, keeps: (c: Rgb) => boolean = () => true): Rgb | null {
   const rgb = hexToRgb(hex)!;
-  for (let k = 0; k <= limit * 100; k++) {
+  const targets = typeof target === "number" ? grounds.map(() => target) : target;
+  for (let k = 0; k <= 100; k++) {
     const c = mix(rgb, pole, k / 100);
-    if (least(c, grounds) >= target) return c;
+    if (!keeps(c)) return null;
+    if (grounds.every((g, i) => contrastRatio(c, g) >= targets[i]!)) return c;
   }
   return null;
+}
+
+/** Whether `c` is still recognisably `was`: its hue within STATUS_HUE_TOLERANCE, at least STATUS_HUE_KEEP of its colourfulness. */
+function keepsHue(was: Rgb): (c: Rgb) => boolean {
+  return (c) => {
+    const d = Math.abs(hueAngle(c) - hueAngle(was)) % 360;
+    return Math.min(d, 360 - d) <= STATUS_HUE_TOLERANCE && chroma(c) >= chroma(was) * STATUS_HUE_KEEP;
+  };
 }
 
 const DAY_WHITE = hexToRgb(DAY_QUIET.surface)!;
@@ -128,9 +152,9 @@ const STATUSES = ["--status-seated", "--status-sent", "--status-bill", "--status
  * one, Service's on a dark one. The page and the sheets take the background; the fills, the status tints and the
  * lines are it moved toward the foreground. Each text token keeps its theme value where it reads, and is otherwise
  * mixed toward black or white (the pole) only as far as it must:
- * - ink-3 to 4.5:1 on the page, the fills and the tints; ink-2 a step (INK_STEP) above ink-3; the ink a step above
- *   ink-2 and at least 7:1;
- * - every status and the accents to 4.5:1, the error and the warning keeping at least half their colour.
+ * - ink-3 and ink-2 to 4.5:1 on the page, the fills and the tints, ink-2 a step (INK_STEP) above ink-3 on the page;
+ * - the ink a step above ink-2 and at least 7:1 on the page, and 4.5:1 on the fills and the tints;
+ * - every status and the accents to 4.5:1, the error and the warning keeping their hue (keepsHue).
  * Where any of that cannot be reached the background is refused. The disabled label, the tints and the lines are
  * kept at least as visible as Day's on white. An accent under 3:1 against the page (lost on it) gives its fill to
  * the ink, with the page colour as the label; the accent as text is moved like the other text.
@@ -149,14 +173,16 @@ export function brandBackground(background: string | null | undefined, accent: s
     return mix(bg, hue, 0.4);
   });
   const grounds = [bg, ...fills, ...tints];
+  // Each ink: its own minimum on the page, TEXT_MIN on the fills and the tints.
+  const onPage = (page: number) => [page, ...grounds.slice(1).map(() => TEXT_MIN)];
   const ink3 = reach(text["--ink-3"], TEXT_MIN, grounds, pole);
-  const ink2 = ink3 && reach(text["--ink-2"], least(ink3, grounds) * INK_STEP, grounds, pole);
-  const ink = ink2 && reach(text["--ink"], Math.max(INK_MIN, least(ink2, grounds) * INK_STEP), grounds, pole);
+  const ink2 = ink3 && reach(text["--ink-2"], onPage(Math.max(TEXT_MIN, contrastRatio(ink3, bg) * INK_STEP)), grounds, pole);
+  const ink = ink2 && reach(text["--ink"], onPage(Math.max(INK_MIN, contrastRatio(ink2, bg) * INK_STEP)), grounds, pole);
   if (!ink3 || !ink2 || !ink) return null;
   const style: Record<string, string> = { "--bg": toHex(bg), "--surface": toHex(bg), "--surface-2": toHex(fills[0]!), "--surface-3": toHex(fills[1]!), "--ink": toHex(ink), "--ink-2": toHex(ink2), "--ink-3": toHex(ink3) };
   for (const token of ["--accent", ...STATUSES] as const) {
-    const keep = token === "--status-alert" || token === "--status-sent" ? STATUS_HUE_KEEP : 1;
-    const c = reach(text[token], TEXT_MIN, grounds, pole, keep);
+    const keeps = token === "--status-alert" || token === "--status-sent" ? keepsHue(hexToRgb(text[token])!) : undefined;
+    const c = reach(text[token], TEXT_MIN, grounds, pole, keeps);
     if (!c) return null;
     style[token] = toHex(c);
   }

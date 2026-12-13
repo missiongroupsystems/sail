@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { accentText, backgroundAllowed, brandAccentStyle, brandBackground, contrastRatio, DAY_QUIET, hexToRgb, INK_MIN, INK_STEP, onAccent, QUIET_MIN, STATUS_HUE_KEEP, THEME_LINES, THEME_TEXT, type Rgb } from "./lib/contrast";
+import { accentText, backgroundAllowed, brandAccentStyle, brandBackground, chroma, contrastRatio, DAY_QUIET, hexToRgb, hueAngle, INK_MIN, INK_STEP, onAccent, QUIET_MIN, STATUS_HUE_KEEP, STATUS_HUE_TOLERANCE, THEME_LINES, THEME_TEXT, type Rgb } from "./lib/contrast";
 
 /*
  * WCAG AA for every text-and-fill pair the components wear, in Day and in Service. The values are read from
@@ -205,7 +205,9 @@ describe("brandBackground", () => {
   const LIGHT = "#F6F1E7";
   const DARK = "#14213D";
   /** Mid tones and saturated colours on which the inks would collapse into one and an error would lose its red. */
-  const REFUSED = ["#777777", "#2E8B57", "#B4235E", "#5B4CD6", "#808080", "#9E9E9E", "#4A4A4A"];
+  const REFUSED = ["#777777", "#2E8B57", "#B4235E", "#5B4CD6", "#808080", "#5A5A5A", "#2E7D57"];
+  /** Deep brand colours white text reads well on. */
+  const DEEP = ["#2C5F2D", "#1A5276", "#4A5568", "#4A4A4A", "#3D5A40", "#6D4C41"];
   const ACCENTS = [null, "#B4235E", "#173527", "#F5D90A", "#1B2A4A", "#FFFFFF", "#5B4CD6"];
   /** The guest's tokens with a background applied: its theme's tokens from styles.css, then the brand's. */
   const applied = (background: string, accent: string | null = null) => {
@@ -218,11 +220,6 @@ describe("brandBackground", () => {
   for (let r = 0; r <= 255; r += 34) for (let g = 0; g <= 255; g += 34) for (let b = 0; b <= 255; b += 34) SWEEP.push(hex(Math.min(r, 255), Math.min(g, 255), Math.min(b, 255)));
   const ALLOWED = SWEEP.filter(backgroundAllowed);
   const c = (fg: string, bg: string, vars: Record<string, string>) => contrastRatio(seen(fg, vars, bg), seen(bg, vars));
-  /** A colour's colourfulness: its widest channel less its narrowest. */
-  const chroma = (h: string) => {
-    const { r, g, b } = hexToRgb(h)!;
-    return Math.max(r, g, b) - Math.min(r, g, b);
-  };
   const GROUNDS = ["--bg", "--surface-2", "--surface-3", "--status-alert-tint", "--status-sent-tint"];
 
   it("sets nothing without a background or with one that is not #rrggbb, so the guest app keeps its white page", () => {
@@ -249,10 +246,10 @@ describe("brandBackground", () => {
       expect(backgroundAllowed(bg), bg).toBe(false);
       expect(brandBackground(bg, "#B4235E"), bg).toBeNull();
     }
-    for (const bg of ["#FFFFFF", LIGHT, "#FFF8E7", "#E8F0FA", "#FDE68A", "#D9D9D9", DARK, "#1B2A4A", "#264653", "#333333", "#000000"]) expect(backgroundAllowed(bg), bg).toBe(true);
-    // Roughly half the colours are refused: a sanity bound, so a change to the rule that refuses nearly all or none shows.
-    expect(ALLOWED.length / SWEEP.length).toBeGreaterThan(0.3);
-    expect(ALLOWED.length / SWEEP.length).toBeLessThan(0.7);
+    for (const bg of ["#FFFFFF", LIGHT, "#FFF8E7", "#E8F0FA", "#FDE68A", "#D9D9D9", DARK, "#1B2A4A", "#264653", "#333333", "#000000", ...DEEP]) expect(backgroundAllowed(bg), bg).toBe(true);
+    // About three in five are taken (61%): a sanity bound, so a change to the rule that refuses far more or far fewer shows.
+    expect(ALLOWED.length / SWEEP.length).toBeGreaterThan(0.55);
+    expect(ALLOWED.length / SWEEP.length).toBeLessThan(0.67);
   });
 
   it("picks dark ink on a light background and light ink on a dark one", () => {
@@ -262,31 +259,26 @@ describe("brandBackground", () => {
     expect(applied(DARK).vars["--ink"]).toBe(SERVICE["--ink"]);
   });
 
-  it("on every allowed background keeps the hierarchy: ink at 7:1, each ink a distinct step above the next, all at 4.5:1", () => {
+  it("on every allowed background keeps the hierarchy: ink at 7:1 on the page, each ink a distinct step above the next there, all at 4.5:1 on every fill", () => {
     for (const bg of ALLOWED) {
       const { vars } = applied(bg);
-      for (const ground of GROUNDS) {
-        const [ink, ink2, ink3] = ["--ink", "--ink-2", "--ink-3"].map((t) => c(t, ground, vars)) as [number, number, number];
-        expect(ink, `ink on ${ground} of ${bg}`).toBeGreaterThanOrEqual(INK_MIN);
-        expect(ink3, `ink-3 on ${ground} of ${bg}`).toBeGreaterThanOrEqual(4.5);
-        expect(ink / ink2, `ink over ink-2 on ${ground} of ${bg}`).toBeGreaterThanOrEqual(INK_STEP);
-        expect(ink2 / ink3, `ink-2 over ink-3 on ${ground} of ${bg}`).toBeGreaterThanOrEqual(INK_STEP);
-      }
+      const [ink, ink2, ink3] = ["--ink", "--ink-2", "--ink-3"].map((t) => c(t, "--bg", vars)) as [number, number, number];
+      expect(ink, `ink on ${bg}`).toBeGreaterThanOrEqual(INK_MIN);
+      expect(ink / ink2, `ink over ink-2 on ${bg}`).toBeGreaterThanOrEqual(INK_STEP);
+      expect(ink2 / ink3, `ink-2 over ink-3 on ${bg}`).toBeGreaterThanOrEqual(INK_STEP);
+      for (const ground of GROUNDS) for (const t of ["--ink", "--ink-2", "--ink-3"]) expect(c(t, ground, vars), `${t} on ${ground} of ${bg}`).toBeGreaterThanOrEqual(4.5);
       expect(new Set([vars["--ink"], vars["--ink-2"], vars["--ink-3"]]).size, `three inks on ${bg}`).toBe(3);
     }
   });
 
-  it("on every allowed background an error stays red and a warning amber: the theme's hue, at least half its colour, at 4.5:1", () => {
-    const hue = (h: string) => {
-      const { r, g, b } = hexToRgb(h)!;
-      return Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b);
-    };
-    for (const bg of ALLOWED) {
+  it("on every allowed background an error stays red and a warning amber: the theme's hue, enough of its colour, at 4.5:1", () => {
+    for (const bg of [...ALLOWED, ...DEEP]) {
       const { theme, vars } = applied(bg);
       for (const t of ["--status-alert", "--status-sent"] as const) {
         const was = THEME_TEXT[theme][t];
-        expect(chroma(vars[t]!), `${t} on ${bg}: ${vars[t]}`).toBeGreaterThanOrEqual(Math.floor(chroma(was) * STATUS_HUE_KEEP));
-        expect(Math.abs(hue(vars[t]!) - hue(was)), `${t} hue on ${bg}`).toBeLessThan(0.1);
+        const now = hexToRgb(vars[t]!)!;
+        expect(chroma(now), `${t} on ${bg}: ${vars[t]}`).toBeGreaterThanOrEqual(chroma(hexToRgb(was)!) * STATUS_HUE_KEEP);
+        expect(Math.abs(hueAngle(now) - hueAngle(hexToRgb(was)!)), `${t} hue on ${bg}`).toBeLessThanOrEqual(STATUS_HUE_TOLERANCE);
         for (const ground of ["--bg", "--surface-2", "--surface-3", `${t}-tint`]) expect(c(t, ground, vars), `${t} on ${ground} of ${bg}`).toBeGreaterThanOrEqual(4.5);
       }
     }
