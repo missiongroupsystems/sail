@@ -94,6 +94,31 @@ describe("a brand's background colour", () => {
     expect(left!.n).toBe(0);
   });
 
+  it("is stored upper-cased, on create and on update", async () => {
+    const created = await call<BrandBody & { data: { id: string } }>("POST", "/v1/brands", { token: A.admin.token, body: { name: "Lower", background_color: "#f6f1e7" } });
+    expect(created.body.data.background_color).toBe("#F6F1E7");
+    const patched = await call<BrandBody>("PATCH", `/v1/brands/${created.body.data.id}`, { token: A.admin.token, body: { background_color: "#14213d" } });
+    expect(patched.body.data.background_color).toBe("#14213D");
+    expect(await stored(created.body.data.id)).toBe("#14213D");
+  });
+
+  it("does not check a stored background sent back unchanged: a brand on a colour the rule now refuses can still be renamed", async () => {
+    const created = await call<{ data: { id: string } }>("POST", "/v1/brands", { token: A.admin.token, body: { name: "Kept" } });
+    const id = created.body.data.id;
+    await db.sql`update brands set background_color = '#777777' where id = ${id}`;
+    for (const background_color of ["#777777", "#777777".toLowerCase()]) {
+      const renamed = await call<BrandBody & { data: { name: string } }>("PATCH", `/v1/brands/${id}`, { token: A.admin.token, body: { name: "Kept again", background_color } });
+      expect(renamed.status, JSON.stringify(renamed.body)).toBe(200);
+      expect(renamed.body.data.name).toBe("Kept again");
+    }
+    expect(await stored(id)).toBe("#777777");
+    // A change to another refused colour is still checked.
+    const changed = await call<Refusal>("PATCH", `/v1/brands/${id}`, { token: A.admin.token, body: { background_color: "#2E8B57" } });
+    expect(changed.status).toBe(400);
+    expect(changed.body).toMatchObject({ code: "validation", details: { field: "background_color" } });
+    expect(await stored(id)).toBe("#777777");
+  });
+
   it("is refused to a role that cannot edit the set-up, and stays as it was", async () => {
     for (const who of [A.cashier, A.server]) {
       const r = await call<Refusal>("PATCH", `/v1/brands/${A.brandId}`, { token: who.token, body: { background_color: "#14213D" } });

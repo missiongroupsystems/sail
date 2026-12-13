@@ -6423,7 +6423,7 @@ export interface operations {
                     id?: string;
                     name: string;
                     accent_color?: string | null;
-                    /** @description The guest app's page background (#rrggbb); null for the default white. Refused when the guest page could not keep its text hierarchy on it (most mid tones and saturated colours). */
+                    /** @description The guest app's page background (#rrggbb); null for the default white. Stored upper-cased. Refused when the guest page could not keep its text hierarchy on it (mid tones and many saturated colours); on update only when it differs from the stored one. */
                     background_color?: string | null;
                     display_font?: string | null;
                     /** @description The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it. */
@@ -6583,7 +6583,7 @@ export interface operations {
                 "application/json": {
                     name?: string;
                     accent_color?: string | null;
-                    /** @description The guest app's page background (#rrggbb); null for the default white. Refused when the guest page could not keep its text hierarchy on it (most mid tones and saturated colours). */
+                    /** @description The guest app's page background (#rrggbb); null for the default white. Stored upper-cased. Refused when the guest page could not keep its text hierarchy on it (mid tones and many saturated colours); on update only when it differs from the stored one. */
                     background_color?: string | null;
                     display_font?: string | null;
                     /** @description The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it. */
