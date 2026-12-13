@@ -8,6 +8,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import type { Area, Decor, Outlet, Table } from "@/lib/api/types";
 import { merchantLocale } from "@/lib/locale";
 import { SessionProvider, type Session } from "@/lib/session-context";
+import { OP_MIN_ROLE } from "@/lib/op-roles";
 import { FloorView } from "./FloorView";
 
 /** The editor's decor against a stubbed register: its text panel, and what a refused save leaves on the plan. */
@@ -23,7 +24,8 @@ const bar: Decor = { id: "00000000-0000-4000-8000-000000000004", outlet_id: OUTL
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /** The page with one table and one bar. `refuse` makes the register turn down every decor save. */
-async function open(opts: { refuse?: boolean } = {}) {
+async function open(opts: { refuse?: boolean; role?: string; tables?: Table[] } = {}) {
+  const tables = opts.tables ?? [table];
   const sent: { method: string; path: string; body: Record<string, unknown> }[] = [];
   const stored: Decor[] = [{ ...bar }];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -44,20 +46,20 @@ async function open(opts: { refuse?: boolean } = {}) {
       return json(200, { data: row, events: [], warnings: [] });
     }
     if (request.method === "GET" && path === "/v1/decor") return json(200, { data: stored.filter((d) => !d.archived) });
-    if (request.method === "GET" && path === "/v1/tables") return json(200, { data: [table] });
+    if (request.method === "GET" && path === "/v1/tables") return json(200, { data: tables });
     if (request.method === "GET" && path === "/v1/areas") return json(200, { data: [area] });
     if (request.method === "GET" && path === "/v1/channel-links") return json(200, { data: [{ id: "l-1", enabled: true, outlet_id: OUTLET }] });
     return json(404, { code: "not_found", message: `Not stubbed: ${request.method} ${path}` });
   }) as typeof fetch;
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  const session = { me: { role: "admin" }, merchant: { settings }, scope: {}, brands: [] } as unknown as Session;
+  const session = { me: { role: opts.role ?? "admin" }, merchant: { settings }, scope: {}, brands: [] } as unknown as Session;
   const router = { refresh: () => {}, push: () => {}, replace: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} };
   const view = await mount(
     <AppRouterContext.Provider value={router as never}>
       <QueryClientProvider client={qc}>
         <SessionProvider value={session}>
           <LocaleProvider settings={merchantLocale(settings)}>
-            <FloorView outlets={[outlet]} scope={{ brandId: null, outletId: null }} initialOutletId={OUTLET} initialAreas={[area]} initialTables={[table]} initialDecor={[bar]} />
+            <FloorView outlets={[outlet]} scope={{ brandId: null, outletId: null }} initialOutletId={OUTLET} initialAreas={[area]} initialTables={tables} initialDecor={[bar]} />
           </LocaleProvider>
         </SessionProvider>
       </QueryClientProvider>
@@ -146,4 +148,60 @@ test("a shape whose save is refused leaves the plan", async () => {
   assert.ok(p.tile(posted.body.id as string) === null, "gone once the register refused it");
   assert.deepEqual(p.shapes().map((el) => el.dataset.tableId), [bar.id]);
   assert.ok(document.body.textContent?.includes("The register refused it"), document.body.textContent ?? "");
+});
+
+const aside = () => document.querySelector("main aside, aside")!;
+const deleteButton = () => [...aside().querySelectorAll("button")].find((b) => b.textContent?.trim() === "Delete")!;
+
+test("a refused text stays in the field, marked not saved with the register's reason, until it is typed back", async () => {
+  const p = await open({ refuse: true });
+  await selectBar(p);
+  await type("Text", "Pass");
+  await submit();
+  await settle(100);
+  assert.deepEqual(p.patches(), [{ label: "Pass" }]);
+  // The plan has the register's text again; the field keeps what was typed, and says it did not save.
+  assert.equal(p.tile(bar.id)!.getAttribute("aria-label"), "Bar, Bar");
+  assert.equal(textField().value, "Pass");
+  assert.match(aside().querySelector('[role="alert"]')?.textContent ?? "", /The register refused it/);
+  // Typed back to the register's text: nothing is left unsaved, and nothing is sent.
+  await type("Text", "Bar");
+  await submit();
+  await settle(20);
+  assert.equal(aside().querySelector('[role="alert"]'), null);
+  assert.deepEqual(p.patches(), [{ label: "Pass" }]);
+});
+
+test("Delete waits while a save of the shape is on its way, as Archive does for a table", async () => {
+  const p = await open({ refuse: true });
+  await selectBar(p);
+  assert.equal(deleteButton().disabled || deleteButton().getAttribute("aria-disabled") === "true" || deleteButton().hasAttribute("data-disabled"), false);
+  await type("Text", "Pass");
+  await submit();
+  await settle(5);
+  assert.ok(deleteButton().disabled || deleteButton().hasAttribute("data-disabled"), "disabled while the save is pending");
+  await settle(100);
+  assert.ok(!deleteButton().disabled && !deleteButton().hasAttribute("data-disabled"), "enabled again once it has settled");
+});
+
+test("an area with decor and no tables still says it has no tables", async () => {
+  await open({ tables: [] });
+  assert.ok(document.body.textContent?.includes("No tables in Dining yet"), document.body.textContent ?? "");
+});
+
+test("the side panel promises dragging decor only to someone who may change it", async () => {
+  // A role that may change tables but not decor (no such role today: tables are an Admin's too).
+  const was = { create: OP_MIN_ROLE["tables.create"], update: OP_MIN_ROLE["tables.update"] };
+  Object.assign(OP_MIN_ROLE, { "tables.create": "manager", "tables.update": "manager" });
+  try {
+    const p = await open({ role: "manager" });
+    const hint = aside().textContent ?? "";
+    assert.match(hint, /Drag to move/);
+    assert.doesNotMatch(hint, /decor/);
+    await p.view.unmount();
+  } finally {
+    Object.assign(OP_MIN_ROLE, { "tables.create": was.create, "tables.update": was.update });
+  }
+  await open();
+  assert.match(aside().textContent ?? "", /Select a table or decor to edit it/);
 });

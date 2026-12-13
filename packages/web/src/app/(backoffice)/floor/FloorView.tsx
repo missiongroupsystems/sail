@@ -240,12 +240,29 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
   // A decor change shows at once and queues for the register, as a table's does; a refused one reads the plan again.
   const decorKey = keys.decor(outletId ?? "");
   const creatingDecor = useRef(new Map<string, Promise<boolean>>());
-  const patchDecor = useMutation<unknown, ApiError, { id: string; body: DecorPatch }>({
+  // What the register last accepted for each shape, as for tables: a refused change goes back to it.
+  const acceptedDecor = useRef(new Map<string, Decor>());
+  useEffect(() => {
+    if (qc.isMutating({ mutationKey: ["floor-decor-patch"] }) === 0) for (const d of decor.data ?? []) acceptedDecor.current.set(d.id, d);
+  }, [decor.data, qc]);
+  const patchDecor = useMutation<{ data: Decor } | null, ApiError, { id: string; body: DecorPatch }>({
     mutationKey: ["floor-decor-patch"],
     scope: { id: "floor-decor-patch" },
     mutationFn: async ({ id, body }) => {
       if ((await creatingDecor.current.get(id)) === false) return null;
       return req(api.PATCH("/v1/decor/{id}", { params: { path: { id } }, body, headers: { "Idempotency-Key": idempotencyKey() } }));
+    },
+    // A refused change goes back to the register's values and stays on show in the panel, as a table's does.
+    onError: (error, { id, body }) => {
+      const fields = Object.keys(body);
+      const before = acceptedDecor.current.get(id);
+      if (before) qc.setQueryData<Decor[]>(decorKey, (prev) => prev?.map((d) => (d.id === id ? { ...d, ...Object.fromEntries(fields.map((f) => [f, before[f as keyof Decor]])) } : d)));
+      setRefusals((all) => ({ ...all, [id]: { error, fields: [...new Set([...(all[id]?.fields ?? []), ...fields])] } }));
+    },
+    onSuccess: (r, { id, body }) => {
+      if (!r) return;
+      acceptedDecor.current.set(r.data.id, r.data);
+      settleRefusal(id, Object.keys(body));
     },
     onSettled: () => (qc.isMutating({ mutationKey: ["floor-decor-patch"] }) === 1 ? qc.invalidateQueries({ queryKey: decorKey }) : undefined),
   });
@@ -264,6 +281,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
     const { w, h } = preset;
     const { x, y } = !at ? freeCell(taken, w, h) : taken.some((t) => overlaps({ ...at, w, h }, t)) ? nearestFree(taken, at, w, h) : at;
     const item: Decor = { id: crypto.randomUUID(), outlet_id: outletId, area_id: area.id, kind: preset.kind, label: null, x, y, w, h, archived: false };
+    acceptedDecor.current.set(item.id, item);
     qc.setQueryData<Decor[]>(decorKey, (prev) => [...(prev ?? []), item]);
     setSelected(item.id);
     focusNew.current = item.id;
@@ -409,11 +427,11 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
               {selectedTable?.archived ? <Pill size="sm" tone="neutral">Archived</Pill> : null}
             </div>
             {selectedDecor ? (
-              <DecorPanel key={selectedDecor.id} decor={selectedDecor} onSave={(body) => changeDecor(selectedDecor.id, body)} denied={canEditDecor.reason} />
+              <DecorPanel key={selectedDecor.id} decor={selectedDecor} onSave={(body) => changeDecor(selectedDecor.id, body)} saving={patchDecor.isPending && patchDecor.variables?.id === selectedDecor.id} denied={canEditDecor.reason} refusal={refusals[selectedDecor.id] ?? null} onSynced={(fields) => settleRefusal(selectedDecor.id, fields)} />
             ) : selectedTable ? (
               <TablePanel key={selectedTable.id} table={selectedTable} areas={sortedAreas} onSave={(body) => saveSelected(selectedTable, body)} saving={patchTable.isPending && patchTable.variables?.id === selectedTable.id} canRotateQr={admin} denied={canEditTable.reason} refusal={refusals[selectedTable.id] ?? null} onSynced={(fields) => settleRefusal(selectedTable.id, fields)} />
             ) : (
-              <p className="text-[14px] text-ink-2">{canEditTable.ok ? "Select a table or decor to edit it. Drag to move, drag a corner to resize; arrow keys nudge what is focused." : `Select a table or decor to see its details. ${canEditTable.reason}`}</p>
+              <p className="text-[14px] text-ink-2">{canEditTable.ok ? (canEditDecor.ok ? "Select a table or decor to edit it. Drag to move, drag a corner to resize; arrow keys nudge what is focused." : "Select a table to edit it. Drag to move, drag a corner to resize; arrow keys nudge what is focused.") : `Select a table or decor to see its details. ${canEditTable.reason}`}</p>
             )}
           </aside>
         </div>
@@ -583,10 +601,18 @@ function TablePanel({ table, areas, onSave, saving, canRotateQr, denied, refusal
 }
 
 /** A decor rectangle's details: its optional text, saved as a table's name is (on leaving the field, Enter or a pause), and Delete. */
-function DecorPanel({ decor, onSave, denied }: { decor: Decor; onSave: (body: DecorPatch) => void; denied: string | null }) {
+function DecorPanel({ decor, onSave, saving, denied, refusal, onSynced }: { decor: Decor; onSave: (body: DecorPatch) => void; saving: boolean; denied: string | null; refusal: { error: ApiError; fields: string[] } | null; onSynced: (fields: string[]) => void }) {
   const confirm = useConfirm();
+  const error = refusal?.error ?? null;
   const [text, setText] = useState(decor.label ?? "");
   const tooLong = text.trim().length > 24 ? "Up to 24 characters" : undefined;
+  const refused = serverFieldErrors(error).find((e) => e.field === "label")?.message;
+  // A refused text typed back to the register's value has nothing left unsaved, as on a table; a refused move or size is
+  // back on the plan where the register has it at once.
+  const syncedKey = refusal?.fields.filter((f) => f !== "label" || (text.trim() || null) === decor.label).join() ?? "";
+  useEffect(() => {
+    if (!saving && syncedKey) onSynced(syncedKey.split(","));
+  }, [saving, syncedKey, onSynced]);
   const latest = useRef({ decor, text, tooLong, onSave, denied });
   latest.current = { decor, text, tooLong, onSave, denied };
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -610,14 +636,20 @@ function DecorPanel({ decor, onSave, denied }: { decor: Decor; onSave: (body: De
       }}
     >
       <FieldsLocked locked={denied !== null}>
-        <TextField label="Text" value={text} onChange={(v) => { setText(v); if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(send, TYPING_PAUSE_MS); }} onBlur={send} isInvalid={!!tooLong} errorMessage={tooLong} />
+        <TextField label="Text" value={text} onChange={(v) => { setText(v); if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(send, TYPING_PAUSE_MS); }} onBlur={send} isInvalid={!!(tooLong ?? refused)} errorMessage={tooLong ?? refused} />
       </FieldsLocked>
       <div>
-        <Button variant="secondary" className={greyPillAlert} isDisabled={denied !== null} onPress={() => confirm.ask({ title: `Delete this ${name}?`, body: "It leaves the floor plan here and on the POS.", confirmLabel: `Delete ${name}`, cancelLabel: `Keep the ${name}`, onConfirm: () => onSave({ archived: true }) })}>
+        <Button variant="secondary" className={greyPillAlert} isDisabled={saving || denied !== null} onPress={() => confirm.ask({ title: `Delete this ${name}?`, body: "It leaves the floor plan here and on the POS.", confirmLabel: `Delete ${name}`, cancelLabel: `Keep the ${name}`, onConfirm: () => onSave({ archived: true }) })}>
           Delete
         </Button>
         {confirm.dialog}
       </div>
+      {error && !saving ? (
+        <p role="alert" className="text-caption text-status-alert">
+          {error.message}
+          {error.remedy ? ` ${error.remedy}` : ""}
+        </p>
+      ) : null}
       {denied ? <p className="text-[12.5px] text-ink-3">{denied}</p> : null}
     </form>
   );

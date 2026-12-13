@@ -54,31 +54,99 @@ async function drag(id: string, cx: number, cy: number, dx: number, dy: number) 
 const key = (id: string, k: string) => act(() => void tile(id).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
 const fresh = (): Log => ({ selected: [], saved: [] });
 
-test("decor is drawn before the tables, so they paint over it; the selected piece is raised above every other", async () => {
+const twin: Decor = { ...pillar, id: "00000000-0000-4000-8000-00000000000e", kind: "wall", x: 0, y: 0, w: 4, h: 4 };
+/** Press at cell point (cx, cy) and let go there. */
+async function tap(id: string, cx: number, cy: number) {
+  await pointer("pointerdown", tile(id), cx, cy);
+  await pointer("pointerup", plan(), cx, cy);
+}
+/** The selection as it went, a piece pressed again while selected counted once. */
+const steps = (log: Log) => log.selected.filter((id, i, all) => id && id !== all[i - 1]);
+const raised = () => [...plan().querySelectorAll<HTMLElement>("[data-table-id]")].filter((el) => el.classList.contains("z-[5]")).map((el) => el.dataset.tableId);
+
+test("tables come before decor in keyboard order, and are drawn in a layer above it; the selected piece is raised above every other", async () => {
   const log = fresh();
-  await mount(<Plan log={log} tables={[big]} decor={[pillar]} canEdit canEditDecor first={pillar.id} />);
+  await mount(<Plan log={log} tables={[big]} decor={[pillar]} canEdit canEditDecor />);
   const order = [...plan().querySelectorAll<HTMLElement>("[data-table-id]")].map((el) => el.dataset.tableId);
-  assert.deepEqual(order, [pillar.id, big.id]);
-  assert.ok(tile(pillar.id).classList.contains("z-[5]"), "the selected shape is raised");
-  assert.ok(!tile(big.id).className.match(/\bz-/), "the table is not");
+  assert.deepEqual(order, [big.id, pillar.id], "the order of focus");
+  // Paint does not follow the page here: the table's own layer puts it over the shape drawn after it.
+  assert.ok(tile(big.id).classList.contains("z-[1]"), tile(big.id).className);
+  assert.ok(!tile(pillar.id).className.match(/\bz-/), "decor has no layer of its own");
+  await tap(big.id, 1.5, 1.5);
+  await tap(big.id, 1.5, 1.5);
+  assert.deepEqual(raised(), [pillar.id], "the selected shape is raised over the table");
 });
 
-test("a shape wholly under a table: a press on the selected table where the shape lies selects the shape, which can then be moved", async () => {
+test("a shape wholly under a table: a press let go on the selected table where the shape lies selects the shape, which can then be moved", async () => {
   const log = fresh();
   await mount(<Plan log={log} tables={[big]} decor={[pillar]} canEdit canEditDecor />);
   // The first press selects the table, as ever.
-  await pointer("pointerdown", tile(big.id), 1.5, 1.5);
-  await pointer("pointerup", plan(), 1.5, 1.5);
+  await tap(big.id, 1.5, 1.5);
   assert.deepEqual(log.selected.filter(Boolean), [big.id]);
   // Pressed again where the pillar lies under it: the pillar, now on top.
-  await pointer("pointerdown", tile(big.id), 1.5, 1.5);
-  await pointer("pointerup", plan(), 1.5, 1.5);
+  await tap(big.id, 1.5, 1.5);
   assert.equal(log.selected.at(-1), pillar.id);
   assert.ok(tile(pillar.id).classList.contains("z-[5]"));
   assert.deepEqual(log.saved, [], "the table did not move");
   // The pillar is in hand now: dragged out from under the table.
   await drag(pillar.id, 1.5, 1.5, 4, 3);
   assert.deepEqual(log.saved, [{ id: pillar.id, box: { x: 5, y: 4, w: 1, h: 1 } }]);
+});
+
+test("presses in place cycle through every piece stacked at the point, round to the top again", async () => {
+  const log = fresh();
+  // A wall the same size as the table, and a pillar on both.
+  await mount(<Plan log={log} tables={[big]} decor={[twin, pillar]} canEdit canEditDecor />);
+  await tap(big.id, 1.5, 1.5);
+  await tap(big.id, 1.5, 1.5);
+  await tap(pillar.id, 1.5, 1.5);
+  await tap(twin.id, 1.5, 1.5);
+  // Top first: the table, the shape drawn last (the pillar), the wall, then the table again.
+  assert.deepEqual(steps(log), [big.id, pillar.id, twin.id, big.id]);
+  // Away from the pillar only the table and the wall are there.
+  await tap(big.id, 3.5, 3.5);
+  await tap(twin.id, 3.5, 3.5);
+  assert.deepEqual(steps(log).slice(-3), [big.id, twin.id, big.id]);
+  assert.deepEqual(log.saved, [], "nothing moved");
+});
+
+test("a press on a selected table over a wall of its size that travels past the slop drags the table, and keeps it selected", async () => {
+  const log = fresh();
+  await mount(<Plan log={log} tables={[big]} decor={[twin]} canEdit canEditDecor first={big.id} />);
+  await drag(big.id, 1.5, 1.5, 2, 1);
+  assert.deepEqual(log.saved, [{ id: big.id, box: { x: 2, y: 1, w: 4, h: 4 } }]);
+  assert.deepEqual(log.selected.filter(Boolean), [big.id], "the wall was not selected");
+  // A few pixels of travel are still a press in place: the wall.
+  await pointer("pointerdown", tile(big.id), 1.5, 1.5);
+  await pointer("pointermove", plan(), 1.5 + 2 / 56, 1.5);
+  await pointer("pointerup", plan(), 1.5 + 2 / 56, 1.5);
+  assert.equal(log.selected.at(-1), twin.id);
+  assert.equal(log.saved.length, 1);
+});
+
+test("the selected wall over a table of its size is dragged by a press that travels", async () => {
+  const log = fresh();
+  await mount(<Plan log={log} tables={[big]} decor={[twin]} canEdit canEditDecor first={twin.id} />);
+  await drag(twin.id, 2.5, 2.5, 0, 3);
+  assert.deepEqual(log.saved, [{ id: twin.id, box: { x: 0, y: 3, w: 4, h: 4 } }]);
+  assert.deepEqual(log.selected.filter(Boolean), [twin.id]);
+});
+
+test("the selected wall the size of the table under it gives the table back on a press in place", async () => {
+  const log = fresh();
+  await mount(<Plan log={log} tables={[big]} decor={[twin]} canEdit canEditDecor first={twin.id} />);
+  await tap(twin.id, 2.5, 2.5);
+  assert.equal(log.selected.at(-1), big.id);
+  assert.deepEqual(log.saved, []);
+});
+
+test("a role that may not move pieces still reaches a stacked shape with a press", async () => {
+  const log = fresh();
+  await mount(<Plan log={log} tables={[big]} decor={[twin]} canEdit={false} canEditDecor={false} first={big.id} />);
+  await tap(big.id, 1.5, 1.5);
+  assert.equal(log.selected.at(-1), twin.id);
+  await tap(twin.id, 1.5, 1.5);
+  assert.equal(log.selected.at(-1), big.id);
 });
 
 test("a press on the selected table away from any shape under it still moves the table", async () => {
@@ -110,4 +178,13 @@ test("with the right to change decor but not tables, a shape is dragged, resized
   await key(wall.id, "ArrowRight");
   assert.deepEqual(log.saved.map((s) => s.id), [wall.id, wall.id]);
   assert.deepEqual(log.saved[0]!.box, { x: 2, y: 3, w: 3, h: 1 });
+});
+
+test("a plant is drawn round on the plan, every other shape square", async () => {
+  const log = fresh();
+  const plant: Decor = { ...pillar, id: "00000000-0000-4000-8000-00000000000f", kind: "plant", x: 8, y: 4 };
+  await mount(<Plan log={log} tables={[far]} decor={[wall, plant]} canEdit canEditDecor />);
+  assert.ok(tile(plant.id).classList.contains("rounded-full"));
+  assert.equal(tile(plant.id).getAttribute("aria-label"), "Plant");
+  assert.ok(!tile(wall.id).classList.contains("rounded-full"));
 });

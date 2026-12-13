@@ -10,7 +10,7 @@ import { PAD, cellSize, clampTable, clampTravel, growToward, holds, inset, joinV
 export type Piece = Table | Decor;
 export const isDecor = (p: Piece): p is Decor => "kind" in p;
 /** How a decor rectangle is named, by its kind. */
-export const DECOR_NAMES: Record<Decor["kind"], string> = { wall: "Wall", bar: "Bar", counter: "Counter", pillar: "Pillar" };
+export const DECOR_NAMES: Record<Decor["kind"], string> = { wall: "Wall", bar: "Bar", counter: "Counter", pillar: "Pillar", plant: "Plant" };
 
 /** How long a table takes to ease into its cell after a drop or a nudge. */
 const SETTLE_MS = 150;
@@ -27,7 +27,9 @@ const EDGE = 32;
  * A drag in progress, by one pointer: where it took the table (in grid units, so a window that changes mid-drag keeps
  * the table under the pointer) and where the pointer is now; `landing` once it is let go, until the plan holds the cell.
  */
-type Drag = { id: string; kind: "move" | "resize"; origin: Box; from: { x: number; y: number }; startX: number; startY: number; clientX: number; clientY: number; landing?: Box };
+type Drag = { id: string; kind: "move" | "resize"; origin: Box; from: { x: number; y: number }; startX: number; startY: number; clientX: number; clientY: number; landing?: Box; cycle?: string };
+/** How far (px) a press may travel and still be a press in place, not a drag. */
+const PRESS_SLOP = 4;
 /** A drag with its travel in cells. */
 type Live = Drag & { dx: number; dy: number };
 /** A ready-made table on its way from the palette: where the pointer is now. */
@@ -59,8 +61,8 @@ function edgeStep(at: number, lo: number, hi: number) {
  * grid units.
  */
 export function FloorCanvas({ label, tables: tableRows, decor = [], selected, canEdit, canEditDecor = canEdit, onSelect, onChange, incoming, handle, empty }: { label: string; tables: Table[]; decor?: Decor[]; selected: string | null; canEdit: boolean; canEditDecor?: boolean; onSelect: (id: string | null) => void; onChange: (id: string, box: Box) => void; incoming: Incoming | null; handle: MutableRefObject<PlanHandle | null>; empty: ReactNode }) {
-  // Decor first, so it is drawn behind the tables; otherwise every piece is placed alike.
-  const tables: Piece[] = decor.length ? [...decor, ...tableRows] : tableRows;
+  // Tables first, so the keyboard reaches them before decor; the tables' own layer (z-[1]) keeps decor drawn behind them.
+  const tables: Piece[] = decor.length ? [...tableRows, ...decor] : tableRows;
   const frameRef = useRef<HTMLDivElement>(null);
   const planRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -151,16 +153,19 @@ export function FloorCanvas({ label, tables: tableRows, decor = [], selected, ca
   const start = (e: ReactPointerEvent, t: Piece, kind: Drag["kind"]) => {
     e.stopPropagation();
     if (holder.current !== null) return;
-    // A shape wholly under the selected table has no spot of its own to press: a press on that table where the shape lies
-    // selects the shape, which is then drawn above everything until something else is selected.
-    if (kind === "move" && t.id === selected && !isDecor(t)) {
+    // A shape wholly under another piece has no spot of its own to press. A press let go in place on the selected piece,
+    // where a shape lies under it, selects the next piece down at that point (top first: tables, then decor, the last
+    // drawn first), round to the top again; the one selected is drawn above everything. A press that travels drags it.
+    let cycle: string | undefined;
+    if (kind === "move" && t.id === selected) {
       const at = toGrid(e.clientX, e.clientY);
-      const buried = decor.find((d) => at.x >= d.x && at.x < d.x + d.w && at.y >= d.y && at.y < d.y + d.h && d.x >= t.x && d.y >= t.y && d.x + d.w <= t.x + t.w && d.y + d.h <= t.y + t.h);
-      if (buried) return onSelect(buried.id);
+      const stack = tables.filter((p) => at.x >= p.x && at.x < p.x + p.w && at.y >= p.y && at.y < p.y + p.h).reverse();
+      const top = [...stack.filter((p) => !isDecor(p)), ...stack.filter(isDecor)];
+      if (top.length > 1 && top.some(isDecor)) cycle = top[(top.findIndex((p) => p.id === t.id) + 1) % top.length]!.id;
     }
     // A tap always opens the table's details, for a role that may only read them too (L1); only a drag needs the right.
+    if (t.archived || !mayEdit(t) || e.button !== 0) return onSelect(cycle ?? t.id);
     onSelect(t.id);
-    if (t.archived || !mayEdit(t) || e.button !== 0) return;
     e.preventDefault();
     try {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -168,7 +173,7 @@ export function FloorCanvas({ label, tables: tableRows, decor = [], selected, ca
       // A pointer the browser no longer tracks: the drag still follows its events on the plan.
     }
     holder.current = e.pointerId;
-    setDrag({ id: t.id, kind, origin: { x: t.x, y: t.y, w: t.w, h: t.h }, from: toGrid(e.clientX, e.clientY), startX: e.clientX, startY: e.clientY, clientX: e.clientX, clientY: e.clientY });
+    setDrag({ id: t.id, kind, origin: { x: t.x, y: t.y, w: t.w, h: t.h }, from: toGrid(e.clientX, e.clientY), startX: e.clientX, startY: e.clientY, clientX: e.clientX, clientY: e.clientY, cycle });
   };
   const live = (d: Drag) => liveIn(view, d);
   const move = (e: ReactPointerEvent) => {
@@ -178,6 +183,10 @@ export function FloorCanvas({ label, tables: tableRows, decor = [], selected, ca
     if (e.pointerId !== holder.current) return;
     holder.current = null;
     if (!drag || drag.landing) return;
+    if (drag.cycle && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < PRESS_SLOP) {
+      setDrag(null);
+      return onSelect(drag.cycle);
+    }
     // Let go before the window has caught up: it opens to the place now, so what is saved is what the outline shows.
     const v = reachFor(view, aimDrag(drag, e.clientX, e.clientY));
     const d = liveIn(v, drag, e.clientX, e.clientY);
@@ -318,6 +327,8 @@ export function FloorCanvas({ label, tables: tableRows, decor = [], selected, ca
         ) : null}
         {tables.length === 0 && !incoming ? <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6">{empty}</div> : null}
       </div>
+      {/* Decor and no tables: the same words, under the plan, clear of the shapes. */}
+      {tableRows.length === 0 && decor.length > 0 && !incoming ? <div className="flex justify-center px-6 pt-3 pb-1">{empty}</div> : null}
     </div>
   );
 }
@@ -382,7 +393,8 @@ function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSele
       }}
       className={cx(
         "absolute flex items-center justify-center border p-1 text-center outline-none",
-        isDecor(t) ? "rounded-[6px] border-transparent bg-rule-strong text-ink-2" : t.shape === "round" ? "rounded-full" : "rounded-[12px]",
+        isDecor(t) ? cx("border-transparent bg-rule-strong text-ink-2", t.kind === "plant" ? "rounded-full" : "rounded-[6px]") : t.shape === "round" ? "rounded-full" : "rounded-[12px]",
+        isDecor(t) || selected || drag ? null : "z-[1]",
         isDecor(t) ? null : t.archived ? "border-dashed border-rule-dashed bg-surface-2/60 text-ink-3" : "border-dashed border-ink-3/60 bg-surface text-ink hover:border-ink-2",
         selected && "z-[5] border-solid border-ink outline-solid outline-2 outline-offset-2 outline-ink",
         drag && "z-10 cursor-grabbing",
