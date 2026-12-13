@@ -8,8 +8,7 @@ import { hashSecret, randomToken, sha256, signSailToken, verifySailToken, verify
 import type { Principal } from "../auth/principal.js";
 import { config } from "../config.js";
 import { appendEvent } from "../lib/events.js";
-import { businessDateFor } from "../lib/time.js";
-import { businessDayInputs } from "./business-day.js";
+import { businessDayToClose } from "./business-day.js";
 import { zReport } from "./shifts.js";
 import { repriceOrder } from "./orders.js";
 
@@ -277,8 +276,8 @@ export async function statePin(op: string, path: string, body: unknown): Promise
   if (op === "business_days.close" && UUID.test(id)) {
     const [outlet] = await db().select({ merchantId: outlets.merchantId }).from(outlets).where(eq(outlets.id, id)).limit(1);
     if (!outlet) return null;
-    const bd = await businessDayInputs(outlet.merchantId, id);
-    const businessDate = typeof b.business_date === "string" ? b.business_date : businessDateFor(new Date(), bd.cutoff, bd.timeZone);
+    // The day the close would close (as business_days.close picks it), so approval refuses once that day has changed.
+    const businessDate = typeof b.business_date === "string" ? b.business_date : await businessDayToClose(outlet.merchantId, id);
     const report = await zReport({ outletId: id, businessDate });
     return { business_date: businessDate, orders: report.orders.count, net_sales: report.sales.net, total: report.sales.total };
   }

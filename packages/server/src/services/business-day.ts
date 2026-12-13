@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { db } from "../db/client.js";
+import { db, tx } from "../db/client.js";
 import { businessDayCloses, merchantSettings, outlets } from "../db/schema/index.js";
 import { businessDateFor, businessDayStart } from "../lib/time.js";
 import { AppError } from "../lib/errors.js";
@@ -76,4 +76,38 @@ export async function currentBusinessDayStart(merchantId: string, outletId: stri
   const { bd, today } = await businessToday(merchantId, outletId, at);
   const [closed] = await db().select({ closedAt: businessDayCloses.closedAt }).from(businessDayCloses).where(and(eq(businessDayCloses.outletId, outletId), eq(businessDayCloses.businessDate, today))).limit(1);
   return closed?.closedAt ?? businessDayStart(today, bd.cutoff, bd.timeZone);
+}
+
+/**
+ * The business day a close with no date closes, and the day the POS offers to close: the earliest day of the outlet that
+ * is not closed and has a shift, an order or a payment dated on it, else the clock's day. A manager who closes the night
+ * just after the cutoff closes the night, not the new, empty day. A day after the clock's (dated so once the clock's day
+ * closed early) is never offered: it cannot be closed until it starts.
+ */
+export async function businessDayToClose(merchantId: string, outletId: string, at = new Date()): Promise<string> {
+  const { today } = await businessToday(merchantId, outletId, at);
+  // Orders and payments: one index probe per distinct day, oldest first, stopping at the first day not closed.
+  // Shifts are few per day and have no date index: one pass.
+  const [row] = await tx()<{ d: string | null }[]>`
+    with recursive
+      o(d) as (
+        select min(business_date) from orders where outlet_id = ${outletId}
+        union all
+        select (select min(business_date) from orders where outlet_id = ${outletId} and business_date > o.d) from o
+        where exists (select 1 from business_day_closes c where c.outlet_id = ${outletId} and c.business_date = o.d)
+      ),
+      p(d) as (
+        select min(business_date) from payments where outlet_id = ${outletId}
+        union all
+        select (select min(business_date) from payments where outlet_id = ${outletId} and business_date > p.d) from p
+        where exists (select 1 from business_day_closes c where c.outlet_id = ${outletId} and c.business_date = p.d)
+      ),
+      open_days(d) as (
+        select d from o union all select d from p
+        union all
+        select business_date from shifts s where s.outlet_id = ${outletId}
+      )
+    select min(d) as d from open_days
+    where d is not null and not exists (select 1 from business_day_closes c where c.outlet_id = ${outletId} and c.business_date = open_days.d)`;
+  return row?.d && row.d < today ? row.d : today;
 }
