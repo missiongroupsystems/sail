@@ -6,7 +6,7 @@ import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
 import { resetGuestRateLimitsForTests, revokeStaleSessions } from "../src/services/guest.js";
 import { startListener, stopListener } from "../src/sse/listener.js";
-import { api, freshDb, readSse, seedMerchant, TEST_SECRETS, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
+import { api, freshDb, pinBusinessDay, readSse, seedMerchant, TEST_SECRETS, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
 
 let db: TestDb;
 let app: App;
@@ -435,6 +435,8 @@ describe("Scan to Order", () => {
   });
 
   it("a phone reloaded on its paid screen opens a held stream: `ended` and no `hello`, a void or a reopen brings it back, a reconnect after one hears `hello`, a later rotation says so, and nothing else is let in (review5 W1)", async () => {
+    // The order is reopened (only on its own business day, reopen_same_business_day): the case must not straddle the cutoff.
+    pinBusinessDay();
     await resetGuestRateLimitsForTests();
     const seated = await call<{ data: Snap }>("POST", "/v1/orders", { token: serverPin, body: { order_id: randomUUID(), order_type: "dine_in", table_id: ids.table12, pax: 2 } });
     expect(seated.status, JSON.stringify(seated.body)).toBe(201);

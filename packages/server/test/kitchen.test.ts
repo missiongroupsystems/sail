@@ -5,7 +5,7 @@ import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
 import { startListener, stopListener } from "../src/sse/listener.js";
-import { api, backOfficeSession, freshDb, readSse, seedMerchant, sgSeedRules, type SeededMerchant, type TestDb } from "./helpers.js";
+import { api, backOfficeSession, freshDb, pinBusinessDay, pinBusinessDayForSuite, readSse, seedMerchant, sgSeedRules, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /**
  * Kitchen display. A display destination routes like a kitchen printer; a fire makes one ticket per destination it
@@ -193,6 +193,9 @@ describe("tickets from the fire", () => {
 });
 
 describe("start, bump and recall", () => {
+  // Recall takes back a ticket bumped since the business day began, and these cases bump in one and recall in the next:
+  // the day must not turn at the cutoff while they run.
+  pinBusinessDayForSuite();
   it("start moves a new ticket in progress once; a repeat is a no-op without an event", async () => {
     const after = await latestSeq();
     const s1 = await act(tokens.d1, barTicket.id, "start");
@@ -536,6 +539,8 @@ describe("what the Done list offers is what recall accepts (review S7)", () => {
   });
 
   it("the bar's Recall names the latest ticket recall accepts: one bumped after it with every line voided is passed over (T9-3)", async () => {
+    // Both tickets must be bumped on the business day the Done list reads.
+    pinBusinessDay();
     const earlier = await bumpedTicket([{ product_id: ids.bread }]);
     const voided = await bumpedTicket([{ product_id: ids.bread }]);
     expect((await list(tokens.d2)).body.last_bumped?.id).toBe(voided.ticketId);

@@ -7,7 +7,7 @@ import { buildApp } from "../src/app.js";
 import { adminLockKey, createConsumerRunner, replayLockKey } from "../src/consumers/delivery.js";
 import { consumerRecords } from "../src/consumers/records.js";
 import { ORDER_RECORD_VERSION, registerEventConsumer, type ConsumerEvent, type OrderRecord } from "../src/public.js";
-import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
+import { api, freshDb, pinBusinessDayForSuite, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /**
  * `ctx.records.order(id)` on a real Postgres: a handler reads an order as the register stores it, and its money agrees
@@ -32,6 +32,10 @@ async function must<T = unknown>(token: string, method: string, path: string, bo
   if (r.status >= 300) throw new Error(`${method} ${path} -> ${r.status} ${JSON.stringify(r.body)}`);
   return r.body;
 }
+
+// The records' orders are reopened (only on their own business day) and refunded in the drawer opened below, and a
+// refund is read back on its order's day: the day must not turn at the cutoff while the file runs.
+pinBusinessDayForSuite();
 
 beforeAll(async () => {
   db = await freshDb();

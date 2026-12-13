@@ -9,7 +9,7 @@ import { MAX_AMOUNT, presetSeedRules, REGION_PRESETS, type RegionPresetKey } fro
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
 import type { MerchantSettingsInput } from "../src/bootstrap.js";
 import { bootWorld, orderHelpers, type Call, type World } from "./world.js";
-import { seedMerchant, wholeDayCash, type TestDb } from "./helpers.js";
+import { pinBusinessDay, seedMerchant, wholeDayCash, type TestDb } from "./helpers.js";
 
 /**
  * Money review: regression tests for the findings of the adversarial money
@@ -472,6 +472,8 @@ describe("shifts, business days and the Z-report", () => {
   });
 
   it("cash needs an open shift; a business day closes once, only with its orders settled, and later activity goes to the next day", async () => {
+    // The day is closed early, before its cutoff, and its second close refused: the case must not straddle the cutoff.
+    pinBusinessDay();
     const r = await regionMerchant("Close", { preset: "sg", timeZone: "Asia/Singapore" }, [180, 12_000]);
     const s1 = await r.order([{ p: 0 }]);
     const noShift = await call<{ details: { invariant: string } }>("POST", `/v1/checks/${s1.checks[0]!.id}/payments`, { token: r.t, body: { payment_id: randomUUID(), tender_type_id: r.ids.cash, amount: s1.balance } });

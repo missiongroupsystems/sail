@@ -4,7 +4,7 @@ import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { readFileSync } from "node:fs";
 import { pdfStrings } from "./pdf-strings.js";
-import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
+import { api, freshDb, pinBusinessDayForSuite, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /** Fourth review round, money: a US diner (4% state + 4.5% local) and an EU café (VAT 10% and 20% inside the price). */
 let db: TestDb;
@@ -59,6 +59,10 @@ async function world(name: string, preset: "us" | "eu-vat", products: { key: str
   }
   return { m, cash, card, products: ids, stations };
 }
+
+// The cases share each outlet's drawers (T1 opens them, T6 pays into them) while a refund with no drawer is dated on the
+// current day, so the reports add up only on one business day: the day must not turn at the cutoff while they run.
+pinBusinessDayForSuite();
 
 let US: World;
 let EU: World;

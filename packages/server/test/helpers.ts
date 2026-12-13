@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import postgres, { type Sql } from "postgres";
-import { inject } from "vitest";
+import { afterAll, beforeAll, inject, onTestFinished, vi } from "vitest";
 import { localParts, presetSeedRules, REGION_PRESETS, type PricingRuleInput, type RegionPresetKey, type Role } from "@sail/shared";
 import { applyPreset, type MerchantSettingsInput } from "../src/bootstrap.js";
 import { setConfigForTests, loadConfig } from "../src/config.js";
@@ -125,6 +125,23 @@ export async function seedMerchant(sql: Sql, name = "Test Merchant", region: { p
  */
 export function merchantClockIn(minutes: number, timeZone = "Asia/Singapore"): string {
   return localParts(new Date(Date.now() + minutes * 60_000), timeZone).time;
+}
+
+/**
+ * Holds the process clock (Date) at this instant until the test ends, so a case whose meaning is "all on one business
+ * day" stays on one even when the run passes the outlet's cutoff (04:00 local) meanwhile. Business dates are worked out
+ * from this clock (src/lib/time.ts); Postgres' now() still ticks and stamps rows. A test that only reads a report reads it
+ * for the shift's or order's own business_date instead.
+ */
+export function pinBusinessDay(): void {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+  onTestFinished(() => void vi.useRealTimers());
+}
+
+/** pinBusinessDay for every test of the file or describe block it is called in, for cases that add up across tests. */
+export function pinBusinessDayForSuite(): void {
+  beforeAll(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.now() }));
+  afterAll(() => void vi.useRealTimers());
 }
 
 export { signSailToken };
