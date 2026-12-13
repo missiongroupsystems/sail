@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { ALLERGEN_CODES, AllergenCodeSchema, AmountSchema, changedPrice, CourseNoSchema, MAX_AMOUNT, ORDER_TYPES, OrderTypeSchema, registerOperations, sortAllergens, type OperationSpec, type PriceChange } from "@sail/shared";
+import { ALLERGEN_CODES, AllergenCodeSchema, foldQuery, AmountSchema, changedPrice, CourseNoSchema, MAX_AMOUNT, ORDER_TYPES, OrderTypeSchema, registerOperations, sortAllergens, type OperationSpec, type PriceChange } from "@sail/shared";
 import { db, tx } from "../db/client.js";
 import { availabilityRules, menuItems, menuSections, menus, modifierGroups, modifierOptions, productModifierGroups, productPrices, products, reportCategories, stockStatus } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -369,7 +369,8 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
       if (q.category_id) conds.push(eq(products.categoryId, q.category_id));
       if (q.kind) conds.push(eq(products.kind, q.kind));
       if (q.tag) conds.push(sql`${q.tag} = any(${products.tags})`);
-      if (q.q) conds.push(or(foldedLike(products.name, q.q), foldedLike(products.sku, q.q))!);
+      const typed = foldQuery(q.q ?? "");
+      if (typed) conds.push(or(foldedLike(products.name, typed), foldedLike(products.sku, typed))!);
       // `name|id`: a name may itself hold "|", so the id is what follows the last one.
       if (q.cursor) {
         const bar = q.cursor.lastIndexOf("|");
@@ -502,7 +503,8 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
     const q = c.req.valid("query");
     const conds: SQL[] = [eq(modifierGroups.merchantId, p.merchantId)];
     if (q.include_archived !== "true") conds.push(isNull(modifierGroups.archivedAt));
-    if (q.q) conds.push(foldedLike(modifierGroups.name, q.q));
+    const typed = foldQuery(q.q ?? "");
+    if (typed) conds.push(foldedLike(modifierGroups.name, typed));
     const rows = await db()
       .select()
       .from(modifierGroups)

@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { operation, PERMISSIONS, phoneSearchDigits, registerOperations, roleAtLeast, toE164 } from "@sail/shared";
+import { foldQuery, operation, PERMISSIONS, phoneSearchDigits, registerOperations, roleAtLeast, toE164 } from "@sail/shared";
 import { aboveCeiling } from "../services/agents.js";
 import { principalRole } from "../auth/principal.js";
 import { db } from "../db/client.js";
@@ -69,10 +69,12 @@ export function customerRoutes(app: OpenAPIHono<AppEnv>) {
       return variants.length ? or(...variants.map((d) => sql`regexp_replace(coalesce(${customers.mobile}, ''), '[^0-9]', '', 'g') like ${`%${d}%`}`)) : undefined;
     };
     if (q.mobile) conds.push(byDigits(q.mobile) ?? sql`false`);
-    if (q.q) {
+    // Only spaces, or only accent marks, is no search.
+    const folded = foldQuery(q.q ?? "");
+    if (q.q && folded) {
       const digits = byDigits(q.q);
       // Any part of the name ("Another" finds "T3 Another"), accents and case left out; "%" and "_" typed are letters.
-      const byName = foldedLike(customers.name, q.q);
+      const byName = foldedLike(customers.name, folded);
       conds.push((digits ? or(byName, digits) : byName)!);
     }
     if (q.group_id) {
@@ -85,7 +87,7 @@ export function customerRoutes(app: OpenAPIHono<AppEnv>) {
       .from(customers)
       .where(and(...conds))
       // A name that starts with the query comes first, so a short query keeps the obvious match on the first page.
-      .orderBy(...(q.q ? [desc(foldedLike(customers.name, q.q, "start"))] : []), asc(customers.name), asc(customers.id))
+      .orderBy(...(folded ? [desc(foldedLike(customers.name, folded, "start"))] : []), asc(customers.name), asc(customers.id))
       .limit(q.limit);
     return c.json({ data: await toCustomer(rows), next_cursor: null }, 200);
   });
