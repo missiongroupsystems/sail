@@ -49,7 +49,7 @@ registerOperations({
   "lines.void": op({ op: "lines.void", summary: "Remove or void a line", description: "Before sending: Server+, no reason needed, and the daily cap is released. After sending: a reason is required (400 `validation` without one), Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment. Not on an item of a guest's QR order waiting for staff (409 `state_conflict`, `details.waiting_round`): reject the QR order to remove its items, or accept it first. Removing the last unsent (pending or held) line settles an order that waited only for it: paid in full, a dine-in or takeaway order completes (`order.completed`), as sending its last item would; else, once every display ticket it sent is bumped, it turns ready (`order.status_changed`), as the last bump would.", tier: "T1", overrideAllowed: true, reasonRequired: true, reasonRequiredWhen: "to void a sent line", emits: ["line.voided", "order.repriced", "print_job.created", "order.completed", "order.status_changed"] }),
   "adjustments.apply_manual": op({ op: "adjustments.apply_manual", summary: "Apply a manual pricing rule", description: "Applies a manual discount or waiver (for example staff meal, % off item, service-charge waiver) with its entered value and lines. The rule's own minimum role, override and reason settings apply. Automatic rules never need applying. `line_ids` naming an item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`).", tier: "T2", overrideAllowed: true, emits: ["adjustment.applied", "order.repriced"] }),
   "adjustments.remove": op({ op: "adjustments.remove", summary: "Remove a manual pricing rule from an order", description: "Blocked when the adjustment is frozen by a payment.", tier: "T2", emits: ["adjustment.removed", "order.repriced"] }),
-  "floor.snapshot": op({ op: "floor.snapshot", summary: "Floor plan snapshot", description: "Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the business date new orders are dated on, `day_closed` once the clock's business day was closed early; `day_to_close`, the business day a close with no date closes (the day just before the clock's while it is not closed and was traded, else the clock's); and `prior_day_closed`, the close of that day before while the clock's day has no trading yet.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
+  "floor.snapshot": op({ op: "floor.snapshot", summary: "Floor plan snapshot", description: "Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the business date new orders are dated on, `day_closed` once the clock's business day was closed early; `day_to_close`, the business day a close with no date closes (the day just before the clock's while it is not closed and was traded, else the clock's); and `prior_day_closed`, the close of that day before while the clock's day has no trading yet and is not closed. Traded: a payment, a refund, an order not cancelled with nothing sent, or a shift still open; a drawer opened and closed with nothing else is not trading.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
 });
 
 /* ---- Schemas ----------------------------------------------------------- */
@@ -855,14 +855,15 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     if (!(await outletVisible(p, id))) throw AppError.notFound("outlet", id);
     // None of these reads depends on another: they go together, not one round trip after the other.
-    const [areaRows, tableRows, open, extras, day, toClose] = await Promise.all([
+    const [areaRows, tableRows, open, extras, day] = await Promise.all([
       db().select().from(areas).where(eq(areas.outletId, id)).orderBy(asc(areas.sort), asc(areas.name)),
       db().select().from(tables).where(and(eq(tables.outletId, id), isNull(tables.archivedAt))).orderBy(asc(tables.name), asc(tables.id)),
       db().select().from(orders).where(and(eq(orders.outletId, id), inArray(orders.status, [...OPEN_STATUSES]))).orderBy(asc(orders.openedAt), asc(orders.id)),
       Promise.all(floorExtras.map((f) => f(id))),
       businessDayState(p.merchantId, id),
-      businessDayToClose(p.merchantId, id),
     ]);
+    // After the others, not with them: it reads every brand for a moment (businessDayToClose).
+    const toClose = await businessDayToClose(p.merchantId, id, new Date(), day.bd);
     const byTable = new Map(open.filter((o) => o.tableId).map((o) => [o.tableId!, o]));
     const pendingByOrder = new Map<string, number>();
     const requestsByTable = new Map<string, number>();
@@ -880,7 +881,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       day_closed: day.day_closed,
       /** The business day a close with no date closes, and the POS offers: the night before the clock's day while it is open and traded, else the clock's. */
       day_to_close: toClose.business_date,
-      /** The close of the night before while the clock's day has no trading yet: the POS shows it instead of offering the empty day. */
+      /** The close of the night before while the clock's day has no trading yet and is not closed: the POS shows it instead of offering the empty day. */
       prior_day_closed: toClose.prior_closed,
       areas: areaRows.map((a) => ({ id: a.id, name: a.name, sort: a.sort })),
       tables: tableRows.map((t) => {

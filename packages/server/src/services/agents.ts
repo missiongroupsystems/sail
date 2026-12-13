@@ -8,7 +8,7 @@ import { hashSecret, randomToken, sha256, signSailToken, verifySailToken, verify
 import type { Principal } from "../auth/principal.js";
 import { config } from "../config.js";
 import { appendEvent } from "../lib/events.js";
-import { datelessDayToClose } from "./business-day.js";
+import { businessDayToClose, datelessDayToClose } from "./business-day.js";
 import { zReport } from "./shifts.js";
 import { repriceOrder } from "./orders.js";
 
@@ -264,7 +264,7 @@ export function moneyEffect(before: OrderMoney | null, after: OrderMoney | null,
  * business day's sales, a product's stock state. A proposal replayed against different figures would close on a stale
  * count or set a cap nobody saw.
  */
-export async function statePin(op: string, path: string, body: unknown): Promise<Record<string, unknown> | null> {
+export async function statePin(op: string, path: string, body: unknown, proposing = false): Promise<Record<string, unknown> | null> {
   const id = path.split("?")[0]!.split("/")[3] ?? "";
   const b = (body ?? {}) as Record<string, unknown>;
   if (op === "shifts.close" && UUID.test(id)) {
@@ -276,9 +276,9 @@ export async function statePin(op: string, path: string, body: unknown): Promise
   if (op === "business_days.close" && UUID.test(id)) {
     const [outlet] = await db().select({ merchantId: outlets.merchantId }).from(outlets).where(eq(outlets.id, id)).limit(1);
     if (!outlet) return null;
-    // The day the close would close (as business_days.close picks it, refusing an untraded one), so approval refuses once
-    // that day has changed.
-    const businessDate = typeof b.business_date === "string" ? b.business_date : await datelessDayToClose(outlet.merchantId, id);
+    // The day the close would close (as business_days.close picks it), so approval refuses once that day has changed. An
+    // untraded day is refused when proposing; at approval it only fails to match.
+    const businessDate = typeof b.business_date === "string" ? b.business_date : proposing ? await datelessDayToClose(outlet.merchantId, id) : (await businessDayToClose(outlet.merchantId, id)).business_date;
     const report = await zReport({ outletId: id, businessDate });
     return { business_date: businessDate, orders: report.orders.count, net_sales: report.sales.net, total: report.sales.total };
   }
@@ -322,7 +322,7 @@ export async function createProposal(input: { principal: Principal; spec: Operat
       orderId: order ? orderId : null,
       orderTotal: order?.total ?? null,
       effect: input.effect ?? null,
-      pin: await statePin(spec.op, input.path, input.body),
+      pin: await statePin(spec.op, input.path, input.body, true),
       rationale: input.rationale,
       proposedByType: p.type,
       proposedById: p.id,

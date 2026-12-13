@@ -345,16 +345,141 @@ describe("the day the POS offers to close", () => {
     expect(day.body.data.business_date).toBe(yesterday);
   });
 
-  it("a shift alone, opened and closed with no sale, is trading", async () => {
-    // Fails if shifts do not count (the only activity yesterday is the drawer).
-    const b = await bar("Quiet bar");
+  it("a shift still open is trading; a drawer opened and closed with nothing else on its day is not", async () => {
+    // Fails if open shifts do not count (first half: yesterday would not be offered), or if a closed shift counts again
+    // (second half: yesterday would be offered).
+    const open = await bar("Open drawer bar");
+    pinBusinessDay();
+    const cut = lastCutoff();
+    at(cut - 60 * 60_000);
+    const drawer = await openShift(open);
+    at(cut + 10 * 60_000);
+    expect(await floor(open)).toMatchObject({ day_to_close: drawer.business_date, prior_day_closed: null });
+    expect((await closeDay(open)).body.details?.invariant).toBe("open_shifts");
+
+    const closed = await bar("Closed drawer bar");
+    at(cut - 60 * 60_000);
+    const counted = await openShift(closed);
+    await closeShift(closed, counted.id, 10_000);
+    at(cut + 10 * 60_000);
+    const f = await floor(closed);
+    expect(f.business_date > counted.business_date).toBe(true);
+    expect(f).toMatchObject({ day_to_close: f.business_date, prior_day_closed: null });
+    expect((await closeDay(closed)).body.details?.invariant).toBe("no_trading");
+    expect(await closes(closed)).toEqual([]);
+  });
+
+  it("with the night open and traded, it is the night even once the new day has trading too", async () => {
+    // Fails if the clock's day wins once it has trading of its own (the night would be left unclosed).
+    const b = await bar("Busy morning");
     pinBusinessDay();
     const cut = lastCutoff();
     at(cut - 60 * 60_000);
     const shift = await openShift(b);
-    await closeShift(b, shift.id, 10_000);
+    const night = shift.business_date;
+    const s = await sale(b);
+    at(cut + 5 * 60_000);
+    await closeShift(b, shift.id, 10_000 + s.total);
+    at(cut + 8 * 60_000);
+    const morning = await openShift(b);
+    const first = await sale(b);
+    expect(first.business_date).toBe(morning.business_date);
+    expect(morning.business_date > night).toBe(true);
     at(cut + 10 * 60_000);
-    expect((await floor(b)).day_to_close).toBe(shift.business_date);
+    expect(await floor(b)).toMatchObject({ day_to_close: night, prior_day_closed: null });
+    const day = await closeDay(b);
+    expect(day.status, JSON.stringify(day.body)).toBe(200);
+    expect(day.body.data.business_date).toBe(night);
+    expect(day.body.data.report.sales.total).toBe(s.total);
+  });
+
+  it("a yesterday whose only order was cancelled after its sent line was voided is offered", async () => {
+    // Fails if a cancelled order's sent lines stop counting once voided (the voided line was still sent to the kitchen).
+    const b = await bar("Void bar");
+    pinBusinessDay();
+    const cut = lastCutoff();
+    at(cut - 60 * 60_000);
+    const o = await sale(b, { open: true });
+    const [line] = await db.sql<{ id: string }[]>`select id from order_lines where order_id = ${o.id}`;
+    const voided = await call("POST", `/v1/orders/${o.id}/lines/${line!.id}/void`, { token: b.m.manager.token, body: { reason_text: "Guest changed mind" } });
+    expect(voided.status, JSON.stringify(voided.body)).toBe(200);
+    const cancelled = await call("POST", `/v1/orders/${o.id}/cancel`, { token: b.m.manager.token, body: { reason: "Guest left" } });
+    expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+    const [row] = await db.sql<{ status: string; line: string }[]>`select o.status, l.status as line from orders o join order_lines l on l.order_id = o.id where o.id = ${o.id}`;
+    expect(row).toEqual({ status: "cancelled", line: "voided" });
+
+    at(cut + 10 * 60_000);
+    expect((await floor(b)).day_to_close).toBe(o.business_date);
+    const day = await closeDay(b);
+    expect(day.status, JSON.stringify(day.body)).toBe(200);
+    expect(day.body.data.business_date).toBe(o.business_date);
+  });
+
+  it("a yesterday with only an open, empty order is offered, and the close is refused while it is open", async () => {
+    // Fails if an order counts only once it has lines: yesterday would not be offered, and its open order would be missed.
+    const b = await bar("Empty tab bar");
+    pinBusinessDay();
+    const cut = lastCutoff();
+    at(cut - 60 * 60_000);
+    const o = await call<{ data: { business_date: string } }>("POST", "/v1/orders", { token: b.m.manager.token, body: { order_id: randomUUID(), order_type: "takeaway", takeaway_ref: "E", outlet_id: b.m.outletId, brand_id: b.m.brandId } });
+    expect(o.status, JSON.stringify(o.body)).toBe(201);
+
+    at(cut + 10 * 60_000);
+    expect((await floor(b)).day_to_close).toBe(o.body.data.business_date);
+    const refused = await closeDay(b);
+    expect(refused.status).toBe(422);
+    expect(refused.body.details?.invariant).toBe("open_orders");
+    expect(await closes(b)).toEqual([]);
+  });
+
+  it("a drawer opened after an early close, with no sale, makes its day traded once the clock reaches it", async () => {
+    // Fails if an open shift does not count: the next morning would show the early-closed day as closed instead.
+    const b = await bar("Early drawer bar");
+    pinBusinessDay();
+    const cut = lastCutoff();
+    at(cut - DAY + 8 * 60 * 60_000); // yesterday midday
+    const shift = await openShift(b);
+    const yesterday = shift.business_date;
+    const s = await sale(b);
+    await closeShift(b, shift.id, 10_000 + s.total);
+    expect((await closeDay(b)).status).toBe(200);
+    at(cut - DAY + 9 * 60 * 60_000); // a drawer opened after the early close is dated on the next day
+    const next = await openShift(b);
+    expect(next.business_date > yesterday).toBe(true);
+    expect(await floor(b)).toMatchObject({ day_to_close: yesterday, day_closed: { business_date: yesterday }, prior_day_closed: null });
+
+    at(cut + 10 * 60_000);
+    expect(await floor(b)).toMatchObject({ business_date: next.business_date, day_to_close: next.business_date, day_closed: null, prior_day_closed: null });
+  });
+
+  it("in a zone with a clock change (London, the night the clocks go forward) the night is still the day before", async () => {
+    // Fails if the day before the clock's were taken as the business date 24 hours earlier: 04:10 BST on 29 March 2026
+    // less 24 h is 03:10 GMT on the 28th, before that day's cutoff, so the 27th (untraded) would be checked instead.
+    const m = await seedMerchant(db.sql, "London bar", { preset: "sg", timeZone: "Europe/London" });
+    const ids = { item: randomUUID(), menu: randomUUID(), cash: randomUUID(), card: randomUUID() };
+    for (const [path, body] of [
+      ["/v1/products", { id: ids.item, name: "Ale", price: 600 }],
+      ["/v1/menus", { id: ids.menu, brand_id: m.brandId, name: "M", sections: [{ name: "All", items: [{ product_id: ids.item }] }] }],
+      ["/v1/channel-links", { channel: "pos", outlet_id: m.outletId, brand_id: m.brandId, menu_id: ids.menu }],
+      ["/v1/tender-types", { id: ids.cash, name: "Cash", is_cash: true }],
+      ["/v1/tender-types", { id: ids.card, name: "Card", is_cash: false }],
+    ] as const) expect((await call("POST", path, { token: m.admin.token, body })).status).toBeLessThan(300);
+    const b: Bar = { m, item: ids.item, cash: ids.cash, card: ids.card };
+    pinBusinessDay();
+    at(Date.parse("2026-03-29T00:30:00Z")); // 00:30 GMT, Saturday night's trading
+    const shift = await openShift(b);
+    expect(shift.business_date).toBe("2026-03-28");
+    const s = await sale(b);
+    at(Date.parse("2026-03-29T02:55:00Z")); // 03:55 BST: the clocks went forward at 01:00 GMT
+    await closeShift(b, shift.id, 10_000 + s.total);
+    expect((await floor(b)).business_date).toBe("2026-03-28");
+
+    at(Date.parse("2026-03-29T03:10:00Z")); // 04:10 BST
+    expect(await floor(b)).toMatchObject({ business_date: "2026-03-29", day_to_close: "2026-03-28", prior_day_closed: null });
+    const day = await closeDay(b);
+    expect(day.status, JSON.stringify(day.body)).toBe(200);
+    expect(day.body.data.business_date).toBe("2026-03-28");
+    expect(await floor(b)).toMatchObject({ day_to_close: "2026-03-29", prior_day_closed: { business_date: "2026-03-28" } });
   });
 });
 
@@ -441,5 +566,61 @@ describe("a close with no date never closes a day with no trading", () => {
     expect(proposed.status, JSON.stringify(proposed.body)).toBe(202);
     const [row] = await db.sql<{ pin: { business_date: string } }[]>`select pin from proposals where merchant_id = ${b.m.merchantId} order by created_at desc limit 1`;
     expect(row!.pin.business_date).toBe(shift.business_date);
+  });
+
+  it("approving a dateless close after the day was closed by hand marks the proposal failed, as before", async () => {
+    // Fails if approval re-applies the proposing refusal: the approve request is refused (422), rolls back, and the
+    // proposal stays pending with no proposal.failed event.
+    const b = await bar("Approve bar");
+    const id = await call<{ data: { credential: string } }>("POST", "/v1/agent-identities", { token: b.m.admin.token, body: { name: "closer", role: "manager", toolsets: ["pos.payment", "pos.read"], risk_ceiling: "T2" } });
+    const session = await call<{ data: { agent_token: string } }>("POST", "/v1/agent-sessions", { body: { credential: id.body.data.credential }, idempotencyKey: null });
+    pinBusinessDay();
+    const cut = lastCutoff();
+    at(cut - 60 * 60_000);
+    const shift = await openShift(b);
+    const s = await sale(b);
+    await closeShift(b, shift.id, 10_000 + s.total);
+    at(cut + 10 * 60_000);
+    const proposed = await call<{ data: { id: string } }>("POST", `/v1/outlets/${b.m.outletId}/business-days/close`, { token: session.body.data.agent_token, body: {} });
+    expect(proposed.status, JSON.stringify(proposed.body)).toBe(202);
+    expect((await closeDay(b)).status).toBe(200); // the manager closes the night by hand
+
+    const approved = await call<{ data: { status: string } }>("POST", `/v1/proposals/${proposed.body.data.id}/approve`, { token: b.m.admin.token, body: {} });
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    expect(approved.body.data.status).toBe("failed");
+    const [ev] = await db.sql<{ n: number }[]>`select count(*)::int as n from events where aggregate_id = ${proposed.body.data.id} and type = 'proposal.failed'`;
+    expect(ev!.n).toBe(1);
+    expect(await closes(b)).toEqual([shift.business_date]);
+  });
+
+  it("a manager scoped to one brand resolves the same day as everyone, and gets the other-brands refusal", async () => {
+    // Fails if the resolver runs under the caller's brand scope: the night's only sale is the other brand's, so this
+    // manager would be offered the clock's day and refused with no_trading instead.
+    const b = await bar("Two brand bar");
+    const other = randomUUID();
+    expect((await call("POST", "/v1/brands", { token: b.m.admin.token, body: { id: other, name: "Other brand" } })).status).toBe(201);
+    pinBusinessDay();
+    const cut = lastCutoff();
+    at(cut - 60 * 60_000);
+    const shift = await openShift(b);
+    const s = await sale(b);
+    // An order from before outlets had one brand keeps the brand it had.
+    await db.sql`update orders set brand_id = ${other} where id = ${s.id}`;
+    await closeShift(b, shift.id, 10_000 + s.total);
+    at(cut + 10 * 60_000);
+    await db.sql`update staff set brand_ids = ${db.sql.array([b.m.brandId])}::uuid[] where id = ${b.m.manager.id}`;
+    try {
+      expect(await floor(b)).toMatchObject({ day_to_close: shift.business_date, prior_day_closed: null });
+      const refused = await closeDay(b);
+      expect(refused.status, JSON.stringify(refused.body)).toBe(403);
+      expect(refused.body.message).toContain("another brand's orders");
+      expect(await closes(b)).toEqual([]);
+    } finally {
+      await db.sql`update staff set brand_ids = '{}' where id = ${b.m.manager.id}`;
+    }
+    // Someone who sees every brand closes it.
+    const day = await call<{ data: { business_date: string } }>("POST", `/v1/outlets/${b.m.outletId}/business-days/close`, { token: b.m.admin.token, body: {} });
+    expect(day.status, JSON.stringify(day.body)).toBe(200);
+    expect(day.body.data.business_date).toBe(shift.business_date);
   });
 });
