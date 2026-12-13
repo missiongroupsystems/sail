@@ -581,6 +581,93 @@ test("a dish stays where it is when a sheet closes after the order's bar came or
   }
 });
 
+/*
+ * Each history entry has its own scroll restoration. In WebKit, the menu reached again from another screen (in-app Back,
+ * "Order more") is a new entry that puts the page back where it was by itself; a sheet opened there closed the same way
+ * and moved every dish when the bar came behind it. Only WebKit made new entries so; the result is checked in both, and
+ * that a sheet leaves the menu's own mode as it found it.
+ */
+for (const via of ["review", "Our table"] as const) {
+  test(`a dish stays where it is when a sheet closes on the menu reached again from ${via}`, async ({ page }) => {
+    const { token, orderId } = await seatedTable();
+    const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
+    const bar = page.getByRole("button", { name: "See what the table has ordered" });
+    const mode = () => page.evaluate(() => window.history.scrollRestoration);
+    try {
+      await page.goto(`${GUEST}/t/${token}`);
+      await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
+      if (via === "review") {
+        await page.getByRole("button", { name: /^Kopi,/ }).click();
+        await page.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
+        await page.getByRole("button", { name: /^View your order, 1 item/ }).click();
+        await page.getByRole("button", { name: "Back to the menu" }).first().click();
+      } else {
+        await page.getByRole("button", { name: /: see everything the table has ordered$/ }).click();
+        await page.getByRole("button", { name: "Order", exact: true }).click();
+      }
+      await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
+      await expect(bar).toHaveCount(0);
+      await page.evaluate(() => window.scrollTo({ top: 900, behavior: "instant" }));
+      await scrollSettled(page);
+      const opener = await page.evaluate(() => {
+        const rows = Array.from(document.querySelectorAll<HTMLElement>("main section button[aria-label]"));
+        const i = rows.findIndex((r) => r.getBoundingClientRect().top > window.innerHeight / 3);
+        rows[i]!.dataset.probe = "";
+        return rows[i + 1]!.getAttribute("aria-label")!;
+      });
+      const top = () => page.locator("[data-probe]").evaluate((el) => el.getBoundingClientRect().top);
+      const sheet = page.getByRole("dialog", { name: opener.split(",")[0] });
+      const before = await top();
+      expect(await mode(), "the menu's scroll restoration before a sheet opens").toBe("auto");
+      await page.getByRole("button", { name: opener, exact: true }).click();
+      await expect(sheet).toBeVisible();
+      await register("POST", `/v1/orders/${orderId}/lines`, { lines: [{ line_id: crypto.randomUUID(), product_id: kopiProduct!.id, quantity: 1 }] });
+      await expect(bar).toHaveCount(1);
+      await sheet.getByRole("button", { name: "Close" }).click();
+      await expect(sheet).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => (window.history.state as { sailSheet?: string } | null)?.sailSheet ?? null)).toBeNull();
+      await scrollSettled(page);
+      expect(Math.abs((await top()) - before), "the dish's place once the bar came and the sheet was closed").toBeLessThanOrEqual(1);
+      await expect.poll(mode, { message: "the menu's scroll restoration once the sheet has closed" }).toBe("auto");
+    } finally {
+      await page.goto("about:blank");
+      await settleOrder(orderId);
+    }
+  });
+}
+
+/*
+ * The phone's Back from another screen puts the menu back where the guest left it, as the browser does by itself: the
+ * menu's entry keeps its own scroll restoration. Our table is made longer than the menu's place, so the browser can put
+ * the page there before the menu is back.
+ */
+test("the phone's Back from a long screen returns to the guest's place on the menu", async ({ page }) => {
+  const { token, orderId } = await seatedTable();
+  const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
+  await register("POST", `/v1/orders/${orderId}/lines`, { lines: Array.from({ length: 30 }, () => ({ line_id: crypto.randomUUID(), product_id: kopiProduct!.id, quantity: 1 })) });
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
+    await page.evaluate(() => window.scrollTo({ top: 700, behavior: "instant" }));
+    await scrollSettled(page);
+    const place = await page.evaluate(() => window.scrollY);
+    expect(place).toBeGreaterThan(500);
+    // The Table button is above the fold now; a click that does not scroll the page to it first.
+    await page.getByRole("button", { name: /: see everything the table has ordered$/ }).dispatchEvent("click");
+    await expect(page.getByRole("heading", { name: "Our table" })).toBeVisible();
+    await page.evaluate(() => window.scrollTo({ top: 300, behavior: "instant" }));
+    await scrollSettled(page);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight), "Our table is longer than the menu's place").toBeGreaterThan(place);
+    await page.goBack();
+    await expect(page.getByRole("button", { name: /^Kopi,/ })).toHaveCount(1);
+    await scrollSettled(page);
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - place), "the menu's place after Back").toBeLessThanOrEqual(3);
+  } finally {
+    await page.goto("about:blank");
+    await settleOrder(orderId);
+  }
+});
+
 /**
  * Makes the page a browser without scroll anchoring (Safari up to 18), before the app loads: it says it has none. The
  * anchoring itself is turned off with a style once the page is in.
