@@ -461,6 +461,285 @@ test("a dish stays where it is when the table's order is read after the menu", a
   }
 });
 
+/*
+ * The order's bar can also come after the guest has scrolled down the menu: staff add the table's first line, and later
+ * void it. In browsers without scroll anchoring (Safari up to 18), each time the bar came or went, every dish moved by
+ * its height under the guest's tap. A dish on screen stays where it is, to the pixel, and a tap there opens it. The
+ * Chromium and WebKit builds here anchor by themselves, so the page is made a browser without anchoring first: the test
+ * checks the app's own keeping of the place.
+ */
+test("a dish on screen stays where it is when the order's bar comes and goes while the guest is scrolled down", async ({ page }) => {
+  const { token, orderId } = await seatedTable();
+  const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
+  const bar = page.getByRole("button", { name: "See what the table has ordered" });
+  await withoutScrollAnchoring(page);
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
+    await page.addStyleTag({ content: "html, body, * { overflow-anchor: none !important }" });
+    await expect(bar).toHaveCount(0);
+    await page.evaluate(() => window.scrollTo({ top: 900, behavior: "instant" }));
+    await scrollSettled(page);
+    // A dish in the middle of the screen, under the sticky bar.
+    const dish = await page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll<HTMLElement>("main section button[aria-label]"));
+      const row = rows.find((r) => r.getBoundingClientRect().top > window.innerHeight / 3)!;
+      row.dataset.probe = "";
+      const r = row.getBoundingClientRect();
+      return { name: row.getAttribute("aria-label")!.split(",")[0]!, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    const top = () => page.locator("[data-probe]").evaluate((el) => el.getBoundingClientRect().top);
+    const before = await top();
+    const tapOpens = async () => {
+      await page.touchscreen.tap(dish.x, dish.y);
+      const sheet = page.getByRole("dialog", { name: dish.name });
+      await expect(sheet).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(sheet).toHaveCount(0);
+    };
+
+    const lineId = crypto.randomUUID();
+    await register("POST", `/v1/orders/${orderId}/lines`, { lines: [{ line_id: lineId, product_id: kopiProduct!.id, quantity: 1 }] });
+    await expect(bar).toHaveCount(1);
+    expect(Math.abs((await top()) - before), `${dish.name}'s place on screen once the bar is in`).toBeLessThanOrEqual(1);
+    await tapOpens();
+
+    await register("POST", `/v1/orders/${orderId}/lines/${lineId}/void`, { reason_text: "Wrong table" });
+    await expect(bar).toHaveCount(0);
+    expect(Math.abs((await top()) - before), `${dish.name}'s place on screen once the bar has gone`).toBeLessThanOrEqual(1);
+    await tapOpens();
+  } finally {
+    await page.goto("about:blank");
+    await settleOrder(orderId);
+  }
+});
+
+/*
+ * The bar can also come and go while the guest is scrolling mid-menu. WebKit fires the scroll event before the app's
+ * check of the bar; taking it as anything but the guest's own scroll put the page back where the guest was a moment
+ * before, so the dish under the finger jumped. The guest scrolls up and down by 10 px every 16 ms, as the bar comes and
+ * goes; once they stop, the dish is where their own scrolling alone put it.
+ */
+test("a dish under the finger stays with it when the order's bar comes and goes while the guest scrolls mid-menu", async ({ page }) => {
+  const { token, orderId } = await seatedTable();
+  const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
+  const bar = page.getByRole("button", { name: "See what the table has ordered" });
+  await withoutScrollAnchoring(page);
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
+    await page.addStyleTag({ content: "html, body, * { overflow-anchor: none !important }" });
+    await expect(bar).toHaveCount(0);
+    await page.evaluate(() => window.scrollTo({ top: 300, behavior: "instant" }));
+    await scrollSettled(page);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight), "the guest's scrolling stays clear of the page's end").toBeGreaterThan(650);
+    const before = await page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll<HTMLElement>("main section button[aria-label]"));
+      const row = rows.find((r) => r.getBoundingClientRect().top > window.innerHeight / 3)!;
+      row.dataset.probe = "";
+      return row.getBoundingClientRect().top;
+    });
+    // The guest's scrolling, in tasks of its own (as a finger's), between 300 and 500 px down; `moved` is how far.
+    await page.evaluate(() => {
+      const w = window as unknown as { moved: number; stopScrolling: () => void };
+      w.moved = 0;
+      let steps = 0;
+      const timer = setInterval(() => {
+        const by = Math.floor(steps++ / 20) % 2 ? -10 : 10;
+        window.scrollBy({ top: by, behavior: "instant" });
+        w.moved += by;
+      }, 16);
+      w.stopScrolling = () => clearInterval(timer);
+    });
+
+    const lineId = crypto.randomUUID();
+    await register("POST", `/v1/orders/${orderId}/lines`, { lines: [{ line_id: lineId, product_id: kopiProduct!.id, quantity: 1 }] });
+    await expect(bar).toHaveCount(1);
+    await page.waitForTimeout(300);
+    await register("POST", `/v1/orders/${orderId}/lines/${lineId}/void`, { reason_text: "Wrong table" });
+    await expect(bar).toHaveCount(0);
+    await page.waitForTimeout(300);
+    const { top, moved } = await page.evaluate(() => {
+      const w = window as unknown as { moved: number; stopScrolling: () => void };
+      w.stopScrolling();
+      return { top: document.querySelector<HTMLElement>("[data-probe]")!.getBoundingClientRect().top, moved: w.moved };
+    });
+    expect(Math.abs(top - (before - moved)), "the dish's place on screen, against where the guest's own scrolling put it").toBeLessThanOrEqual(2);
+  } finally {
+    await page.goto("about:blank");
+    await settleOrder(orderId);
+  }
+});
+
+/*
+ * A sheet goes Back when it closes (so the phone's Back closes it). Left to the browser, going Back put the page back
+ * where it was when the sheet opened: when the bar came or went behind the sheet and the page moved with it, closing
+ * the sheet moved every dish by the bar's height. A dish that was on screen under the sheet is where it was before the
+ * sheet opened, closed by its close control or by Back. As above, the page is made a browser without anchoring, so the
+ * app's own keeping of the place is what holds the dish: WebKit's native anchoring does not hold it when the page is
+ * clamped at its end behind the sheet.
+ */
+test("a dish stays where it is when a sheet closes after the order's bar came or went behind it", async ({ page }) => {
+  const { token, orderId } = await seatedTable();
+  const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
+  const bar = page.getByRole("button", { name: "See what the table has ordered" });
+  await withoutScrollAnchoring(page);
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
+    await page.addStyleTag({ content: "html, body, * { overflow-anchor: none !important }" });
+    await expect(bar).toHaveCount(0);
+    await page.evaluate(() => window.scrollTo({ top: 900, behavior: "instant" }));
+    await scrollSettled(page);
+    // Two dishes on screen: one in the middle, under the sheet once it is open, and one below it to open the sheet.
+    const opener = await page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll<HTMLElement>("main section button[aria-label]"));
+      const i = rows.findIndex((r) => r.getBoundingClientRect().top > window.innerHeight / 3);
+      rows[i]!.dataset.probe = "";
+      return rows[i + 1]!.getAttribute("aria-label")!;
+    });
+    const top = () => page.locator("[data-probe]").evaluate((el) => el.getBoundingClientRect().top);
+    const sheet = page.getByRole("dialog", { name: opener.split(",")[0] });
+    /**
+     * Opens the sheet, changes the order behind it, closes the sheet and waits for its history entry to be gone; how far
+     * the dish moved on screen from where it was before the sheet opened.
+     */
+    const behindSheet = async (change: () => Promise<void>, close: () => Promise<void>) => {
+      const before = await top();
+      await page.getByRole("button", { name: opener, exact: true }).click();
+      await expect(sheet).toBeVisible();
+      await change();
+      await close();
+      await expect(sheet).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => (window.history.state as { sailSheet?: string } | null)?.sailSheet ?? null)).toBeNull();
+      await scrollSettled(page);
+      return Math.abs((await top()) - before);
+    };
+
+    const lineId = crypto.randomUUID();
+    const came = await behindSheet(
+      async () => {
+        await register("POST", `/v1/orders/${orderId}/lines`, { lines: [{ line_id: lineId, product_id: kopiProduct!.id, quantity: 1 }] });
+        await expect(bar).toHaveCount(1);
+      },
+      () => sheet.getByRole("button", { name: "Close" }).click(),
+    );
+    expect(came, "the dish's place once the bar came and the sheet was closed").toBeLessThanOrEqual(1);
+
+    const went = await behindSheet(
+      async () => {
+        await register("POST", `/v1/orders/${orderId}/lines/${lineId}/void`, { reason_text: "Wrong table" });
+        await expect(bar).toHaveCount(0);
+      },
+      async () => {
+        await page.goBack();
+      },
+    );
+    expect(went, "the dish's place once the bar went and Back closed the sheet").toBeLessThanOrEqual(1);
+  } finally {
+    await page.goto("about:blank");
+    await settleOrder(orderId);
+  }
+});
+
+/*
+ * Each history entry has its own scroll restoration. In WebKit, the menu reached again from another screen (in-app Back,
+ * "Order more") is a new entry that puts the page back where it was by itself; a sheet opened there closed the same way
+ * and moved every dish when the bar came behind it. Only WebKit made new entries so; the result is checked in both, and
+ * that a sheet leaves the menu's own mode as it found it.
+ */
+for (const via of ["review", "Our table"] as const) {
+  test(`a dish stays where it is when a sheet closes on the menu reached again from ${via}`, async ({ page }) => {
+    const { token, orderId } = await seatedTable();
+    const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
+    const bar = page.getByRole("button", { name: "See what the table has ordered" });
+    const mode = () => page.evaluate(() => window.history.scrollRestoration);
+    try {
+      await page.goto(`${GUEST}/t/${token}`);
+      await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
+      if (via === "review") {
+        await page.getByRole("button", { name: /^Kopi,/ }).click();
+        await page.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
+        await page.getByRole("button", { name: /^View your order, 1 item/ }).click();
+        await page.getByRole("button", { name: "Back to the menu" }).first().click();
+      } else {
+        await page.getByRole("button", { name: /: see everything the table has ordered$/ }).click();
+        await page.getByRole("button", { name: "Order", exact: true }).click();
+      }
+      await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
+      await expect(bar).toHaveCount(0);
+      await page.evaluate(() => window.scrollTo({ top: 900, behavior: "instant" }));
+      await scrollSettled(page);
+      const opener = await page.evaluate(() => {
+        const rows = Array.from(document.querySelectorAll<HTMLElement>("main section button[aria-label]"));
+        const i = rows.findIndex((r) => r.getBoundingClientRect().top > window.innerHeight / 3);
+        rows[i]!.dataset.probe = "";
+        return rows[i + 1]!.getAttribute("aria-label")!;
+      });
+      const top = () => page.locator("[data-probe]").evaluate((el) => el.getBoundingClientRect().top);
+      const sheet = page.getByRole("dialog", { name: opener.split(",")[0] });
+      const before = await top();
+      expect(await mode(), "the menu's scroll restoration before a sheet opens").toBe("auto");
+      await page.getByRole("button", { name: opener, exact: true }).click();
+      await expect(sheet).toBeVisible();
+      await register("POST", `/v1/orders/${orderId}/lines`, { lines: [{ line_id: crypto.randomUUID(), product_id: kopiProduct!.id, quantity: 1 }] });
+      await expect(bar).toHaveCount(1);
+      await sheet.getByRole("button", { name: "Close" }).click();
+      await expect(sheet).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => (window.history.state as { sailSheet?: string } | null)?.sailSheet ?? null)).toBeNull();
+      await scrollSettled(page);
+      expect(Math.abs((await top()) - before), "the dish's place once the bar came and the sheet was closed").toBeLessThanOrEqual(1);
+      await expect.poll(mode, { message: "the menu's scroll restoration once the sheet has closed" }).toBe("auto");
+    } finally {
+      await page.goto("about:blank");
+      await settleOrder(orderId);
+    }
+  });
+}
+
+/*
+ * The phone's Back from another screen puts the menu back where the guest left it, as the browser does by itself: the
+ * menu's entry keeps its own scroll restoration. Our table is made longer than the menu's place, so the browser can put
+ * the page there before the menu is back.
+ */
+test("the phone's Back from a long screen returns to the guest's place on the menu", async ({ page }) => {
+  const { token, orderId } = await seatedTable();
+  const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
+  await register("POST", `/v1/orders/${orderId}/lines`, { lines: Array.from({ length: 30 }, () => ({ line_id: crypto.randomUUID(), product_id: kopiProduct!.id, quantity: 1 })) });
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
+    await page.evaluate(() => window.scrollTo({ top: 700, behavior: "instant" }));
+    await scrollSettled(page);
+    const place = await page.evaluate(() => window.scrollY);
+    expect(place).toBeGreaterThan(500);
+    // The Table button is above the fold now; a click that does not scroll the page to it first.
+    await page.getByRole("button", { name: /: see everything the table has ordered$/ }).dispatchEvent("click");
+    await expect(page.getByRole("heading", { name: "Our table" })).toBeVisible();
+    await page.evaluate(() => window.scrollTo({ top: 300, behavior: "instant" }));
+    await scrollSettled(page);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight), "Our table is longer than the menu's place").toBeGreaterThan(place);
+    await page.goBack();
+    await expect(page.getByRole("button", { name: /^Kopi,/ })).toHaveCount(1);
+    await scrollSettled(page);
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - place), "the menu's place after Back").toBeLessThanOrEqual(3);
+  } finally {
+    await page.goto("about:blank");
+    await settleOrder(orderId);
+  }
+});
+
+/**
+ * Makes the page a browser without scroll anchoring (Safari up to 18), before the app loads: it says it has none. The
+ * anchoring itself is turned off with a style once the page is in.
+ */
+async function withoutScrollAnchoring(page: Page) {
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS) as (...args: string[]) => boolean;
+    CSS.supports = ((...args: string[]) => (args[0]!.includes("overflow-anchor") ? false : supports(...args))) as typeof CSS.supports;
+  });
+}
+
 /** Notes in the page whether the loading skeleton is ever put back, from now on. */
 async function watchSkeleton(page: Page): Promise<() => Promise<boolean>> {
   await page.evaluate(() => {

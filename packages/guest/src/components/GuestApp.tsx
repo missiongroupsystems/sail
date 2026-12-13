@@ -501,8 +501,8 @@ function GuestAppInner({ token }: { token: string }) {
   // so the menu's order bar ("Your order", "See what the table has ordered") is there with the dishes and does not push
   // them down under a guest's tap (Safari keeps no scroll anchor, so the tap lands on another dish or on none). A first
   // read that fails does not hold them up while it is tried again. Once shown, the order's loading never brings the
-  // skeleton back (a new session when staff seat the table, a refetch after a failed read). A bar that appears later,
-  // when another phone or staff add the table's first line, still moves the dishes; that is not addressed here.
+  // skeleton back (a new session when staff seat the table, a refetch after a failed read). A bar that comes or goes
+  // later, while the guest is scrolled down, is MenuView's: the page moves with the dishes there.
   if (!menu || (!guestShown.current && orderQuery.isLoading && orderQuery.failureCount === 0)) return <LoadingMenu />;
   guestShown.current = true;
 
