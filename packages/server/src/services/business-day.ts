@@ -78,36 +78,77 @@ export async function currentBusinessDayStart(merchantId: string, outletId: stri
   return closed?.closedAt ?? businessDayStart(today, bd.cutoff, bd.timeZone);
 }
 
+/** The calendar day before a YYYY-MM-DD date. */
+export function previousDate(date: string): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+}
+
 /**
- * The business day a close with no date closes, and the day the POS offers to close: the earliest day of the outlet that
- * is not closed and has a shift, an order or a payment dated on it, else the clock's day. A manager who closes the night
- * just after the cutoff closes the night, not the new, empty day. A day after the clock's (dated so once the clock's day
- * closed early) is never offered: it cannot be closed until it starts.
+ * Whether a business day was traded at an outlet: it has a payment, a refund, a shift, or an order that is not one
+ * cancelled with nothing sent (an order opened by mistake and cancelled is not trading). The one definition the day to
+ * close is chosen by. An SQL boolean, each probe an indexed lookup of that one day, cheapest first, stopping at the first
+ * hit (a CASE is evaluated in order):
+ * - payments: `payments_outlet_date_idx` (outlet_id, business_date);
+ * - orders: `orders_outlet_business_date_idx` (outlet_id, business_date), and for a cancelled one its lines by
+ *   `order_lines_order_idx` (order_id, status): reaches past the day's first order only while its orders are cancelled;
+ * - refunds: `refunds_outlet_date_idx` (outlet_id, business_date);
+ * - shifts: `shifts` has no date index (only (outlet_id, status)), so a shift of the day is found from its `shift.opened`
+ *   event by `events_business_date_idx` (merchant_id, outlet_id, business_date), then the shift by its primary key. The
+ *   event is stamped with the clock's day when it was opened, which is the shift's own day, or the day before it (that day
+ *   closed early), or the day after (opened across the cutoff): three days of the outlet's events, read only when the day
+ *   has no payment, order or refund, so in practice a quiet day's few events.
  */
-export async function businessDayToClose(merchantId: string, outletId: string, at = new Date()): Promise<string> {
+export function tradedSql(merchantId: string, outletId: string, day: string) {
+  return tx()`case
+    when exists (select 1 from payments where outlet_id = ${outletId} and business_date = ${day}) then true
+    when exists (select 1 from orders o where o.outlet_id = ${outletId} and o.business_date = ${day}
+      and (o.status <> 'cancelled' or exists (select 1 from order_lines l where l.order_id = o.id and l.fired_at is not null))) then true
+    when exists (select 1 from refunds where outlet_id = ${outletId} and business_date = ${day}) then true
+    when exists (select 1 from events e join shifts s on s.id = e.aggregate_id
+      where e.merchant_id = ${merchantId} and e.outlet_id = ${outletId} and e.business_date between ${previousDate(day)}::date and ${nextDate(day)}::date
+        and e.type = 'shift.opened' and s.outlet_id = ${outletId} and s.business_date = ${day}) then true
+    else false end`;
+}
+
+/**
+ * The business day a close with no date closes, and the day the POS offers to close: the day immediately before the
+ * clock's when it is not closed and was traded (`tradedSql`), so a manager who closes the night just after the cutoff
+ * closes the night, not the new, empty day; otherwise the clock's day. Nothing older is ever picked: an older day is
+ * closed from the back office with its date. A day after the clock's (dated so once the clock's day closed early) is
+ * never picked either: it cannot be closed until it starts.
+ *
+ * `traded` says whether that day was traded (a close with no date refuses an untraded one); `prior_closed` is the close
+ * of the night before while the clock's day has no trading yet (and is not closed), so the POS goes on showing the night as
+ * closed instead of offering the new, empty day. One round trip: the two days' closes by `business_day_closes_uq`
+ * (outlet_id, business_date), and the probes of `tradedSql` for at most those two days.
+ */
+export async function businessDayToClose(
+  merchantId: string,
+  outletId: string,
+  at = new Date(),
+): Promise<{ business_date: string; traded: boolean; prior_closed: { business_date: string; closed_at: string } | null }> {
   const { today } = await businessToday(merchantId, outletId, at);
-  // Orders and payments: one index probe per distinct day, oldest first, stopping at the first day not closed.
-  // Shifts are few per day and have no date index: one pass.
-  const [row] = await tx()<{ d: string | null }[]>`
-    with recursive
-      o(d) as (
-        select min(business_date) from orders where outlet_id = ${outletId}
-        union all
-        select (select min(business_date) from orders where outlet_id = ${outletId} and business_date > o.d) from o
-        where exists (select 1 from business_day_closes c where c.outlet_id = ${outletId} and c.business_date = o.d)
-      ),
-      p(d) as (
-        select min(business_date) from payments where outlet_id = ${outletId}
-        union all
-        select (select min(business_date) from payments where outlet_id = ${outletId} and business_date > p.d) from p
-        where exists (select 1 from business_day_closes c where c.outlet_id = ${outletId} and c.business_date = p.d)
-      ),
-      open_days(d) as (
-        select d from o union all select d from p
-        union all
-        select business_date from shifts s where s.outlet_id = ${outletId}
-      )
-    select min(d) as d from open_days
-    where d is not null and not exists (select 1 from business_day_closes c where c.outlet_id = ${outletId} and c.business_date = open_days.d)`;
-  return row?.d && row.d < today ? row.d : today;
+  const night = previousDate(today);
+  const [row] = await tx()<{ night_closed: Date | string | null; today_closed: Date | string | null; night_traded: boolean | null; today_traded: boolean }[]>`
+    select n.closed_at as night_closed, t.closed_at as today_closed,
+      case when n.closed_at is null then ${tradedSql(merchantId, outletId, night)} end as night_traded,
+      ${tradedSql(merchantId, outletId, today)} as today_traded
+    from (select 1) one
+    left join business_day_closes n on n.outlet_id = ${outletId} and n.business_date = ${night}
+    left join business_day_closes t on t.outlet_id = ${outletId} and t.business_date = ${today}`;
+  if (row?.night_traded) return { business_date: night, traded: true, prior_closed: null };
+  const traded = Boolean(row?.today_traded);
+  const prior = row?.night_closed && !traded && !row.today_closed ? { business_date: night, closed_at: new Date(row.night_closed).toISOString() } : null;
+  return { business_date: today, traded, prior_closed: prior };
+}
+
+/**
+ * The day a close with no date closes (`businessDayToClose`), refused when it was not traded: an empty day is closed on
+ * purpose, by its date. A day already closed is left to the close to refuse as such.
+ */
+export async function datelessDayToClose(merchantId: string, outletId: string, at = new Date()): Promise<string> {
+  const day = await businessDayToClose(merchantId, outletId, at);
+  if (!day.traded && !(await isClosed(outletId, day.business_date)))
+    throw AppError.invariant("no_trading", `Business day ${day.business_date} has no trading to close`, "Send business_date to close a day with no trading on purpose.");
+  return day.business_date;
 }
