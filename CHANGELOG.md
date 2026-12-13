@@ -4,6 +4,9 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Guest app: one allergen line at the foot of the menu
+A dish says "Contains: …" only where the kitchen listed its allergens, so a dish with none listed could read as free of them. The guest menu now ends with one quiet line, after the price note: "Allergens are shown where listed. Please tell staff about any allergy.", in the caption style, aligned with the note's text. It is said once, not on each dish or in the item sheet, and only when the menu has a dish; the page's bottom space keeps it clear of the order bar. Nothing is stored differently and no API changed.
+
 ### Guest app: on first load, the order bar is there with the dishes
 On a phone at a table that already has an order, the bar above the dishes ("Your order · …", "See what the table has ordered") could arrive a moment after the dishes and push every dish down by its height. Safari keeps no scroll anchor, so a tap made in that moment opened another dish or nothing. On first load, the guest screens (menu, review, status, our table) now show once the table's order has been read as well as the menu (both are read at once); if that first read fails, they do not wait for it to be tried again. After that, reading the order again (a new session when staff seat the table, a retry after a failed read) never puts the loading screen back over what the guest has open. The bar can still appear later, when another phone or staff add the table's first line while the guest browses, and move the dishes then; that is not addressed here. Nothing is stored differently and no API changed.
 
