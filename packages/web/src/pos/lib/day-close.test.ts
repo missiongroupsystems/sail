@@ -49,3 +49,12 @@ test("just after the cutoff the panel offers last night; once closed it shows th
   assert.equal(dayToClose(undefined), null);
   assert.equal(dayPanelDay(null, undefined), null);
 });
+
+test("with prior_day_closed and day_closed both set, the clock's day closed early is the one shown", () => {
+  // Fails if prior_day_closed were read first: the panel would name the night before, not the day closed early.
+  const night = { business_date: "2026-12-12", closed_at: "2026-12-12T20:10:00.000Z" };
+  const early = { business_date: "2026-12-13", closed_at: "2026-12-13T14:00:00.000Z" };
+  const floor = { business_date: "2026-12-14", day_to_close: "2026-12-13", day_closed: early, prior_day_closed: night };
+  assert.deepEqual(dayPanelClosed(null, floor), { at: early.closed_at, day: "2026-12-13" });
+  assert.equal(dayPanelDay(null, floor), "2026-12-13");
+});

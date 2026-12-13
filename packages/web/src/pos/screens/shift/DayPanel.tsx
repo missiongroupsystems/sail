@@ -2,7 +2,7 @@
 
 import { Button, cx, Money, Sheet, useLocale } from "@sail/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toApiError } from "@/lib/api";
 import { closeBusinessDay } from "../../api/register";
 import { usePos } from "../../components/PosContext";
@@ -33,7 +33,13 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
   // The day named, offered and sent: what the panel names is what the register closes.
   const day = dayPanelDay(closed, floor);
   const closedAt = closedDay?.at ?? null;
-  const [confirming, setConfirming] = useState(false);
+  // The day the confirm sheet was opened on: it closes once the panel offers another day or shows the day closed (another
+  // iPad closed it, or the clock passed the cutoff), so it never confirms a day the panel no longer offers.
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const confirmOpen = confirming !== null && confirming === day && !closedAt;
+  useEffect(() => {
+    if (confirming !== null && !confirmOpen) setConfirming(null);
+  }, [confirming, confirmOpen]);
   const openOrders = useOpenOrders(station.outlet_id);
   // The register refuses a day close while a shift of that day is open: the button says so instead of offering it (review
   // 4 U7). A drawer of the next day, opened before the night was closed, does not hold it.
@@ -49,7 +55,7 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
     try {
       const res = await closeBusinessDay(api, station.outlet_id, day);
       setClosed({ at: res.closed_at, day: res.business_date });
-      setConfirming(false);
+      setConfirming(null);
       notify({ text: `Business day ${businessDay(res.business_date)} closed`, tone: "success" }, 5000);
       // The day rolls over at once: the floor's business day, the shifts and every report are read again, not on a reload.
       void qc.invalidateQueries({ queryKey: ["pos", "z-report", station.outlet_id] });
@@ -74,7 +80,7 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
         : "Close the business day once every shift is closed. The register snapshots the Z-report.";
   // Secondary: the screen's one primary is the shift's own action (Open shift or Close shift).
   const button = (
-    <Button size="lg" variant="secondary" isDisabled={offline || busy || !canCloseDay || Boolean(closedAt) || !day || shiftsOpen > 0 || openShifts.isPending} isPending={busy} onPress={() => setConfirming(true)} className={layout === "panel" ? "w-full" : undefined}>
+    <Button size="lg" variant="secondary" isDisabled={offline || busy || !canCloseDay || Boolean(closedAt) || !day || shiftsOpen > 0 || openShifts.isPending} isPending={busy} onPress={() => setConfirming(day)} className={layout === "panel" ? "w-full" : undefined}>
       {offline ? "Offline" : closedAt ? "Business day closed" : "Close the business day…"}
     </Button>
   );
@@ -107,14 +113,14 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
       )}
 
       <Sheet labelledClose
-        isOpen={confirming}
-        onOpenChange={(o) => (!o ? setConfirming(false) : undefined)}
+        isOpen={confirmOpen}
+        onOpenChange={(o) => (!o ? setConfirming(null) : undefined)}
         title={day ? `Close business day ${businessDay(day)}?` : "Close the business day?"}
         description="The register snapshots the Z-report as it stands now. Every shift must be closed first."
         isDismissable={!busy}
         footer={
           <>
-            <Button size="lg" variant="quiet" isDisabled={busy} onPress={() => setConfirming(false)} className="mr-auto">
+            <Button size="lg" variant="quiet" isDisabled={busy} onPress={() => setConfirming(null)} className="mr-auto">
               Keep the day open
             </Button>
             {/* The register refuses a close with today's orders open: the close is offered once none is (T8 bug 3). */}
