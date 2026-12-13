@@ -44,7 +44,8 @@ describe("the floor says when the clock's business day was closed early (review 
     const before = await call<Floor>("GET", `/v1/outlets/${A.outletId}/floor`, { token: A.admin.token });
     expect(before.body.data.day_closed).toBeNull();
     const today = before.body.data.business_date;
-    const closed = await call<{ data: { closed_at: string } }>("POST", `/v1/outlets/${A.outletId}/business-days/close`, { token: A.admin.token, body: {} });
+    // Nothing was traded today: a close with no date would be refused (no_trading), so the empty day is closed by its date.
+    const closed = await call<{ data: { closed_at: string } }>("POST", `/v1/outlets/${A.outletId}/business-days/close`, { token: A.admin.token, body: { business_date: today } });
     expect(closed.status, JSON.stringify(closed.body)).toBe(200);
     const after = await call<Floor>("GET", `/v1/outlets/${A.outletId}/floor`, { token: A.admin.token });
     expect(after.body.data.business_date > today).toBe(true);

@@ -141,6 +141,10 @@ export type FloorSnapshot = {
   business_date: string;
   /** The clock's business day when it was closed early, with when; null otherwise (the register's word, not this device's). */
   day_closed?: { business_date: string; closed_at: string } | null;
+  /** The business day to close: the night before the clock's day while it is open and was traded (just after the cutoff), else the clock's. */
+  day_to_close?: string;
+  /** The night's close while the clock's day has no trading yet: the panel shows it instead of offering the empty day. */
+  prior_day_closed?: { business_date: string; closed_at: string } | null;
   areas: { id: string; name: string; sort: number }[];
   tables: FloorTable[];
   open_orders: number;

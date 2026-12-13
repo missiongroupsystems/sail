@@ -16,8 +16,7 @@ import { maybeComplete, paymentRole, recordPayment, reopenOrder, assertReopenabl
 import { createDigitalReceipt, issueInvoice, readDigitalReceipt, renderInvoicePdf, type InvoiceDocument } from "../services/documents.js";
 import { closeBusinessDay, closeShift, openShift, zReport } from "../services/shifts.js";
 import { insertJob, type CreatedJob } from "../services/printing.js";
-import { businessDayInputs, currentBusinessDate } from "../services/business-day.js";
-import { businessDateFor } from "../lib/time.js";
+import { businessDayInputs, currentBusinessDate, datelessDayToClose } from "../services/business-day.js";
 import { LocaleSettingsSchema, localeSettingsFor } from "./org.js";
 
 const op = (o: Partial<OperationSpec> & { op: string; summary: string; description: string }): OperationSpec => ({ tier: "T2", minRole: "cashier", overrideAllowed: false, reasonRequired: false, dryRun: true, principals: ["staff", "agent"], emits: [], mcp: { expose: true, toolsets: ["pos.payment"] }, ...o });
@@ -39,7 +38,7 @@ registerOperations({
   "shifts.close": op({ op: "shifts.close", summary: "Close a shift", description: "With the counted cash. Returns expected vs counted cash including rounding, and the shift's Z figures. A variance above the merchant's `cash_variance_threshold` needs `variance_reason`; without one the close is refused (400, `details` has expected, counted, variance and variance_threshold). Cashier+ for own shift; Manager+ for another's.", ...PERMISSIONS["shifts.close"], emits: ["shift.closed"] }),
   "shifts.list": op({ op: "shifts.list", summary: "Shifts of an outlet", description: "Open and closed shifts with their summaries.", tier: "T0", minRole: "server", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "reports"] } }),
   "business_days.z_report": op({ op: "business_days.z_report", summary: "Z-report", description: "Sales, tenders, expected vs counted cash, rounding, voids and covers for an outlet (or station) and business date. Figures come from the register. `voids` are lines voided after they were sent to the kitchen; a line removed before sending, or by cancelling an order with nothing sent, is not a void. `sales.net` is net sales: items after discounts, without tax and fees, less `sales.refunds` (the refunds' net); `sales.fees` excludes tax; `sales.total` is what was collected before refunds (`net + refunds + fees + tax = total`), and `refunds.amount` is the money refunded. While a shift in the report's scope is still open (for the whole outlet any shift; for one station its own shift or a whole-outlet drawer), a caller below Manager gets `withheld: \"open_shift\"` with only the scope, order counts, void and refund counts, and the number and floats of the open drawers in scope (a blind count).", tier: "T0", minRole: "cashier", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["reports", "pos.read"] } }),
-  "business_days.close": op({ op: "business_days.close", summary: "Close a business day", description: "Snapshots the Z-report once every shift is closed. Manager+. T3: it cannot be undone and closes the day for the whole outlet.", tier: "T3", ...PERMISSIONS["business_days.close"], emits: ["business_day.closed"], mcp: { expose: true, toolsets: ["pos.payment"] } }),
+  "business_days.close": op({ op: "business_days.close", summary: "Close a business day", description: "Snapshots the Z-report once every shift and order of the day is closed. Manager+. T3: it cannot be undone and closes the day for the whole outlet. `business_date` names the day. Without it the day just before the clock's is closed when it is not closed and was traded (a payment, refund, an order not cancelled with nothing sent, or a shift still open; a drawer opened and closed with nothing else is not trading), else the clock's day (the floor's `day_to_close`), so a close just after the cutoff closes the night just traded; a day with no trading is then refused (422 `no_trading`): send its business_date to close an empty day on purpose.", tier: "T3", ...PERMISSIONS["business_days.close"], emits: ["business_day.closed"], mcp: { expose: true, toolsets: ["pos.payment"] } }),
 });
 
 const Mutation = z.object({ expected_version: z.number().int().min(0).max(2_147_483_647).optional(), dry_run: z.boolean().optional(), override_id: z.uuid().optional() });
@@ -390,7 +389,9 @@ export function paymentRoutes(app: OpenAPIHono<AppEnv>) {
     dryRunFrom(c, b);
     if (!(await outletVisible(p, id))) throw AppError.notFound("outlet", id);
     const bd = await businessDayInputs(p.merchantId, id);
-    const businessDate = b.business_date ?? businessDateFor(new Date(), bd.cutoff, bd.timeZone);
+    // No date: the night just before the clock's day while it is open and traded, else the clock's day; never a day with
+    // no trading (a retried close after the night's would close the new, empty day early).
+    const businessDate = b.business_date ?? (await datelessDayToClose(p.merchantId, id));
     const { close, report } = await closeBusinessDay(p, id, businessDate);
     const ev = await appendEvent({ merchantId: p.merchantId, outletId: id, type: "business_day.closed", aggregate: { kind: "business_day", id: close.id }, operationId: "business_days.close", payload: { business_date: businessDate, net_sales: report.sales.net }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: bd }, p);
     await recordAudit(p, { action: "business_days.close", targetKind: "business_day", targetId: close.id, outletId: id, details: { business_date: businessDate } });

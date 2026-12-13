@@ -8,8 +8,7 @@ import { hashSecret, randomToken, sha256, signSailToken, verifySailToken, verify
 import type { Principal } from "../auth/principal.js";
 import { config } from "../config.js";
 import { appendEvent } from "../lib/events.js";
-import { businessDateFor } from "../lib/time.js";
-import { businessDayInputs } from "./business-day.js";
+import { businessDayToClose, datelessDayToClose } from "./business-day.js";
 import { zReport } from "./shifts.js";
 import { repriceOrder } from "./orders.js";
 
@@ -265,7 +264,7 @@ export function moneyEffect(before: OrderMoney | null, after: OrderMoney | null,
  * business day's sales, a product's stock state. A proposal replayed against different figures would close on a stale
  * count or set a cap nobody saw.
  */
-export async function statePin(op: string, path: string, body: unknown): Promise<Record<string, unknown> | null> {
+export async function statePin(op: string, path: string, body: unknown, proposing = false): Promise<Record<string, unknown> | null> {
   const id = path.split("?")[0]!.split("/")[3] ?? "";
   const b = (body ?? {}) as Record<string, unknown>;
   if (op === "shifts.close" && UUID.test(id)) {
@@ -277,8 +276,9 @@ export async function statePin(op: string, path: string, body: unknown): Promise
   if (op === "business_days.close" && UUID.test(id)) {
     const [outlet] = await db().select({ merchantId: outlets.merchantId }).from(outlets).where(eq(outlets.id, id)).limit(1);
     if (!outlet) return null;
-    const bd = await businessDayInputs(outlet.merchantId, id);
-    const businessDate = typeof b.business_date === "string" ? b.business_date : businessDateFor(new Date(), bd.cutoff, bd.timeZone);
+    // The day the close would close (as business_days.close picks it), so approval refuses once that day has changed. An
+    // untraded day is refused when proposing; at approval it only fails to match.
+    const businessDate = typeof b.business_date === "string" ? b.business_date : proposing ? await datelessDayToClose(outlet.merchantId, id) : (await businessDayToClose(outlet.merchantId, id)).business_date;
     const report = await zReport({ outletId: id, businessDate });
     return { business_date: businessDate, orders: report.orders.count, net_sales: report.sales.net, total: report.sales.total };
   }
@@ -305,6 +305,10 @@ export async function createProposal(input: { principal: Principal; spec: Operat
   // Pin the proposal to the order as it is now, whatever the proposer sent: the approver approves this version and total.
   const [order] = orderId ? await db().select({ version: orders.version, total: orders.total }).from(orders).where(eq(orders.id, orderId)).limit(1) : [];
   if (order && typeof b.expected_version === "number" && b.expected_version !== order.version) throw AppError.version("The order was changed by someone else", { current_version: order.version, expected_version: b.expected_version, order_id: orderId });
+  const pin = await statePin(spec.op, input.path, input.body, true);
+  // A close with no date is stored with the day it was pinned to: the replay closes exactly that day, or fails as closed,
+  // never the day the clock has moved on to by then.
+  const body = spec.op === "business_days.close" && typeof pin?.business_date === "string" && typeof b.business_date !== "string" ? { ...b, business_date: pin.business_date } : input.body;
   const [row] = await db()
     .insert(proposals)
     .values({
@@ -314,7 +318,7 @@ export async function createProposal(input: { principal: Principal; spec: Operat
       tier: spec.tier,
       method: input.method,
       path: input.path,
-      body: input.body ?? null,
+      body: body ?? null,
       idempotencyKey: input.idempotencyKey,
       expectedVersion: order ? order.version : typeof b.expected_version === "number" ? b.expected_version : null,
       targetKind,
@@ -322,7 +326,7 @@ export async function createProposal(input: { principal: Principal; spec: Operat
       orderId: order ? orderId : null,
       orderTotal: order?.total ?? null,
       effect: input.effect ?? null,
-      pin: await statePin(spec.op, input.path, input.body),
+      pin,
       rationale: input.rationale,
       proposedByType: p.type,
       proposedById: p.id,
