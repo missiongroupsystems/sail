@@ -39,14 +39,20 @@ export function useBrandRoot(brand: Pick<Brand, "id" | "accent_color" | "backgro
     root.dataset.brand = id;
     if (theme === "service") root.dataset.theme = theme;
     for (const [k, v] of Object.entries(style)) root.style.setProperty(k, v);
-    const meta = style["--bg"] ? document.querySelector<HTMLMetaElement>('meta[name="theme-color"]') : null;
-    const was = meta?.content;
-    if (meta) meta.content = style["--bg"]!;
+    // The browser bar: the meta is looked up each time, never held, and made (then removed) where the page has none.
+    const bar = () => document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    const page = style["--bg"];
+    const was = page ? (bar()?.content ?? null) : undefined;
+    if (page) {
+      const meta = bar() ?? document.head.appendChild(Object.assign(document.createElement("meta"), { name: "theme-color" }));
+      meta.content = page;
+    }
     return () => {
       delete root.dataset.brand;
       delete root.dataset.theme;
       for (const k of Object.keys(style)) root.style.removeProperty(k);
-      if (meta && was !== undefined) meta.content = was;
+      if (was === null) bar()?.remove();
+      else if (was !== undefined) bar()?.setAttribute("content", was);
     };
   }, [id, accent_color, background_color, display_font]);
 }

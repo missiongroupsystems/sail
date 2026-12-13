@@ -10,7 +10,7 @@ import type { Brand } from "./types";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 type B = Pick<Brand, "id" | "accent_color" | "background_color" | "display_font"> | null;
 const root = document.documentElement;
-const themeColor = () => document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content;
+const themeColor = () => document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content;
 let render: (brand: B) => void;
 let unmount: () => void;
 
@@ -60,6 +60,40 @@ describe("the guest app's brand on the root element", () => {
     render(null);
     expect(root.dataset.brand).toBeUndefined();
     expect(root.getAttribute("style") ?? "").toBe("");
+    expect(themeColor()).toBe("#ffffff");
+  });
+
+  it("switching straight from one coloured brand to another gives the bar the new page colour, and the white back after", () => {
+    render(DARK);
+    render({ ...DARK, id: "b-2", background_color: "#F6F1E7" });
+    expect(root.dataset.brand).toBe("b-2");
+    expect(root.dataset.theme).toBeUndefined();
+    expect(themeColor()).toBe("#f6f1e7");
+    render(DARK);
+    expect(themeColor()).toBe("#14213d");
+    render(null);
+    expect(themeColor()).toBe("#ffffff");
+    expect(document.querySelectorAll('meta[name="theme-color"]')).toHaveLength(1);
+  });
+
+  it("on a page with no theme-color meta makes one for the page colour and removes it after", () => {
+    document.head.innerHTML = "";
+    render(DARK);
+    expect(themeColor()).toBe("#14213d");
+    render({ ...DARK, background_color: "#F6F1E7" });
+    expect(themeColor()).toBe("#f6f1e7");
+    expect(document.querySelectorAll('meta[name="theme-color"]')).toHaveLength(1);
+    render(null);
+    expect(document.querySelector('meta[name="theme-color"]')).toBeNull();
+  });
+
+  it("colours the meta the page has when the bar is set, not one it held from before", () => {
+    render(DARK);
+    // The layout renders its meta again, as the white one.
+    document.head.innerHTML = '<meta name="theme-color" content="#ffffff">';
+    render({ ...DARK, background_color: "#F6F1E7" });
+    expect(themeColor()).toBe("#f6f1e7");
+    render(null);
     expect(themeColor()).toBe("#ffffff");
   });
 
