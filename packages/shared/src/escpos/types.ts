@@ -86,6 +86,8 @@ export const KitchenLineSchema = z.object({
    * does not change a ticket under the cook. Absent for a line with no course, and on every line while courses are off.
    */
   course: z.object({ course_no: z.number().int().min(1).max(6), name: z.string().min(1) }).optional(),
+  /** The guest's allergies flagged on the line, as allergen codes. Absent when none, so a ticket with none is unchanged. */
+  allergy_flags: z.array(z.string()).min(1).optional(),
 });
 export type KitchenLine = z.infer<typeof KitchenLineSchema>;
 

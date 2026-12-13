@@ -1,7 +1,7 @@
 "use client";
 
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { canMergeInto, plural } from "@sail/shared";
+import { canMergeInto, plural, sortAllergens } from "@sail/shared";
 import { formatBpsText, useLocale } from "@sail/ui";
 import { useCallback, useMemo } from "react";
 import { ApiError, idempotencyKey, toApiError } from "@/lib/api";
@@ -194,6 +194,8 @@ export type AddLineInput = {
   quantity: number;
   modifiers?: { group_id: string; product_id: string; name: string; price: number; quantity?: number }[];
   notes?: string | null;
+  /** A guest's allergies (allergen codes), for the kitchen. */
+  allergyFlags?: string[];
   seat?: number | null;
   hold?: boolean;
   openPrice?: number | null;
@@ -348,6 +350,7 @@ export function useOrderActions(orderId: string) {
         open_price: input.openPrice ?? null,
         modifiers: (input.modifiers ?? []).map((m) => ({ modifier_id: `${m.group_id}:${m.product_id}`, product_id: m.product_id, name: m.name, quantity: m.quantity ?? 1, price: m.price, group_id: m.group_id })),
         notes: input.notes ?? null,
+        allergy_flags: sortAllergens(input.allergyFlags ?? []),
         seat_no: input.seat ?? null,
         // Where the register will put it (the product's course, else its section's): only for where the line shows while
         // its add is on the wire. The request leaves the course out, so the register applies its own default.
@@ -382,6 +385,8 @@ export function useOrderActions(orderId: string) {
         quantity: input.quantity,
         modifiers: input.modifiers?.map((m) => ({ group_id: m.group_id, product_id: m.product_id, quantity: m.quantity ?? 1 })),
         notes: input.notes ?? null,
+        // Left out when none, so an unflagged add is the request it always was.
+        ...(input.allergyFlags?.length ? { allergy_flags: sortAllergens(input.allergyFlags) } : {}),
         seat_no: input.seat ?? null,
         // Left out unless asked for: the register then holds a line that joins a held course.
         ...(input.hold !== undefined ? { hold: input.hold } : {}),
@@ -549,6 +554,7 @@ export function useOrderActions(orderId: string) {
           if (patch.quantity !== undefined) revert.quantity = before.quantity;
           if (patch.seat_no !== undefined) revert.seat_no = before.seat_no;
           if (patch.notes !== undefined) revert.notes = before.notes;
+          if (patch.allergy_flags !== undefined) revert.allergy_flags = sortAllergens(before.allergy_flags ?? []);
           if (patch.course_no !== undefined) revert.course_no = before.course_no ?? null;
           showUndo(undoLabel, async () => {
             try {

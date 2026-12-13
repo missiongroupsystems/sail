@@ -119,6 +119,8 @@ export const orderLines = pgTable(
     openPrice: bigint("open_price", { mode: "number" }),
     modifiers: jsonb("modifiers").$type<LineModifier[]>().notNull().default([]),
     notes: text("notes"),
+    /** A guest's allergies flagged on the line, as codes from the shared allergen list (sorted, each once). Shown to the kitchen. */
+    allergyFlags: text("allergy_flags").array().notNull().default([]),
     /** Null = shared (no seat). */
     seatNo: integer("seat_no"),
     /** Null = no course: the line goes with the next Send. Otherwise a number into the merchant's course names (1 = the first). */

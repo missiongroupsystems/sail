@@ -1,5 +1,5 @@
 {
-  "version": "1.0",
+  "version": "1.1",
   "shape": {
     "": [
       "object"
@@ -91,6 +91,9 @@
     ],
     "lines[]": [
       "object"
+    ],
+    "lines[].allergy_flags": [
+      "array"
     ],
     "lines[].amounts": [
       "object"

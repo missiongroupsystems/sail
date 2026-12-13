@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
-import { AmountSchema, canMergeInto, CourseNoSchema, MAX_COURSES, toE164, type MergeLine, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
+import { AllergyFlagsSchema, AmountSchema, canMergeInto, sameAllergens, sortAllergens, CourseNoSchema, MAX_COURSES, toE164, type MergeLine, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
 import { db, markDryRun, settleInvariants, tx } from "../db/client.js";
 import { areas, channelLinks, checks, customerGroupMembers, customers, events, guestRounds, kitchenTickets, orderLines, orderManualApplications, orders, outlets, stations, tables, voidReasons } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -43,7 +43,7 @@ registerOperations({
   "orders.mark_out_for_delivery": op({ op: "orders.mark_out_for_delivery", summary: "Mark a delivery order out for delivery", description: "Delivery orders only, from ready.", emits: ["order.status_changed"] }),
   "orders.cancel": op({ op: "orders.cancel", summary: "Cancel an order", description: "Only with no payments and no fired lines (void fired lines first, which needs Manager+). Releases daily caps.", tier: "T2", reasonRequired: true, emits: ["order.cancelled"] }),
   "lines.add": op({ op: "lines.add", summary: "Add lines to an order", description: "All-or-nothing: every line must be on the channel's menu, available, not sold out, within its daily cap, and have valid modifiers (min/max, nesting to 2 levels). Open prices need Manager+ (or an override). A dine-in line takes a course: the one given, else the product's default course, else its menu section's, else none. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A line whose course already has a held unsent line (a guest's QR round waiting for staff aside) starts held with it, unless the line says `hold`. The lines of one request are taken in order: a line held earlier in the same request counts. With `merge` (the POS sends it), a line that is the same item as an unsent line already on the order raises that line's quantity (`line.updated`) instead of adding one, and `merged` in the reply names the line it joined; the daily cap is taken as for a new line. Returns the re-priced snapshot.", emits: ["line.added", "line.updated", "order.repriced"] }),
-  "lines.update": op({ op: "lines.update", summary: "Update an unsent line", description: "Quantity, notes, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen: a sent line is refused with 409 `state_conflict`, \"A sent line cannot be changed\" and `details.reason: \"line_sent\"`. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A pending line moved into a course that already has a held unsent line is held with it, unless the request says `hold`; a held line moved out keeps its status. Caps are re-checked on a quantity increase. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.", emits: ["line.updated", "order.repriced"] }),
+  "lines.update": op({ op: "lines.update", summary: "Update an unsent line", description: "Quantity, notes, allergy flags, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen: a sent line is refused with 409 `state_conflict`, \"A sent line cannot be changed\" and `details.reason: \"line_sent\"`. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A pending line moved into a course that already has a held unsent line is held with it, unless the request says `hold`; a held line moved out keeps its status. Caps are re-checked on a quantity increase. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.", emits: ["line.updated", "order.repriced"] }),
   "courses.hold": op({ op: "courses.hold", summary: "Hold a course", description: "Holds every pending line of one course of a dine-in order, all or none: the next plain send leaves them. A sent line is never held. Nothing to hold returns the order unchanged, with no event. A guest's QR round waiting for staff is not touched. Held lines stay on the bill and still stop the order completing. Refused (400 `validation`) while the merchant has no course names (`details.reason: \"courses_off\"`), for a number beyond its list (`no_such_course`) and on an order that is not dine-in (`not_dine_in`).", emits: ["course.held", "order.repriced"] }),
   "courses.release": op({ op: "courses.release", summary: "Release a held course", description: "Puts every held line of one course of a dine-in order back to pending, all or none, without sending them (orders.fire with course_no sends a held course). Nothing held returns the order unchanged, with no event. A guest's QR round waiting for staff is not touched. Refused as courses.hold is, with the same `details.reason` (`courses_off`, `no_such_course` or `not_dine_in`).", emits: ["course.released", "order.repriced"] }),
   "lines.void": op({ op: "lines.void", summary: "Remove or void a line", description: "Before sending: Server+, no reason needed, and the daily cap is released. After sending: a reason is required (400 `validation` without one), Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment. Not on an item of a guest's QR order waiting for staff (409 `state_conflict`, `details.waiting_round`): reject the QR order to remove its items, or accept it first. Removing the last unsent (pending or held) line settles an order that waited only for it: paid in full, a dine-in or takeaway order completes (`order.completed`), as sending its last item would; else, once every display ticket it sent is bumped, it turns ready (`order.status_changed`), as the last bump would.", tier: "T1", overrideAllowed: true, reasonRequired: true, reasonRequiredWhen: "to void a sent line", emits: ["line.voided", "order.repriced", "print_job.created", "order.completed", "order.status_changed"] }),
@@ -73,12 +73,14 @@ const OpenBody = Mutation.extend({
 });
 const DetailsBody = Mutation.extend({ pax: z.number().int().min(1).max(99).nullable().optional(), customer_ref: CustomerRef.nullable().optional(), delivery_address: untrusted(z.string().max(400).nullable().optional()), delivery_notes: untrusted(z.string().max(400).nullable().optional()), ready_by: z.iso.datetime().nullable().optional(), notes: untrusted(z.string().max(400).nullable().optional()) });
 const MAX_LINE_QUANTITY = 999;
+const LineAllergyFlags = AllergyFlagsSchema.describe("A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), in any order; a code sent twice is kept once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`.");
 const LineInputSchema = z.object({
   line_id: z.uuid(),
   product_id: z.uuid(),
   quantity: z.number().int().min(1).max(MAX_LINE_QUANTITY),
   modifiers: z.array(z.object({ group_id: z.uuid(), product_id: z.uuid(), quantity: z.number().int().min(1).max(99).optional() })).max(40).optional(),
   notes: untrusted(z.string().max(200).nullable().optional()),
+  allergy_flags: LineAllergyFlags.optional(),
   seat_no: z.number().int().min(1).max(99).nullable().optional(),
   course_no: CourseNoSchema.nullable().optional().describe("Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course."),
   hold: z.boolean().optional(),
@@ -92,7 +94,7 @@ const LinesAddResponse = OrderMutationResponse.extend({ merged: z.record(z.strin
 
 /** A line row, or a line about to be added, as `canMergeInto` sees it. */
 function mergeView(l: BuiltLine | typeof orderLines.$inferSelect): MergeLine {
-  return { id: l.id, product_id: l.productId, status: l.status ?? "pending", seat_no: l.seatNo, course_no: l.courseNo, notes: l.notes, open_price: l.openPrice, added_by_id: l.addedBy, round_id: l.roundId, unit_price: l.unitPrice, modifiers: l.modifiers };
+  return { id: l.id, product_id: l.productId, status: l.status ?? "pending", seat_no: l.seatNo, course_no: l.courseNo, notes: l.notes, allergy_flags: l.allergyFlags, open_price: l.openPrice, added_by_id: l.addedBy, round_id: l.roundId, unit_price: l.unitPrice, modifiers: l.modifiers };
 }
 
 /**
@@ -100,21 +102,22 @@ function mergeView(l: BuiltLine | typeof orderLines.$inferSelect): MergeLine {
  * it) or merged into another line (the `merged` entry on that line's event; `into` is the line). A row of the order with
  * no event to say what it was added as is still a repeat, with no quantity to match.
  */
-async function priorAdds(orderId: string, requested: string[]): Promise<Map<string, { productId: string; quantity: number; into: string | null }>> {
+async function priorAdds(orderId: string, requested: string[]): Promise<Map<string, { productId: string; quantity: number; allergyFlags: string[]; into: string | null }>> {
   const ids = sql.join(requested.map((r) => sql`${r}`), sql`, `);
   const found = await db()
     .select({ type: events.type, payload: events.payload })
     .from(events)
     .where(and(eq(events.aggregateKind, "order"), eq(events.aggregateId, orderId), inArray(events.type, ["line.added", "line.updated"]), sql`((${events.type} = 'line.added' and ${events.payload}->>'line_id' in (${ids})) or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(${events.payload}->'merged') = 'array' then ${events.payload}->'merged' else '[]'::jsonb end) m where m->>'line_id' in (${ids})))`));
-  const out = new Map<string, { productId: string; quantity: number; into: string | null }>();
+  const out = new Map<string, { productId: string; quantity: number; allergyFlags: string[]; into: string | null }>();
   for (const { type, payload } of found) {
-    const ev = payload as { line_id: string; product_id?: string; quantity: number; merged?: { line_id: string; product_id: string; quantity: number }[] };
+    // The flags a line was added with are on its event (left out when none), and on each merged entry.
+    const ev = payload as { line_id: string; product_id?: string; quantity: number; allergy_flags?: string[]; merged?: { line_id: string; product_id: string; quantity: number; allergy_flags?: string[] }[] };
     const merged = Array.isArray(ev.merged) ? ev.merged : [];
-    if (type === "line.added" && requested.includes(ev.line_id)) out.set(ev.line_id, { productId: ev.product_id!, quantity: ev.quantity - merged.reduce((n, m) => n + m.quantity, 0), into: null });
-    for (const m of merged) if (requested.includes(m.line_id)) out.set(m.line_id, { productId: m.product_id, quantity: m.quantity, into: ev.line_id });
+    if (type === "line.added" && requested.includes(ev.line_id)) out.set(ev.line_id, { productId: ev.product_id!, quantity: ev.quantity - merged.reduce((n, m) => n + m.quantity, 0), allergyFlags: ev.allergy_flags ?? [], into: null });
+    for (const m of merged) if (requested.includes(m.line_id)) out.set(m.line_id, { productId: m.product_id, quantity: m.quantity, allergyFlags: m.allergy_flags ?? [], into: ev.line_id });
   }
   const rows = await db().select({ id: orderLines.id, productId: orderLines.productId }).from(orderLines).where(and(eq(orderLines.orderId, orderId), inArray(orderLines.id, requested)));
-  for (const r of rows) if (!out.has(r.id)) out.set(r.id, { productId: r.productId, quantity: -1, into: null });
+  for (const r of rows) if (!out.has(r.id)) out.set(r.id, { productId: r.productId, quantity: -1, allergyFlags: [], into: null });
   return out;
 }
 
@@ -484,11 +487,11 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     if (b.merge) {
       const repeat = await priorAdds(id, b.lines.map((l) => l.line_id));
       if (repeat.size) {
-        // Only the same request again is a repeat: a line_id with another product or quantity, or a request that is
-        // partly new, is refused (a till sends a refused batch's lines again one by one).
+        // Only the same request again is a repeat: a line_id with another product, quantity or allergy flags, or a request
+        // that is partly new, is refused (a till sends a refused batch's lines again one by one).
         const same = b.lines.every((l) => {
           const r = repeat.get(l.line_id);
-          return r && r.productId === l.product_id && r.quantity === l.quantity;
+          return r && r.productId === l.product_id && r.quantity === l.quantity && sameAllergens(r.allergyFlags, l.allergy_flags);
         });
         if (!same) throw new AppError("state_conflict", "Some of these lines are already on the order", { remedy: "Send each new line with a line_id of its own; send a line again only exactly as it was.", details: { reason: "lines_already_added", line_ids: [...repeat.keys()] } });
         const merged = Object.fromEntries([...repeat].flatMap(([k, r]) => (r.into ? [[k, r.into]] : [])));
@@ -522,7 +525,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     // quantity goes up instead of a new line. The daily cap was taken for it above, as a quantity increase takes it.
     const merged: Record<string, string> = {};
     // What joined each line: on the line (merged_line_ids) and on its event, which a repeat of the request is checked against.
-    const joinedInto = new Map<string, { line_id: string; product_id: string; quantity: number }[]>();
+    const joinedInto = new Map<string, { line_id: string; product_id: string; quantity: number; allergy_flags?: string[] }[]>();
     const raised = new Map<string, typeof orderLines.$inferSelect>();
     let added = built;
     if (b.merge) {
@@ -545,19 +548,19 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
           r.quantity += l.quantity;
         }
         merged[l.id!] = into.id!;
-        joinedInto.set(into.id!, [...(joinedInto.get(into.id!) ?? []), { line_id: l.id!, product_id: l.productId, quantity: l.quantity }]);
+        joinedInto.set(into.id!, [...(joinedInto.get(into.id!) ?? []), { line_id: l.id!, product_id: l.productId, quantity: l.quantity, ...(l.allergyFlags?.length && { allergy_flags: l.allergyFlags }) }]);
       }
       for (const a of added) a.mergedLineIds = (joinedInto.get(a.id!) ?? []).map((m) => m.line_id);
       for (const line of raised.values()) await db().update(orderLines).set({ quantity: line.quantity, mergedLineIds: [...line.mergedLineIds, ...joinedInto.get(line.id)!.map((m) => m.line_id)], updatedAt: new Date() }).where(eq(orderLines.id, line.id));
     }
     if (added.length) await db().insert(orderLines).values(added.map((l) => ({ ...l, orderId: id, merchantId: o.merchantId, outletId: o.outletId })));
     if (approval) await recordAudit(p, { action: "lines.add_open_price", targetKind: "order", targetId: id, outletId: o.outletId, approver: approval, overrideId: b.override_id ?? null, details: { lines: built.filter((l) => l.openPrice != null).map((l) => ({ id: l.id, open_price: l.openPrice })) } });
-    const pending: PendingEvent[] = added.map((l) => () => emit(c, p, o, "line.added", { line_id: l.id, product_id: l.productId, name: l.name, quantity: l.quantity, seat_no: l.seatNo, ...(l.courseNo != null && { course_no: l.courseNo }), held: l.status === "held", open_price: l.openPrice, ...(joinedInto.has(l.id!) && { merged: joinedInto.get(l.id!) }) }, approval ? { approval: { override_id: b.override_id, approver_id: approval.id, approver_name: approval.name ?? undefined } } : {}));
+    const pending: PendingEvent[] = added.map((l) => () => emit(c, p, o, "line.added", { line_id: l.id, product_id: l.productId, name: l.name, quantity: l.quantity, seat_no: l.seatNo, ...(l.courseNo != null && { course_no: l.courseNo }), held: l.status === "held", open_price: l.openPrice, ...(l.allergyFlags?.length && { allergy_flags: l.allergyFlags }), ...(joinedInto.has(l.id!) && { merged: joinedInto.get(l.id!) }) }, approval ? { approval: { override_id: b.override_id, approver_id: approval.id, approver_name: approval.name ?? undefined } } : {}));
     for (const line of raised.values()) pending.push(() => emit(c, p, o, "line.updated", { line_id: line.id, quantity: line.quantity, merged: joinedInto.get(line.id) }));
     return finish(c, p, id, pending, [], undefined, b.merge ? { merged } : {});
   });
 
-  defineOp(app, { op: "lines.update", method: "patch", path: "/v1/orders/{id}/lines/{line_id}", tags: ["orders"], request: { params: z.object({ id: z.uuid(), line_id: z.uuid() }), body: jsonBody(Mutation.extend({ quantity: z.number().int().min(1).max(999).optional(), notes: untrusted(z.string().max(200).nullable().optional()), seat_no: z.number().int().min(1).max(99).nullable().optional(), course_no: CourseNoSchema.nullable().optional().describe("Left out keeps the line's course; null clears it. Not on a sent line."), hold: z.boolean().optional(), modifiers: z.array(z.object({ group_id: z.uuid(), product_id: z.uuid(), quantity: z.number().int().min(1).max(999).optional() })).optional() })) }, responses: { 200: jsonResponse(OrderMutationResponse), ...errorResponses } }, async (c) => {
+  defineOp(app, { op: "lines.update", method: "patch", path: "/v1/orders/{id}/lines/{line_id}", tags: ["orders"], request: { params: z.object({ id: z.uuid(), line_id: z.uuid() }), body: jsonBody(Mutation.extend({ quantity: z.number().int().min(1).max(999).optional(), notes: untrusted(z.string().max(200).nullable().optional()), allergy_flags: LineAllergyFlags.optional().describe("Replaces the line's allergy flags; left out keeps them, empty clears them. Not on a sent line."), seat_no: z.number().int().min(1).max(99).nullable().optional(), course_no: CourseNoSchema.nullable().optional().describe("Left out keeps the line's course; null clears it. Not on a sent line."), hold: z.boolean().optional(), modifiers: z.array(z.object({ group_id: z.uuid(), product_id: z.uuid(), quantity: z.number().int().min(1).max(999).optional() })).optional() })) }, responses: { 200: jsonResponse(OrderMutationResponse), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
     const { id, line_id } = c.req.valid("param");
     const b = c.req.valid("json");
@@ -600,9 +603,9 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     }
     await db()
       .update(orderLines)
-      .set({ quantity: b.quantity ?? line.quantity, notes: b.notes === undefined ? line.notes : b.notes, seatNo: b.seat_no === undefined ? line.seatNo : b.seat_no, courseNo: b.course_no === undefined ? line.courseNo : b.course_no, status, modifiers, updatedAt: new Date() })
+      .set({ quantity: b.quantity ?? line.quantity, notes: b.notes === undefined ? line.notes : b.notes, allergyFlags: b.allergy_flags === undefined ? line.allergyFlags : sortAllergens(b.allergy_flags), seatNo: b.seat_no === undefined ? line.seatNo : b.seat_no, courseNo: b.course_no === undefined ? line.courseNo : b.course_no, status, modifiers, updatedAt: new Date() })
       .where(eq(orderLines.id, line_id));
-    return finish(c, p, id, [() => emit(c, p, o, "line.updated", { line_id, ...b, ...(joinsHeld && { hold: true }) })]);
+    return finish(c, p, id, [() => emit(c, p, o, "line.updated", { line_id, ...b, ...(b.allergy_flags && { allergy_flags: sortAllergens(b.allergy_flags) }), ...(joinsHeld && { hold: true }) })]);
   });
 
   defineOp(app, { op: "lines.void", method: "post", path: "/v1/orders/{id}/lines/{line_id}/void", tags: ["orders"], request: { params: z.object({ id: z.uuid(), line_id: z.uuid() }), body: jsonBody(Mutation.extend({ quantity: z.number().int().min(1).max(999).optional(), reason_id: z.uuid().optional(), reason_text: untrusted(z.string().max(200).optional(), "void_reason") })) }, responses: { 200: jsonResponse(OrderMutationResponse), ...errorResponses } }, async (c) => {

@@ -2,6 +2,7 @@ import { createStore } from "zustand/vanilla";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { uuid } from "./api";
 import type { ChosenModifier } from "./modifiers";
+import type { AllergenCode } from "./types";
 import { sessionStorageLike } from "./storage";
 
 export type BasketItem = {
@@ -14,6 +15,8 @@ export type BasketItem = {
   quantity: number;
   modifiers: ChosenModifier[];
   notes: string | null;
+  /** The guest's allergies, as allergen codes, for the kitchen. Absent on a basket kept from before they existed. */
+  allergy_flags?: AllergenCode[];
 };
 
 export type BasketState = {

@@ -1,13 +1,13 @@
 "use client";
 
-import { BottomSheet, BrandButton, ChoiceGroup, containsText, cx, GuestStepper, Money, type ChoiceValue, useLocale, usePhotoLoad } from "@sail/ui";
+import { ALLERGEN_OPTIONS, BottomSheet, BrandButton, ChoiceGroup, containsText, TogglePills, cx, GuestStepper, Money, type ChoiceValue, useLocale, usePhotoLoad } from "@sail/ui";
 import { useId, useMemo, useState } from "react";
 import { photoSrc, uuid, type GuestApi } from "@/lib/api";
 import { Label, TextArea, TextField as AriaTextField } from "react-aria-components";
 import type { BasketItem } from "@/lib/basket";
 import { itemButtonText } from "@/lib/item-button";
 import { childGroup, defaultSelection, ruleText, selectionFromModifiers, setGroupValue, toModifiers, topGroups, unitsIn, unmetRequirement, type Selection } from "@/lib/modifiers";
-import type { CompiledGroup, CompiledMenu, CompiledProduct } from "@/lib/types";
+import type { AllergenCode, CompiledGroup, CompiledMenu, CompiledProduct } from "@/lib/types";
 import { roundLines, useQuote } from "./useQuote";
 
 export type ItemSheetProps = {
@@ -42,6 +42,7 @@ export function ItemSheet({ isOpen, onOpenChange, menu, product, editing, groupE
   const [selection, setSelection] = useState<Selection>(() => (editing ? selectionFromModifiers(editing.modifiers) : defaultSelection(menu, product)));
   const [quantity, setQuantity] = useState(editing?.quantity ?? 1);
   const [notes, setNotes] = useState(editing?.notes ?? "");
+  const [allergies, setAllergies] = useState<AllergenCode[]>(editing?.allergy_flags ?? []);
   const [showErrorFor, setShowErrorFor] = useState<string | null>(null);
 
   const groups = topGroups(menu, product);
@@ -99,6 +100,7 @@ export function ItemSheet({ isOpen, onOpenChange, menu, product, editing, groupE
       quantity,
       modifiers: toModifiers(menu, product, selection),
       notes: notes.trim() ? notes.trim().slice(0, 200) : null,
+      allergy_flags: allergies,
     };
     if (editing) onUpdate(editing.key, item);
     else onAdd(item);
@@ -175,12 +177,13 @@ export function ItemSheet({ isOpen, onOpenChange, menu, product, editing, groupE
       <div className="flex flex-col gap-6">
         <Money cents={product.price} size="heading" className="font-heading text-[18px] font-semibold text-ink" />
         {groups.map((g) => renderGroup(g))}
+        <TogglePills label="Allergy" labelClassName="font-display text-[16px] font-semibold text-ink" options={ALLERGEN_OPTIONS} value={allergies} onChange={setAllergies} />
         <AriaTextField value={notes} onChange={setNotes} maxLength={200} className="flex flex-col gap-2">
           <Label className="flex items-baseline justify-between gap-3">
             <span className="font-display text-[16px] font-semibold text-ink">Note for the kitchen</span>
           </Label>
           {/* Several lines, so a long note is read whole before it goes (final review C Low). */}
-          <TextArea rows={3} placeholder="Allergies, less spicy, no ice…" className="min-h-12 w-full resize-none rounded-sheet border border-transparent bg-surface-2 px-4 py-3 text-[16px] leading-snug text-ink outline-none placeholder:text-ink-3 focus:border-rule-strong focus:bg-surface" />
+          <TextArea rows={3} placeholder="Less spicy, no ice…" className="min-h-12 w-full resize-none rounded-sheet border border-transparent bg-surface-2 px-4 py-3 text-[16px] leading-snug text-ink outline-none placeholder:text-ink-3 focus:border-rule-strong focus:bg-surface" />
         </AriaTextField>
         {product.cap_remaining != null && product.cap_remaining <= 5 ? <p className="text-caption text-ink-3">Only {product.cap_remaining} left today.</p> : null}
       </div>

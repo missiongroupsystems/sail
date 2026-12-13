@@ -1,7 +1,8 @@
-import { ALLERGY_NOTE_CLASS, cx, Icon, mentionsAllergy, Pill, useLocale } from "@sail/ui";
+import { ALLERGY_NOTE_CLASS, AllergyPills, cx, Icon, mentionsAllergy, Pill, useLocale } from "@sail/ui";
 import { AlertTriangle, Ban, Flame, Pencil, RotateCcw } from "lucide-react";
 import { Fragment } from "react";
 import { Button as AriaButton } from "react-aria-components";
+import { allergenNames } from "@sail/shared";
 import type { KitchenTicket, KitchenTicketLine } from "@/pos/api/types";
 import { formatElapsed, ORDER_TYPE_LABEL } from "@/pos/lib/format";
 import { courseSections, heldText } from "./courses";
@@ -53,13 +54,15 @@ export function TicketCard({ ticket: t, now, warn, late, pending, onBump, recall
   // The Done list shows the courses as sent, but never what is still held: that may no longer be true.
   const heldCourses = showHeld && !recall && t.held_courses?.length ? t.held_courses : null;
   const held = heldCourses ? heldText(heldCourses) : null;
+  // A line's flags are inside the one button, so its name says them: "..., Laksa, allergy: Peanuts, Milk".
+  const allergies = t.lines.flatMap((l) => (l.quantity - l.voided_quantity > 0 && l.allergy_flags?.length ? [`${l.name}, allergy: ${allergenNames(l.allergy_flags).join(", ")}`] : []));
   const state = recall ? (inert ? { label: cancelled ? "Cancelled" : "Voided", tone: "neutral" as const, icon: Ban } : null) : cancelled ? { label: "Cancelled", tone: "alert" as const, icon: Ban } : voided ? { label: "Voided", tone: "alert" as const, icon: Ban } : t.status === "recalled" ? { label: "Recalled", tone: "seated" as const, icon: RotateCcw } : t.status === "in_progress" ? { label: "In progress", tone: "sent" as const, icon: Flame } : null;
   return (
     <AriaButton
       data-ticket
       onPress={onBump}
       isDisabled={pending || inert}
-      aria-label={`${inert ? "" : recall ? "Recall " : clear ? "Clear " : "Bump "}${title}, ${items} ${items === 1 ? "item" : "items"}${bumpedAt ? `, bumped ${bumpedAt}` : ""}${tone === "late" ? ", late" : ""}${t.changed && !recall ? ", changed" : ""}${cancelled ? ", cancelled" : voided ? ", voided" : ""}${held ? `, held ${held}` : ""}`}
+      aria-label={`${inert ? "" : recall ? "Recall " : clear ? "Clear " : "Bump "}${title}, ${items} ${items === 1 ? "item" : "items"}${bumpedAt ? `, bumped ${bumpedAt}` : ""}${tone === "late" ? ", late" : ""}${t.changed && !recall ? ", changed" : ""}${cancelled ? ", cancelled" : voided ? ", voided" : ""}${held ? `, held ${held}` : ""}${allergies.map((a) => `, ${a}`).join("")}`}
       className={cx(
         "press pos-touch relative mb-4 flex w-full min-w-0 break-inside-avoid flex-col overflow-hidden rounded-panel border border-rule bg-surface text-left shadow-e1 outline-none",
         "transition-colors duration-[120ms] data-[pressed]:bg-surface-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-status-seated",
@@ -157,6 +160,7 @@ function TicketLine({ line: l, quiet }: { line: KitchenTicketLine; quiet: boolea
           <span className={cx("min-w-0 break-words hyphens-auto", struck && "line-through")}>{l.name}</span>
           {l.seat_no != null ? <span className="shrink-0 text-[13px] font-medium text-ink-3 tabular">S{l.seat_no}</span> : null}
         </span>
+        {struck ? null : <AllergyPills codes={l.allergy_flags} tone="alert" size="lg" className="my-1" />}
         {l.modifiers.map((m, i) => (
           <span key={i} className={cx("block text-[14.5px] leading-[1.3] text-ink-2 break-words min-[1600px]:text-[17px]", struck && "line-through")}>
             {m}

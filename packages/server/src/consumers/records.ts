@@ -18,7 +18,7 @@ import { loadSnapshot } from "../services/orders.js";
  * The record's version, major.minor. A minor version only adds fields; a change to or removal of a field is a new
  * major version. `test/consumer-records.test.ts` fails when the shape changes and this does not.
  */
-export const ORDER_RECORD_VERSION = "1.0";
+export const ORDER_RECORD_VERSION = "1.1";
 
 /** One modifier option chosen on a line. `group_name` and `sku` are kept from when it was sold; null on lines sold before Sail kept them. */
 export type OrderRecordModifier = {
@@ -58,6 +58,8 @@ export type OrderRecordLine = {
   taxes: TaxBreakdown[];
   /** Free text a person typed: treat it as personal data. */
   notes: string | null;
+  /** A guest's allergies flagged on the line, as allergen codes (`peanuts`, `milk`, ...). Empty: none. Since 1.1. */
+  allergy_flags: string[];
 };
 
 export type OrderRecordAdjustment = {
@@ -304,6 +306,7 @@ async function readOrder(orderId: string, signal: AbortSignal): Promise<OrderRec
       amounts: { ...l.amounts },
       taxes: l.taxes,
       notes: l.notes,
+      allergy_flags: l.allergy_flags,
     })),
     adjustments: s.adjustments.map((a) => ({ id: a.id, rule_key: a.rule_key, name: a.name, kind: a.kind, level: a.level, report_class: a.report_class, total: a.total, tax_total: a.tax_total, lines: a.lines })),
     // Oldest first across the bills (they are listed bill by bill): by created_at, then id. ISO strings in UTC sort as times.

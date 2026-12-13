@@ -1959,7 +1959,7 @@ export interface paths {
         head?: never;
         /**
          * Update an unsent line
-         * @description Quantity, notes, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen: a sent line is refused with 409 `state_conflict`, "A sent line cannot be changed" and `details.reason: "line_sent"`. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A pending line moved into a course that already has a held unsent line is held with it, unless the request says `hold`; a held line moved out keeps its status. Caps are re-checked on a quantity increase. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.
+         * @description Quantity, notes, allergy flags, seat, course, hold/unhold or modifiers on a line that has not been sent to the kitchen: a sent line is refused with 409 `state_conflict`, "A sent line cannot be changed" and `details.reason: "line_sent"`. Course refusals are 400 `validation` with `details.reason`: `courses_off` (the merchant has no course names), `no_such_course` (a number beyond its list) or `not_dine_in` (a course on an order that is not dine-in). A pending line moved into a course that already has a held unsent line is held with it, unless the request says `hold`; a held line moved out keeps its status. Caps are re-checked on a quantity increase. An item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`): accept or reject the QR order first.
          */
         patch: operations["lines.update"];
         trace?: never;
@@ -22457,6 +22457,8 @@ export interface operations {
                             quantity?: number;
                         }[];
                         notes?: string | null;
+                        /** @description A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), in any order; a code sent twice is kept once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`. */
+                        allergy_flags?: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                         seat_no?: number | null;
                         /** @description Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course. */
                         course_no?: number | null;
@@ -23220,6 +23222,8 @@ export interface operations {
                             quantity?: number;
                         }[];
                         notes?: string | null;
+                        /** @description A guest's allergies flagged on the line, for the kitchen: codes from the allergen list (`gluten`, `peanuts`, `milk`, ...), in any order; a code sent twice is kept once. Shown on the kitchen display and the printed kitchen ticket. Left out or empty: none. A line with other flags is another item for `merge`. */
+                        allergy_flags?: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                         seat_no?: number | null;
                         /** @description Dine-in only, while the merchant has course names. Left out: the product's default course, else its menu section's, else none. Null: no course. */
                         course_no?: number | null;
@@ -23381,6 +23385,8 @@ export interface operations {
                     override_id?: string;
                     quantity?: number;
                     notes?: string | null;
+                    /** @description Replaces the line's allergy flags; left out keeps them, empty clears them. Not on a sent line. */
+                    allergy_flags?: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                     seat_no?: number | null;
                     /** @description Left out keeps the line's course; null clears it. Not on a sent line. */
                     course_no?: number | null;
@@ -32256,6 +32262,8 @@ export interface operations {
                             quantity?: number;
                         }[];
                         notes?: string | null;
+                        /** @description The guest's allergies, for the kitchen: codes from the allergen list, in any order; a code sent twice is kept once. Left out or empty: none. */
+                        allergy_flags?: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                         seat_no?: number | null;
                     }[];
                     guest_name?: string;
@@ -32406,6 +32414,8 @@ export interface operations {
                             quantity?: number;
                         }[];
                         notes?: string | null;
+                        /** @description The guest's allergies, for the kitchen: codes from the allergen list, in any order; a code sent twice is kept once. Left out or empty: none. */
+                        allergy_flags?: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
                         seat_no?: number | null;
                     }[];
                 };
@@ -36815,6 +36825,7 @@ export interface operations {
                                 voided_quantity: number;
                                 modifiers: string[];
                                 notes: string | null;
+                                allergy_flags: string[];
                                 seat_no: number | null;
                                 course_no?: number | null;
                                 course_name?: string | null;
@@ -36858,6 +36869,7 @@ export interface operations {
                                 voided_quantity: number;
                                 modifiers: string[];
                                 notes: string | null;
+                                allergy_flags: string[];
                                 seat_no: number | null;
                                 course_no?: number | null;
                                 course_name?: string | null;
@@ -37165,6 +37177,7 @@ export interface operations {
                                 voided_quantity: number;
                                 modifiers: string[];
                                 notes: string | null;
+                                allergy_flags: string[];
                                 seat_no: number | null;
                                 course_no?: number | null;
                                 course_name?: string | null;
@@ -37347,6 +37360,7 @@ export interface operations {
                                 voided_quantity: number;
                                 modifiers: string[];
                                 notes: string | null;
+                                allergy_flags: string[];
                                 seat_no: number | null;
                                 course_no?: number | null;
                                 course_name?: string | null;
@@ -37529,6 +37543,7 @@ export interface operations {
                                 voided_quantity: number;
                                 modifiers: string[];
                                 notes: string | null;
+                                allergy_flags: string[];
                                 seat_no: number | null;
                                 course_no?: number | null;
                                 course_name?: string | null;

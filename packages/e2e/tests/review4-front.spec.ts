@@ -279,7 +279,7 @@ test("U3: a quick note and the typed note stay apart: the chip stays on, the not
   test.setTimeout(300_000);
   const { outletId } = devLocal();
   const { order, table, token } = await seatedTable();
-  const note = "Allergy: see note · Peanut allergy";
+  const note = "No onion · Peanut allergy";
   const kdsCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   try {
     await pairAndSignIn(page, MANAGER_PIN);
@@ -288,7 +288,7 @@ test("U3: a quick note and the typed note stay apart: the chip stays on, the not
     const orderPanel = page.getByRole("region", { name: "Order" });
     await orderPanel.getByRole("button", { name: /Mee Goreng/ }).first().click();
     const sheet = page.getByRole("dialog", { name: "Mee Goreng" });
-    const chip = sheet.getByRole("button", { name: "Allergy: see note", exact: true });
+    const chip = sheet.getByRole("button", { name: "No onion", exact: true });
     await chip.click();
     await expect(chip).toHaveAttribute("aria-pressed", "true");
     const field = sheet.getByRole("textbox", { name: "Note" });

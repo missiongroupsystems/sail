@@ -75,6 +75,8 @@ function kitchenLines(lines: (typeof orderLines.$inferSelect)[], quantityOverrid
       modifiers: l.modifiers.map(modifierLabel),
       notes: l.notes ?? undefined,
       seat_no: l.seatNo ?? undefined,
+      // Only a flagged line gets the key, so a ticket with none is the same document as before flags existed.
+      ...(l.allergyFlags.length > 0 && { allergy_flags: l.allergyFlags }),
       // Only a line with a course gets the key, so a ticket with none is the same document as before courses existed.
       ...(course && { course }),
     };

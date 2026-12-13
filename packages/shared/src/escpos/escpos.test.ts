@@ -47,6 +47,7 @@ import {
   type ServiceSlip,
   type TicketHeader,
 } from "./index.js";
+import { buildKitchenTicketDocument } from "./templates.js";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -280,6 +281,25 @@ describe("templates (golden text at both widths)", () => {
         const bill = renderBill({ ...receiptExclusive, header: { ...receiptExclusive.header, order_notes: "Allergy: shellfish" } }, profile);
         expect(bill.text).not.toContain("shellfish");
         expect(renderKitchenTicket({ ...voidTicket, header: { ...voidTicket.header, order_notes: "Allergy: shellfish" } }, profile).text).toContain("Order note: Allergy: shellfish");
+      });
+
+      it("a line's allergy flags print in bold, upper case, right under the item; none prints nothing", () => {
+        const flagged: KitchenTicket = { ...kitchenTicket, lines: [{ quantity: 1, name: "Satay", modifiers: ["Extra sauce"], notes: "well done", allergy_flags: ["milk", "peanuts"] }, { quantity: 1, name: "Kopi", modifiers: [] }] };
+        const out = renderKitchenTicket(flagged, profile);
+        fitsColumns(out.text);
+        expectFrame(out.bytes, true);
+        const rows = out.text.split("\n");
+        const at = rows.findIndex((r) => r.includes("ALLERGY: PEANUTS, MILK"));
+        expect(at).toBeGreaterThan(0);
+        expect(rows[at - 1]).toContain("Satay");
+        expect(rows[at + 1]).toContain("+ Extra sauce");
+        expect(out.text.match(/ALLERGY:/g)).toHaveLength(1);
+        const doc = buildKitchenTicketDocument(flagged, cols);
+        expect(doc.find((l) => l.kind === "text" && l.text.includes("ALLERGY:"))).toMatchObject({ bold: true });
+        // A reprint is the same document under a REPRINT banner: the flags print again.
+        expect(renderKitchenTicket({ ...flagged, kind: "reprint", banner: "REPRINT" }, profile).text).toContain("ALLERGY: PEANUTS, MILK");
+        // A line with no flags prints none (the golden kitchen ticket above, unchanged, has none flagged).
+        expect(rows[rows.findIndex((r) => r.includes("Kopi")) + 1]).not.toContain("ALLERGY");
       });
 
       it("void ticket", () => {

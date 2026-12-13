@@ -42,3 +42,17 @@ describe("LineRow notes and reasons are never cut off (final review C-11)", () =
     expect(classOf(render({ notes: "Less spicy" }), "Less spicy")).not.toContain("text-status-alert");
   });
 });
+
+describe("LineRow allergy flags", () => {
+  const render = (status: "new" | "voided" | "removed") =>
+    renderToStaticMarkup(
+      <LocaleProvider settings={settings}>
+        <LineRow quantity={1} name="Laksa" amountCents={1600} status={status} allergies={["peanuts"]} />
+      </LocaleProvider>,
+    );
+  it("shows the pills on a live line and none on a voided or removed one, as the kitchen display does", () => {
+    expect(render("new")).toContain("data-allergy");
+    expect(render("voided")).not.toContain("data-allergy");
+    expect(render("removed")).not.toContain("data-allergy");
+  });
+});

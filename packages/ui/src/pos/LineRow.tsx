@@ -6,6 +6,8 @@ import { cx } from "../lib/cx";
 import { Icon } from "../components/Icon";
 import { Money } from "../components/Money";
 import { ALLERGY_NOTE_CLASS, mentionsAllergy } from "../lib/allergy";
+import { AllergyPills } from "../components/AllergyPills";
+import { allergenNames } from "@sail/shared";
 
 /** "voided": taken off after it was sent to the kitchen; "removed": taken off before it was sent. */
 export type LineRowStatus = "new" | "held" | "sent" | "voided" | "removed" | "pending";
@@ -17,6 +19,8 @@ export type LineRowProps = {
   modifiers?: string[];
   /** Kitchen note, in italics. */
   notes?: string | null;
+  /** A guest's allergies flagged on the line (allergen codes): small alert pills under the name, led by the warning sign. */
+  allergies?: readonly string[] | null;
   seat?: number | null;
   /** Register amount in cents; `null` while the line is optimistic and the register has not priced it. */
   amountCents: number | null;
@@ -47,7 +51,7 @@ const PRINT_STATUS = {
 const READY = { icon: Check, text: "ready", cls: "text-status-paid" } as const;
 
 /** An order line: quantity, name, modifiers, notes, seat chip, amount in tabular figures. */
-export function LineRow({ quantity, name, modifiers = [], notes, seat, amountCents, noAmount = false, status, voidReason, flash, entering, printStatus, ready, chip, onPress, className }: LineRowProps) {
+export function LineRow({ quantity, name, modifiers = [], notes, allergies, seat, amountCents, noAmount = false, status, voidReason, flash, entering, printStatus, ready, chip, onPress, className }: LineRowProps) {
   const voided = status === "voided" || status === "removed";
   const print = status === "sent" && ready ? READY : status === "sent" && printStatus ? PRINT_STATUS[printStatus] : null;
   const body = (
@@ -64,6 +68,7 @@ export function LineRow({ quantity, name, modifiers = [], notes, seat, amountCen
             </span>
           ) : null}
         </span>
+        {voided ? null : <AllergyPills codes={allergies} tone="alert" className="mt-1" />}
         {modifiers.map((m, i) => (
           <span key={i} className="mt-0.5 block truncate text-[13.5px] leading-[1.35] text-ink-2">
             · {m}
@@ -98,7 +103,7 @@ export function LineRow({ quantity, name, modifiers = [], notes, seat, amountCen
   );
   if (!onPress) return <div className={classes}>{body}</div>;
   return (
-    <AriaButton onPress={onPress} className={classes} aria-label={`${quantity} ${name}${chip ? `, ${chip}` : ""}${status === "sent" ? (print ? `, ${print.text}` : ", sent") : status === "held" ? ", held" : ""}`}>
+    <AriaButton onPress={onPress} className={classes} aria-label={`${quantity} ${name}${allergies?.length ? `, allergy: ${allergenNames(allergies).join(", ")}` : ""}${chip ? `, ${chip}` : ""}${status === "sent" ? (print ? `, ${print.text}` : ", sent") : status === "held" ? ", held" : ""}`}>
       {body}
     </AriaButton>
   );

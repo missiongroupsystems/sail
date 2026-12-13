@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus, Volume2, VolumeX } from "lucide-react";
-import { Button, Icon, NowRail, QuantityStepper, Sheet, Skeleton, StatusLegend, TableShape, type NowItem, useLocale } from "@sail/ui";
+import { Button, Icon, NowRail, QuantityStepper, Sheet, Skeleton, StatusLegend, TableShape, type NowItem, type NowLine, useLocale } from "@sail/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { idempotencyKey, toApiError } from "@/lib/api";
@@ -41,6 +41,22 @@ function tone(kind: "new" | "alert") {
   } catch {
     // No audio: the Now rail still shows the item.
   }
+}
+
+/**
+ * A waiting QR round's lines on the Now rail: four, then "+N more". A line with allergy flags is shown with them under
+ * its own dish, so flagged lines come first here (every one of them, past the fourth if need be); the summary row carries
+ * no flags, only the notes of the lines it stands for, each with its dish.
+ */
+export function roundPreview(lines: GuestRound["lines"]): NowLine[] {
+  const flagged = (l: GuestRound["lines"][number]) => (l.allergy_flags?.length ?? 0) > 0;
+  const ordered = lines.some(flagged) ? [...lines.filter(flagged), ...lines.filter((l) => !flagged(l))] : lines;
+  const shown = Math.max(4, ordered.filter(flagged).length);
+  const hidden = ordered.slice(shown);
+  return [
+    ...ordered.slice(0, shown).map((l) => ({ text: `${l.quantity} ${l.name}${l.modifiers.length ? ` · ${l.modifiers.join(", ")}` : ""}`, note: l.notes, allergies: l.allergy_flags })),
+    ...(hidden.length ? [{ text: `+${hidden.length} more`, note: hidden.filter((l) => l.notes).map((l) => `${l.name}: ${l.notes}`).join(" · ") || null }] : []),
+  ];
 }
 
 /**
@@ -143,11 +159,7 @@ export function FloorScreen() {
         detail: `${countItems(r.lines)} · ${clock(r.submitted_at)}${r.guest_name ? ` · ${r.guest_name}` : ""}`,
         // The guest's kitchen note goes with its line, so whoever accepts the round reads it (live-test D-9).
         // Every note is shown whole, under its line, even past the fourth line (final review C-11).
-        lines: [
-          ...r.lines.slice(0, 4).map((l) => ({ text: `${l.quantity} ${l.name}${l.modifiers.length ? ` · ${l.modifiers.join(", ")}` : ""}`, note: l.notes })),
-          ...(r.lines.length > 4 ? [{ text: `+${r.lines.length - 4} more`, note: r.lines.slice(4).filter((l) => l.notes).map((l) => `${l.name}: ${l.notes}`).join(" · ") || null }] : []),
-          ...(r.notes ? [{ text: "", note: r.notes }] : []),
-        ],
+        lines: [...roundPreview(r.lines), ...(r.notes ? [{ text: "", note: r.notes }] : [])],
         actions: [
           { id: "accept", label: "Accept", variant: "primary", onPress: () => void nowActions.acceptRound(r.id), isDisabled: offline || busy !== null, isPending: busy === r.id },
           { id: "view", label: "View", onPress: () => openOrderScreen(r.order_id, "floor") },

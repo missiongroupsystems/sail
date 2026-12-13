@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Circle, RotateCcw } from "lucide-react";
-import { BusinessDay, Badge, Button, DescriptionList, Dialog, Group, InlineError, Money, Sheet, SheetSection, Skeleton, taxRows, TextField, useLocale, ValueRows, modifierLabel } from "@sail/ui";
+import { AllergyPills, BusinessDay, Badge, Button, DescriptionList, Dialog, Group, InlineError, Money, Sheet, SheetSection, Skeleton, taxRows, TextField, useLocale, ValueRows, modifierLabel } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useBusinessDate } from "@/lib/business-date";
@@ -402,6 +402,7 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
                         </span>
                       </div>
                       {l.modifiers.length ? <p className="pl-11 text-caption text-ink-2">{l.modifiers.map(modifierLabel).join(", ")}</p> : null}
+                      <AllergyPills codes={l.allergy_flags} className="pl-11" />
                       {l.notes ? <p className="pl-11 text-caption text-ink-2">“{l.notes}”</p> : null}
                       {l.void_reason ? <p className="pl-11 text-caption text-status-alert no-underline">{l.fired_at ? "Voided" : "Removed"}: {l.void_reason}</p> : null}
                       {/* The unit price only where the amount is not it already; who sent it and when is in Events. */}

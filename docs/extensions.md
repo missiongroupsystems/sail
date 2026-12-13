@@ -288,7 +288,7 @@ A downstream layer that reads orders outside a handler (a worker task, a tool of
 
 ```json
 {
-  "version": "1.0",
+  "version": "1.1",
   "id": "8f0c…", "merchant_id": "…", "outlet_id": "…", "brand_id": "…",
   "order_no": "P-0042", "order_version": 14, "status": "completed",
   "channel": "pos", "channel_link_id": "…", "order_type": "dine_in",
@@ -305,7 +305,8 @@ A downstream layer that reads orders outside a handler (a worker task, a tool of
     "modifiers": [{ "modifier_id": "…:…", "group_id": "…", "group_name": "Extras", "product_id": "…",
       "name": "Extra cheese", "sku": "MOD-CHEESE", "quantity": 1, "price": 150 }],
     "amounts": { "base": 3600, "discount": -360, "net": 3240, "fee": 0, "tax": 268, "total": 3240 },
-    "taxes": [{ "name": "GST", "bps": 900, "amount": 268, "taxable": 2972 }], "notes": null }],
+    "taxes": [{ "name": "GST", "bps": 900, "amount": 268, "taxable": 2972 }], "notes": null,
+    "allergy_flags": ["peanuts"] }],
   "adjustments": [{ "id": "…", "rule_key": "promo:ten", "name": "Ten off", "kind": "discount", "level": "order",
     "report_class": "promo", "total": -360, "tax_total": -30, "lines": [{ "line_id": "…", "amount": -360, "tax_amount": -30 }] }],
   "payments": [{ "id": "…", "check_id": "…", "tender_type_id": "…", "tender": "Card", "is_cash": false, "amount": 3240,
@@ -322,7 +323,8 @@ The fields, all in `OrderRecord` (exported from `@sail/server` with the types of
   ISO 8601 in UTC; `business_date` is the order's own business day, and a refund's is the day it counts on.
 - `lines[]`: every line, voided ones too (`voided: true`, amounts 0). `quantity` is the line's; a modifier's
   `quantity` is per item and its `price` per one of them. A modifier's `group_name` and `sku` are kept from when the
-  line was sold; on lines sold before Sail kept them they are `null`.
+  line was sold; on lines sold before Sail kept them they are `null`. `allergy_flags` (since 1.1) lists the guest's
+  allergies flagged on the line, as allergen codes (`peanuts`, `milk`, ...); empty when none.
 - `payments[]`: every payment on the order's bills, oldest first across the bills (by `created_at`, then `id`), so on a
   split order a later bill paid first comes first; `check_id` says which bill. One reversed by a void or a reopen stays, with
   `status: "reversed"` and its `reversal`; only `recorded` ones count. `amount` is what it put on the bill; `rounding`

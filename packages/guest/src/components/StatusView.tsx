@@ -1,6 +1,6 @@
 "use client";
 
-import { BrandButton, cx, Icon, InlineError, Money, Pill, RoundTimeline, useLocale, type PillTone, type RoundStage } from "@sail/ui";
+import { AllergyPills, BrandButton, cx, Icon, InlineError, Money, Pill, RoundTimeline, useLocale, type PillTone, type RoundStage } from "@sail/ui";
 import { Ban, Check, CheckCheck, ChefHat, ChevronRight, CircleAlert, ReceiptText, Send, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button as AriaButton } from "react-aria-components";
@@ -42,6 +42,7 @@ function LineWords({ line, struck }: { line: GuestLine; struck: boolean }) {
         {/* One text node, names trimmed: WebKit showed a gap before ")" when the brackets were nodes of their own (review 5 W5). */}
         {line.modifiers.length ? <span className="text-ink-2">{` (${line.modifiers.map((m) => m.trim()).join(", ")})`}</span> : null}
       </span>
+      {struck ? null : <AllergyPills codes={line.allergy_flags} className="mt-1" />}
       {line.notes ? <span className="block text-[13.5px] leading-snug text-ink-2 italic">Note: {line.notes}</span> : null}
     </span>
   );

@@ -14,15 +14,17 @@ export type TogglePillsProps<K extends string = string> = {
   onChange: (value: K[]) => void;
   isDisabled?: boolean;
   className?: string;
+  /** In place of the field label's style, where the pills sit among a sheet's own headings. */
+  labelClassName?: string;
 };
 
 /** A labelled row of pills, any number on: one tap turns a pill on or off. Each is a toggle button (`aria-pressed`). */
-export function TogglePills<K extends string = string>({ label, options, value, onChange, isDisabled: ownDisabled, className }: TogglePillsProps<K>) {
+export function TogglePills<K extends string = string>({ label, options, value, onChange, isDisabled: ownDisabled, className, labelClassName }: TogglePillsProps<K>) {
   const isDisabled = useLockedDisabled(ownDisabled);
   const labelId = useId();
   return (
     <div className={cx(fieldWrap, className)}>
-      <span id={labelId} className={fieldLabel}>
+      <span id={labelId} className={labelClassName ?? fieldLabel}>
         {label}
       </span>
       <ToggleButtonGroup

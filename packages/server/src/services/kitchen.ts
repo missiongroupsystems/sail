@@ -82,6 +82,7 @@ export async function createKitchenTickets(input: { order: OrderRow; tableName: 
         quantity: l.quantity,
         modifiers: l.modifiers.map(modifierLabel),
         notes: l.notes ?? null,
+        allergyFlags: l.allergyFlags,
         seatNo: l.seatNo ?? null,
         // The course and its name as they are now (copied, so a rename later does not change the ticket).
         courseNo: input.courses?.get(l.id)?.course_no ?? null,
@@ -209,7 +210,7 @@ async function loadTickets(where: SQL[], order: "fired" | "bumped" = "fired", li
     cancelled_at: r.t.cancelledAt?.toISOString() ?? null,
     lines: lines
       .filter((l) => l.ticketId === r.t.id)
-      .map((l) => ({ id: l.id, order_line_id: l.orderLineId, product_id: l.productId, name: l.name, quantity: l.quantity, voided_quantity: l.voidedQuantity, modifiers: l.modifiers, notes: l.notes, seat_no: l.seatNo, ...(coursesOn && { course_no: l.courseNo, course_name: l.courseName }), source: l.source })),
+      .map((l) => ({ id: l.id, order_line_id: l.orderLineId, product_id: l.productId, name: l.name, quantity: l.quantity, voided_quantity: l.voidedQuantity, modifiers: l.modifiers, notes: l.notes, allergy_flags: l.allergyFlags, seat_no: l.seatNo, ...(coursesOn && { course_no: l.courseNo, course_name: l.courseName }), source: l.source })),
     ...(coursesOn && { held_courses: heldCourses(heldAt.get(`${r.t.orderId}|${r.t.destinationId}`) ?? [], names) }),
   }));
 }

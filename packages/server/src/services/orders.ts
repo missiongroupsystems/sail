@@ -75,6 +75,8 @@ export type SnapshotLine = {
   open_price: number | null;
   modifiers: LineModifier[];
   notes: string | null;
+  /** A guest's allergies flagged on the line (allergen codes, sorted). Empty: none. */
+  allergy_flags: string[];
   seat_no: number | null;
   /** Present only while the merchant has course names. Null = no course, and also on an order that is not dine-in or for a number beyond the list. */
   course_no?: number | null;
@@ -506,6 +508,7 @@ export async function loadSnapshot(orderId: string): Promise<OrderSnapshot> {
       open_price: l.openPrice,
       modifiers: l.modifiers,
       notes: l.notes,
+      allergy_flags: l.allergyFlags,
       seat_no: l.seatNo,
       ...(coursesOn && { course_no: presentedCourseNo(l.courseNo, courseNames, o.orderType) }),
       source: l.source,
