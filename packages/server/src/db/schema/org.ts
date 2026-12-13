@@ -58,6 +58,8 @@ export const brands = pgTable(
     name: text("name").notNull(),
     /** Brand accent colour (hex) for the order header stripe and the guest app. */
     accentColor: text("accent_color"),
+    /** Brand background colour (hex) for the guest app's page; null keeps the default white. */
+    backgroundColor: text("background_color"),
     displayFont: text("display_font"),
     logoUrl: text("logo_url"),
     legacyId: text("legacy_id"),
