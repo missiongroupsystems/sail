@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { brotliDecompressSync } from "node:zlib";
 import fontkit from "@pdf-lib/fontkit";
 import type { Color, PDFDocument, PDFFont, PDFPage } from "pdf-lib";
@@ -18,14 +21,32 @@ type Coverage = { hasGlyphForCodePoint(cp: number): boolean };
 const coverage = fontkit.create(REGULAR) as unknown as Coverage;
 
 /** The characters the CJK face holds (scripts/pdf-cjk-font.py: RANGES). */
-const CJK = /[\u3000-\u303f\u3040-\u30ff\u3130-\u318f\u31f0-\u31ff\u4e00-\u9fff\uac00-\ud7a3\uff01-\uffef]/;
-let cjkFace: Promise<{ bytes: Uint8Array; coverage: Coverage }> | undefined;
-/** The CJK face, read and decompressed on first use, so a process that draws none never loads it. */
-function loadCjkFace() {
-  return (cjkFace ??= import("./pdf-cjk-font.generated.js").then(({ CJK_REGULAR_BR_BASE64 }) => {
-    const bytes = brotliDecompressSync(Buffer.from(CJK_REGULAR_BR_BASE64, "base64"));
-    return { bytes, coverage: fontkit.create(bytes) as unknown as Coverage };
-  }));
+export const CJK = /[\u3000-\u303f\u3040-\u30ff\u3130-\u318f\u31f0-\u31ff\u4e00-\u9fff\uac00-\ud7a3\uff01-\uffef]/;
+/**
+ * The CJK face: a file next to this module in the source and next to the bundle in dist/ (tsup.config.ts copies it), so
+ * no process carries it until a document needs it. A bundle that inlines this module copies it too (docs/extensions.md).
+ */
+export const CJK_FONT_FILE = new URL("./pdf-cjk-font.ttf.br", import.meta.url);
+
+/** At start-up (the app role): the CJK face's file is where the PDFs will read it. Checks it is there; reads nothing. */
+export function assertCjkFontFile(): void {
+  if (!existsSync(CJK_FONT_FILE)) throw new Error(`PDF font missing: ${fileURLToPath(CJK_FONT_FILE)} (copy packages/server/src/lib/pdf-cjk-font.ttf.br next to the bundle; docs/extensions.md)`);
+}
+
+type Face = { bytes: Uint8Array; font: Coverage };
+let cjkFace: Promise<Face> | undefined;
+/** The CJK face, read, decompressed and parsed once, on first use; a failed read is tried again by the next document. */
+function loadCjkFace(): Promise<Face> {
+  return (cjkFace ??= readFile(CJK_FONT_FILE).then(
+    (br) => {
+      const bytes = brotliDecompressSync(br);
+      return { bytes, font: fontkit.create(bytes) as unknown as Coverage };
+    },
+    (e: unknown) => {
+      cjkFace = undefined;
+      throw new Error(`Could not read the PDF font ${fileURLToPath(CJK_FONT_FILE)}`, { cause: e });
+    },
+  ));
 }
 
 /**
@@ -34,7 +55,8 @@ function loadCjkFace() {
  */
 export function pdfText(s: string, fonts?: PdfFonts): string {
   let out = "";
-  for (const ch of s.replace(/[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\u2009\u202f]/g, "\u00a0").replace(/\uffe5/g, "\u00a5")) {
+  // NFC: Korean typed as separate jamo (NFD) becomes the syllables the face holds; composed Latin accents are unchanged.
+  for (const ch of s.normalize("NFC").replace(/[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\u2009\u202f]/g, "\u00a0").replace(/\uffe5/g, "\u00a5")) {
     const cp = ch.codePointAt(0)!;
     out += cp === 0x0a || coverage.hasGlyphForCodePoint(cp) || fonts?.cjk?.coverage.hasGlyphForCodePoint(cp) ? ch : "?";
   }
@@ -54,7 +76,10 @@ export async function embedPdfFonts(pdf: PDFDocument, content?: unknown): Promis
   const bold = await pdf.embedFont(SEMIBOLD, { subset: true, customName: "SAILAB+InstrumentSans-SemiBold" });
   if (!CJK.test(JSON.stringify(content) ?? "")) return { font, bold };
   const face = await loadCjkFace();
-  return { font, bold, cjk: { font: await pdf.embedFont(face.bytes, { subset: true, customName: "SAILAC+SansCJK-Regular" }), coverage: face.coverage } };
+  // pdf-lib parses the bytes it is given with fontkit.create on every embed, the whole 8.9 MB face for each document:
+  // this hands it the face parsed once. Each document still builds its own subset; the parsed face is only read.
+  pdf.registerFontkit({ create: (b: Uint8Array) => (b === face.bytes ? face.font : fontkit.create(b)) } as unknown as typeof fontkit);
+  return { font, bold, cjk: { font: await pdf.embedFont(face.bytes, { subset: true, customName: "SAILAC+SansCJK-Regular" }), coverage: face.font } };
 }
 
 /** `s` (as `pdfText` gives it) in runs, each with its font: `f`, or the CJK face for characters only it can draw. */
