@@ -66,7 +66,7 @@ test("L1: Manager and Server open a table's details on Floor & QR, read only, an
   // An Admin still gets the editing intro and live fields.
   await officeSignIn(page);
   await page.goto(`${WEB}/floor`);
-  await expect(page.getByText(/Select a table to edit it\. Drag to move/)).toBeVisible();
+  await expect(page.getByText(/Select a table or decor to edit it\. Drag to move/)).toBeVisible();
   await page.getByRole("application", { name: /Floor plan/ }).getByRole("button").first().click();
   await expect(page.locator("aside").getByRole("textbox", { name: "Name" })).toBeEnabled();
   // Nothing has been saved yet, so the panel has no status line until a change goes through.

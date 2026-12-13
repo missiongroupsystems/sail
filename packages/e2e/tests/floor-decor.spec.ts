@@ -125,10 +125,23 @@ test.describe("floor decor", () => {
       await expect(counter).toBeVisible();
       await save(page, "pos-after.png");
 
-      await test.step("it is drawn, not a control: hidden from assistive technology and never focused", async () => {
+      const tableButton = page.getByRole("button", { name: /^Table DP\d+,/ });
+      await test.step("it is drawn, not a control: before the tables, below them, never pressed, named or focused", async () => {
         for (const d of await decor.all()) {
+          const facts = await d.evaluate((el, table) => {
+            const style = getComputedStyle(el);
+            const z = (e: Element) => (getComputedStyle(e).zIndex === "auto" ? 0 : Number(getComputedStyle(e).zIndex));
+            return {
+              // Same layer, and earlier in the page: the table paints over it.
+              sameParent: el.parentElement === table!.parentElement,
+              before: (el.compareDocumentPosition(table!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+              notAbove: z(el) <= z(table!),
+              pointerEvents: style.pointerEvents,
+              controls: [el, ...Array.from(el.querySelectorAll("*"))].filter((e) => e.hasAttribute("role") || e.hasAttribute("tabindex")).length,
+            };
+          }, await tableButton.elementHandle());
+          expect(facts).toEqual({ sameParent: true, before: true, notAbove: true, pointerEvents: "none", controls: 0 });
           await expect(d).toHaveAttribute("aria-hidden", "true");
-          expect(await d.evaluate((el) => (el as HTMLElement).tabIndex)).toBe(-1);
         }
         for (let i = 0; i < 25; i++) {
           await page.keyboard.press("Tab");
@@ -136,14 +149,8 @@ test.describe("floor decor", () => {
         }
       });
 
-      await test.step("the table is drawn over the pillar and still opens", async () => {
-        const t = await centre(page.getByRole("button", { name: /^Table DP\d+,/ }));
-        expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[data-decor-id]") == null, t)).toBe(true);
-      });
-
-      await test.step("a tap on the counter opens nothing and changes nothing", async () => {
+      await test.step("a tap on the counter, over an empty cell, opens nothing and changes nothing", async () => {
         const c = await centre(counter);
-        expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[data-decor-id]") == null, c)).toBe(true);
         const before = page.url();
         await page.mouse.click(c.x, c.y);
         await page.waitForTimeout(500);
@@ -151,6 +158,14 @@ test.describe("floor decor", () => {
         expect(page.url()).toBe(before);
         await expect(page.getByRole("region", { name: "Order" })).toHaveCount(0);
         await expect(counter).toBeVisible();
+      });
+
+      await test.step("a tap where the table lies over the pillar opens that table", async () => {
+        const t = await centre(tableButton);
+        await page.mouse.click(t.x, t.y);
+        await expect(page.getByRole("dialog")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
       });
     } finally {
       await register("PATCH", `/v1/tables/${table.id}`, { archived: true });

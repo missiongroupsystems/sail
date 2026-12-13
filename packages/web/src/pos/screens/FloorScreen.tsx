@@ -64,6 +64,9 @@ export function roundPreview(lines: GuestRound["lines"]): NowLine[] {
  * status as colour + icon, pax and elapsed time, the legend, and the Now rail
  * with QR orders, table requests and ready pickups, each with its action inline.
  */
+/** An area's decor on the snapshot: none from a register that sends no `decor`. */
+export const areaDecor = (snapshot: { decor?: FloorDecor[] } | undefined, areaId: string | undefined): FloorDecor[] => (snapshot?.decor ?? []).filter((d) => d.area_id === areaId);
+
 export function FloorScreen() {
   const { clock } = useLocale();
   const api = useApi();
@@ -85,7 +88,7 @@ export function FloorScreen() {
   const [areaId, setAreaId] = useState<string | null>(null);
   const area = snapshot?.areas.find((a) => a.id === areaId) ?? snapshot?.areas[0] ?? null;
   const tables = useMemo(() => (snapshot?.tables ?? []).filter((t) => t.area_id === area?.id), [snapshot, area]);
-  const decor = useMemo(() => (snapshot?.decor ?? []).filter((d) => d.area_id === area?.id), [snapshot, area]);
+  const decor = useMemo(() => areaDecor(snapshot, area?.id), [snapshot, area]);
 
   const late = useLateCourses();
   const lateOrders = useMemo(() => new Set(late.courses.map((c) => c.order_id)), [late.courses]);
@@ -375,7 +378,7 @@ const MAX_CELL = 120;
  * Tables on a grid from x/y/w/h. The cell (and the gap) shrink with the width so a plan laid across the back office's
  * 24 columns fits an iPad in landscape. A plan too big for its smallest table to stay tappable scrolls, and says so.
  */
-function FloorCanvas({ tables, decor, now, receivedAt, lateOrders, disabled, onTable }: { tables: FloorTable[]; decor: FloorDecor[]; now: number; receivedAt: number; lateOrders: ReadonlySet<string>; disabled: boolean; onTable: (t: FloorTable) => void }) {
+export function FloorCanvas({ tables, decor, now, receivedAt, lateOrders, disabled, onTable }: { tables: FloorTable[]; decor: FloorDecor[]; now: number; receivedAt: number; lateOrders: ReadonlySet<string>; disabled: boolean; onTable: (t: FloorTable) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 800, height: 500 });
   const [overflow, setOverflow] = useState<{ x: boolean; y: boolean }>({ x: false, y: false });
@@ -396,8 +399,8 @@ function FloorCanvas({ tables, decor, now, receivedAt, lateOrders, disabled, onT
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const cols = Math.max(4, ...tables.map((t) => t.x + t.w), ...decor.map((d) => d.x + d.w));
-  const rows = Math.max(3, ...tables.map((t) => t.y + t.h), ...decor.map((d) => d.y + d.h));
+  const cols = Math.max(4, ...tables.map((t) => t.x + t.w));
+  const rows = Math.max(3, ...tables.map((t) => t.y + t.h));
   const span = Math.min(...tables.map((t) => Math.min(t.w, t.h)));
   const minCell = tables.length ? Math.ceil(MIN_TABLE / (span + (span - 1) * GAP_RATIO)) : 1;
   // The plan fills the canvas: the largest cell that fits both across and down (up to MAX_CELL), never below a 48pt table.
@@ -419,12 +422,19 @@ function FloorCanvas({ tables, decor, now, receivedAt, lateOrders, disabled, onT
       </p>
       <div ref={ref} className="relative min-h-0 flex-1 overflow-auto p-5">
         <div className="relative" style={{ height, minWidth: cols * cell + (cols - 1) * gap }}>
-          {/* Decor sits behind the tables: drawn only, never tapped or focused. */}
-          {decor.map((d) => (
-            <div key={d.id} aria-hidden data-decor-id={d.id} className="pointer-events-none absolute flex items-center justify-center overflow-hidden rounded-[6px] bg-surface-3 px-1 text-[12px] font-medium text-ink-3" style={tableBox({ ...d, shape: "rect" }, cell, cellH, gap)}>
-              {d.label ? <span className="truncate">{d.label}</span> : null}
-            </div>
-          ))}
+          {/* Decor sits behind the tables: drawn only, never tapped or focused. The tables alone set the grid; decor is cut to
+              it, and an area without tables shows none. */}
+          {tables.length
+            ? decor.map((d) => {
+                const w = Math.min(d.x + d.w, cols) - d.x;
+                const h = Math.min(d.y + d.h, rows) - d.y;
+                return w > 0 && h > 0 ? (
+                  <div key={d.id} aria-hidden data-decor-id={d.id} className="pointer-events-none absolute flex items-center justify-center overflow-hidden rounded-[6px] bg-rule-strong px-1 text-[12px] font-medium text-ink-2" style={tableBox({ ...d, w, h, shape: "rect" }, cell, cellH, gap)}>
+                    {d.label ? <span className="truncate">{d.label}</span> : null}
+                  </div>
+                ) : null;
+              })
+            : null}
           {tables.map((t) => {
             const elapsed = t.order ? t.order.elapsed_seconds + Math.max(0, (now - receivedAt) / 1000) : null;
             return (

@@ -58,7 +58,7 @@ function edgeStep(at: number, lo: number, hi: number) {
  * it while the drag lasts, and the page or frame scrolls when the pointer is held at its edge. Saved values stay whole
  * grid units.
  */
-export function FloorCanvas({ label, tables: tableRows, decor = [], selected, canEdit, onSelect, onChange, incoming, handle, empty }: { label: string; tables: Table[]; decor?: Decor[]; selected: string | null; canEdit: boolean; onSelect: (id: string | null) => void; onChange: (id: string, box: Box) => void; incoming: Incoming | null; handle: MutableRefObject<PlanHandle | null>; empty: ReactNode }) {
+export function FloorCanvas({ label, tables: tableRows, decor = [], selected, canEdit, canEditDecor = canEdit, onSelect, onChange, incoming, handle, empty }: { label: string; tables: Table[]; decor?: Decor[]; selected: string | null; canEdit: boolean; canEditDecor?: boolean; onSelect: (id: string | null) => void; onChange: (id: string, box: Box) => void; incoming: Incoming | null; handle: MutableRefObject<PlanHandle | null>; empty: ReactNode }) {
   // Decor first, so it is drawn behind the tables; otherwise every piece is placed alike.
   const tables: Piece[] = decor.length ? [...decor, ...tableRows] : tableRows;
   const frameRef = useRef<HTMLDivElement>(null);
@@ -147,12 +147,20 @@ export function FloorCanvas({ label, tables: tableRows, decor = [], selected, ca
   /** A point on screen in grid units, as the plan is drawn now. */
   const toGrid = (clientX: number, clientY: number) => gridAt(view, clientX, clientY);
 
+  const mayEdit = (t: Piece) => (isDecor(t) ? canEditDecor : canEdit);
   const start = (e: ReactPointerEvent, t: Piece, kind: Drag["kind"]) => {
     e.stopPropagation();
     if (holder.current !== null) return;
+    // A shape wholly under the selected table has no spot of its own to press: a press on that table where the shape lies
+    // selects the shape, which is then drawn above everything until something else is selected.
+    if (kind === "move" && t.id === selected && !isDecor(t)) {
+      const at = toGrid(e.clientX, e.clientY);
+      const buried = decor.find((d) => at.x >= d.x && at.x < d.x + d.w && at.y >= d.y && at.y < d.y + d.h && d.x >= t.x && d.y >= t.y && d.x + d.w <= t.x + t.w && d.y + d.h <= t.y + t.h);
+      if (buried) return onSelect(buried.id);
+    }
     // A tap always opens the table's details, for a role that may only read them too (L1); only a drag needs the right.
     onSelect(t.id);
-    if (t.archived || !canEdit || e.button !== 0) return;
+    if (t.archived || !mayEdit(t) || e.button !== 0) return;
     e.preventDefault();
     try {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -297,7 +305,7 @@ export function FloorCanvas({ label, tables: tableRows, decor = [], selected, ca
         <div className="absolute" style={{ left, top: PAD, width: gridW, height: gridH }}>
           {ghost ? <span aria-hidden data-ghost data-x={ghost.x} data-y={ghost.y} className={cx("pointer-events-none absolute border border-dashed border-ink-3/50", (drag ? (tables.find((t) => t.id === drag.id) as Table | undefined)?.shape : incoming?.preset.shape) === "round" ? "rounded-full" : "rounded-[12px]")} style={tableRect(ghost, view, cell)} /> : null}
           {tables.map((t) => (
-            <Tile key={t.id} t={t} view={view} viewKey={viewKey} cell={cell} drag={drag?.id === t.id ? (now ?? { dx: 0, dy: 0, ...drag }) : null} selected={t.id === selected} canEdit={canEdit} onStart={start} onSelect={onSelect} onNudge={(box) => onChange(t.id, box)} />
+            <Tile key={t.id} t={t} view={view} viewKey={viewKey} cell={cell} drag={drag?.id === t.id ? (now ?? { dx: 0, dy: 0, ...drag }) : null} selected={t.id === selected} canEdit={mayEdit(t)} onStart={start} onSelect={onSelect} onNudge={(box) => onChange(t.id, box)} />
           ))}
         </div>
         {/* The ready-made table being dragged in, held by its middle, at the plan's scale. */}
@@ -374,9 +382,9 @@ function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSele
       }}
       className={cx(
         "absolute flex items-center justify-center border p-1 text-center outline-none",
-        isDecor(t) ? "rounded-[6px] border-transparent bg-surface-3 text-ink-2" : t.shape === "round" ? "rounded-full" : "rounded-[12px]",
+        isDecor(t) ? "rounded-[6px] border-transparent bg-rule-strong text-ink-2" : t.shape === "round" ? "rounded-full" : "rounded-[12px]",
         isDecor(t) ? null : t.archived ? "border-dashed border-rule-dashed bg-surface-2/60 text-ink-3" : "border-dashed border-ink-3/60 bg-surface text-ink hover:border-ink-2",
-        selected && "border-solid border-ink outline-solid outline-2 outline-offset-2 outline-ink",
+        selected && "z-[5] border-solid border-ink outline-solid outline-2 outline-offset-2 outline-ink",
         drag && "z-10 cursor-grabbing",
         !t.archived && !drag && canEdit && "cursor-grab",
         "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
@@ -413,8 +421,10 @@ const DRAW_H = 3 * TRAY_CELL + 4;
 
 /** A preset drawn to scale, in ink on the plan's own surface: what tells one ready-made table from another. */
 export function PresetShape({ preset }: { preset: Preset }) {
-  const w = preset.w * TRAY_CELL;
-  const h = preset.h * TRAY_CELL;
+  // A one-cell piece (a pillar) is drawn at twice the scale, so it reads as a square, not a dot.
+  const scale = preset.w === 1 && preset.h === 1 ? 2 * TRAY_CELL : TRAY_CELL;
+  const w = preset.w * scale;
+  const h = preset.h * scale;
   const x = (DRAW_W - w) / 2;
   const y = (DRAW_H - h) / 2;
   const line = preset.kind ? { fill: "var(--line-strong)", stroke: "none" } : { fill: "var(--surface)", stroke: "currentColor", strokeWidth: 1.5 };

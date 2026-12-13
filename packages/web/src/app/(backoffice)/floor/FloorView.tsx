@@ -387,6 +387,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
               decor={areaDecor}
               selected={selected}
               canEdit={canEditTable.ok}
+              canEditDecor={canEditDecor.ok}
               onSelect={setSelected}
               onChange={changePiece}
               incoming={incoming}
@@ -412,7 +413,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
             ) : selectedTable ? (
               <TablePanel key={selectedTable.id} table={selectedTable} areas={sortedAreas} onSave={(body) => saveSelected(selectedTable, body)} saving={patchTable.isPending && patchTable.variables?.id === selectedTable.id} canRotateQr={admin} denied={canEditTable.reason} refusal={refusals[selectedTable.id] ?? null} onSynced={(fields) => settleRefusal(selectedTable.id, fields)} />
             ) : (
-              <p className="text-[14px] text-ink-2">{canEditTable.ok ? "Select a table to edit it. Drag to move, drag a corner to resize; arrow keys nudge a focused table." : `Select a table to see its details. ${canEditTable.reason}`}</p>
+              <p className="text-[14px] text-ink-2">{canEditTable.ok ? "Select a table or decor to edit it. Drag to move, drag a corner to resize; arrow keys nudge what is focused." : `Select a table or decor to see its details. ${canEditTable.reason}`}</p>
             )}
           </aside>
         </div>
