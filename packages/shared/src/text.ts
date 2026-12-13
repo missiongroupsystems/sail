@@ -14,9 +14,9 @@ export const SEARCH_LETTERS: Readonly<Record<string, string>> = {
 
 /**
  * Upper-case letters from A to Z through Latin-1, Latin Extended-A/B, Greek and Cyrillic (U+0041 to U+04FF), each with
- * its lower-case letter as `toLowerCase` gives it, then read through `SEARCH_LETTERS`. The server folds these itself, so
- * its search does not depend on the database's locale (a C locale's lower() folds only A to Z; a Turkish one folds "I"
- * to "ı").
+ * its lower-case letter as `toLowerCase` gives it, then read through `SEARCH_LETTERS`. The server folds case with this
+ * table only on a database with neither Postgres 17's `pg_c_utf8` nor ICU (`foldedSql`), so its search does not depend
+ * on the database's locale (a C locale's lower() folds only A to Z; a Turkish one folds "I" to "ı").
  */
 export const SEARCH_CASE: Readonly<Record<string, string>> = (() => {
   const out: Record<string, string> = {};

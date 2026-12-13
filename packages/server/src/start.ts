@@ -2,7 +2,8 @@ import { serve } from "@hono/node-server";
 import type { AddressInfo } from "node:net";
 import { config } from "./config.js";
 import { logger, processRole } from "./logger.js";
-import { closePool } from "./db/client.js";
+import { closePool, pool6543 } from "./db/client.js";
+import { probeSearchFold } from "./lib/search.js";
 import { startListener, stopListener } from "./sse/listener.js";
 
 export type StartOptions = {
@@ -31,6 +32,7 @@ export async function startServer({ modules = [] }: StartOptions = {}): Promise<
   process.env.SAIL_ROLE = role;
   const cfg = config();
   await loadModules(modules);
+  logger.info({ fold: await probeSearchFold(pool6543()) }, "search fold");
 
   let started: Started;
   if (role === "app") {

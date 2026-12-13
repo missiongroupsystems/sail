@@ -6,6 +6,7 @@ import { applyPreset, type MerchantSettingsInput } from "../src/bootstrap.js";
 import { setConfigForTests, loadConfig } from "../src/config.js";
 import { PG_TYPES, setPoolForTests } from "../src/db/client.js";
 import { resetGateForTests } from "../src/middleware/pipeline.js";
+import { probeSearchFold } from "../src/lib/search.js";
 import { signSailToken, hashSecret, pinLookup } from "../src/auth/tokens.js";
 import { localSubject, SESSION_TTL_SECONDS } from "../src/auth/identity.js";
 
@@ -44,6 +45,7 @@ export async function freshDb(overrides: Partial<Record<string, string>> = {}, t
   setPoolForTests(null);
   resetGateForTests();
   const sql = postgres(url, { max: 2, prepare: false, onnotice: () => {}, types: PG_TYPES });
+  await probeSearchFold(sql);
   return {
     url,
     name,

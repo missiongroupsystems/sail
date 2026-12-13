@@ -116,6 +116,14 @@ MIGRATE_DATABASE_URL=postgres://user:password@host:5432/sail pnpm db:migrate
 
 It checks how many migrations are applied, migrates, and checks again; it refuses to run if the database is ahead of the code. Migrations only move forward. In a built image, `node dist/migrate.js` does the same. Run migrations before starting a new API version, and keep each release's migrations compatible with the version still running (add columns and tables; drop them a release later).
 
+The database must be UTF8 (`createdb --encoding=UTF8`); every role stops at start-up with a message if it is not. Search leaves out accents and case in SQL, and folds case the best way the database offers, picked at start-up and logged as `search fold`:
+
+| Postgres | Fold | Search matches the POS and guest app |
+| --- | --- | --- |
+| 17 or newer | `builtin`: the `pg_c_utf8` collation | For every letter, up to letters added to Unicode after the database's version |
+| 13 to 16, built with ICU (most packages are) | `icu`: the `und-x-icu` collation | For every letter the server's ICU version knows |
+| 13 to 16, without ICU | `table`: a table of letters from U+0041 to U+04FF | Not for upper-case letters beyond the table (Armenian, Georgian, full-width Latin), and slower on names with accents |
+
 ### Indexes on large tables
 
 The migration runner applies each set in one transaction, where `CREATE INDEX CONCURRENTLY` cannot run, so a migration that adds an index builds it with a plain `CREATE INDEX IF NOT EXISTS`. That blocks writes to the table while it builds: a moment on most databases, longer on one with millions of rows. If `print_jobs` or `kitchen_tickets` is large, build the indexes of migration `0061_hot_path_indexes.sql` first, one at a time, on a direct connection:
