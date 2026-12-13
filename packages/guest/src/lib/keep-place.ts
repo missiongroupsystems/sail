@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 
 /**
  * Whether the browser keeps the reader's place by itself when content above it changes height (scroll anchoring:
- * Chromium and Firefox). Safari has none.
+ * Chromium, Firefox). Browsers without it (Safari up to 18) leave the content to move.
  */
 export function browserAnchors(): boolean {
   return typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("overflow-anchor", "auto");

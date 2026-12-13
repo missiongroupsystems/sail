@@ -182,9 +182,10 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
 
   /*
    * The order bar and the "isn't ready" banner above the dishes can come or go while the guest is scrolled down the menu
-   * (another phone or staff add the table's first line, every line is voided, staff seat the table). Safari keeps no
-   * scroll anchor, so every dish would move by the block's height under the guest's tap: the page moves with them
-   * instead. A chip's scroll that is on its way goes on to its section's new place.
+   * (another phone or staff add the table's first line, every line is voided, staff seat the table). In browsers without
+   * scroll anchoring (Safari up to 18), every dish would move by the block's height under the guest's tap: the page
+   * moves with them instead. When the guest had already scrolled past the block, a chip's scroll that is on its way goes
+   * on to its section's new place.
    */
   const aboveRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLElement>(null);
