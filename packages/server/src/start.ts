@@ -32,7 +32,7 @@ export async function startServer({ modules = [] }: StartOptions = {}): Promise<
   process.env.SAIL_ROLE = role;
   const cfg = config();
   await loadModules(modules);
-  logger.info({ fold: await probeSearchFold(pool6543()) }, "search fold");
+  await probeSearchFold(pool6543());
 
   let started: Started;
   if (role === "app") {
