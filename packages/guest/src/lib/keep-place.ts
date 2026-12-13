@@ -12,8 +12,9 @@ export function browserAnchors(): boolean {
  * Checks, each time `check` runs, whether `list` moved on the page because `above` changed height, and calls `shift` with
  * where to scroll so it stays where it was on screen, when the reader had scrolled past `above` (it is out of view, so
  * the reader would only see the list jump). A reader who can still see `above` sees it change and is left as they are.
- * `scrolled` keeps the reader's place from the page's scroll events: when the change shortens the page under a reader
- * at its end, the browser has already pulled the page up by the time `check` runs, and that is not to be counted twice.
+ * `scrolled` keeps the reader's place from the page's scroll events. A scroll event the change itself caused (the page
+ * clamped at its end when the change shortened it under a reader there) can arrive before `check`; it is not the
+ * reader's place and is ignored, so `check` works from the reader's last real place.
  */
 export function placeKeeper(above: HTMLElement, list: HTMLElement, shift: (to: number, by: number) => void) {
   const marks = () => {
@@ -24,6 +25,7 @@ export function placeKeeper(above: HTMLElement, list: HTMLElement, shift: (to: n
   let from = window.scrollY;
   return {
     scrolled: () => {
+      if (Math.abs(marks().listTop - last.listTop) >= 0.5) return;
       from = window.scrollY;
     },
     check: () => {

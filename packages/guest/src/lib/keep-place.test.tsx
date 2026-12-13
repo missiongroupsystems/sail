@@ -15,16 +15,16 @@ function box(top: () => number, height: () => number) {
 }
 
 /** The brand row (70 px), the block under it, then the sticky bar (56 px) and the dishes. */
-function page(scrollY: number) {
-  let block = 0;
+function page(scrollY: number, initialBlock = 0) {
+  let block = initialBlock;
   window.scrollTo({ top: scrollY });
   const above = box(() => 0, () => 70 + block);
   const list = box(() => 70 + block + 56, () => 2000);
   const shift = vi.fn((to: number) => window.scrollTo({ top: to }));
-  const { check } = placeKeeper(above, list, shift);
+  const { check, scrolled } = placeKeeper(above, list, shift);
   /** A dish's place on screen. */
   const dish = () => list.getBoundingClientRect().top + 400;
-  return { shift, dish, change: (h: number) => ((block = h), check()) };
+  return { shift, dish, check, scrolled, resize: (h: number) => void (block = h), change: (h: number) => ((block = h), check()) };
 }
 
 afterEach(() => {
@@ -61,6 +61,31 @@ describe("keeping the dishes in place", () => {
     window.scrollTo({ top: 900 });
     p.change(0);
     expect(p.shift).toHaveBeenLastCalledWith(900, -60);
+    expect(p.dish()).toBe(before);
+  });
+
+  it("ignores the scroll event of the page clamped at its end when the bar went, arriving before the check", () => {
+    // WebKit: the page is 1830 px high with the bar in, the reader 960 px down. The bar goes: the page is 60 px shorter,
+    // the browser clamps the scroll to the page's new end and fires its scroll event before the ResizeObserver's check.
+    document.body.style.height = "5000px";
+    const p = page(960, 60);
+    const before = p.dish();
+    p.resize(0);
+    window.scrollTo({ top: 926 });
+    p.scrolled();
+    p.check();
+    expect(p.shift).toHaveBeenLastCalledWith(900, -60);
+    expect(p.dish()).toBe(before);
+  });
+
+  it("takes a reader's own scroll, with nothing above changed, as their place", () => {
+    document.body.style.height = "5000px";
+    const p = page(900);
+    window.scrollTo({ top: 1200 });
+    p.scrolled();
+    const before = p.dish();
+    p.change(60);
+    expect(p.shift).toHaveBeenCalledWith(1260, 60);
     expect(p.dish()).toBe(before);
   });
 
