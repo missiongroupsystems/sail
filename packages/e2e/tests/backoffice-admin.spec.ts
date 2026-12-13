@@ -333,6 +333,8 @@ test.describe("back office, as an Admin", () => {
         const asked = listed(yesterday, yesterday);
         await page.goto(`${WEB}/orders?range=all&from=${yesterday}&to=${yesterday}`);
         await asked;
+        // The count comes with the answer: the read is done before the next step moves the page (WebKit reports one cut short).
+        await expect(statusAll).toContainText(/\d/);
         await expect(page.getByRole("main")).not.toContainText(ref);
       });
       await test.step("a link with the old single date opens as that day", async () => {
@@ -343,8 +345,12 @@ test.describe("back office, as an Admin", () => {
         await expect(page).not.toHaveURL(/[?&]date=/);
         await page.getByRole("button", { name: "Clear To" }).click();
         await expect(page).not.toHaveURL(/[?&]to=/);
+        // The reloaded page reads From to today (an empty To is today); it is done before the next step moves the page.
+        const asked = listed(today, today);
         await page.reload();
         await expect(page.getByRole("textbox", { name: "To" })).toHaveValue("");
+        await asked;
+        await expect(page.getByRole("main")).toContainText(ref);
       });
       await test.step("From after To is said under To, and nothing is asked of the register", async () => {
         let asked = false;
