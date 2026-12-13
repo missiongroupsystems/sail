@@ -7,7 +7,8 @@
 --    IF NOT EXISTS, as in migrations 0061 and 0063, so an operator can build that index beforehand under the same name.
 -- 2. A rectangle's area is in its own outlet, and its outlet is of its own merchant (as migration 0051 does for every
 --    reference), so an id of another outlet or merchant fails as an unknown id does. Its kind is one of five, its place and size
---    are within the API's caps (x, y up to 10000; w, h up to 1000), and its text, when it has one, is short.
+--    are within the API's bounds (x + w and y + h at most 100 cells, w and h at least 1: the POS grows its grid to every
+--    shape's far edge, so one stray far away would make every station's floor thousands of cells wide), and its text, when it has one, is short.
 -- 3. Row-level security as for tables (migrations 0003 and 0017): staff see and write only the rectangles of their own
 --    merchant and the outlets they may see. Agents only read them (0017: no agent writes to configuration tables). The
 --    guest role gets no grant: the guest app draws no floor plan.
@@ -34,7 +35,7 @@ ALTER TABLE "floor_decor" ADD CONSTRAINT "floor_decor_area_same_outlet" FOREIGN 
 ALTER TABLE "floor_decor" ADD CONSTRAINT "floor_decor_outlet_id_same_merchant" FOREIGN KEY ("outlet_id","merchant_id") REFERENCES "public"."outlets"("id","merchant_id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "floor_decor" ADD CONSTRAINT "floor_decor_area_id_same_merchant" FOREIGN KEY ("area_id","merchant_id") REFERENCES "public"."areas"("id","merchant_id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "floor_decor" ADD CONSTRAINT "floor_decor_kind" CHECK ("kind" IN ('wall', 'bar', 'counter', 'pillar', 'plant'));--> statement-breakpoint
-ALTER TABLE "floor_decor" ADD CONSTRAINT "floor_decor_geometry" CHECK ("x" BETWEEN 0 AND 10000 AND "y" BETWEEN 0 AND 10000 AND "w" BETWEEN 1 AND 1000 AND "h" BETWEEN 1 AND 1000);--> statement-breakpoint
+ALTER TABLE "floor_decor" ADD CONSTRAINT "floor_decor_geometry" CHECK ("x" >= 0 AND "y" >= 0 AND "w" >= 1 AND "h" >= 1 AND "x" + "w" <= 100 AND "y" + "h" <= 100);--> statement-breakpoint
 ALTER TABLE "floor_decor" ADD CONSTRAINT "floor_decor_label" CHECK ("label" IS NULL OR char_length("label") BETWEEN 1 AND 24);--> statement-breakpoint
 ALTER TABLE "floor_decor" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE POLICY floor_decor_tenant ON "floor_decor" FOR ALL TO app_authenticated USING (merchant_id = sail.merchant_id() AND sail.outlet_allowed(outlet_id)) WITH CHECK (merchant_id = sail.merchant_id() AND sail.outlet_allowed(outlet_id));--> statement-breakpoint

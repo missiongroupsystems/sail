@@ -252,17 +252,21 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
       if ((await creatingDecor.current.get(id)) === false) return null;
       return req(api.PATCH("/v1/decor/{id}", { params: { path: { id } }, body, headers: { "Idempotency-Key": idempotencyKey() } }));
     },
-    // A refused change goes back to the register's values and stays on show in the panel, as a table's does.
+    // A refused change goes back to the register's values and stays on show in the panel, as a table's does. A refused
+    // Delete puts the shape back on the plan, selected (unless something else is now), so its panel can say why.
     onError: (error, { id, body }) => {
       const fields = Object.keys(body);
       const before = acceptedDecor.current.get(id);
-      if (before) qc.setQueryData<Decor[]>(decorKey, (prev) => prev?.map((d) => (d.id === id ? { ...d, ...Object.fromEntries(fields.map((f) => [f, before[f as keyof Decor]])) } : d)));
+      if (before) qc.setQueryData<Decor[]>(decorKey, (prev) => (prev?.some((d) => d.id === id) ? prev.map((d) => (d.id === id ? { ...d, ...Object.fromEntries(fields.map((f) => [f, before[f as keyof Decor]])) } : d)) : body.archived && prev ? [...prev, before] : prev));
+      if (body.archived) setSelected((s) => s ?? id);
       setRefusals((all) => ({ ...all, [id]: { error, fields: [...new Set([...(all[id]?.fields ?? []), ...fields])] } }));
     },
+    // A refused move, size or Delete shows the register's value again at once, so the shape's next save that goes through
+    // ends it, as a table's refused choice is; a refused text is ended only by a save of the text.
     onSuccess: (r, { id, body }) => {
       if (!r) return;
       acceptedDecor.current.set(r.data.id, r.data);
-      settleRefusal(id, Object.keys(body));
+      settleRefusal(id, [...Object.keys(body), "x", "y", "w", "h", "archived"]);
     },
     onSettled: () => (qc.isMutating({ mutationKey: ["floor-decor-patch"] }) === 1 ? qc.invalidateQueries({ queryKey: decorKey }) : undefined),
   });
@@ -607,9 +611,9 @@ function DecorPanel({ decor, onSave, saving, denied, refusal, onSynced }: { deco
   const [text, setText] = useState(decor.label ?? "");
   const tooLong = text.trim().length > 24 ? "Up to 24 characters" : undefined;
   const refused = serverFieldErrors(error).find((e) => e.field === "label")?.message;
-  // A refused text typed back to the register's value has nothing left unsaved, as on a table; a refused move or size is
-  // back on the plan where the register has it at once.
-  const syncedKey = refusal?.fields.filter((f) => f !== "label" || (text.trim() || null) === decor.label).join() ?? "";
+  // A refused text typed back to the register's value has nothing left unsaved, as on a table. A refused move, size or
+  // Delete stays on show until a later save of the shape goes through (onSuccess), as a table's refused choice does.
+  const syncedKey = refusal?.fields.filter((f) => f === "label" && (text.trim() || null) === decor.label).join() ?? "";
   useEffect(() => {
     if (!saving && syncedKey) onSynced(syncedKey.split(","));
   }, [saving, syncedKey, onSynced]);

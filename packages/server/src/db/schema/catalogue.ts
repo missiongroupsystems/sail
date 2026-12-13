@@ -355,7 +355,7 @@ export const floorDecor = pgTable(
     areaId: uuid("area_id")
       .notNull()
       .references(() => areas.id, { onDelete: "cascade" }),
-    /** What it stands for; it is drawn the same whatever the kind. */
+    /** What it stands for; a plant is drawn round, every other kind as a rectangle. */
     kind: text("kind", { enum: ["wall", "bar", "counter", "pillar", "plant"] }).notNull(),
     /** Optional short text drawn in its middle. */
     label: text("label"),

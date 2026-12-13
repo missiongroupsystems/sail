@@ -55,6 +55,45 @@ test("decor outside the tables' extent is drawn, in the same place against the t
   assert.ok(style(decorEls[0]!).top + style(decorEls[0]!).height <= height + 0.5, `${grid}`);
 });
 
+/** The grid's size in cells, read back from the drawing's px: its width (cells and the gaps between them) and height. */
+const gridCells = (grid: string | null) => {
+  const across = style(document.querySelector('[aria-label^="Table T2,"]')!).left / 3;
+  const down = style(document.querySelector('[aria-label^="Table T3,"]')!).top / 3;
+  const cell = style(document.querySelector('[aria-label^="Table T1,"]')!).width - across;
+  const cellH = style(document.querySelector('[aria-label^="Table T1,"]')!).height - down;
+  const width = parseFloat(/min-width: ([\d.]+)px/.exec(grid ?? "")![1]!);
+  const height = parseFloat(/height: ([\d.]+)px/.exec(grid ?? "")![1]!);
+  return { cols: Math.round((width + across - cell) / across), rows: Math.round((height + down - cellH) / down) };
+};
+
+test("a shape within the tables' reach leaves every table exactly where and as big as with no decor", async () => {
+  // The tables reach column 5 and row 5; this wall ends on that very edge. No margin past a shape on the POS, so no change.
+  const plain = await draw(tables, []);
+  await plain.view.unmount();
+  const walled = await draw(tables, [shape("Wall", 4, 3, 1, 2)]);
+  assert.deepEqual(walled.boxes, plain.boxes);
+  await walled.view.unmount();
+  // As reported: tables in columns 10-15 and a wall beside them, at (8, 6) and 1 by 2, inside their bounding box.
+  const right = [table("T1", 10, 0), table("T2", 13, 0), table("T3", 10, 3, 3, 2), table("T4", 13, 6, 3, 2)];
+  const a = await draw(right, []);
+  await a.view.unmount();
+  const b = await draw(right, [shape("Wall", 8, 6, 1, 2)]);
+  assert.deepEqual(b.boxes, a.boxes);
+});
+
+test("a shape past the tables grows the grid by exactly its overhang", async () => {
+  const plain = await draw(tables, []);
+  assert.deepEqual(gridCells(plain.grid), { cols: 5, rows: 5 });
+  await plain.view.unmount();
+  // A bar from column 6, 2 wide (to 8), and 4 tall: 3 columns past the tables, no rows.
+  const bar = await draw(tables, [shape("Bar", 6, 0, 2, 4)]);
+  assert.deepEqual(gridCells(bar.grid), { cols: 8, rows: 5 });
+  await bar.view.unmount();
+  // A wall 2 rows below the tables (to row 7) and within their columns: 2 rows, no columns.
+  const wall = await draw(tables, [shape("Wall", 0, 6, 3, 1)]);
+  assert.deepEqual(gridCells(wall.grid), { cols: 5, rows: 7 });
+});
+
 test("an area with no decor is drawn byte for byte as before decor", async () => {
   // The markup FloorCanvas drew for this plan before decor reached the POS (react-aria's per-render ids left out).
   const before = readFileSync(join(import.meta.dirname, "FloorScreen.no-decor.html"), "utf8").trimEnd();

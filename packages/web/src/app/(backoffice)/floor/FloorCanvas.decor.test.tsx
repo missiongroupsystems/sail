@@ -188,3 +188,73 @@ test("a plant is drawn round on the plan, every other shape square", async () =>
   assert.equal(tile(plant.id).getAttribute("aria-label"), "Plant");
   assert.ok(!tile(wall.id).classList.contains("rounded-full"));
 });
+
+/** A pointer event at cell point (cx, cy) moved by (px, py) pixels, of this kind of pointer and button. */
+const at = (type: string, target: EventTarget, cx: number, cy: number, o: { px?: number; py?: number; pointerType?: string; button?: number } = {}) =>
+  act(() => void target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: 16 + cx * 56 + (o.px ?? 0), clientY: 16 + cy * 56 + (o.py ?? 0), pointerId: 1, button: o.button ?? 0, isPrimary: true, pointerType: o.pointerType ?? "mouse" })));
+
+test("a fingertip that drifts 8 px is still a press in place: it reaches the shape under the selected table", async () => {
+  const log = fresh();
+  await mount(<Plan log={log} tables={[big]} decor={[twin]} canEdit canEditDecor first={big.id} />);
+  await at("pointerdown", tile(big.id), 1.5, 1.5, { pointerType: "touch" });
+  await at("pointermove", plan(), 1.5, 1.5, { px: 6, py: 5, pointerType: "touch" });
+  await at("pointerup", plan(), 1.5, 1.5, { px: 6, py: 5, pointerType: "touch" });
+  assert.equal(log.selected.at(-1), twin.id);
+  assert.deepEqual(log.saved, []);
+  // A pen too.
+  await at("pointerdown", tile(twin.id), 1.5, 1.5, { pointerType: "pen" });
+  await at("pointermove", plan(), 1.5, 1.5, { px: 8, pointerType: "pen" });
+  await at("pointerup", plan(), 1.5, 1.5, { px: 8, pointerType: "pen" });
+  assert.equal(log.selected.at(-1), big.id);
+});
+
+test("a mouse that travels 8 px drags: the selection stays", async () => {
+  const log = fresh();
+  await mount(<Plan log={log} tables={[big]} decor={[twin]} canEdit canEditDecor first={big.id} />);
+  await at("pointerdown", tile(big.id), 1.5, 1.5);
+  await at("pointermove", plan(), 1.5, 1.5, { px: 8 });
+  await at("pointerup", plan(), 1.5, 1.5, { px: 8 });
+  assert.deepEqual(log.selected.filter(Boolean), [big.id], "the wall was not selected");
+});
+
+test("a press that goes out past the slop and comes back is a drag, not a press in place", async () => {
+  for (const pointerType of ["mouse", "touch"]) {
+    const log = fresh();
+    const { unmount } = await mount(<Plan log={log} tables={[big]} decor={[twin]} canEdit canEditDecor first={big.id} />);
+    await at("pointerdown", tile(big.id), 1.5, 1.5, { pointerType });
+    await at("pointermove", plan(), 1.5, 1.5, { px: 30, pointerType });
+    await at("pointermove", plan(), 1.5, 1.5, { px: 2, pointerType });
+    await at("pointerup", plan(), 1.5, 1.5, { px: 2, pointerType });
+    assert.deepEqual(log.selected.filter(Boolean), [big.id], `${pointerType}: the wall was not selected`);
+    await unmount();
+  }
+});
+
+test("a right-click on the selected table does nothing: no cycle on press or on release", async () => {
+  const log = fresh();
+  await mount(<Plan log={log} tables={[big]} decor={[twin]} canEdit canEditDecor first={big.id} />);
+  await at("pointerdown", tile(big.id), 1.5, 1.5, { button: 2 });
+  await at("pointerup", plan(), 1.5, 1.5, { button: 2 });
+  assert.deepEqual(log.selected.filter(Boolean).filter((id) => id !== big.id), []);
+  assert.deepEqual(log.saved, []);
+});
+
+test("a role that may only read cycles on release, not on press", async () => {
+  const log = fresh();
+  await mount(<Plan log={log} tables={[big]} decor={[twin]} canEdit={false} canEditDecor={false} first={big.id} />);
+  await at("pointerdown", tile(big.id), 1.5, 1.5, { pointerType: "touch" });
+  assert.deepEqual(log.selected.filter(Boolean).filter((id) => id !== big.id), [], "nothing else selected on the press");
+  await at("pointerup", plan(), 1.5, 1.5, { px: 5, pointerType: "touch" });
+  assert.equal(log.selected.at(-1), twin.id);
+});
+
+test("a shape reached by keyboard comes up above the tables, the selected one included, so its focus ring shows", async () => {
+  const log = fresh();
+  await mount(<Plan log={log} tables={[big]} decor={[pillar]} canEdit canEditDecor first={big.id} />);
+  // The test DOM applies no :focus-visible, so read the layer the shape takes then against the tables' own.
+  const layer = (el: HTMLElement, prefix = "") => Math.max(0, ...el.className.split(/\s+/).flatMap((c) => (c.startsWith(`${prefix}z-[`) && !c.slice(prefix.length).includes(":") ? [Number(c.slice(prefix.length + 3, -1))] : [])));
+  const focused = layer(tile(pillar.id), "focus-visible:");
+  assert.ok(focused > layer(tile(big.id)), `focused shape at ${focused}, the selected table at ${layer(tile(big.id))}`);
+  assert.equal(layer(tile(pillar.id)), 0, "not raised while it does not have the focus");
+  assert.equal(layer(tile(big.id), "focus-visible:"), 0, "a table keeps its own layer when focused");
+});

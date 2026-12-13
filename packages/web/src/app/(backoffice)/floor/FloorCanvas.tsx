@@ -27,9 +27,14 @@ const EDGE = 32;
  * A drag in progress, by one pointer: where it took the table (in grid units, so a window that changes mid-drag keeps
  * the table under the pointer) and where the pointer is now; `landing` once it is let go, until the plan holds the cell.
  */
-type Drag = { id: string; kind: "move" | "resize"; origin: Box; from: { x: number; y: number }; startX: number; startY: number; clientX: number; clientY: number; landing?: Box; cycle?: string };
-/** How far (px) a press may travel and still be a press in place, not a drag. */
-const PRESS_SLOP = 4;
+type Drag = { id: string; kind: "move" | "resize"; origin: Box; from: { x: number; y: number }; startX: number; startY: number; clientX: number; clientY: number; landing?: Box };
+/**
+ * How far (px) a press may travel, at its farthest, and still be a press in place, not a drag: a fingertip or a pen drifts
+ * more than a mouse. Once past it, the press is a drag for good, even back where it started.
+ */
+const PRESS_SLOP = { mouse: 4, other: 10 };
+/** A primary press in progress: where it started, how far it may travel, and the piece a press in place selects. */
+type Press = { pointerId: number; startX: number; startY: number; slop: number; cycle?: string };
 /** A drag with its travel in cells. */
 type Live = Drag & { dx: number; dy: number };
 /** A ready-made table on its way from the palette: where the pointer is now. */
@@ -92,6 +97,7 @@ export function FloorCanvas({ label, tables: tableRows, decor = [], selected, ca
   const [drag, setDrag] = useState<Drag | Live | null>(null);
   // The pointer that holds the drag. Every other pointer (a second finger on a tablet) is ignored until it ends.
   const holder = useRef<number | null>(null);
+  const press = useRef<Press | null>(null);
   // While a table is dragged, resized or brought in from the palette, the window grows ahead of it (`reach`). Once it
   // is down (a preset: once it is on the plan), the window is the layout and its margin again, in the same render as
   // the table's own settle, so the two ease together.
@@ -153,9 +159,11 @@ export function FloorCanvas({ label, tables: tableRows, decor = [], selected, ca
   const start = (e: ReactPointerEvent, t: Piece, kind: Drag["kind"]) => {
     e.stopPropagation();
     if (holder.current !== null) return;
-    // A shape wholly under another piece has no spot of its own to press. A press let go in place on the selected piece,
-    // where a shape lies under it, selects the next piece down at that point (top first: tables, then decor, the last
-    // drawn first), round to the top again; the one selected is drawn above everything. A press that travels drags it.
+    // A shape wholly under another piece has no spot of its own to press. A primary press let go in place on the selected
+    // piece, where a shape lies under it, selects the next piece down at that point (top first: tables, then decor, the
+    // last drawn first), round to the top again; the one selected is drawn above everything. A press that travels drags it.
+    // Decided on release, for a role that may only read too; another button only selects the piece.
+    if (e.button !== 0) return onSelect(t.id);
     let cycle: string | undefined;
     if (kind === "move" && t.id === selected) {
       const at = toGrid(e.clientX, e.clientY);
@@ -163,8 +171,9 @@ export function FloorCanvas({ label, tables: tableRows, decor = [], selected, ca
       const top = [...stack.filter((p) => !isDecor(p)), ...stack.filter(isDecor)];
       if (top.length > 1 && top.some(isDecor)) cycle = top[(top.findIndex((p) => p.id === t.id) + 1) % top.length]!.id;
     }
+    press.current = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, slop: e.pointerType === "mouse" ? PRESS_SLOP.mouse : PRESS_SLOP.other, cycle };
     // A tap always opens the table's details, for a role that may only read them too (L1); only a drag needs the right.
-    if (t.archived || !mayEdit(t) || e.button !== 0) return onSelect(cycle ?? t.id);
+    if (t.archived || !mayEdit(t)) return onSelect(t.id);
     onSelect(t.id);
     e.preventDefault();
     try {
@@ -173,20 +182,32 @@ export function FloorCanvas({ label, tables: tableRows, decor = [], selected, ca
       // A pointer the browser no longer tracks: the drag still follows its events on the plan.
     }
     holder.current = e.pointerId;
-    setDrag({ id: t.id, kind, origin: { x: t.x, y: t.y, w: t.w, h: t.h }, from: toGrid(e.clientX, e.clientY), startX: e.clientX, startY: e.clientY, clientX: e.clientX, clientY: e.clientY, cycle });
+    setDrag({ id: t.id, kind, origin: { x: t.x, y: t.y, w: t.w, h: t.h }, from: toGrid(e.clientX, e.clientY), startX: e.clientX, startY: e.clientY, clientX: e.clientX, clientY: e.clientY });
   };
   const live = (d: Drag) => liveIn(view, d);
+  /** Whether the press went past its slop at this point; if so it is a drag for good. */
+  const travel = (e: ReactPointerEvent) => {
+    const p = press.current;
+    if (p?.pointerId === e.pointerId && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > p.slop) p.cycle = undefined;
+    return p?.pointerId === e.pointerId ? p : null;
+  };
   const move = (e: ReactPointerEvent) => {
+    travel(e);
     if (drag && !drag.landing && e.pointerId === holder.current) setDrag({ ...drag, clientX: e.clientX, clientY: e.clientY });
   };
   const end = (e: ReactPointerEvent) => {
+    const p = travel(e);
+    if (p) press.current = null;
+    if (p?.cycle && e.button === 0) {
+      if (e.pointerId === holder.current) {
+        holder.current = null;
+        setDrag(null);
+      }
+      return onSelect(p.cycle);
+    }
     if (e.pointerId !== holder.current) return;
     holder.current = null;
     if (!drag || drag.landing) return;
-    if (drag.cycle && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < PRESS_SLOP) {
-      setDrag(null);
-      return onSelect(drag.cycle);
-    }
     // Let go before the window has caught up: it opens to the place now, so what is saved is what the outline shows.
     const v = reachFor(view, aimDrag(drag, e.clientX, e.clientY));
     const d = liveIn(v, drag, e.clientX, e.clientY);
@@ -200,6 +221,7 @@ export function FloorCanvas({ label, tables: tableRows, decor = [], selected, ca
   };
   // A drag the browser takes away (the touch becomes a gesture, the capture is lost) puts the table back where it was.
   const cancel = (e: ReactPointerEvent) => {
+    if (press.current?.pointerId === e.pointerId) press.current = null;
     if (e.pointerId !== holder.current) return;
     holder.current = null;
     setDrag(null);
@@ -400,6 +422,8 @@ function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSele
         drag && "z-10 cursor-grabbing",
         !t.archived && !drag && canEdit && "cursor-grab",
         "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+        // A shape reached by keyboard comes up above the tables while it has the focus, so its ring shows even under one.
+        isDecor(t) && "focus-visible:z-[6]",
       )}
       style={{ left: base.left, top: base.top, width: shown.width, height: shown.height, transform: travel.dx || travel.dy ? `translate(${travel.dx}px, ${travel.dy}px)` : undefined }}
     >

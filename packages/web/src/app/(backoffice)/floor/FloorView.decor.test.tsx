@@ -23,19 +23,31 @@ const bar: Decor = { id: "00000000-0000-4000-8000-000000000004", outlet_id: OUTL
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-/** The page with one table and one bar. `refuse` makes the register turn down every decor save. */
+/**
+ * The page with one table and one bar. `refuse` makes the register turn down every decor save, but only when the test
+ * says so (`refuse()`): until then the save is on its way, however slow or busy the machine, so what the plan shows
+ * meanwhile can be checked without a race. `accept` turns the register back to saving them.
+ */
 async function open(opts: { refuse?: boolean; role?: string; tables?: Table[] } = {}) {
   const tables = opts.tables ?? [table];
   const sent: { method: string; path: string; body: Record<string, unknown> }[] = [];
   const stored: Decor[] = [{ ...bar }];
+  let refusing = opts.refuse ?? false;
+  const waiting: (() => void)[] = [];
+  let arrived = () => {};
+  let arrival = new Promise<void>((r) => (arrived = r));
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(String(input), init);
     const path = new URL(request.url, "http://localhost:3000").pathname.replace(/^\/api/, "");
     if (path.startsWith("/v1/decor") && request.method !== "GET") {
       const body = JSON.parse(await request.text()) as Record<string, unknown>;
       sent.push({ method: request.method, path, body });
-      // A refusal takes a moment, so the plan can be seen before it lands.
-      if (opts.refuse) return new Promise<Response>((r) => setTimeout(() => r(json(409, { code: "conflict", message: "The register refused it" })), 30));
+      // A refusal lands when the test lets it (refuse()), so the plan can be seen before it does.
+      if (refusing)
+        return new Promise<Response>((r) => {
+          waiting.push(() => r(json(409, { code: "conflict", message: "The register refused it" })));
+          arrived();
+        });
       if (request.method === "POST") {
         const made = { ...(body as unknown as Decor), label: null, archived: false };
         stored.push(made);
@@ -69,7 +81,28 @@ async function open(opts: { refuse?: boolean; role?: string; tables?: Table[] } 
   const tile = (id: string) => document.querySelector<HTMLElement>(`[data-table-id="${id}"]`);
   const shapes = () => [...document.querySelectorAll<HTMLElement>("[data-table-id]")].filter((el) => el.dataset.tableId !== table.id);
   const patches = () => sent.filter((s) => s.method === "PATCH").map((s) => s.body);
-  return { view, sent, patches, tile, shapes };
+  /** Wait for a decor save to reach the register (it is on its way, not answered), and the page to show it pending. */
+  const onItsWay = async () => {
+    await act(() => arrival);
+    // The query client tells the page a save is pending on its next turn (a zero timer queued before the request went):
+    // one turn after it, in order, not a guess at how long it takes.
+    await settle(0);
+  };
+  /** Refuse every decor save that has reached the register, and let the page take the answers in. */
+  const refuse = async () => {
+    await onItsWay();
+    arrival = new Promise<void>((r) => (arrived = r));
+    for (const answer of waiting.splice(0)) answer();
+    await settle(20);
+  };
+  const accept = () => void (refusing = false);
+  return { view, sent, patches, tile, shapes, onItsWay, refuse, accept };
+}
+
+/** Let the page run until `done` holds: the answer is in when it is, not after a fixed time. */
+async function until(done: () => boolean, what: string) {
+  for (let i = 0; i < 500 && !done(); i++) await settle(10);
+  assert.ok(done(), what);
 }
 
 const selectBar = async (p: Awaited<ReturnType<typeof open>>) => {
@@ -129,11 +162,13 @@ test("a move the register refuses puts the shape back where the register has it"
   const p = await open({ refuse: true });
   await selectBar(p);
   await act(() => void p.tile(bar.id)!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })));
-  // Shown at once where it was nudged to.
+  // Shown at once where it was nudged to, and still there while the save is on its way.
   assert.equal(p.tile(bar.id)!.dataset.y, "1");
-  await settle(100);
+  await p.onItsWay();
+  assert.equal(p.tile(bar.id)!.dataset.y, "1");
+  await p.refuse();
   assert.deepEqual(p.patches(), [{ x: 4, y: 1, w: 4, h: 1 }]);
-  assert.equal(p.tile(bar.id)!.dataset.y, "0", "back where the register has it");
+  await until(() => p.tile(bar.id)!.dataset.y === "0", "back where the register has it");
 });
 
 test("a shape whose save is refused leaves the plan", async () => {
@@ -144,8 +179,10 @@ test("a shape whose save is refused leaves the plan", async () => {
   // On the plan at once, under the id it is saved with.
   const posted = p.sent.find((s) => s.method === "POST")!;
   assert.ok(p.tile(posted.body.id as string) !== null, "the new shape shows before the answer");
-  await settle(100);
-  assert.ok(p.tile(posted.body.id as string) === null, "gone once the register refused it");
+  await p.onItsWay();
+  assert.ok(p.tile(posted.body.id as string) !== null, "and while it is on its way");
+  await p.refuse();
+  await until(() => p.tile(posted.body.id as string) === null, "gone once the register refused it");
   assert.deepEqual(p.shapes().map((el) => el.dataset.tableId), [bar.id]);
   assert.ok(document.body.textContent?.includes("The register refused it"), document.body.textContent ?? "");
 });
@@ -158,8 +195,9 @@ test("a refused text stays in the field, marked not saved with the register's re
   await selectBar(p);
   await type("Text", "Pass");
   await submit();
-  await settle(100);
+  await p.refuse();
   assert.deepEqual(p.patches(), [{ label: "Pass" }]);
+  await until(() => aside().querySelector('[role="alert"]') !== null, "the refusal is on show");
   // The plan has the register's text again; the field keeps what was typed, and says it did not save.
   assert.equal(p.tile(bar.id)!.getAttribute("aria-label"), "Bar, Bar");
   assert.equal(textField().value, "Pass");
@@ -178,10 +216,10 @@ test("Delete waits while a save of the shape is on its way, as Archive does for 
   assert.equal(deleteButton().disabled || deleteButton().getAttribute("aria-disabled") === "true" || deleteButton().hasAttribute("data-disabled"), false);
   await type("Text", "Pass");
   await submit();
-  await settle(5);
+  await p.onItsWay();
   assert.ok(deleteButton().disabled || deleteButton().hasAttribute("data-disabled"), "disabled while the save is pending");
-  await settle(100);
-  assert.ok(!deleteButton().disabled && !deleteButton().hasAttribute("data-disabled"), "enabled again once it has settled");
+  await p.refuse();
+  await until(() => !deleteButton().disabled && !deleteButton().hasAttribute("data-disabled"), "enabled again once it has settled");
 });
 
 test("an area with decor and no tables still says it has no tables", async () => {
@@ -204,4 +242,50 @@ test("the side panel promises dragging decor only to someone who may change it",
   }
   await open();
   assert.match(aside().textContent ?? "", /Select a table or decor to edit it/);
+});
+
+const alert = () => aside()?.querySelector('[role="alert"]')?.textContent ?? "";
+
+test("a refused Delete brings the shape back with the register's reason in its panel, until a later save of it goes through", async () => {
+  const p = await open({ refuse: true });
+  await selectBar(p);
+  await press(deleteButton());
+  await press(button("Delete bar"));
+  await p.refuse();
+  await until(() => p.tile(bar.id) !== null && alert().includes("The register refused it"), "the shape is back, its panel saying why");
+  assert.deepEqual(p.patches(), [{ archived: true }]);
+  // Still there a while later: nothing it shows is the refused change, but the change did not save.
+  await settle(50);
+  assert.match(alert(), /The register refused it/);
+  // A later save of the shape that goes through ends it.
+  p.accept();
+  await type("Text", "Pass");
+  await submit();
+  await until(() => alert() === "", "gone once a save of the shape went through");
+});
+
+test("a refused resize puts the shape back with the register's reason in its panel, until a later save of it goes through", async () => {
+  const p = await open({ refuse: true });
+  await selectBar(p);
+  // Drag the resize handle one cell to the right: the bar's right edge, measured from its own box on the plan.
+  const box = p.tile(bar.id)!.style;
+  const cell = parseFloat(box.width) / bar.w;
+  const handle = p.tile(bar.id)!.querySelector<HTMLElement>("[data-resize]")!;
+  const canvas = document.querySelector<HTMLElement>('[role="application"]')!;
+  const at = (x: number, y: number) => ({ bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, button: 0, isPrimary: true });
+  const x0 = parseFloat(box.left) + parseFloat(box.width) - 2;
+  const y0 = parseFloat(box.top) + parseFloat(box.height) - 2;
+  await act(() => void handle.dispatchEvent(new PointerEvent("pointerdown", at(x0, y0))));
+  await act(() => void canvas.dispatchEvent(new PointerEvent("pointermove", at(x0 + cell, y0))));
+  await act(() => void canvas.dispatchEvent(new PointerEvent("pointerup", at(x0 + cell, y0))));
+  assert.equal(p.tile(bar.id)!.dataset.w ?? String(parseFloat(p.tile(bar.id)!.style.width) / cell), String(bar.w + 1), "shown at its new size at once");
+  await p.refuse();
+  assert.deepEqual(p.patches(), [{ x: 4, y: 0, w: 5, h: 1 }]);
+  await until(() => Math.round(parseFloat(p.tile(bar.id)!.style.width) / cell) === bar.w, "back at the size the register has");
+  await until(() => alert().includes("The register refused it"), "its panel says why");
+  await settle(50);
+  assert.match(alert(), /The register refused it/);
+  p.accept();
+  await act(() => void p.tile(bar.id)!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })));
+  await until(() => alert() === "", "gone once a save of the shape went through");
 });

@@ -5,7 +5,7 @@ import { Button, Icon, NowRail, QuantityStepper, Sheet, Skeleton, StatusLegend, 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { idempotencyKey, toApiError } from "@/lib/api";
-import { overlaps, planNeeds } from "@/lib/floor-grid";
+import { overlaps } from "@/lib/floor-grid";
 import { OP_MIN_ROLE } from "@/lib/op-roles";
 import { openOrder } from "../api/register";
 import type { FloorDecor, FloorTable, GuestRound } from "../api/types";
@@ -400,13 +400,11 @@ export function FloorCanvas({ tables, decor, now, receivedAt, lateOrders, disabl
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  // The tables set the grid as ever; decor widens it the way it widens the editor's window (planNeeds), so every shape the
-  // editor shows is drawn here, in the same place against the tables. An area without decor is drawn exactly as before.
-  const tableCols = Math.max(4, ...tables.map((t) => t.x + t.w));
-  const tableRows = Math.max(3, ...tables.map((t) => t.y + t.h));
-  const reach = planNeeds(decor, { x0: 0, y0: 0, cols: tableCols, rows: tableRows });
-  const cols = Math.max(tableCols, reach.x0 + reach.cols);
-  const rows = Math.max(tableRows, reach.y0 + reach.rows);
+  // The tables set the grid as ever; a shape past them widens it only to the shape's own far edge (no margin, unlike the
+  // editor's window, which leaves room to drag), so every shape is drawn in the same place against the tables, and a shape
+  // within the tables' reach changes nothing. An area without decor is drawn exactly as before.
+  const cols = Math.max(4, ...tables.map((t) => t.x + t.w), ...decor.map((d) => d.x + d.w));
+  const rows = Math.max(3, ...tables.map((t) => t.y + t.h), ...decor.map((d) => d.y + d.h));
   const span = Math.min(...tables.map((t) => Math.min(t.w, t.h)));
   const minCell = tables.length ? Math.ceil(MIN_TABLE / (span + (span - 1) * GAP_RATIO)) : 1;
   // The plan fills the canvas: the largest cell that fits both across and down (up to MAX_CELL), never below a 48pt table.

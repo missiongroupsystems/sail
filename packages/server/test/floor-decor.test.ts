@@ -113,6 +113,22 @@ describe("floor decor", () => {
     }
     const [row] = await db.sql<{ x: number; w: number; label: string }[]>`select x, w, label from floor_decor where id = ${made.id}`;
     expect(row).toEqual({ x: 2, w: 3, label: "Kept" });
+    // Within the first 100 by 100 cells: one stray far away would make every station's floor thousands of cells wide.
+    expect((await add(t, { outlet_id: A.outletId, area_id: area1, kind: "wall", x: 98, y: 99, w: 2, h: 1 })).status).toBe(201);
+    for (const body of [{ x: 9000 }, { x: 99 }, { x: 50, w: 51 }, { y: 99, h: 2 }, { w: 101 }, { h: 101 }]) {
+      const res = await add(t, { outlet_id: A.outletId, area_id: area1, kind: "wall", ...body });
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect(res.body.code).toBe("validation");
+    }
+    // A change is held to it with the stored size or place: x 97 with the stored w of 3 ends on 100; x 98 would not.
+    expect((await call("PATCH", `/v1/decor/${made.id}`, { token: t, body: { x: 97 } })).status).toBe(200);
+    for (const body of [{ x: 98 }, { w: 4 }, { y: 100 }, { y: 99, h: 2 }]) {
+      const res = await call<{ code?: string }>("PATCH", `/v1/decor/${made.id}`, { token: t, body });
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect(res.body.code).toBe("validation");
+    }
+    const [bounded] = await db.sql<{ x: number; y: number; w: number; h: number }[]>`select x, y, w, h from floor_decor where id = ${made.id}`;
+    expect(bounded).toEqual({ x: 97, y: 0, w: 3, h: 1 });
     // An area of another outlet, or of another merchant, is refused as an unknown one is.
     const otherOutlet = await add(t, { outlet_id: A.outletId, area_id: area2, kind: "wall" });
     expect(otherOutlet.status).toBe(400);
@@ -202,9 +218,11 @@ describe("floor decor", () => {
     expect(await insert({})).toBe("ok");
     expect(await insert({ kind: "plant" })).toBe("ok");
     expect(await insert({ kind: "sofa" })).toBe("floor_decor_kind");
-    // The same caps as the API: x and y from 0 to 10000, w and h from 1 to 1000.
-    expect(await insert({ x: 10_000, y: 10_000, w: 1_000, h: 1_000 })).toBe("ok");
-    for (const bad of [{ x: -1 }, { y: -1 }, { w: 0 }, { h: 0 }, { x: 10_001 }, { y: 10_001 }, { w: 1_001 }, { h: 1_001 }]) expect(await insert(bad), JSON.stringify(bad)).toBe("floor_decor_geometry");
+    // The same bounds as the API: within the first 100 by 100 cells (x + w and y + h at most 100), w and h at least 1.
+    expect(await insert({ x: 98, y: 99, w: 2, h: 1 })).toBe("ok");
+    expect(await insert({ x: 0, y: 0, w: 100, h: 100 })).toBe("ok");
+    for (const bad of [{ x: -1 }, { y: -1 }, { w: 0 }, { h: 0 }, { x: 99, w: 2 }, { y: 100, h: 1 }, { w: 101 }, { h: 101 }, { x: 9000 }])
+      expect(await insert(bad), JSON.stringify(bad)).toBe("floor_decor_geometry");
     expect(await insert({ label: "" })).toBe("floor_decor_label");
     expect(await insert({ label: "x".repeat(25) })).toBe("floor_decor_label");
     expect(await insert({ label: "x".repeat(24) })).toBe("ok");
