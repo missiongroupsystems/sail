@@ -22,14 +22,39 @@ export type BottomSheetProps = {
   className?: string;
 };
 
-/** A closed sheet's history entry, about to be taken off; a sheet opening at once (or React re-running the effect) keeps it. */
-let leaving: { id: string; timer: ReturnType<typeof setTimeout> } | null = null;
+/**
+ * A closed sheet's history entry, about to be taken off; a sheet opening at once (or React re-running the effect) keeps
+ * it. `mode` is the scroll restoration the entry under it had.
+ */
+let leaving: { id: string; timer: ReturnType<typeof setTimeout>; mode: ScrollRestoration | null } | null = null;
 const entryId = () => (window.history.state as { sailSheet?: string } | null)?.sailSheet ?? null;
+const getMode = () => ("scrollRestoration" in window.history ? window.history.scrollRestoration : null);
+/** Sets the current history entry's scroll restoration; each entry keeps its own. */
+const setMode = (mode: ScrollRestoration | null) => {
+  if (mode && "scrollRestoration" in window.history) window.history.scrollRestoration = mode;
+};
+/**
+ * The entry under a closed sheet gets its own mode back. Not during the popstate: the browser puts the page where the
+ * entry says after the popstate's listeners have run.
+ */
+let restoring: { mode: ScrollRestoration | null; timer: ReturnType<typeof setTimeout> } | null = null;
+const flushMode = () => {
+  if (!restoring) return;
+  clearTimeout(restoring.timer);
+  setMode(restoring.mode);
+  restoring = null;
+};
+const restoreMode = (mode: ScrollRestoration | null) => {
+  flushMode();
+  restoring = { mode, timer: setTimeout(flushMode, 0) };
+};
 
 /**
  * Browser Back closes an open sheet and does nothing else (final review C-10): opening the sheet adds a history entry
  * at the same address, Back takes it off and the sheet closes; closing the sheet any other way takes its entry off too,
- * so Back afterwards goes where it went before.
+ * so Back afterwards goes where it went before. While the sheet is open, the entry under it does not put the page back
+ * where it was when the sheet opened, since the page may have moved behind the sheet (the menu keeps the dishes in place
+ * when the order bar comes or goes); once the sheet's entry is gone, that entry has its own mode again.
  */
 function useBackCloses(isOpen: boolean, onOpenChange: (isOpen: boolean) => void) {
   const onChange = useRef(onOpenChange);
@@ -37,18 +62,24 @@ function useBackCloses(isOpen: boolean, onOpenChange: (isOpen: boolean) => void)
   useEffect(() => {
     if (!isOpen || typeof window === "undefined") return;
     let id: string;
+    let mode: ScrollRestoration | null;
     if (leaving && entryId() === leaving.id) {
       clearTimeout(leaving.timer);
-      id = leaving.id;
+      ({ id, mode } = leaving);
     } else {
+      flushMode();
       id = Math.random().toString(36).slice(2);
+      mode = getMode();
+      setMode("manual");
       window.history.pushState({ ...((window.history.state ?? {}) as Record<string, unknown>), sailSheet: id }, "");
+      setMode(mode);
     }
     leaving = null;
     let popped = false;
     const onPop = () => {
       if (entryId() === id) return;
       popped = true;
+      restoreMode(mode);
       onChange.current(false);
     };
     window.addEventListener("popstate", onPop);
@@ -57,9 +88,12 @@ function useBackCloses(isOpen: boolean, onOpenChange: (isOpen: boolean) => void)
       if (popped || entryId() !== id) return;
       leaving = {
         id,
+        mode,
         timer: setTimeout(() => {
           leaving = null;
-          if (entryId() === id) window.history.back();
+          if (entryId() !== id) return;
+          window.addEventListener("popstate", () => restoreMode(mode), { once: true });
+          window.history.back();
         }, 0),
       };
     };
