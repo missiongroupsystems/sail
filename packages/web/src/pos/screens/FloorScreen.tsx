@@ -5,6 +5,7 @@ import { Button, Icon, NowRail, QuantityStepper, Sheet, Skeleton, StatusLegend, 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { idempotencyKey, toApiError } from "@/lib/api";
+import { overlaps, planNeeds } from "@/lib/floor-grid";
 import { OP_MIN_ROLE } from "@/lib/op-roles";
 import { openOrder } from "../api/register";
 import type { FloorDecor, FloorTable, GuestRound } from "../api/types";
@@ -399,8 +400,13 @@ export function FloorCanvas({ tables, decor, now, receivedAt, lateOrders, disabl
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const cols = Math.max(4, ...tables.map((t) => t.x + t.w));
-  const rows = Math.max(3, ...tables.map((t) => t.y + t.h));
+  // The tables set the grid as ever; decor widens it the way it widens the editor's window (planNeeds), so every shape the
+  // editor shows is drawn here, in the same place against the tables. An area without decor is drawn exactly as before.
+  const tableCols = Math.max(4, ...tables.map((t) => t.x + t.w));
+  const tableRows = Math.max(3, ...tables.map((t) => t.y + t.h));
+  const reach = planNeeds(decor, { x0: 0, y0: 0, cols: tableCols, rows: tableRows });
+  const cols = Math.max(tableCols, reach.x0 + reach.cols);
+  const rows = Math.max(tableRows, reach.y0 + reach.rows);
   const span = Math.min(...tables.map((t) => Math.min(t.w, t.h)));
   const minCell = tables.length ? Math.ceil(MIN_TABLE / (span + (span - 1) * GAP_RATIO)) : 1;
   // The plan fills the canvas: the largest cell that fits both across and down (up to MAX_CELL), never below a 48pt table.
@@ -422,18 +428,15 @@ export function FloorCanvas({ tables, decor, now, receivedAt, lateOrders, disabl
       </p>
       <div ref={ref} className="relative min-h-0 flex-1 overflow-auto p-5">
         <div className="relative" style={{ height, minWidth: cols * cell + (cols - 1) * gap }}>
-          {/* Decor sits behind the tables: drawn only, never tapped or focused. The tables alone set the grid; decor is cut to
-              it, and an area without tables shows none. */}
-          {tables.length
-            ? decor.map((d) => {
-                const w = Math.min(d.x + d.w, cols) - d.x;
-                const h = Math.min(d.y + d.h, rows) - d.y;
-                return w > 0 && h > 0 ? (
-                  <div key={d.id} aria-hidden data-decor-id={d.id} className="pointer-events-none absolute flex items-center justify-center overflow-hidden rounded-[6px] bg-rule-strong px-1 text-[12px] font-medium text-ink-2" style={tableBox({ ...d, w, h, shape: "rect" }, cell, cellH, gap)}>
-                    {d.label ? <span className="truncate">{d.label}</span> : null}
-                  </div>
-                ) : null;
-              })
+          {/* Decor sits behind the tables: drawn only, never tapped or focused. */}
+          {decor.map((d) => (
+            <div key={d.id} aria-hidden data-decor-id={d.id} className={`pointer-events-none absolute flex items-center justify-center overflow-hidden bg-rule-strong px-1 text-[12px] font-medium text-ink-2 ${d.kind === "plant" ? "rounded-full" : "rounded-[6px]"}`} style={tableBox({ ...d, shape: d.kind === "plant" ? "round" : "rect" }, cell, cellH, gap)}>
+              {d.label ? <span className="truncate">{d.label}</span> : null}
+            </div>
+          ))}
+          {/* A table over a shape hides all of it in the table's box, its rounded corners included. */}
+          {decor.length
+            ? tables.map((t) => (decor.some((d) => overlaps(d, t)) ? <div key={t.id} aria-hidden data-cover={t.id} className="pointer-events-none absolute bg-bg" style={tableBox(t, cell, cellH, gap)} /> : null))
             : null}
           {tables.map((t) => {
             const elapsed = t.order ? t.order.elapsed_seconds + Math.max(0, (now - receivedAt) / 1000) : null;

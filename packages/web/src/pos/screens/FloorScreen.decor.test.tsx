@@ -1,11 +1,13 @@
 import { mount } from "../../../test/dom";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { LocaleProvider } from "@sail/ui";
 import type { FloorDecor, FloorTable } from "../api/types";
 import { FloorCanvas, areaDecor } from "./FloorScreen";
 
-/** Decor on the POS floor: drawn behind the tables, cut to the grid the tables set, and never a reason for that grid to change. */
+/** Decor on the POS floor: drawn behind the tables wherever the editor shows it, and no change at all to an area without it. */
 
 const AREA = "area-1";
 const table = (id: string, x: number, y: number, w = 2, h = 2): FloorTable => ({ id, area_id: AREA, name: id, seats: 4, shape: "rect", x, y, w, h, status: "free", order: null, requests_waiting: 0 }) as unknown as FloorTable;
@@ -24,28 +26,67 @@ async function draw(ts: FloorTable[], decor: FloorDecor[]) {
   return { view, boxes, decorEls, grid };
 }
 
-test("a shape far out on the plan leaves every table where it was, at the size it was, on the same grid", async () => {
-  const before = await draw(tables, []);
-  assert.equal(before.boxes.length, 3);
-  await before.view.unmount();
-  const after = await draw(tables, [shape("Far wall", 40, 30, 10, 1), shape("Near bar", 0, 2, 5, 1)]);
-  assert.deepEqual(after.boxes, before.boxes);
-  assert.equal(after.grid, before.grid, "the drawing keeps its size: nothing new to scroll to");
-  // The far one is outside the grid the tables set, so it is not drawn; the near one is.
-  assert.deepEqual(after.decorEls.map((d) => d.dataset.decorId), ["Near bar"]);
+/** A box's place on the grid, read back from the px it is drawn at: the pitch is one cell and its gap, across and down. */
+const style = (el: Element) => {
+  const s = (el as HTMLElement).style;
+  return { left: parseFloat(s.left), top: parseFloat(s.top), width: parseFloat(s.width), height: parseFloat(s.height) };
+};
+const onGrid = (el: Element) => {
+  const t1 = style(document.querySelector('[aria-label^="Table T1,"]')!);
+  const across = style(document.querySelector('[aria-label^="Table T2,"]')!).left / 3;
+  const down = style(document.querySelector('[aria-label^="Table T3,"]')!).top / 3;
+  const b = style(el);
+  return { x: Math.round((b.left - t1.left) / across), y: Math.round((b.top - t1.top) / down) };
+};
+
+test("decor outside the tables' extent is drawn, in the same place against the tables as in the editor", async () => {
+  // The tables reach column 5 and row 5. A wall along the bottom edge of the grid and a bar beside the tables lie
+  // wholly outside that; the editor shows both, so the POS does, at the cells they were placed on.
+  const { decorEls, grid } = await draw(tables, [shape("Wall", 0, 13, 24, 1), shape("Bar", 6, 0, 2, 4)]);
+  assert.deepEqual(decorEls.map((d) => d.dataset.decorId), ["Wall", "Bar"]);
+  assert.deepEqual(onGrid(decorEls[0]!), { x: 0, y: 13 });
+  assert.deepEqual(onGrid(decorEls[1]!), { x: 6, y: 0 });
+  // Drawn whole, not cut: 24 cells and the 23 gaps between them.
+  const across = style(document.querySelector('[aria-label^="Table T2,"]')!).left / 3;
+  const cell = style(document.querySelector('[aria-label^="Table T1,"]')!).width - across;
+  assert.ok(Math.abs(style(decorEls[0]!).width - (23 * across + cell)) < 0.5, String(style(decorEls[0]!).width));
+  // The drawing reaches the wall's row: it is on screen (or a scroll away), not lost past the edge.
+  const height = parseFloat(/height: ([\d.]+)px/.exec(grid ?? "")![1]!);
+  assert.ok(style(decorEls[0]!).top + style(decorEls[0]!).height <= height + 0.5, `${grid}`);
 });
 
-test("a shape that runs past the tables' grid is cut at its edge", async () => {
-  // The tables reach column 5 and row 5; a wall from column 4, 6 long, is drawn 1 column wide.
-  const cut = await draw(tables, [shape("Long wall", 4, 2, 6, 1)]);
-  await cut.view.unmount();
-  const one = await draw(tables, [shape("Long wall", 4, 2, 1, 1)]);
-  assert.equal(cut.decorEls[0]!.getAttribute("style"), one.decorEls[0]!.getAttribute("style"));
+test("an area with no decor is drawn byte for byte as before decor", async () => {
+  // The markup FloorCanvas drew for this plan before decor reached the POS (react-aria's per-render ids left out).
+  const before = readFileSync(join(import.meta.dirname, "FloorScreen.no-decor.html"), "utf8").trimEnd();
+  await draw(tables, []);
+  assert.equal(document.body.innerHTML.replace(/ id="react-aria[^"]*"/g, ""), before);
 });
 
-test("an area with shapes and no tables shows only that it has no tables, as before decor", async () => {
+test("a table over a shape covers all of it in the table's box, its rounded corners included", async () => {
+  await draw(tables, [shape("Pillar", 0, 0, 2, 2), shape("Far", 10, 10, 1, 1)]);
+  const t1 = document.querySelector('[aria-label^="Table T1,"]')!;
+  const covers = [...document.querySelectorAll<HTMLElement>("[data-cover]")];
+  // Only the table that lies over a shape gets a cover: the same box as the table, in the floor's colour.
+  assert.deepEqual(covers.map((c) => c.dataset.cover), ["T1"]);
+  assert.deepEqual(style(covers[0]!), style(t1));
+  assert.ok(covers[0]!.classList.contains("bg-bg") && covers[0]!.classList.contains("pointer-events-none"));
+  assert.equal(covers[0]!.getAttribute("aria-hidden"), "true");
+  assert.ok(!/rounded/.test(covers[0]!.className), "square, so the table's rounded corners show the floor, not the shape");
+  // Over the shapes, under the tables.
+  const order = [...document.querySelectorAll("[data-decor-id], [data-cover], button")];
+  assert.ok(order.indexOf(covers[0]!) > order.indexOf(document.querySelector('[data-decor-id="Pillar"]')!));
+  assert.ok(order.indexOf(covers[0]!) < order.indexOf(t1));
+});
+
+test("a plant is drawn round", async () => {
+  await draw(tables, [{ ...shape("Fern", 6, 6, 1, 1), kind: "plant" }, shape("Post", 8, 6, 1, 1)]);
+  assert.ok(document.querySelector('[data-decor-id="Fern"]')!.classList.contains("rounded-full"));
+  assert.ok(!document.querySelector('[data-decor-id="Post"]')!.classList.contains("rounded-full"));
+});
+
+test("an area with shapes and no tables shows them, and says it has no tables", async () => {
   const empty = await draw([], [shape("Bar", 0, 0, 4, 1)]);
-  assert.equal(empty.decorEls.length, 0);
+  assert.equal(empty.decorEls.length, 1);
   assert.ok(document.body.textContent?.includes("No tables in this area."));
 });
 
