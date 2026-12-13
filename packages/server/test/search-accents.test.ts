@@ -9,7 +9,7 @@ let db: TestDb;
 let app: App;
 let A: SeededMerchant;
 let call: ReturnType<typeof api>["call"];
-const ids = { cafe: randomUUID(), creme: randomUUID(), pho: randomUUID(), bao: randomUUID(), plain: randomUUID(), sauce: randomUUID(), sides: randomUUID(), zoe: randomUUID(), jose: randomUUID(), wang: randomUUID(), emile: randomUUID(), anne: randomUUID() };
+const ids = { cafe: randomUUID(), creme: randomUUID(), pho: randomUUID(), bao: randomUUID(), plain: randomUUID(), sauce: randomUUID(), sides: randomUUID(), zoe: randomUUID(), jose: randomUUID(), wang: randomUUID(), emile: randomUUID(), anne: randomUUID(), greek: randomUUID(), crepe: randomUUID(), lodz: randomUUID() };
 const orderIds = { renee: randomUUID(), nunez: randomUUID() };
 type Listed = { data: { id: string }[] };
 
@@ -25,8 +25,13 @@ beforeAll(async () => {
     [ids.pho, "Phở bò đặc biệt", null],
     [ids.bao, "叉烧包", null],
     [ids.plain, "Creme caramel", null],
+    [ids.greek, "Μεσογειακή σαλάτα", null],
+    [ids.crepe, "Crepe", null],
+    [ids.lodz, "Łódź pierogi", null],
   ];
   for (const [id, name, sku] of products) expect((await call("POST", "/v1/products", { token: t, body: { id, name, sku, price: 500 } })).status).toBe(201);
+  // Stored as a letter and its accent written apart (NFD), as some imports and keyboards send it.
+  await db.sql`update products set name = ${"Crêpe Suzette".normalize("NFD")} where id = ${ids.crepe}`;
   expect((await call("POST", "/v1/modifier-groups", { token: t, body: { id: ids.sauce, name: "Salsa jalapeño", min_select: 0, max_select: 1, options: [{ product_id: ids.plain }] } })).status).toBe(201);
   expect((await call("POST", "/v1/modifier-groups", { token: t, body: { id: ids.sides, name: "Sides", min_select: 0, max_select: 1, options: [{ product_id: ids.plain }] } })).status).toBe(201);
   for (const [id, name] of [[ids.zoe, "Zoë Müller"], [ids.jose, "Jose Garcia"], [ids.wang, "王小明"], [ids.emile, "Émile Zola"], [ids.anne, "Anne Emery"]] as const) expect((await call("PUT", "/v1/customers", { token: t, body: { id, name } })).status).toBeLessThan(300);
@@ -56,6 +61,26 @@ describe("search ignores accents and case", () => {
     expect(await find("pho bo dac")).toEqual([ids.pho]);
     expect(await find("叉烧")).toEqual([ids.bao]);
     expect(await find("100%")).toEqual([]);
+  });
+
+  it("products.list: a name stored decomposed (NFD), Greek, and letters with no accent to drop", async () => {
+    const find = (q: string) => list("/v1/products", q);
+    expect(await find("crepe suz")).toEqual([ids.crepe]);
+    expect(await find("CRÊPE")).toEqual([ids.crepe]);
+    expect(await find("ΜΕΣ")).toEqual([ids.greek]);
+    expect(await find("μεσογειακη")).toEqual([ids.greek]);
+    expect(await find("lodz")).toEqual([ids.lodz]);
+    expect(await find("ŁÓDŹ")).toEqual([ids.lodz]);
+  });
+
+  it("a query of only spaces or only accent marks is no query", async () => {
+    for (const path of ["/v1/products", "/v1/modifier-groups", "/v1/customers", `/v1/outlets/${A.outletId}/orders`]) {
+      const all = await list(path, "");
+      expect(all.length, path).toBeGreaterThan(1);
+      expect(await list(path, "   "), path).toEqual(all);
+      expect(await list(path, "\u0301\u0308"), path).toEqual(all);
+      expect(await list(path, " \u0301 "), path).toEqual(all);
+    }
   });
 
   it("modifier_groups.list: by name", async () => {
