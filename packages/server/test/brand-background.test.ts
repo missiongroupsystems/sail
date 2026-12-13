@@ -105,18 +105,19 @@ describe("a brand's background colour", () => {
   it("does not check a stored background sent back unchanged: a brand on a colour the rule now refuses can still be renamed", async () => {
     const created = await call<{ data: { id: string } }>("POST", "/v1/brands", { token: A.admin.token, body: { name: "Kept" } });
     const id = created.body.data.id;
-    await db.sql`update brands set background_color = '#777777' where id = ${id}`;
-    for (const background_color of ["#777777", "#777777".toLowerCase()]) {
-      const renamed = await call<BrandBody & { data: { name: string } }>("PATCH", `/v1/brands/${id}`, { token: A.admin.token, body: { name: "Kept again", background_color } });
+    await db.sql`update brands set background_color = '#2E8B57' where id = ${id}`;
+    // Sent back as stored, and in lower case as a colour picker gives it: the same colour either way.
+    for (const background_color of ["#2E8B57", "#2e8b57"]) {
+      const renamed = await call<BrandBody & { data: { name: string } }>("PATCH", `/v1/brands/${id}`, { token: A.admin.token, body: { name: `Kept ${background_color}`, background_color } });
       expect(renamed.status, JSON.stringify(renamed.body)).toBe(200);
-      expect(renamed.body.data.name).toBe("Kept again");
+      expect(renamed.body.data.name).toBe(`Kept ${background_color}`);
     }
-    expect(await stored(id)).toBe("#777777");
+    expect(await stored(id)).toBe("#2E8B57");
     // A change to another refused colour is still checked.
-    const changed = await call<Refusal>("PATCH", `/v1/brands/${id}`, { token: A.admin.token, body: { background_color: "#2E8B57" } });
+    const changed = await call<Refusal>("PATCH", `/v1/brands/${id}`, { token: A.admin.token, body: { background_color: "#777777" } });
     expect(changed.status).toBe(400);
     expect(changed.body).toMatchObject({ code: "validation", details: { field: "background_color" } });
-    expect(await stored(id)).toBe("#777777");
+    expect(await stored(id)).toBe("#2E8B57");
   });
 
   it("is refused to a role that cannot edit the set-up, and stays as it was", async () => {
@@ -141,5 +142,23 @@ describe("a brand's background colour", () => {
     expect(audit).toMatchObject({ action: "brands.update", details: { background_color: "#F6F1E7" } });
     const [ev] = await db.sql<{ payload: Record<string, unknown> }[]>`select payload from events where type = 'brand.updated' and aggregate_id = ${A.brandId} order by seq desc limit 1`;
     expect(ev?.payload).toMatchObject({ background_color: "#F6F1E7" });
+  });
+
+  it("is left out of the audit log and the event when a rename sends it back unchanged", async () => {
+    const created = await call<{ data: { id: string } }>("POST", "/v1/brands", { token: A.admin.token, body: { name: "Audited", background_color: "#F6F1E7" } });
+    const id = created.body.data.id;
+    for (const [name, background_color] of [["Audited again", "#F6F1E7"], ["Audited lower", "#f6f1e7"]] as const) {
+      const r = await call<BrandBody>("PATCH", `/v1/brands/${id}`, { token: A.admin.token, body: { name, background_color } });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      const [audit] = await db.sql<{ details: Record<string, unknown> }[]>`select details from audit_log where action = 'brands.update' and target_id = ${id} order by occurred_at desc limit 1`;
+      expect(audit?.details).toEqual({ name });
+      const [ev] = await db.sql<{ payload: Record<string, unknown> }[]>`select payload from events where type = 'brand.updated' and aggregate_id = ${id} order by seq desc limit 1`;
+      expect(ev?.payload).toEqual({ name });
+    }
+    // Cleared when it was never set: also no change.
+    const plain = await call<{ data: { id: string } }>("POST", "/v1/brands", { token: A.admin.token, body: { name: "Plain" } });
+    await call("PATCH", `/v1/brands/${plain.body.data.id}`, { token: A.admin.token, body: { name: "Plain again", background_color: null } });
+    const [audit] = await db.sql<{ details: Record<string, unknown> }[]>`select details from audit_log where action = 'brands.update' and target_id = ${plain.body.data.id} order by occurred_at desc limit 1`;
+    expect(audit?.details).toEqual({ name: "Plain again" });
   });
 });

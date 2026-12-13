@@ -432,12 +432,14 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     // A brand outside the caller's scope is not theirs to change, and is not listed to them: it answers as a missing one.
     const scope = brandScopeFor(p);
     if (scope !== "*" && !scope.split(",").includes(id)) throw AppError.notFound("brand", id);
-    const [was] = body.logo_url !== undefined || body.background_color ? await db().select({ logoUrl: brands.logoUrl, backgroundColor: brands.backgroundColor }).from(brands).where(and(eq(brands.id, id), eq(brands.merchantId, p.merchantId))).limit(1) : [];
+    const [was] = body.logo_url !== undefined || body.background_color !== undefined ? await db().select({ logoUrl: brands.logoUrl, backgroundColor: brands.backgroundColor }).from(brands).where(and(eq(brands.id, id), eq(brands.merchantId, p.merchantId))).limit(1) : [];
     if (body.logo_url) assertLogo(body.logo_url, was?.logoUrl);
     // Only a changed background is checked: a form that sends back the stored one with a rename saves, even if the rule has since tightened.
     if (body.background_color !== was?.backgroundColor?.toUpperCase()) assertBackground(body.background_color);
-    // The audit entry and the event mark the logo only when it changes: a form that sends back the stored logo with a rename did not set one.
-    const change = body.logo_url !== undefined && body.logo_url === (noEmptyLogo(was?.logoUrl) ?? null) ? { ...body, logo_url: undefined } : body;
+    // The audit entry and the event mark the logo and the background only when they change: a form that sends back the stored ones with a rename did not set them.
+    const { background_color: _sameBackground, ...rest } = body;
+    const unchanged = body.background_color !== undefined && body.background_color === (was?.backgroundColor?.toUpperCase() ?? null) ? rest : body;
+    const change = body.logo_url !== undefined && body.logo_url === (noEmptyLogo(was?.logoUrl) ?? null) ? { ...unchanged, logo_url: undefined } : unchanged;
     // An archived brand leaves the back office's scope, so its outlets would trade on with nobody able to see them.
     if (body.archived === true) {
       const live = await withEveryOutlet(() => db().select({ id: outlets.id }).from(outlets).where(and(eq(outlets.merchantId, p.merchantId), eq(outlets.brandId, id), isNull(outlets.archivedAt))).limit(1));
