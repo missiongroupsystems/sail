@@ -71,7 +71,7 @@ test("tables come before decor in keyboard order, and are drawn in a layer above
   assert.deepEqual(order, [big.id, pillar.id], "the order of focus");
   // Paint does not follow the page here: the table's own layer puts it over the shape drawn after it.
   assert.ok(tile(big.id).classList.contains("z-[1]"), tile(big.id).className);
-  assert.ok(!tile(pillar.id).className.match(/\bz-/), "decor has no layer of its own");
+  assert.ok(!tile(pillar.id).className.match(/(^|\s)z-/), "decor has no layer of its own (it comes up only while it has the keyboard focus)");
   await tap(big.id, 1.5, 1.5);
   await tap(big.id, 1.5, 1.5);
   assert.deepEqual(raised(), [pillar.id], "the selected shape is raised over the table");
