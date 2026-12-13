@@ -369,6 +369,9 @@ test.describe("Menu pages as an Admin", () => {
     expect(saved.sku).toMatch(/^\d{4,}$/);
     await page.getByRole("searchbox", { name: "Search products" }).fill(name);
     const row = page.getByRole("row", { name: new RegExp(name) });
+    // The search is applied a moment after typing, and until then the whole list is shown, this product far down it:
+    // a click there could land as the search's one row moved to the top. The header and the one product first.
+    await expect(page.getByRole("row")).toHaveCount(2);
     await expect(row).toContainText(saved.sku!);
     await row.click();
     await expect(page.getByRole("dialog", { name })).toBeVisible();

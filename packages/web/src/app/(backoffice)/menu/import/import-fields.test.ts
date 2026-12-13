@@ -29,3 +29,11 @@ test("a file is read only when it is UTF-8", () => {
   // "Crème" saved as Latin-1 (Windows-1252): è is the single byte 0xE8.
   assert.equal(decodeUtf8(new Uint8Array([0x6e, 0x61, 0x6d, 0x65, 0x0a, 0x43, 0x72, 0xe8, 0x6d, 0x65, 0x0a]).buffer), null);
 });
+
+test("a products file offers allergens after tags, in the template and by auto-mapping, with a format note", () => {
+  const names = FIELDS.products.map((f) => f.name);
+  assert.equal(names.indexOf("allergens"), names.indexOf("tags") + 1);
+  assert.match(FIELDS.products.find((f) => f.name === "allergens")!.hint!, /gluten;milk/);
+  assert.ok(templateCsv(FIELDS.products).includes(",tags,allergens,"));
+  assert.equal(autoMap(FIELDS.products, ["Allergens"]).allergens, "Allergens");
+});

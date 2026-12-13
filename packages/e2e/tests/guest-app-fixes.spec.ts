@@ -418,3 +418,145 @@ test("an unmet choice the guest pressed Add on keeps its rule on a tint", async 
     await settleOrder(orderId);
   }
 });
+
+/*
+ * A second phone at a table that has ordered: the menu and the table's order are read at once, and the order's bar
+ * ("See what the table has ordered") goes above the dishes. When the bar came after the dishes, it pushed every dish
+ * down under the guest's tap; WebKit keeps no scroll anchor, so the tap opened another dish or none (the requests and
+ * pairing check's second phone, whose Kopi sheet never opened). Here the order's first read is held until the menu's
+ * has finished, and Kopi's place on the page is the same before the bar shows as after.
+ */
+test("a dish stays where it is when the table's order is read after the menu", async ({ page }) => {
+  const { token, orderId } = await seatedTable();
+  const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
+  await register("POST", `/v1/orders/${orderId}/lines`, { lines: [{ line_id: crypto.randomUUID(), product_id: kopiProduct!.id, quantity: 1 }] });
+  try {
+    // The order's first read is answered only after the menu's has finished: when Kopi's place has been read, or a
+    // second after the menu (a menu that waits for the order shows nothing to read until then).
+    let held = false;
+    let measured = () => {};
+    const kopiRead = new Promise<void>((r) => (measured = r));
+    const menuDone = page.waitForResponse((r) => /\/v1\/channel-links\/[^/]+\/menu$/.test(r.url())).then((r) => r.finished());
+    await page.route(`${API}/v1/guest/order`, async (route) => {
+      if (!held) {
+        held = true;
+        await menuDone;
+        await Promise.race([kopiRead, new Promise((r) => setTimeout(r, 1_000))]);
+      }
+      await route.continue().catch(() => undefined);
+    });
+    const kopi = page.getByRole("button", { name: /^Kopi,/ });
+    const top = () => kopi.evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY));
+    await page.goto(`${GUEST}/t/${token}`);
+    await expect(kopi).toBeVisible();
+    const before = await top();
+    measured();
+    await expect(page.getByRole("button", { name: "See what the table has ordered" })).toBeVisible();
+    expect(held).toBe(true);
+    expect(await top(), "Kopi's place on the page once the table's order is in").toBe(before);
+  } finally {
+    // Off the guest page first: the order it is still reading would answer 401 once settled.
+    await page.goto("about:blank");
+    await settleOrder(orderId);
+  }
+});
+
+/** Notes in the page whether the loading skeleton is ever put back, from now on. */
+async function watchSkeleton(page: Page): Promise<() => Promise<boolean>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { skeletonSeen: boolean };
+    w.skeletonSeen = false;
+    new MutationObserver(() => {
+      if (document.querySelector('[aria-label="Loading the menu"]')) w.skeletonSeen = true;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  return () => page.evaluate(() => (window as unknown as { skeletonSeen: boolean }).skeletonSeen);
+}
+
+/*
+ * The menu waits for the table's order on first load only. Once shown, an order read that runs again (here after a first
+ * read that failed: each refetch starts again from no failures) does not put the skeleton back over the menu.
+ */
+test("the menu stays up while the table's order is read again after a failed first read", async ({ page, watch }) => {
+  watch.allow({ status: 500, url: /\/v1\/guest\/order$/, why: "the order's first reads are answered 500 on purpose" });
+  const { token, orderId } = await seatedTable();
+  try {
+    // The first read and its two retries fail; the next read is held until released.
+    let reads = 0;
+    let release = () => {};
+    const released = new Promise<void>((r) => (release = r));
+    let heldRead = () => {};
+    const heldArrived = new Promise<void>((r) => (heldRead = r));
+    await page.route(`${API}/v1/guest/order`, async (route) => {
+      reads += 1;
+      if (reads <= 3) return route.fulfill({ status: 500, json: { code: "internal", message: "The register replied with status 500" } });
+      heldRead();
+      await released;
+      await route.continue().catch(() => undefined);
+    });
+    const kopi = page.getByRole("button", { name: /^Kopi,/ });
+    await page.goto(`${GUEST}/t/${token}`);
+    await expect(kopi).toBeVisible();
+    const skeletonSeen = await watchSkeleton(page);
+    // The next read: the 15 s re-check while the table shows no order.
+    await heldArrived;
+    await page.waitForTimeout(500);
+    // Now, not after a wait: the held read ends in an error after its timeout, and the menu would be back by then.
+    expect(await kopi.isVisible(), "Kopi's row while the order is read again").toBe(true);
+    release();
+    await expect(kopi).toBeVisible();
+    expect(await skeletonSeen(), "the loading skeleton came back over the menu").toBe(false);
+  } finally {
+    await page.goto("about:blank");
+    await settleOrder(orderId);
+  }
+});
+
+/*
+ * Staff seat a free table while the guest browses: the phone's re-check takes a new session, whose order is read anew.
+ * The guest's screen stays as it is (here the Call staff sheet, open), never the skeleton. A dish sheet cannot be open
+ * here: before the table is seated the dishes are not tappable.
+ */
+test("the guest's screen stays up when staff seat the table while the guest browses", async ({ page, watch }) => {
+  watch.allow({ status: 409, url: /\/v1\/guest\/stream/, why: "the table has no open order until staff seat it (D-14)" });
+  const { outletId, brandId } = devLocal();
+  const table = await freeTable();
+  const qr = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
+  const orderId = crypto.randomUUID();
+  let seated = false;
+  try {
+    await page.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
+    await expect(page.getByText(/isn.t ready for ordering yet/)).toBeVisible();
+    await page.getByRole("button", { name: /Call staff/ }).first().click();
+    const sheet = page.getByRole("dialog", { name: "Call staff" });
+    await expect(sheet).toBeVisible();
+    // From the seating on, the order's reads are held until released.
+    let release = () => {};
+    const released = new Promise<void>((r) => (release = r));
+    let heldRead = () => {};
+    const heldArrived = new Promise<void>((r) => (heldRead = r));
+    const newSession = page.waitForResponse((r) => r.url().endsWith("/v1/guest/sessions") && r.request().method() === "POST");
+    await page.route(`${API}/v1/guest/order`, async (route) => {
+      heldRead();
+      await released;
+      await route.continue().catch(() => undefined);
+    });
+    const skeletonSeen = await watchSkeleton(page);
+    await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 1, outlet_id: outletId, brand_id: brandId });
+    seated = true;
+    // The phone back in view: its re-check runs at once.
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(((await (await newSession).json()) as { data: { can_order: boolean } }).data.can_order).toBe(true);
+    await heldArrived;
+    await page.waitForTimeout(500);
+    // Now, not after a wait: the held read ends in an error after its timeout, and the screen would be back by then.
+    expect(await sheet.isVisible(), "the Call staff sheet while the new session's order is read").toBe(true);
+    release();
+    await expect(page.getByText(/isn.t ready for ordering yet/)).toHaveCount(0);
+    await expect(sheet).toBeVisible();
+    expect(await skeletonSeen(), "the loading skeleton came back over the guest's screen").toBe(false);
+  } finally {
+    await page.goto("about:blank");
+    if (seated) await settleOrder(orderId);
+  }
+});

@@ -77,6 +77,8 @@ function GuestAppInner({ token }: { token: string }) {
   const endedSession = useRef<string | null>(null);
   /** The paid screen is showing (with its session kept). */
   const paidShown = useRef(false);
+  /** The guest screens have been shown in this mount: the table's order loading no longer holds them (see the gate below). */
+  const guestShown = useRef(false);
   const streamRef = useRef<GuestStream | null>(null);
   const [streamStatus, setStreamStatus] = useState<GuestStreamStatus | null>(null);
 
@@ -495,7 +497,14 @@ function GuestAppInner({ token }: { token: string }) {
       </Notice>
     );
   }
-  if (!menu) return <LoadingMenu />;
+  // First load only: the guest screens (menu, review, status, our table) wait for the table's order as well as the menu,
+  // so the menu's order bar ("Your order", "See what the table has ordered") is there with the dishes and does not push
+  // them down under a guest's tap (Safari keeps no scroll anchor, so the tap lands on another dish or on none). A first
+  // read that fails does not hold them up while it is tried again. Once shown, the order's loading never brings the
+  // skeleton back (a new session when staff seat the table, a refetch after a failed read). A bar that appears later,
+  // when another phone or staff add the table's first line, still moves the dishes; that is not addressed here.
+  if (!menu || (!guestShown.current && orderQuery.isLoading && orderQuery.failureCount === 0)) return <LoadingMenu />;
+  guestShown.current = true;
 
   const editing: BasketItem | null = itemSheet?.editKey ? (basket.items.find((i) => i.key === itemSheet.editKey) ?? null) : null;
   const product = itemSheet ? menu.products[itemSheet.productId] : undefined;
