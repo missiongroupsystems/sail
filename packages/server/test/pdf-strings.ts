@@ -9,15 +9,15 @@ export async function pdfStrings(bytes: Uint8Array): Promise<string[]> {
   return (await pdfTextRuns(bytes)).map((r) => r.text);
 }
 
-/** A string a PDF draws, with where it is drawn: its font (bold or regular, and its resource name), its size and its baseline origin. */
-export type PdfTextRun = { text: string; bold: boolean; font: string; size: number; x: number; y: number };
+/** A string a PDF draws, with where it is drawn: its font (bold or regular, and its resource name), its size, its baseline origin and its page (from 0). */
+export type PdfTextRun = { text: string; bold: boolean; font: string; size: number; x: number; y: number; page: number };
 
 /** Each string a PDF draws, in order, with its font, size and position (from the `Tf` and `Tm` before its `Tj`). */
 export async function pdfTextRuns(bytes: Uint8Array): Promise<PdfTextRun[]> {
   const pdf = await PDFDocument.load(bytes);
   const out: PdfTextRun[] = [];
   const raw = (s: unknown) => Buffer.from(decodePDFRawStream(s as PDFRawStream).decode()).toString("latin1");
-  for (const page of pdf.getPages()) {
+  for (const [index, page] of pdf.getPages().entries()) {
     const fonts = page.node.Resources()?.lookup(PDFName.of("Font"), PDFDict);
     const maps = new Map<string, Map<number, string>>();
     for (const [name, ref] of fonts?.entries() ?? []) {
@@ -47,7 +47,7 @@ export async function pdfTextRuns(bytes: Uint8Array): Promise<PdfTextRun[]> {
           current = maps.get(m[1]) ?? new Map();
           font = { bold: /semibold|bold/i.test(m[1]), font: m[1].slice(1), size: Number(m[2]) };
         } else if (m[3]) at = { x: Number(m[3]), y: Number(m[4]) };
-        else out.push({ text: (m[5]!.match(/.{4}/g) ?? []).map((g) => current.get(parseInt(g, 16)) ?? "�").join(""), ...font, ...at });
+        else out.push({ text: (m[5]!.match(/.{4}/g) ?? []).map((g) => current.get(parseInt(g, 16)) ?? "�").join(""), ...font, ...at, page: index });
       }
     }
   }

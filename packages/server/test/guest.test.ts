@@ -132,6 +132,13 @@ describe("Scan to Order", () => {
       expect(text[1]).toMatch(/…$/);
       expect(`Table ${long}`.startsWith(text.join("").slice(0, -1))).toBe(true);
       for (const l of lines) expect(l[0]!.x + l.reduce((w, r) => w + runWidth(r), 0)).toBeLessThanOrEqual(l[0]!.x + 218);
+      // A second line that broke before a Latin run goes on with it, with no space put in between.
+      const mixed = "港湾ダイニング東京本店海鮮料理部門国際事業本部第二WindowSideRoundTable";
+      await db.sql`update tables set name = ${mixed} where id = ${ids.table13}`;
+      const mixedRuns = (await pdfTextRuns(await qrSheet())).filter((r) => r.size === 11);
+      const shown = mixedRuns.map((r) => r.text).join("");
+      expect(shown).toMatch(/…$/);
+      expect(`Table ${mixed}`.startsWith(shown.slice(0, -1))).toBe(true);
     } finally {
       await db.sql`update tables set name = '13' where id = ${ids.table13}`;
     }

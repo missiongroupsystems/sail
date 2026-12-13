@@ -148,7 +148,8 @@ export async function qrSheetPdf(outletId: string, merchantId: string): Promise<
       const name = pdfText(`Table ${table.name}`, fonts);
       const big = pdfTextWidth(fonts, name, 18, bold) <= 218;
       const lines = big ? [name] : wrapToWidth(name, (s) => pdfTextWidth(fonts, s, 11, bold), 218);
-      if (lines.length > 2) lines.splice(1, Infinity, ellipsis(lines.slice(1).join(" "), (s) => pdfTextWidth(fonts, s, 11, bold), 218));
+      // The second line is the rest of the name as written: no space where it broke between CJK characters.
+      if (lines.length > 2) lines.splice(1, Infinity, ellipsis(name.trim().replace(/ +/g, " ").slice(lines[0]!.length).trimStart(), (s) => pdfTextWidth(fonts, s, 11, bold), 218));
       for (const [k, line] of lines.entries()) drawPdfText(page, fonts, line, { x: x + 16, y: big ? y + 48 : y + 56 - k * 13, size: big ? 18 : 11, font: bold, color: rgb(0.11, 0.11, 0.12) });
       page.drawText("Scan to order from your phone", { x: x + 16, y: y + 30, size: 9, font, color: rgb(0.37, 0.35, 0.33) });
       page.drawText("Pay at the counter or ask your server for the bill", { x: x + 16, y: y + 16, size: 8, font, color: rgb(0.37, 0.35, 0.33) });

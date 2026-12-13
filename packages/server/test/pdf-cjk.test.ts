@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { embedPdfFonts, pdfText, type PdfFonts } from "../src/lib/pdf-text.js";
-import { renderInvoicePdf, type InvoiceDocument } from "../src/services/documents.js";
+import { embedPdfFonts, pdfText, pdfTextWidth, type PdfFonts } from "../src/lib/pdf-text.js";
+import { renderInvoicePdf, wrapToWidth, type InvoiceDocument } from "../src/services/documents.js";
 import { dailySummaryPdf } from "../src/services/reports.js";
 import { dailySummary } from "./fixtures/daily-summary.js";
 import { invoiceDocument } from "./fixtures/invoice-documents.js";
@@ -176,6 +176,38 @@ describe("Chinese, Japanese and Korean text on the PDFs", () => {
     const lines = (await pdfLines(bytes)).join("\n");
     expect(lines).toContain("김치 Kimchi");
     expect(lines).not.toContain("?");
+  });
+
+  it.each([
+    ["港湾特製海鮮ラーメンとドリンクバー Set Special Deluxe", ["Set", "Special", "Deluxe"]],
+    ["特選Wagyu和牛ステーキ（200g）「限定」、ご飯・味噌汁付き。チャーシュー、ぎょうざ", ["Wagyu", "（200g）"]],
+  ])("%s wraps at every width without a closing mark starting a line, an opening one ending it, or a Latin run split", (name, whole) => {
+    const measure = (s: string) => pdfTextWidth(fonts, s, 10);
+    const start = /^[ー。、）」』，．・ゝゞ々ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ]/;
+    for (let width = Math.max(...whole.map(measure)); width < measure(name); width++) {
+      const lines = wrapToWidth(pdfText(name, fonts), measure, width);
+      expect(lines.join("").replace(/ /g, ""), `${width}`).toBe(name.replace(/ /g, ""));
+      for (const [i, line] of lines.entries()) {
+        if (i) expect(line, `${width}: ${lines.join(" | ")}`).not.toMatch(start);
+        expect(line, `${width}: ${lines.join(" | ")}`).not.toMatch(/[（「『]$/);
+        expect(measure(line)).toBeLessThanOrEqual(width);
+      }
+      for (const w of whole) expect(lines.some((l) => l.includes(w)), `${width}: ${w} in ${lines.join(" | ")}`).toBe(true);
+    }
+  });
+
+  it("the extra room under an option line is only where it or the next row is drawn in the CJK face", async () => {
+    const doc = cjkInvoice();
+    doc.lines = [
+      { quantity: 1, name: "Laksa", unit_price: 100, amount: 100, modifiers: [{ name: "Extra prawns", price: 0 }] },
+      { quantity: 1, name: "Iced tea", unit_price: 100, amount: 100, modifiers: [{ name: "大盛り", price: 0 }] },
+      { quantity: 1, name: "Satay", unit_price: 100, amount: 100, modifiers: [{ name: "No onions", price: 0 }] },
+      { quantity: 1, name: "牛肉面", unit_price: 100, amount: 100, modifiers: [] },
+    ];
+    const runs = await pdfTextRuns(await renderInvoicePdf(doc));
+    const y = (text: string) => runs.find((r) => r.text === text)!.y;
+    // Latin option, Latin row; CJK option, Latin row; Latin option, CJK row.
+    expect([y("+ Extra prawns") - y("Iced tea"), y("大盛り") - y("Satay"), y("+ No onions") - y("牛肉面")]).toEqual([12, 16, 16]);
   });
 
   it("a CJK invoice embeds only the glyphs it draws", async () => {

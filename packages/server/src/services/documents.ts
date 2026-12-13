@@ -1,7 +1,7 @@
-import { PDFDocument, rgb } from "pdf-lib";
+import { PDFDocument, rgb, type Color } from "pdf-lib";
 import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { BillDocument } from "@sail/shared";
-import { CJK, drawPdfText, embedPdfFonts, pdfDateTime, pdfMoney, pdfText, pdfTextWidth, savePdf } from "../lib/pdf-text.js";
+import { CJK, drawPdfText, embedPdfFonts, pdfDateTime, pdfMoney, pdfText, pdfTextWidth, savePdf, type PdfFonts } from "../lib/pdf-text.js";
 import { db, tx } from "../db/client.js";
 import { checks, digitalReceipts, invoiceCancellations, merchants, outlets, refunds } from "../db/schema/index.js";
 import type { Principal } from "../auth/principal.js";
@@ -139,23 +139,30 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
   pdf.setProducer("Sail");
   pdf.setCreationDate(new Date(doc.invoice.issued_at));
   pdf.setModificationDate(new Date(doc.invoice.issued_at));
-  const page = pdf.addPage([595.28, 841.89]);
+  let page = pdf.addPage([595.28, 841.89]);
   const fonts = await embedPdfFonts(pdf, [doc, extra]);
   const { font, bold } = fonts;
   const ink = rgb(0.11, 0.11, 0.12);
   const grey = rgb(0.37, 0.35, 0.33);
   let y = 790;
+  // While `measuring`, nothing is drawn: `lowest` is the lowest baseline the text would stand on.
+  let measuring = false;
+  let lowest = y;
   // What the embedded fonts can draw (see `pdfText`), measured and drawn run by run in the font each run is drawn with.
   const safe = (raw: string) => pdfText(raw, fonts);
   const width = (s: string, size: number, f = font) => pdfTextWidth(fonts, s, size, f);
-  const text = (raw: string, x: number, size = 10, f = font, color = ink) => drawPdfText(page, fonts, safe(raw), { x, y, size, font: f, color });
+  const text = (raw: string, x: number, size = 10, f = font, color = ink) => {
+    lowest = Math.min(lowest, y);
+    if (!measuring) drawPdfText(page, fonts, safe(raw), { x, y, size, font: f, color });
+  };
   const right = (raw: string, xRight: number, size = 10, f = font) => {
     const s = safe(raw);
-    drawPdfText(page, fonts, s, { x: xRight - width(s, size, f), y, size, font: f, color: ink });
+    lowest = Math.min(lowest, y);
+    if (!measuring) drawPdfText(page, fonts, s, { x: xRight - width(s, size, f), y, size, font: f, color: ink });
   };
   const money = pdfMoney({ currency: doc.currency, locale: doc.header.locale });
   const rule = () => {
-    page.drawLine({ start: { x: 48, y: y + 4 }, end: { x: 547, y: y + 4 }, thickness: 0.5, color: rgb(0.85, 0.83, 0.8) });
+    if (!measuring) page.drawLine({ start: { x: 48, y: y + 4 }, end: { x: 547, y: y + 4 }, thickness: 0.5, color: rgb(0.85, 0.83, 0.8) });
   };
   // The title column: the title, the document's number and date, and the invoice it is against or cancelled by.
   const titleColumn: [string, number, typeof font][] = [[kind, 16, bold], [extra.credit_note_no ?? doc.invoice.number, 11, font], [pdfDateTime(doc.invoice.issued_at, doc.header.locale, doc.header.time_zone), 9, font]];
@@ -198,120 +205,181 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
   y -= 36 + nameExtra;
   text(`Order ${doc.header.order_no} · ${doc.check_label}${doc.header.table_name ? ` · Table ${doc.header.table_name}` : ""}${doc.header.customer_ref?.name ? ` · ${doc.header.customer_ref.name}` : ""}`, 48, 10, font, grey);
   y -= 24;
-  text("Qty", 48, 9, bold);
-  text("Item", 90, 9, bold);
-  right("Unit", 460, 9, bold);
-  right("Amount", 547, 9, bold);
-  y -= 6;
-  rule();
-  y -= 14;
+  const columns = () => {
+    text("Qty", 48, 9, bold);
+    text("Item", 90, 9, bold);
+    right("Unit", 460, 9, bold);
+    right("Amount", 547, 9, bold);
+    y -= 6;
+    rule();
+    y -= 14;
+  };
+  columns();
+  // No text stands below this baseline, clear of the footer: a row, or the totals block, that would not fit starts a new page.
+  const BOTTOM = 84;
+  const newPage = () => {
+    page = pdf.addPage([595.28, 841.89]);
+    y = 790;
+  };
+  /** Runs `draw` once without drawing; when its text would reach below BOTTOM, starts a new page, then draws it. */
+  const keepTogether = (draw: () => void, onNewPage = () => {}) => {
+    const top = y;
+    measuring = true;
+    lowest = y;
+    draw();
+    measuring = false;
+    y = top;
+    if (lowest < BOTTOM) {
+      newPage();
+      onNewPage();
+    }
+    draw();
+  };
   // Every row multiplies by eye: Qty × Unit = Amount. The unit price includes the item's options, which are listed under
   // it by name with their own price, never as a second amount. A bill's share of a line shows the share and names the
   // line's whole price in the item column, with no unit price (review 3: the unit read as the price of one).
-  for (const l of doc.lines) {
+  for (const [index, l] of doc.lines.entries()) {
     const unit = l.unit_price + l.modifiers.reduce((n, m) => n + (m.unit_price ?? (l.quantity ? Math.round(m.price / l.quantity) : 0)), 0);
     // The item column ends a clear gap before this row's Unit: a longer name wraps, and its rows move down by one line each.
     const unitShown = l.share ? "\u2014" : money(unit);
     const room = 460 - width(safe(unitShown), 10) - 12 - 90;
     const wrap = (raw: string, size: number, x: number) => wrapToWidth(safe(raw), (s) => width(s, size), room + 90 - x);
-    let more: string[];
-    if (l.share) {
-      // "1/2 · Share of 2 × Toasted sandwich (€19.00) · €9.50": the share of the whole line's price, which the row names.
-      text(l.share, 48, 10);
-      // A credit note's share is of "−1 × Classic burger": the same true minus as its amounts (review 5, V8).
-      const qty = l.quantity < 0 ? `\u2212${-l.quantity}` : String(l.quantity);
-      more = wrap(`Share of ${l.quantity === 1 ? "" : `${qty} × `}${l.name} (${money(unit * l.quantity)})`, 10, 90);
-      text(more.shift()!, 90, 10);
-      // A share has no price of one: the Unit column says so rather than standing empty under its header.
-      right(unitShown, 460, 10);
-    } else {
-      // One minus sign for quantities and amounts alike (a credit note prints "−1", as its "−€4.95").
-      text(l.quantity < 0 ? `\u2212${-l.quantity}` : String(l.quantity), 48, 10);
-      more = wrap(l.name, 10, 90);
-      text(more.shift()!, 90, 10);
-      right(unitShown, 460, 10);
-    }
-    right(money(l.amount), 547, 10);
-    for (const line of more) {
-      y -= 12;
-      text(line, 90, 10);
-    }
-    y -= 14;
-    for (const m of l.modifiers) {
-      const each = m.unit_price ?? (l.quantity ? Math.round(m.price / l.quantity) : 0);
-      for (const [i, line] of wrap(each ? `+ ${m.name} ${money(each)}` : `+ ${m.name}`, 9, 100).entries()) {
+    // Ideographs fill the em box: without more room a CJK option line sits as close to the next row as to its own.
+    const next = doc.lines[index + 1];
+    const cjkGap = l.modifiers.some((m) => CJK.test(safe(m.name))) || CJK.test(safe(next?.name ?? ""));
+    keepTogether(() => {
+      let more: string[];
+      if (l.share) {
+        // "1/2 · Share of 2 × Toasted sandwich (€19.00) · €9.50": the share of the whole line's price, which the row names.
+        text(l.share, 48, 10);
+        // A credit note's share is of "−1 × Classic burger": the same true minus as its amounts (review 5, V8).
+        const qty = l.quantity < 0 ? `\u2212${-l.quantity}` : String(l.quantity);
+        more = wrap(`Share of ${l.quantity === 1 ? "" : `${qty} × `}${l.name} (${money(unit * l.quantity)})`, 10, 90);
+        text(more.shift()!, 90, 10);
+        // A share has no price of one: the Unit column says so rather than standing empty under its header.
+        right(unitShown, 460, 10);
+      } else {
+        // One minus sign for quantities and amounts alike (a credit note prints "−1", as its "−€4.95").
+        text(l.quantity < 0 ? `\u2212${-l.quantity}` : String(l.quantity), 48, 10);
+        more = wrap(l.name, 10, 90);
+        text(more.shift()!, 90, 10);
+        right(unitShown, 460, 10);
+      }
+      right(money(l.amount), 547, 10);
+      for (const line of more) {
+        y -= 12;
+        text(line, 90, 10);
+      }
+      y -= 14;
+      for (const m of l.modifiers) {
+        const each = m.unit_price ?? (l.quantity ? Math.round(m.price / l.quantity) : 0);
+        for (const [i, line] of wrap(each ? `+ ${m.name} ${money(each)}` : `+ ${m.name}`, 9, 100).entries()) {
+          if (i) y -= 11;
+          text(line, 100, 9, font, grey);
+        }
+        y -= 12;
+      }
+      if (l.modifiers.length && cjkGap) y -= 4;
+    }, columns);
+  }
+  keepTogether(() => {
+    y -= 4;
+    rule();
+    y -= 16;
+    // A long label ("Consumption tax 8% (reduced) (included)") starts further left rather than running into its amount.
+    const row = (label: string, amount: number, f = font) => {
+      const shown = money(amount);
+      const room = 547 - width(safe(shown), 10, f) - 12;
+      text(label, Math.max(48, Math.min(340, room - width(safe(label), 10, f))), 10, f);
+      right(shown, 547, 10, f);
+      y -= 14;
+    };
+    // Lowest rate first, as the POS, the receipt and the reports list them (review 2, N11).
+    const taxes = [...doc.totals.taxes].sort((a, b) => a.bps - b.bps || a.name.localeCompare(b.name));
+    row("Subtotal", doc.totals.subtotal);
+    for (const a of doc.adjustments) row(a.name, a.amount);
+    // One row per tax component, labelled with its own name.
+    if (doc.totals.tax_mode === "exclusive") for (const t of taxes) row(t.name, t.amount);
+    row(kind === "CREDIT NOTE" ? "Credit total" : "Total", doc.totals.total, bold);
+    if (doc.totals.tax_mode === "inclusive") for (const t of taxes) row(`${t.name} (included)`, t.amount);
+    if (doc.tax_note) {
+      // In the totals column, from where its labels start, wrapped to its width (between characters in a note with no spaces).
+      for (const [i, line] of wrapToWidth(safe(doc.tax_note), (s) => width(s, 8), 547 - 340, true).entries()) {
         if (i) y -= 11;
-        text(line, 100, 9, font, grey);
+        text(line, 340, 8, font, grey);
       }
       y -= 12;
     }
-    // Ideographs fill the em box: without more room a CJK option line sits as close to the next item as to its own.
-    if (l.modifiers.length && fonts.cjk) y -= 4;
-  }
-  y -= 4;
-  rule();
-  y -= 16;
-  // A long label ("Consumption tax 8% (reduced) (included)") starts further left rather than running into its amount.
-  const row = (label: string, amount: number, f = font) => {
-    const shown = money(amount);
-    const room = 547 - width(safe(shown), 10, f) - 12;
-    text(label, Math.max(48, Math.min(340, room - width(safe(label), 10, f))), 10, f);
-    right(shown, 547, 10, f);
-    y -= 14;
-  };
-  // Lowest rate first, as the POS, the receipt and the reports list them (review 2, N11).
-  const taxes = [...doc.totals.taxes].sort((a, b) => a.bps - b.bps || a.name.localeCompare(b.name));
-  row("Subtotal", doc.totals.subtotal);
-  for (const a of doc.adjustments) row(a.name, a.amount);
-  // One row per tax component, labelled with its own name.
-  if (doc.totals.tax_mode === "exclusive") for (const t of taxes) row(t.name, t.amount);
-  row(kind === "CREDIT NOTE" ? "Credit total" : "Total", doc.totals.total, bold);
-  if (doc.totals.tax_mode === "inclusive") for (const t of taxes) row(`${t.name} (included)`, t.amount);
-  if (doc.tax_note) {
-    // In the totals column, from where its labels start, wrapped to its width (between characters in a note with no spaces).
-    for (const [i, line] of wrapToWidth(safe(doc.tax_note), (s) => width(s, 8), 547 - 340, true).entries()) {
-      if (i) y -= 11;
-      text(line, 340, 8, font, grey);
+    if (doc.payments?.length) {
+      y -= 6;
+      for (const p of doc.payments) {
+        // The tender only: a processor's reference ("sim_d6d3…") is the register's record, kept in the back office.
+        row(p.tender, p.amount);
+        // The same rows, in the same order, as the thermal receipt and the digital one.
+        if (p.rounding_cents) row("Cash rounding", p.rounding_cents);
+        if (p.tip) row("Tip", p.tip);
+        // With two payments it names the tender, so a part paid in cash does not read as the whole (review 4, T6).
+        if (p.charged) row(doc.payments.length > 1 ? `${p.tender} charged` : "Charged", p.charged);
+        if (p.change && p.tendered) row("Tendered", p.tendered);
+        if (p.change) row("Change", p.change);
+      }
+      // A credit note gives money back: its closing row says so, signed as its other amounts (review 5, V4).
+      if (doc.paid_total !== undefined) row(kind === "CREDIT NOTE" ? "Refunded" : "Paid", kind === "CREDIT NOTE" ? -Math.abs(doc.paid_total) : doc.paid_total, bold);
     }
-    y -= 12;
-  }
-  if (doc.payments?.length) {
-    y -= 6;
-    for (const p of doc.payments) {
-      // The tender only: a processor's reference ("sim_d6d3…") is the register's record, kept in the back office.
-      row(p.tender, p.amount);
-      // The same rows, in the same order, as the thermal receipt and the digital one.
-      if (p.rounding_cents) row("Cash rounding", p.rounding_cents);
-      if (p.tip) row("Tip", p.tip);
-      // With two payments it names the tender, so a part paid in cash does not read as the whole (review 4, T6).
-      if (p.charged) row(doc.payments.length > 1 ? `${p.tender} charged` : "Charged", p.charged);
-      if (p.change && p.tendered) row("Tendered", p.tendered);
-      if (p.change) row("Change", p.change);
+    // The credit notes issued with this invoice for refunds made before it, so the invoice and its corrections read together.
+    if (doc.credit_notes?.length) {
+      y -= 6;
+      for (const n of doc.credit_notes) row(`Credit note ${n.number}`, n.total);
     }
-    // A credit note gives money back: its closing row says so, signed as its other amounts (review 5, V4).
-    if (doc.paid_total !== undefined) row(kind === "CREDIT NOTE" ? "Refunded" : "Paid", kind === "CREDIT NOTE" ? -Math.abs(doc.paid_total) : doc.paid_total, bold);
-  }
-  // The credit notes issued with this invoice for refunds made before it, so the invoice and its corrections read together.
-  if (doc.credit_notes?.length) {
-    y -= 6;
-    for (const n of doc.credit_notes) row(`Credit note ${n.number}`, n.total);
-  }
-  if (extra.reason) {
-    y -= 10;
-    text(`Reason: ${extra.reason}`, 48, 9, font, grey);
-  }
+    if (extra.reason) {
+      y -= 10;
+      text(`Reason: ${extra.reason}`, 48, 9, font, grey);
+    }
+  });
   y = 60;
   for (const line of doc.footer_lines ?? []) {
     text(line, 48, 9, font, grey);
     y -= 12;
   }
+  numberPages(pdf, fonts, grey);
   return savePdf(pdf);
+}
+
+/** "Page 2 of 3" at the foot of each page, in the footer's small grey, when a document runs to more than one page. */
+export function numberPages(pdf: PDFDocument, fonts: PdfFonts, color: Color): void {
+  const pages = pdf.getPages();
+  if (pages.length < 2) return;
+  for (const [i, page] of pages.entries()) {
+    const s = `Page ${i + 1} of ${pages.length}`;
+    drawPdfText(page, fonts, s, { x: 547 - pdfTextWidth(fonts, s, 9), y: 30, size: 9, font: fonts.font, color });
+  }
+}
+
+/** Marks a line never starts with (closing marks, the prolonged sound mark, small kana), and opening brackets it never ends with. */
+const NO_START = /^[\u3001\u3002\u3005\u3009\u300b\u300d\u300f\u3011\u3015\u3017\u3019\u301f\u309d\u309e\u30fb\u30fc\u30fd\u30fe\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087\u308e\u3095\u3096\u30a1\u30a3\u30a5\u30a7\u30a9\u30c3\u30e3\u30e5\u30e7\u30ee\u30f5\u30f6\u31f0-\u31ff\uff01\uff09\uff0c\uff0e\uff1a\uff1b\uff1f\uff3d\uff5d\uff63]/;
+const NO_END = /[\u3008\u300a\u300c\u300e\u3010\u3014\u3016\u3018\u301d\uff08\uff3b\uff5b\uff62]$/;
+
+/**
+ * The pieces a word with CJK text in it breaks between: each CJK character, and each run of other characters ("Wagyu",
+ * "200g") whole. A closing mark stays with the piece before it, and an opening bracket with the piece after it.
+ */
+function breakPieces(word: string): string[] {
+  const out: string[] = [];
+  let latin = false;
+  for (const ch of word) {
+    const cjk = CJK.test(ch);
+    const last = out.at(-1);
+    if (last !== undefined && ((!cjk && latin) || (cjk && NO_START.test(ch)) || NO_END.test(last))) out[out.length - 1] = last + ch;
+    else out.push(ch);
+    latin = !cjk;
+  }
+  return out;
 }
 
 /**
  * Lines of `s` no wider than `width`, broken at spaces; a word wider than the line on its own is broken between characters,
- * and a word with CJK text in it wherever the line ends. `keepSpaces` keeps runs of spaces as written (the tax note, as
- * it was drawn before it could break a word).
+ * and a word with CJK text in it wherever the line ends, between the pieces `breakPieces` gives. `keepSpaces` keeps runs
+ * of spaces as written (the tax note, as it was drawn before it could break a word).
  */
 export function wrapToWidth(s: string, measure: (s: string) => number, width: number, keepSpaces = false): string[] {
   // A name that fits is drawn as given, spacing and all.
@@ -330,12 +398,23 @@ export function wrapToWidth(s: string, measure: (s: string) => number, width: nu
       if (line) lines.push(line);
       line = "";
     }
-    for (const ch of word) {
-      if (line && measure(line + ch) > width) {
+    for (const piece of CJK.test(word) ? breakPieces(word) : [word]) {
+      if (line && measure(line + piece) > width) {
         lines.push(line.trimEnd());
         line = "";
       }
-      line += ch;
+      if (measure(line + piece) <= width) {
+        line += piece;
+        continue;
+      }
+      // A piece wider than the line on its own breaks between characters.
+      for (const ch of piece) {
+        if (line && measure(line + ch) > width) {
+          lines.push(line.trimEnd());
+          line = "";
+        }
+        line += ch;
+      }
     }
   }
   if (line || !lines.length) lines.push(line);
