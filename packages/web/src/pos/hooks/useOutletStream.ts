@@ -152,6 +152,8 @@ export function useOutletStream(outletId: string | null, enabled: boolean, stati
           void qc.invalidateQueries({ queryKey: ["pos", "print-jobs", outletId] });
           void qc.invalidateQueries({ queryKey: posKeys.rounds(outletId) });
           void qc.invalidateQueries({ queryKey: posKeys.requests(outletId) });
+          void qc.invalidateQueries({ queryKey: ["pos", "shifts", outletId] });
+          void qc.invalidateQueries({ queryKey: ["pos", "z-report", outletId] });
         }
       },
       // Print jobs do not go through the event log's sequence; the relay's status changes arrive as `job` events.

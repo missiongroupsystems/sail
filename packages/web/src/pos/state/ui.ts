@@ -47,6 +47,13 @@ export const useConnectionStore = create<ConnectionState>()((set, get) => ({
   },
 }));
 
+/* ---- The business day this station just closed ---------------- */
+
+/** Shared by the day panel and the figures beside it, so they show the same closed day (lib/day-close `dayPanelClosed`). */
+type DayCloseState = { justClosed: { outletId: string; at: string; day: string } | null; setJustClosed: (c: { outletId: string; at: string; day: string } | null) => void };
+
+export const useDayCloseStore = create<DayCloseState>()((set) => ({ justClosed: null, setJustClosed: (justClosed) => set({ justClosed }) }));
+
 /* ---- Transient UI: undo, notices, pricing, override requests ---------------- */
 
 /** `screen`: the Undo belongs to the screen it was made on (a line added or held) and goes when the person leaves it. */

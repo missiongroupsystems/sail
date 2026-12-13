@@ -4,8 +4,7 @@ import { Button, SegmentedControl, useLocale } from "@sail/ui";
 import { useState } from "react";
 import { usePos } from "../../components/PosContext";
 import { useZReport } from "../../hooks/queries";
-import { dayPanelClosed, dayPanelDay } from "../../lib/day-close";
-import { DayPanel } from "./DayPanel";
+import { DayPanel, usePanelDay } from "./DayPanel";
 import { ZFigures } from "./ZFigures";
 
 /** The Z-report: sales, tenders with the card total at 34pt, expected vs counted, voids, refunds and covers, every figure from the register. */
@@ -17,9 +16,9 @@ export function ZReportView({ blind = false }: { blind?: boolean }) {
   const [day, setDay] = useState<string | null>(null);
   // Unless one is picked, the day the day panel names (last night just after the cutoff, until the new day is traded):
   // the figures shown are the ones its close stores, or stored. A day shown closed is the whole outlet's snapshot.
-  const panelClosed = dayPanelClosed(null, floor);
-  const shownClosed = Boolean(day || panelClosed);
-  const report = useZReport(station.outlet_id, shownClosed || scope === "outlet" ? null : station.id, day ?? dayPanelDay(null, floor));
+  const panel = usePanelDay(station.outlet_id, floor);
+  const shownClosed = Boolean(day || panel.closed);
+  const report = useZReport(station.outlet_id, shownClosed || scope === "outlet" ? null : station.id, day ?? panel.day);
   const r = report.data;
   const previous = !day ? (r?.previous_closed_date ?? null) : null;
 

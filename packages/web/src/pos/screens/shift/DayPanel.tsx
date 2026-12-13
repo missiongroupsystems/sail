@@ -2,7 +2,7 @@
 
 import { Button, cx, Money, Sheet, useLocale } from "@sail/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toApiError } from "@/lib/api";
 import { closeBusinessDay } from "../../api/register";
 import { usePos } from "../../components/PosContext";
@@ -11,7 +11,16 @@ import { useApi } from "../../hooks/useApi";
 import { roleAtLeast } from "../../hooks/useOrderActions";
 import { dayPanelClosed, dayPanelDay } from "../../lib/day-close";
 import { ORDER_TYPE_LABEL } from "../../lib/format";
-import { useUiStore } from "../../state/ui";
+import { useDayCloseStore, useUiStore } from "../../state/ui";
+
+/**
+ * The day the panel shows closed, and the day it names (lib/day-close), with this station's close until the floor is read
+ * again: the figures beside the panel read the same.
+ */
+export function usePanelDay(outletId: string, floor: Parameters<typeof dayPanelClosed>[1]) {
+  const closed = useDayCloseStore((s) => (s.justClosed?.outletId === outletId ? s.justClosed : null));
+  return { closed: dayPanelClosed(closed, floor), day: dayPanelDay(closed, floor) };
+}
 
 /**
  * "The day": closing the business day, for a Manager, once every shift of it is closed. The day is the register's
@@ -26,12 +35,12 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
   const { station, staff, offline, tablesById, floor } = usePos();
   const notify = useUiStore((s) => s.notify);
   const [busy, setBusy] = useState(false);
-  const [closed, setClosed] = useState<{ at: string; day: string } | null>(null);
+  // One tap, one close: set before the request, so a second tap before the re-render sends nothing.
+  const sending = useRef(false);
   // The register says when the clock's day was closed early, or the night was closed and the new day has no trading yet
-  // (however this page was opened); the next day can be closed once it has started and been traded.
-  const closedDay = dayPanelClosed(closed, floor);
-  // The day named, offered and sent: what the panel names is what the register closes.
-  const day = dayPanelDay(closed, floor);
+  // (however this page was opened); the next day can be closed once it has started and been traded. The day named,
+  // offered and sent: what the panel names is what the register closes.
+  const { closed: closedDay, day } = usePanelDay(station.outlet_id, floor);
   const closedAt = closedDay?.at ?? null;
   // The day the confirm sheet was opened on: it closes once the panel offers another day or shows the day closed (another
   // iPad closed it, or the clock passed the cutoff), so it never confirms a day the panel no longer offers.
@@ -50,11 +59,12 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
   const canCloseDay = roleAtLeast(staff.role, "manager");
 
   const closeDay = async () => {
-    if (!day) return;
+    if (!day || sending.current) return;
+    sending.current = true;
     setBusy(true);
     try {
       const res = await closeBusinessDay(api, station.outlet_id, day);
-      setClosed({ at: res.closed_at, day: res.business_date });
+      useDayCloseStore.getState().setJustClosed({ outletId: station.outlet_id, at: res.closed_at, day: res.business_date });
       setConfirming(null);
       notify({ text: `Business day ${businessDay(res.business_date)} closed`, tone: "success" }, 5000);
       // The day rolls over at once: the floor's business day, the shifts and every report are read again, not on a reload.
@@ -66,6 +76,7 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
       const err = toApiError(e);
       notify({ text: err.message, remedy: err.remedy ?? null, tone: "alert" }, 8000);
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
@@ -75,12 +86,14 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
       `Business day ${businessDay(closedDay!.day)} closed at ${clock(closedAt)}.`
     : !canCloseDay
       ? "Closing the business day needs a Manager."
-      : shiftsOpen > 0
+      : openShifts.isError
+        ? "Couldn't check open shifts."
+        : shiftsOpen > 0
         ? `Close every shift first (${shiftsOpen} open).`
         : "Close the business day once every shift is closed. The register snapshots the Z-report.";
   // Secondary: the screen's one primary is the shift's own action (Open shift or Close shift).
   const button = (
-    <Button size="lg" variant="secondary" isDisabled={offline || busy || !canCloseDay || Boolean(closedAt) || !day || shiftsOpen > 0 || openShifts.isPending} isPending={busy} onPress={() => setConfirming(day)} className={layout === "panel" ? "w-full" : undefined}>
+    <Button size="lg" variant="secondary" isDisabled={offline || busy || !canCloseDay || Boolean(closedAt) || !day || shiftsOpen > 0 || openShifts.isPending || openShifts.isError} isPending={busy} onPress={() => setConfirming(day)} className={layout === "panel" ? "w-full" : undefined}>
       {offline ? "Offline" : closedAt ? "Business day closed" : "Close the business day…"}
     </Button>
   );
@@ -124,7 +137,7 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
               Keep the day open
             </Button>
             {/* The register refuses a close with today's orders open: the close is offered once none is (T8 bug 3). */}
-            <Button size="lg" variant="primary" isDisabled={offline || busy || openOrders.isPending || stillOpen.length > 0} isPending={busy} onPress={closeDay}>
+            <Button size="lg" variant="primary" isDisabled={offline || busy || openOrders.isPending || openOrders.isError || stillOpen.length > 0} isPending={busy} onPress={closeDay}>
               Close business day
             </Button>
           </>
@@ -148,7 +161,7 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
             <p className="text-body text-ink-2">Pay or cancel {stillOpen.length === 1 ? "it" : "them"} first. The register closes the day once no order of it is open.</p>
           </div>
         ) : (
-          <p className="text-body text-ink-2">{openOrders.isPending ? "Checking for open orders…" : "No orders are open."}</p>
+          <p className="text-body text-ink-2">{openOrders.isPending ? "Checking for open orders…" : openOrders.isError ? "Couldn't check open orders." : "No orders are open."}</p>
         )}
       </Sheet>
     </>
