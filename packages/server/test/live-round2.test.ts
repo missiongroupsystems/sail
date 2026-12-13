@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bootWorld, orderHelpers, type Call, type World } from "./world.js";
-import type { TestDb } from "./helpers.js";
+import { pinBusinessDay, type TestDb } from "./helpers.js";
 
 /** Findings from the second live test that live in the register. */
 let db: TestDb;
@@ -24,6 +24,8 @@ type Z = {
 
 describe("Z-report drawers and station scope", () => {
   it("cash variance covers the closed shifts only; an open drawer is listed apart (E-N1), and a station's report reconciles when it took payment for another station's order (C-2)", async () => {
+    // Each report holds the sales of the day's orders beside the tenders of the day's drawers: both on one business day.
+    pinBusinessDay();
     const s1 = await call<{ data: { id: string } }>("POST", "/v1/shifts", { token: w.pins.cashier, body: { float_cents: 10_000 } });
     expect(s1.status, JSON.stringify(s1.body)).toBe(201);
     const s2 = await call<{ data: { id: string } }>("POST", "/v1/shifts", { token: w.pins.cashierStation2, body: { float_cents: 5_000 } });

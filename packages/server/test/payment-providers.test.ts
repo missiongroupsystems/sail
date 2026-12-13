@@ -5,7 +5,7 @@ import { buildApp, type App } from "../src/app.js";
 import { drainPaymentOutbox, expireIntents, OUTBOX_MAX_ATTEMPTS, pollPendingIntents } from "../src/services/payment-intents.js";
 import { SIMULATOR_SIGNATURE_HEADER, signSimulatorWebhook, simulatorProvider } from "../src/payments/simulator.js";
 import { startSimulator, type Delivery, type Simulator } from "../scripts/payment-simulator.js";
-import { api, freshDb, seedMerchant, settleOpenOrders, type TestDb } from "./helpers.js";
+import { api, freshDb, pinBusinessDayForSuite, seedMerchant, settleOpenOrders, type TestDb } from "./helpers.js";
 
 /**
  * Terminal payments end to end against the simulator: the register never calls the provider inside a request, an
@@ -436,6 +436,9 @@ describe("tips, cash rounding and currencies", () => {
 });
 
 describe("payments.void", () => {
+  // Merchant C's cases add up as one business day: the Z-report is checked against every payment C took, and the day
+  // is closed at the end. The day must not turn at the cutoff while they run.
+  pinBusinessDayForSuite();
   let C: M;
   beforeAll(async () => {
     C = await merchant("Charlie");

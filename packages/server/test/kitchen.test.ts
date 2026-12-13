@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
 import { startListener, stopListener } from "../src/sse/listener.js";
-import { api, backOfficeSession, freshDb, readSse, seedMerchant, sgSeedRules, type SeededMerchant, type TestDb } from "./helpers.js";
+import { advancePinnedClock, api, backOfficeSession, freshDb, pinBusinessDay, pinBusinessDayForSuite, readSse, seedMerchant, sgSeedRules, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /**
  * Kitchen display. A display destination routes like a kitchen printer; a fire makes one ticket per destination it
@@ -176,6 +176,8 @@ describe("tickets from the fire", () => {
   });
 
   it("cancelling the order cancels its tickets; they stay on the display marked cancelled until bumped", async () => {
+    // A finished order's tickets leave the board once its business day is over: the case must not straddle the cutoff.
+    pinBusinessDay();
     const o = await must<{ data: { id: string } }>("POST", "/v1/orders", tokens.server, { order_id: randomUUID(), order_type: "takeaway", takeaway_ref: "Bag 4" });
     const sent = await sendOrder([{ product_id: ids.laksa }], o.data.id);
     await must("POST", `/v1/orders/${o.data.id}/lines/${sent.lineIds[0]}/void`, tokens.manager, { reason_id: ids.reason });
@@ -193,6 +195,12 @@ describe("tickets from the fire", () => {
 });
 
 describe("start, bump and recall", () => {
+  // Recall takes back a ticket bumped since the business day began, and these cases bump in one and recall in the next:
+  // the day must not turn at the cutoff while they run.
+  pinBusinessDayForSuite();
+  // The pinned clock does not move by itself: each case starts a little later than the last, and a case that bumps more
+  // than once moves it on between the bumps, so every bump has its own instant and "latest" means the last one made.
+  beforeEach(() => advancePinnedClock());
   it("start moves a new ticket in progress once; a repeat is a no-op without an event", async () => {
     const after = await latestSeq();
     const s1 = await act(tokens.d1, barTicket.id, "start");
@@ -247,10 +255,13 @@ describe("start, bump and recall", () => {
     const ta = open.find((x) => x.order_id === a.orderId)!;
     const tb = open.find((x) => x.order_id === b.orderId)!;
     await act(tokens.d2, ta.id, "bump");
+    advancePinnedClock();
     await act(tokens.d2, tb.id, "bump");
     expect((await list(tokens.d2)).body.last_bumped?.id).toBe(tb.id);
     const done = (await list(tokens.d2, "?done=true")).body.data;
     expect(done.slice(0, 2).map((x) => x.id)).toEqual([tb.id, ta.id]);
+    // The pinned clock moved on between the bumps, so the order above is by time, not by how Postgres returns a tie.
+    expect(Date.parse(done[0]!.bumped_at!)).toBeGreaterThan(Date.parse(done[1]!.bumped_at!));
     expect(done.every((x) => x.status === "ready" && x.bumped_at)).toBe(true);
     // The earlier one comes back first: a cook recalls the ticket they need, wherever it sits in the list.
     const early = await act(tokens.d2, ta.id, "recall");
@@ -263,7 +274,9 @@ describe("start, bump and recall", () => {
     expect(again.status).toBe(200);
     expect(again.body.events).toEqual([]);
     expect((await act(tokens.d2, tb.id, "recall")).body.data.status).toBe("recalled");
+    advancePinnedClock();
     await act(tokens.d2, ta.id, "bump");
+    advancePinnedClock();
     await act(tokens.d2, tb.id, "bump");
   });
 
@@ -536,8 +549,15 @@ describe("what the Done list offers is what recall accepts (review S7)", () => {
   });
 
   it("the bar's Recall names the latest ticket recall accepts: one bumped after it with every line voided is passed over (T9-3)", async () => {
+    // Both tickets must be bumped on the business day the Done list reads.
+    pinBusinessDay();
     const earlier = await bumpedTicket([{ product_id: ids.bread }]);
+    // The pinned clock does not move by itself: moved on, the second bump is later than the first, not the same instant.
+    advancePinnedClock();
     const voided = await bumpedTicket([{ product_id: ids.bread }]);
+    const stamps = await db.sql<{ id: string; bumped_at: Date }[]>`select id, bumped_at from kitchen_tickets where id in (${earlier.ticketId}, ${voided.ticketId})`;
+    const at = (id: string) => stamps.find((x) => x.id === id)!.bumped_at.getTime();
+    expect(at(voided.ticketId)).toBeGreaterThan(at(earlier.ticketId));
     expect((await list(tokens.d2)).body.last_bumped?.id).toBe(voided.ticketId);
     await must("POST", `/v1/orders/${voided.orderId}/lines/${voided.lineIds[0]}/void`, tokens.manager, { reason_id: ids.reason });
     // The board and the Done list both name the earlier ticket, the one a press would bring back.
