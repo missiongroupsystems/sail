@@ -2153,7 +2153,7 @@ export interface paths {
         };
         /**
          * Floor plan snapshot
-         * @description Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the business date new orders are dated on, and `day_closed` once the clock's business day was closed early.
+         * @description Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the business date new orders are dated on, `day_closed` once the clock's business day was closed early; and `day_to_close`, the earliest business day not closed that was traded on (else the clock's), which a close with no date closes.
          */
         get: operations["floor.snapshot"];
         put?: never;
@@ -2831,7 +2831,7 @@ export interface paths {
         put?: never;
         /**
          * Close a business day
-         * @description Snapshots the Z-report once every shift is closed. Manager+. T3: it cannot be undone and closes the day for the whole outlet.
+         * @description Snapshots the Z-report once every shift and order of the day is closed. Manager+. T3: it cannot be undone and closes the day for the whole outlet. `business_date` names the day; without it the earliest day not closed that has a shift, order or payment is closed (the floor's `day_to_close`), else the current day, so a close just after the cutoff closes the night just traded.
          */
         post: operations["business_days.close"];
         delete?: never;

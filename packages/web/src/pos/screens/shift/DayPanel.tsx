@@ -9,13 +9,14 @@ import { usePos } from "../../components/PosContext";
 import { useOpenOrders, useShifts } from "../../hooks/queries";
 import { useApi } from "../../hooks/useApi";
 import { roleAtLeast } from "../../hooks/useOrderActions";
-import { dayPanelClosed } from "../../lib/day-close";
+import { dayPanelClosed, dayToClose } from "../../lib/day-close";
 import { ORDER_TYPE_LABEL } from "../../lib/format";
 import { useUiStore } from "../../state/ui";
 
 /**
- * "The day": closing the business day, for a Manager, once every shift is closed. The register snapshots the
- * Z-report; open orders are listed in the confirmation first. On the Shift page it sits beside the station's shift.
+ * "The day": closing the business day, for a Manager, once every shift of it is closed. The day is the register's
+ * `day_to_close`: the night just traded until it is closed, even past the cutoff. The register snapshots the Z-report;
+ * open orders are listed in the confirmation first. On the Shift page it sits beside the station's shift.
  */
 export function DayPanel({ className, layout = "panel" }: { className?: string; layout?: "panel" | "row" }) {
   const { clock, businessDay } = useLocale();
@@ -28,20 +29,24 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
   // The register says when the clock's day was closed early (however this page was opened); the next day can be closed
   // once it has started.
   const closedDay = dayPanelClosed(closed, floor);
+  // The day offered, shown and sent: what the panel names is what the register closes.
+  const day = dayToClose(floor);
   const closedAt = closedDay?.at ?? null;
   const [confirming, setConfirming] = useState(false);
   const openOrders = useOpenOrders(station.outlet_id);
-  // The register refuses a day close while any shift is open: the button says so instead of offering it (review 4 U7).
+  // The register refuses a day close while a shift of that day is open: the button says so instead of offering it (review
+  // 4 U7). A drawer of the next day, opened before the night was closed, does not hold it.
   const openShifts = useShifts(station.outlet_id, "open");
-  const shiftsOpen = openShifts.data?.length ?? 0;
-  // Today's business day only, as the back office lists them.
-  const stillOpen = (openOrders.data ?? []).filter((o) => o.business_date === floor?.business_date);
+  const shiftsOpen = (openShifts.data ?? []).filter((x) => x.business_date === day).length;
+  // That day's orders only, as the register counts them.
+  const stillOpen = (openOrders.data ?? []).filter((o) => o.business_date === day);
   const canCloseDay = roleAtLeast(staff.role, "manager");
 
   const closeDay = async () => {
+    if (!day) return;
     setBusy(true);
     try {
-      const res = await closeBusinessDay(api, station.outlet_id);
+      const res = await closeBusinessDay(api, station.outlet_id, day);
       setClosed({ at: res.closed_at, day: res.business_date });
       setConfirming(false);
       notify({ text: `Business day ${businessDay(res.business_date)} closed`, tone: "success" }, 5000);
@@ -68,7 +73,7 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
         : "Close the business day once every shift is closed. The register snapshots the Z-report.";
   // Secondary: the screen's one primary is the shift's own action (Open shift or Close shift).
   const button = (
-    <Button size="lg" variant="secondary" isDisabled={offline || busy || !canCloseDay || Boolean(closedAt) || shiftsOpen > 0 || openShifts.isPending} isPending={busy} onPress={() => setConfirming(true)} className={layout === "panel" ? "w-full" : undefined}>
+    <Button size="lg" variant="secondary" isDisabled={offline || busy || !canCloseDay || Boolean(closedAt) || !day || shiftsOpen > 0 || openShifts.isPending} isPending={busy} onPress={() => setConfirming(true)} className={layout === "panel" ? "w-full" : undefined}>
       {offline ? "Offline" : closedAt ? "Business day closed" : "Close the business day…"}
     </Button>
   );
@@ -87,10 +92,10 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
             <dl className="flex flex-col gap-2 text-body">
               <div className="flex items-baseline justify-between gap-4">
                 <dt className="text-ink-2">Business day</dt>
-                <dd className="text-ink">{floor?.business_date ? businessDay(floor.business_date) : "—"}</dd>
+                <dd className="text-ink">{day ? businessDay(day) : "—"}</dd>
               </div>
               <div className="flex items-baseline justify-between gap-4">
-                <dt className="text-ink-2">Orders open today</dt>
+                <dt className="text-ink-2">Orders open</dt>
                 <dd className="text-ink tabular">{openOrders.data ? stillOpen.length : "—"}</dd>
               </div>
             </dl>
@@ -103,7 +108,7 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
       <Sheet labelledClose
         isOpen={confirming}
         onOpenChange={(o) => (!o ? setConfirming(false) : undefined)}
-        title="Close the business day?"
+        title={day ? `Close business day ${businessDay(day)}?` : "Close the business day?"}
         description="The register snapshots the Z-report as it stands now. Every shift must be closed first."
         isDismissable={!busy}
         footer={
