@@ -5,7 +5,7 @@ import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
-import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
+import { api, freshDb, pinBusinessDayForSuite, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /**
  * What "net sales" means in the Z-report, the sales summary and the product
@@ -50,6 +50,10 @@ async function trade(m: SeededMerchant, price: number): Promise<Shop> {
   expect(refund.status, JSON.stringify(refund.body)).toBe(201);
   return { m, manager: m.manager.token, orderTotal: check.totals.total };
 }
+
+// Each merchant's one sale, its refund and the day's reports must be on one business day (the sale counts on the day it
+// opens, the refund on its drawer's), so the day must not turn at the cutoff while the file runs.
+pinBusinessDayForSuite();
 
 beforeAll(async () => {
   db = await freshDb();

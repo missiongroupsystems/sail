@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bootWorld, orderHelpers, type Call, type Snap, type World } from "./world.js";
-import type { TestDb } from "./helpers.js";
+import { pinBusinessDay, type TestDb } from "./helpers.js";
 
 let db: TestDb;
 let call: Call;
@@ -175,12 +175,13 @@ describe("cash needs an open shift, and a day closes only with no open orders", 
   });
 
   it("an agent's business-day close proposal is refused at approval while an order is still open on the kitchen display", async () => {
-    const s = await h.orderWith(w.pins.server, [{ product_id: w.ids.laksa }]);
+    const s = (await h.orderWith(w.pins.server, [{ product_id: w.ids.laksa }])) as Snap & { business_date: string };
     expect((await h.fire(w.pins.server, s.id)).status).toBe(200);
     const tickets = await call<{ data: unknown[] }>("GET", `/v1/outlets/${w.m.outletId}/kitchen-tickets`, { token: w.pins.server });
     expect(tickets.status).toBeLessThan(500);
     const tok = await agent({ role: "admin", toolsets: ["pos.payment", "pos.read"], risk_ceiling: "T1" });
-    const p = await call<{ data: Proposal }>("POST", `/v1/outlets/${w.m.outletId}/business-days/close`, { token: tok, body: {} });
+    // The day the open order belongs to: past the cutoff the outlet's current day is the next one, which holds no order.
+    const p = await call<{ data: Proposal }>("POST", `/v1/outlets/${w.m.outletId}/business-days/close`, { token: tok, body: { business_date: s.business_date } });
     expect(p.status, JSON.stringify(p.body)).toBe(202);
     const ap = await call<{ data: Proposal }>("POST", `/v1/proposals/${p.body.data.id}/approve`, { token: w.pins.admin, body: {} });
     expect(ap.body.data.status).toBe("failed");
@@ -190,6 +191,8 @@ describe("cash needs an open shift, and a day closes only with no open orders", 
 
 describe("a brand-scoped agent's report figures", () => {
   it("cover its brand only, and still reconcile: net + refunds + fees + tax = total, and the tenders to the sales", async () => {
+    // The reports hold the sales of the day's orders beside the tenders of the day's drawer: both on one business day.
+    pinBusinessDay();
     const outlet = w.m.outlet2Id;
     const other = randomUUID();
     const must = async (method: string, path: string, body: unknown) => {

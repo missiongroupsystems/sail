@@ -7,7 +7,7 @@ import { buildApp } from "../src/app.js";
 import { adminLockKey, createConsumerRunner, replayLockKey } from "../src/consumers/delivery.js";
 import { consumerRecords } from "../src/consumers/records.js";
 import { ORDER_RECORD_VERSION, registerEventConsumer, type ConsumerEvent, type OrderRecord } from "../src/public.js";
-import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
+import { api, freshDb, pinBusinessDay, pinBusinessDayForSuite, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /**
  * `ctx.records.order(id)` on a real Postgres: a handler reads an order as the register stores it, and its money agrees
@@ -54,7 +54,6 @@ beforeAll(async () => {
   await must(t, "POST", "/v1/tender-types", { id: ids.cash, name: "Cash", is_cash: true });
   await must(t, "POST", "/v1/tender-types", { id: ids.card, name: "Card" });
   await must(t, "POST", "/v1/pricing-rules", { rule_key: "promo:ten", body: { kind: "discount", name: "Ten off", calc: "percent", value: { type: "fixed", amount: 1000 }, scope: { type: "all" }, priority: 30, application: "auto", report_class: "promo" }, effective_from: "2020-01-01T00:00:00Z" });
-  await must(t, "POST", "/v1/shifts", { outlet_id: A.outletId, station_id: null, float_cents: 10_000 });
   await must(t, "POST", "/v1/areas", { id: ids.area, outlet_id: A.outletId, name: "Main" });
   await must(t, "POST", "/v1/tables", { id: ids.table, outlet_id: A.outletId, area_id: ids.area, name: "T7" });
   await must(A.manager.token, "PUT", "/v1/customers", { id: ids.customer, name: "Lim", mobile: "+6500004567" });
@@ -124,6 +123,14 @@ let full: OrderRecord;
 let cancelled: OrderRecord;
 
 describe("a handler reads an order", () => {
+  // The first case reopens its order (only on its own business day) and refunds it in the drawer opened here, and reads
+  // the refund back on the order's day: the day must not turn at the cutoff from the drawer's opening to that read. Only
+  // this block is pinned: the aborted-read and lock cases below time themselves by Date and run on the real clock.
+  pinBusinessDayForSuite();
+  beforeAll(async () => {
+    // The outlet's drawer, which the file's cash payments go into; opened on the pinned day.
+    await must(A.admin.token, "POST", "/v1/shifts", { outlet_id: A.outletId, station_id: null, float_cents: 10_000 });
+  });
   it("a completed order, then reopened, completed again and partly refunded: its lines, modifiers, money, payments and refunds as stored", async () => {
     const other = await (async () => {
       const t = B.admin.token;
@@ -285,6 +292,8 @@ describe("reopened: by the reopen route or by a void that takes a completed orde
   });
 
   it("the reopen route, and then a void after it: counted once each", async () => {
+    // The order is reopened (only on its own business day, reopen_same_business_day): the case must not straddle the cutoff.
+    pinBusinessDay();
     const c = await reader(["order.completed"]);
     const id = await completedOrder();
     await must(A.manager.token, "POST", `/v1/orders/${id}/reopen`, { reason: "Wrong tender" });

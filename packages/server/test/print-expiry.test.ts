@@ -6,7 +6,7 @@ import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
 import { byOutletInLockOrder, EXPIRED_IDS_NAMED, expireOldJobs, expireOldJobsRun } from "../src/services/printing.js";
 import { appendEvent } from "../src/lib/events.js";
-import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
+import { api, freshDb, pinBusinessDay, seedMerchant, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
 
 // A relay offline overnight comes back with yesterday's tickets still queued. Past PRINT_JOB_MAX_AGE_HOURS (12 by
 // default) a queued job is marked expired, not failed, and no relay is handed it; a reprint asked for later prints.
@@ -232,6 +232,9 @@ describe("expiry at scale, on the database's clock, and the tickets it leaves fo
   });
 
   it("a kitchen ticket that expired today stays in the back office's list until it is reprinted or the day closes", async () => {
+    // The list holds what expired since the current business day began, and the case closes that day: it must not
+    // straddle the cutoff.
+    pinBusinessDay();
     const late = async () => (await call<{ data: Job[] }>("GET", `/v1/outlets/${A.outletId}/print-jobs?late=true&with_expired=true`, { token: A.admin.token })).body.data.map((j) => j.id);
     const lateForPos = async () => (await call<{ data: Job[] }>("GET", `/v1/outlets/${A.outletId}/print-jobs?late=true`, { token: serverPin })).body.data.map((j) => j.id);
     const { jobId } = await sendOrder(null);

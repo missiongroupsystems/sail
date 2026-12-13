@@ -9,7 +9,7 @@ import { MAX_AMOUNT, presetSeedRules, REGION_PRESETS, type RegionPresetKey } fro
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
 import type { MerchantSettingsInput } from "../src/bootstrap.js";
 import { bootWorld, orderHelpers, type Call, type World } from "./world.js";
-import { seedMerchant, wholeDayCash, type TestDb } from "./helpers.js";
+import { pinBusinessDay, seedMerchant, wholeDayCash, type TestDb } from "./helpers.js";
 
 /**
  * Money review: regression tests for the findings of the adversarial money
@@ -233,6 +233,8 @@ describe("split bills print rows that add up", () => {
 describe("amounts beyond 32 bits", () => {
   for (const [currency, locale, price, zone] of [["IDR", "id-ID", 1_200_000_000, "Asia/Jakarta"], ["VND", "vi-VN", 1_500_000_000, "Asia/Ho_Chi_Minh"]] as const) {
     it(`${currency}: orders, payments, shift close, Z-report, day close and sales summary past 2^31 minor units`, async () => {
+      // The day's sales are compared with its drawer's tenders and the day is closed: the case must not straddle the cutoff.
+      pinBusinessDay();
       const r = await regionMerchant(`Big ${currency}`, { preset: "blank", timeZone: zone, currency, locale }, [price]);
       const shift = await r.must<{ data: { id: string } }>("POST", "/v1/shifts", { outlet_id: r.m.outletId, station_id: null, float_cents: 0 });
       let taken = 0;
@@ -313,7 +315,8 @@ describe("refunds", () => {
 
   it("repeated small cash refunds never hand out more cash than was taken (eu-vat, 0.05 rounding)", async () => {
     const r = await regionMerchant("Euro5", { preset: "eu-vat", timeZone: "Europe/Amsterdam", cashRoundingIncrement: 5 }, [1002]);
-    await r.must("POST", "/v1/shifts", { outlet_id: r.m.outletId, station_id: null, float_cents: 0 });
+    // The refunds are dated on the drawer's business day: past the cutoff the outlet's current day is the next one.
+    const day = (await r.must<{ data: { business_date: string } }>("POST", "/v1/shifts", { outlet_id: r.m.outletId, station_id: null, float_cents: 0 })).data.business_date;
     const s = await r.order([{ p: 0 }]);
     await r.must("POST", `/v1/checks/${s.checks[0]!.id}/payments`, { payment_id: randomUUID(), tender_type_id: r.ids.cash, amount: 1002, tendered: 1000 });
     let cashOut = 0;
@@ -324,7 +327,7 @@ describe("refunds", () => {
     }
     // 40 × 0.03 = 1.20 refunded: the drawer pays out 1.20, rounded on the running total, not 40 × 0.05 = 2.00.
     expect(cashOut).toBe(120);
-    const z = await r.must<{ data: ZReport & { cash: { refunds: number } } }>("GET", `/v1/outlets/${r.m.outletId}/z-report`);
+    const z = await r.must<{ data: ZReport & { cash: { refunds: number } } }>("GET", `/v1/outlets/${r.m.outletId}/z-report?business_date=${day}`);
     expect(wholeDayCash(z.data.cash).refunds).toBe(120);
   });
 });
@@ -354,6 +357,9 @@ describe("shifts, business days and the Z-report", () => {
   });
 
   it("orders.reopen refuses to reverse a payment whose shift or business day is closed, as payments.void does", async () => {
+    // A reopen is first refused once its order's business day is over (reopen_same_business_day), and this case is about
+    // the refusals that come after that rule: it must not straddle the cutoff.
+    pinBusinessDay();
     const r = await regionMerchant("Reopen", { preset: "sg", timeZone: "Asia/Singapore" }, [2000]);
     const shift = await r.must<{ data: { id: string } }>("POST", "/v1/shifts", { outlet_id: r.m.outletId, station_id: null, float_cents: 10_000 });
     const s = await r.order([{ p: 0 }]);
@@ -373,17 +379,19 @@ describe("shifts, business days and the Z-report", () => {
 
   it("a voided payment shows in the Z-report and the exceptions report, with who reversed it and why", async () => {
     const r = await regionMerchant("Voids", { preset: "sg", timeZone: "Asia/Singapore" }, [1600]);
-    await r.must("POST", "/v1/shifts", { outlet_id: r.m.outletId, station_id: null, float_cents: 0 });
+    // The payment and its void are dated on the drawer's business day: past the cutoff the outlet's current day is the
+    // next one, so the reports name the drawer's.
+    const day = (await r.must<{ data: { business_date: string } }>("POST", "/v1/shifts", { outlet_id: r.m.outletId, station_id: null, float_cents: 0 })).data.business_date;
     const s = await r.order([{ p: 0 }]);
     const pid = randomUUID();
     await r.must("POST", `/v1/checks/${s.checks[0]!.id}/payments`, { payment_id: pid, tender_type_id: r.ids.cash, amount: s.balance });
     await r.must("POST", `/v1/payments/${pid}/void`, { reason: "wrong bill" });
-    const z = (await r.must<{ data: Z }>("GET", `/v1/outlets/${r.m.outletId}/z-report`)).data;
+    const z = (await r.must<{ data: Z }>("GET", `/v1/outlets/${r.m.outletId}/z-report?business_date=${day}`)).data;
     expect(z.cash.cash_payments).toBe(0);
     expect(z.reversals).toMatchObject({ count: 1, amount: s.balance, cash_amount: s.balance });
     expect(z.reversals.items[0]).toMatchObject({ payment_id: pid, amount: s.balance, tender: "Cash", reversed_by: "Ada Admin" });
     expect(z.reversals.items[0]!.reason).toMatch(/wrong bill/);
-    const ex = (await r.must<{ data: { payment_reversals: { order_no: string; amount: number; reason: string; reversed_by: string }[] } }>("GET", `/v1/reports/exceptions?outlet_id=${r.m.outletId}`)).data;
+    const ex = (await r.must<{ data: { payment_reversals: { order_no: string; amount: number; reason: string; reversed_by: string }[] } }>("GET", `/v1/reports/exceptions?outlet_id=${r.m.outletId}&from=${day}&to=${day}`)).data;
     expect(ex.payment_reversals).toHaveLength(1);
     expect(ex.payment_reversals[0]).toMatchObject({ amount: s.balance, reversed_by: "Ada Admin" });
   });
@@ -428,9 +436,10 @@ describe("shifts, business days and the Z-report", () => {
     }
     // One scope for a station's report (C-2): the order belongs to station 2, which settled it, so its sale and its
     // tender are both station 2's, and station 1's report has neither.
-    const [settled] = await db.sql<{ n: number }[]>`select count(*)::int as n from payments where order_id = ${o.body.data.id} and station_id = ${w.ids.station2}`;
+    const [settled] = await db.sql<{ n: number; day: string }[]>`select count(*)::int as n, min(business_date)::text as day from payments where order_id = ${o.body.data.id} and station_id = ${w.ids.station2}`;
     expect(settled!.n).toBe(1);
-    const z2 = (await call<{ data: Z }>("GET", `/v1/outlets/${w.m.outletId}/z-report?station_id=${w.ids.station2}`, { token: w.m.admin.token })).body.data;
+    // The report of the payment's own business day: past the cutoff the outlet's current day is the next one.
+    const z2 = (await call<{ data: Z }>("GET", `/v1/outlets/${w.m.outletId}/z-report?station_id=${w.ids.station2}&business_date=${settled!.day}`, { token: w.m.admin.token })).body.data;
     expect(z2.reconciliation.tenders).toBeGreaterThanOrEqual(a.body.data.balance);
     const z1 = (await call<{ data: Z }>("GET", `/v1/outlets/${w.m.outletId}/z-report?station_id=${w.ids.station}`, { token: w.m.admin.token })).body.data;
     reconciles(z1);
@@ -472,6 +481,8 @@ describe("shifts, business days and the Z-report", () => {
   });
 
   it("cash needs an open shift; a business day closes once, only with its orders settled, and later activity goes to the next day", async () => {
+    // The day is closed early, before its cutoff, and its second close refused: the case must not straddle the cutoff.
+    pinBusinessDay();
     const r = await regionMerchant("Close", { preset: "sg", timeZone: "Asia/Singapore" }, [180, 12_000]);
     const s1 = await r.order([{ p: 0 }]);
     const noShift = await call<{ details: { invariant: string } }>("POST", `/v1/checks/${s1.checks[0]!.id}/payments`, { token: r.t, body: { payment_id: randomUUID(), tender_type_id: r.ids.cash, amount: s1.balance } });

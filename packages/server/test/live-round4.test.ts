@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bootWorld, orderHelpers, type Call, type World } from "./world.js";
-import type { TestDb } from "./helpers.js";
+import { pinBusinessDay, type TestDb } from "./helpers.js";
 
 /** Findings from the fourth live test that live in the register. */
 let db: TestDb;
@@ -23,6 +23,8 @@ const exceptionVoids = async () => (await call<{ data: { voids: { product_name: 
 
 describe("a void is a line taken off after it was sent to the kitchen (L2)", () => {
   it("cancelling an order with only unsent lines, or removing an unsent line, is no void in the Z-report, the sales summary or the exceptions report; a sent line voided is", async () => {
+    // The reports count the voids of the day's orders, adding up over three orders: all on one business day.
+    pinBusinessDay();
     const none = { count: 0, quantity: 0, value: 0 };
     // The tester's case: one unsent line, then the order is cancelled.
     const cancelled = await h.orderWith(w.pins.server, [{ product_id: w.ids.kopi }]);

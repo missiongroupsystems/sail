@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { generatedFontModule } from "../scripts/pdf-fonts.js";
 import { renderInvoicePdf, type InvoiceDocument } from "../src/services/documents.js";
 import { pdfStrings } from "./pdf-strings.js";
-import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
+import { api, freshDb, pinBusinessDay, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /** Third review round, money: a US diner (4% state + 4.5% local) and an EU café (VAT 10% and 20% inside the price). */
 let db: TestDb;
@@ -94,10 +94,14 @@ const pay = (w: World, checkId: string, amount: number, tender: "cash" | "card",
 const tax = (taxes: Tax[], name: string) => taxes.find((x) => x.name === name)?.amount ?? 0;
 /** A refund from the back office: the manager's own session, which has no station. */
 const boRefund = (checkId: string, request: unknown, extra: Record<string, unknown> = {}) => call<RefundRes>("POST", `/v1/checks/${checkId}/refunds`, { token: US.m.manager.token, body: { refund_id: randomUUID(), request, reason: "Wrong item keyed", print: false, ...extra } });
-const openShift = (w: World, i: number, float: number) => call<{ data: { id: string } } & Err>("POST", "/v1/shifts", { token: pos(w, i), body: { float_cents: float } });
+const openShift = (w: World, i: number, float: number) => call<{ data: { id: string; business_date: string } } & Err>("POST", "/v1/shifts", { token: pos(w, i), body: { float_cents: float } });
 const openShifts = async (w: World) => (await call<{ data: { id: string; station_id: string | null; station_name: string | null; opened_by: string | null }[] }>("GET", `/v1/outlets/${w.m.outletId}/shifts?status=open`, { token: w.m.manager.token })).body.data;
 type Cash = { float: number; cash_payments: number; rounding: number; tips: number; refunds: number; expected: number };
-const zFor = async (w: World, stationId?: string) => (await call<{ data: { cash: Cash & { open_shifts?: Cash }; refunds: { count: number; amount: number } } }>("GET", `/v1/outlets/${w.m.outletId}/z-report${stationId ? `?station_id=${stationId}` : ""}`, { token: w.m.manager.token })).body.data;
+/** The Z-report of `businessDate` (a shift's own day; past the cutoff the outlet's current day is the next one), else of the current day. */
+const zFor = async (w: World, stationId?: string, businessDate?: string) => {
+  const q = [stationId ? `station_id=${stationId}` : "", businessDate ? `business_date=${businessDate}` : ""].filter(Boolean).join("&");
+  return (await call<{ data: { cash: Cash & { open_shifts?: Cash }; refunds: { count: number; amount: number } } }>("GET", `/v1/outlets/${w.m.outletId}/z-report${q ? `?${q}` : ""}`, { token: w.m.manager.token })).body.data;
+};
 /** The shift's own report, as its close would give it (a manager's dry run). */
 const shiftReport = async (w: World, shiftId: string) => {
   const r = await call<{ data: { report: { cash: Cash; refunds: { count: number; amount: number } } } } & Err>("POST", `/v1/shifts/${shiftId}/close`, { token: w.m.manager.token, body: { counted_cash_cents: 0, variance_reason: "Dry run", dry_run: true } });
@@ -140,8 +144,10 @@ describe("R1: a cash refund from the back office comes out of an open shift's dr
     const order = await paidOrder(US, ["fries", "tea"], "cash", 0);
     const check = order.checks[0]!;
     const tea = order.lines.find((l) => l.name === "tea")!;
-    const zDayBefore = await zFor(US);
-    const z2Before = await zFor(US, US.stations[1]!.id);
+    // The refund comes out of Station 2's drawer and is dated on that shift's business day.
+    const day = s2.body.data.business_date;
+    const zDayBefore = await zFor(US, undefined, day);
+    const z2Before = await zFor(US, US.stations[1]!.id, day);
     const r2Before = await shiftReport(US, s2.body.data.id);
 
     const unnamed = await boRefund(check.id, { kind: "lines", lines: [{ line_id: tea.id, quantity: 1 }] });
@@ -163,11 +169,11 @@ describe("R1: a cash refund from the back office comes out of an open shift's dr
     expect(r2After.cash.refunds - r2Before.cash.refunds).toBe(out);
     expect(r2After.cash.expected).toBe(r2Before.cash.expected - out);
     expect(r2After.refunds.count - r2Before.refunds.count).toBe(1);
-    const z2After = await zFor(US, US.stations[1]!.id);
+    const z2After = await zFor(US, US.stations[1]!.id, day);
     const open2 = (z: Awaited<ReturnType<typeof zFor>>) => z.cash.open_shifts ?? z.cash;
     expect(open2(z2After).refunds - open2(z2Before).refunds).toBe(out);
     expect(z2After.refunds.amount - z2Before.refunds.amount).toBe(out);
-    const zDayAfter = await zFor(US);
+    const zDayAfter = await zFor(US, undefined, day);
     expect(open2(zDayAfter).refunds - open2(zDayBefore).refunds).toBe(out);
     expect(open2(zDayAfter).expected).toBe(open2(zDayBefore).expected - out);
     // Station 1's drawer, which took the payment, is untouched by the refund.
@@ -230,6 +236,9 @@ describe("R2: a reopen or a void that reverses an invoiced bill's payment cancel
   const snapChecks = async (w: World, id: string) => (await call<{ data: { checks: (Snap["checks"][number] & { cancelled_invoices: Cancelled[] })[] } }>("GET", `/v1/orders/${id}`, { token: w.m.manager.token })).body.data.checks;
 
   it("reopen, add an item and pay again: the old invoice is cancelled by a credit note for its full amount, the bill gets a new number, the Z-report counts no refund", async () => {
+    // A reopen is for the order's own business day (reopen_same_business_day), and the Z-report is compared across it:
+    // the case must not straddle the cutoff.
+    pinBusinessDay();
     const order = await paidOrder(US, ["burger", "tea"], "cash", 0);
     const check = order.checks[0]!;
     const oldTotal = check.totals.total;
@@ -237,7 +246,9 @@ describe("R2: a reopen or a void that reverses an invoiced bill's payment cancel
     expect(inv.status, JSON.stringify(inv.body)).toBe(200);
     const oldNo = inv.body.data.invoice_no;
     const cnBefore = await seq(US, "credit_note");
-    const zBefore = await zFor(US);
+    // Its cash went into a drawer opened above, and counts on that shift's business day.
+    const [paidOn] = await db.sql<{ day: string }[]>`select business_date::text as day from payments where order_id = ${order.id}`;
+    const zBefore = await zFor(US, undefined, paidOn!.day);
 
     const reopened = await call<Mut>("POST", `/v1/orders/${order.id}/reopen`, { token: US.m.manager.token, body: { reason: "More items to add" } });
     expect(reopened.status, JSON.stringify(reopened.body)).toBe(200);
@@ -271,7 +282,7 @@ describe("R2: a reopen or a void that reverses an invoiced bill's payment cancel
     expect(doc!.invoice_document.payments.map((p) => p.amount)).toEqual([newTotal]);
 
     // The Z-report: no refund, and cash counts the new payment only (the reversed one counts nowhere).
-    const zAfter = await zFor(US);
+    const zAfter = await zFor(US, undefined, paidOn!.day);
     expect(zAfter.refunds).toEqual(zBefore.refunds);
     const day = (z: Awaited<ReturnType<typeof zFor>>) => z.cash.cash_payments + (z.cash.open_shifts?.cash_payments ?? 0);
     expect(day(zAfter) - day(zBefore)).toBe(newTotal - oldTotal);
@@ -305,13 +316,16 @@ describe("R2: a reopen or a void that reverses an invoiced bill's payment cancel
 });
 
 describe("R4: a refund by items gives back the order's tax before less its tax after, per rate", () => {
-  const zTaxes = async (w: World) => (await call<{ data: { refunds: { amount: number; tax: number; taxes: Tax[] } } }>("GET", `/v1/outlets/${w.m.outletId}/z-report`, { token: w.m.manager.token })).body.data.refunds;
+  /** The refunds of `businessDate`: a refund out of a drawer is dated on that shift's day, which may be before the current one. */
+  const zTaxes = async (w: World, businessDate: string) => (await call<{ data: { refunds: { amount: number; tax: number; taxes: Tax[] } } }>("GET", `/v1/outlets/${w.m.outletId}/z-report?business_date=${businessDate}`, { token: w.m.manager.token })).body.data.refunds;
+  const openShiftDay = async (w: World) => (await db.sql<{ d: string }[]>`select business_date::text as d from shifts where outlet_id = ${w.m.outletId} and status = 'open' order by opened_at limit 1`)[0]!.d;
 
   it("US two-part tax: burger $12.99 + fries $4.49; refunding the fries leaves $0.52 state and $0.58 local on the $12.99 kept", async () => {
     const order = await paidOrder(US, ["burger", "fries"], "cash", 0);
     expect([tax(order.totals.taxes, "State sales tax"), tax(order.totals.taxes, "Local sales tax")]).toEqual([70, 79]); // 4% and 4.5% of $17.48
     const fries = order.lines.find((l) => l.name === "fries")!;
-    const before = await zTaxes(US);
+    const day = await openShiftDay(US);
+    const before = await zTaxes(US, day);
     const r = await boRefund(order.checks[0]!.id, { kind: "lines", lines: [{ line_id: fries.id, quantity: 1 }] });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     // $0.70 − 4% of $12.99 ($0.52) = $0.18; $0.79 − 4.5% of $12.99 ($0.58) = $0.21.
@@ -321,7 +335,7 @@ describe("R4: a refund by items gives back the order's tax before less its tax a
     const keptLocal = tax(order.totals.taxes, "Local sales tax") - tax(r.body.refund.totals.taxes, "Local sales tax");
     expect(keptLocal).toBe(Math.floor((1299 * 450 + 5000) / 10000));
     // The refund's credit note (none: not invoiced) and the Z-report give back the same tax.
-    const after = await zTaxes(US);
+    const after = await zTaxes(US, day);
     expect(after.tax - before.tax).toBe(39);
     expect(tax(after.taxes, "Local sales tax") - tax(before.taxes, "Local sales tax")).toBe(21);
     expect(after.amount - before.amount).toBe(488);
@@ -335,7 +349,8 @@ describe("R4: a refund by items gives back the order's tax before less its tax a
 
   it("EU VAT inside the price: cake €3.90 + soup €6.50 at 10%; refunding the soup leaves €0.35 VAT in the €3.90 kept, and the credit note says so", async () => {
     // Paid on the café's station, with a shift open there; invoiced, so the refund has a credit note.
-    expect((await openShift(EU, 0, 0)).status).toBe(201);
+    const shift = await openShift(EU, 0, 0);
+    expect(shift.status).toBe(201);
     const order = await paidOrder(EU, ["cake", "soup"], "cash", 0);
     const vat = order.totals.taxes[0]!;
     expect(vat.amount).toBe(95); // €10.40 × 10/110 = €0.945…
@@ -349,7 +364,7 @@ describe("R4: a refund by items gives back the order's tax before less its tax a
     const [cn] = await db.sql<{ credit_note_document: { totals: { total: number; taxes: Tax[] } } }[]>`select credit_note_document from refunds where id = ${r.body.refund.id}`;
     expect(cn!.credit_note_document.totals.total).toBe(-650);
     expect(cn!.credit_note_document.totals.taxes[0]!.amount).toBe(-60);
-    const z = await zTaxes(EU);
+    const z = await zTaxes(EU, shift.body.data.business_date);
     expect(z.taxes.find((t) => t.bps === 1000)!.amount).toBe(60);
   });
 });
@@ -405,8 +420,11 @@ describe("R5: with tax inside prices, the Z-report's and Sales' rows add up as w
   type S = { gross: number; discounts: number; net_before_refunds: number; tax_in_prices: number };
   it("EU: gross − discounts − tax in prices = net before refunds; US: no tax in prices", async () => {
     for (const [w, inclusive] of [[EU, true], [US, false]] as const) {
-      const z = (await call<{ data: { sales: S } }>("GET", `/v1/outlets/${w.m.outletId}/z-report`, { token: w.m.manager.token })).body.data.sales;
-      const s = (await call<{ data: { totals: S } }>("GET", `/v1/reports/sales-summary?outlet_id=${w.m.outletId}`, { token: w.m.manager.token })).body.data.totals;
+      // The day of the outlet's last sale above: past the cutoff the outlet's current day is the next one, which has none.
+      const [last] = await db.sql<{ day: string }[]>`select business_date::text as day from orders where outlet_id = ${w.m.outletId} and status = 'completed' order by opened_at desc limit 1`;
+      const day = last!.day;
+      const z = (await call<{ data: { sales: S } }>("GET", `/v1/outlets/${w.m.outletId}/z-report?business_date=${day}`, { token: w.m.manager.token })).body.data.sales;
+      const s = (await call<{ data: { totals: S } }>("GET", `/v1/reports/sales-summary?outlet_id=${w.m.outletId}&from=${day}&to=${day}`, { token: w.m.manager.token })).body.data.totals;
       for (const x of [z, s]) {
         expect(x.gross + x.discounts - x.tax_in_prices).toBe(x.net_before_refunds);
         if (inclusive) expect(x.tax_in_prices).toBeGreaterThan(0);

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { pdfStrings } from "./pdf-strings.js";
-import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
+import { api, freshDb, pinBusinessDay, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /** Fifth review round, money: a US diner (4% state + 4.5% local) and an EU café (VAT 10% and 20% inside the price). */
 let db: TestDb;
@@ -385,6 +385,8 @@ describe("V6: a station's Z-report is blind only while a drawer in its scope is 
   type ZRes = { data: { withheld?: string; cash: { float: number; expected?: number; variance?: number | null; open_shifts: { count: number; float: number } }; sales?: { net: number } } };
   const z = (w: World, token: string, stationId?: string) => call<ZRes["data"] extends infer D ? { data: D } : never>("GET", `/v1/outlets/${w.m.outletId}/z-report${stationId ? `?station_id=${stationId}` : ""}`, { token });
   it("Station 1's Cashier closes their shift while Station 2's drawer stays open: Station 1's report shows its figures; the whole outlet and Station 2 stay blind and name only their own drawers", async () => {
+    // The reports are the day of the two drawers opened here: the case must not straddle the cutoff.
+    pinBusinessDay();
     const w = US;
     const cashier = pos(w, 0);
     const s1 = await call<{ data: { id: string } }>("POST", "/v1/shifts", { token: cashier, body: { float_cents: 8_000 } });
@@ -452,6 +454,8 @@ describe("V8: words on documents and in the back office", () => {
   });
 
   it("a credit note's share row uses the same true minus as its amounts: Share of −2 × soda", async () => {
+    // A reopen is for the order's own business day (reopen_same_business_day): the case must not straddle the cutoff.
+    pinBusinessDay();
     const o = await open(US, 1);
     const s = await call<Mut>("POST", `/v1/orders/${o.body.data.id}/lines`, { token: pos(US, 1), body: { lines: [{ line_id: randomUUID(), product_id: US.products.soda, quantity: 2 }] } });
     expect(s.status, JSON.stringify(s.body)).toBe(200);
