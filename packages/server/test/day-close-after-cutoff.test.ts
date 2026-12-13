@@ -2,7 +2,14 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../src/modules.js";
 import { buildApp } from "../src/app.js";
+import { statePin } from "../src/services/agents.js";
 import { api, freshDb, pinBusinessDay, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
+
+// The approval's pin check, so a test can act between it and the replay (it passes through to the real one otherwise).
+vi.mock("../src/services/agents.js", async (actual) => {
+  const m = await actual<typeof import("../src/services/agents.js")>();
+  return { ...m, statePin: vi.fn(m.statePin) };
+});
 
 /**
  * Closing the day from the POS a few minutes after the 04:00 cutoff closes the night just traded, not the new, empty day
@@ -345,9 +352,9 @@ describe("the day the POS offers to close", () => {
     expect(day.body.data.business_date).toBe(yesterday);
   });
 
-  it("a shift still open is trading; a drawer opened and closed with nothing else on its day is not", async () => {
+  it("a shift still open is trading; so is a drawer of the night opened and counted with nothing sold", async () => {
     // Fails if open shifts do not count (first and last parts: yesterday would not be offered; the last for a station's
-    // drawer), or if a closed shift counts again (second part: yesterday would be offered).
+    // drawer), or if a closed shift of the night does not count (second part: the new, empty day would be offered).
     const open = await bar("Open drawer bar");
     pinBusinessDay();
     const cut = lastCutoff();
@@ -364,9 +371,10 @@ describe("the day the POS offers to close", () => {
     at(cut + 10 * 60_000);
     const f = await floor(closed);
     expect(f.business_date > counted.business_date).toBe(true);
-    expect(f).toMatchObject({ day_to_close: f.business_date, prior_day_closed: null });
-    expect((await closeDay(closed)).body.details?.invariant).toBe("no_trading");
-    expect(await closes(closed)).toEqual([]);
+    expect(f).toMatchObject({ day_to_close: counted.business_date, prior_day_closed: null });
+    const done = await closeDay(closed);
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(await closes(closed)).toEqual([counted.business_date]);
 
     // A station's drawer, still open, is trading too.
     const till = await bar("Till drawer bar");
@@ -377,6 +385,31 @@ describe("the day the POS offers to close", () => {
     expect(own.status, JSON.stringify(own.body)).toBe(201);
     at(cut + 10 * 60_000);
     expect(await floor(till)).toMatchObject({ day_to_close: own.body.data.business_date, prior_day_closed: null });
+  });
+
+  it("a night with only a drawer counted after the cutoff is offered and closed by its date; the new day stays open", async () => {
+    // Fails if a closed shift of the night does not count: the floor offers the new day, the POS sends that date (no
+    // no_trading guard on a dated close), and the empty new day is closed at 04:06, so its trading lands on the day after.
+    const b = await bar("Drawer only bar");
+    pinBusinessDay();
+    const cut = lastCutoff();
+    at(cut - 6 * 60 * 60_000); // 22:00 the evening before
+    const drawer = await openShift(b);
+    const night = drawer.business_date;
+    at(cut + 5 * 60_000); // 04:05: counted, nothing sold
+    await closeShift(b, drawer.id, 10_000);
+    at(cut + 6 * 60_000); // 04:06: the POS closes the day it is offered, by its date
+    const offered = await floor(b);
+    expect(offered).toMatchObject({ day_to_close: night, day_closed: null, prior_day_closed: null });
+    expect(offered.business_date > night).toBe(true);
+    const day = await closeDay(b, { business_date: offered.day_to_close });
+    expect(day.status, JSON.stringify(day.body)).toBe(200);
+    expect(day.body.data.business_date).toBe(night);
+    expect(await closes(b)).toEqual([night]);
+    const after = await floor(b);
+    expect(after).toMatchObject({ business_date: offered.business_date, day_to_close: offered.business_date, day_closed: null, prior_day_closed: { business_date: night } });
+    const s = await sale(b, { card: true });
+    expect(s.business_date).toBe(offered.business_date);
   });
 
   it("with the night open and traded, it is the night even once the new day has trading too", async () => {
@@ -600,6 +633,41 @@ describe("a close with no date never closes a day with no trading", () => {
     expect(approved.body.data.status).toBe("failed");
     const [ev] = await db.sql<{ n: number }[]>`select count(*)::int as n from events where aggregate_id = ${proposed.body.data.id} and type = 'proposal.failed'`;
     expect(ev!.n).toBe(1);
+    expect(await closes(b)).toEqual([shift.business_date]);
+  });
+
+  it("a dateless close proposal replays the day it was pinned to, even when the night is closed after the pin check", async () => {
+    // Fails if the proposal is stored without its day: the replay, dateless, resolves to the new day (traded by then) and
+    // closes it, a day the approver never saw; the proposal is marked approved and both days are closed.
+    const b = await bar("Race bar");
+    const id = await call<{ data: { credential: string } }>("POST", "/v1/agent-identities", { token: b.m.admin.token, body: { name: "closer", role: "manager", toolsets: ["pos.payment", "pos.read"], risk_ceiling: "T2" } });
+    const session = await call<{ data: { agent_token: string } }>("POST", "/v1/agent-sessions", { body: { credential: id.body.data.credential }, idempotencyKey: null });
+    pinBusinessDay();
+    const cut = lastCutoff();
+    at(cut - 60 * 60_000);
+    const shift = await openShift(b);
+    const s = await sale(b);
+    await closeShift(b, shift.id, 10_000 + s.total);
+    at(cut + 10 * 60_000);
+    const proposed = await call<{ data: { id: string; body: { business_date?: string } } }>("POST", `/v1/outlets/${b.m.outletId}/business-days/close`, { token: session.body.data.agent_token, body: {} });
+    expect(proposed.status, JSON.stringify(proposed.body)).toBe(202);
+    expect(proposed.body.data.body.business_date).toBe(shift.business_date);
+    // The new day is traded too, and nothing of it is open.
+    const today = await openShift(b);
+    const t = await sale(b);
+    await closeShift(b, today.id, 10_000 + t.total);
+
+    // Someone closes the night right after the approval's pin check passes, before the replay.
+    const real = await vi.importActual<typeof import("../src/services/agents.js")>("../src/services/agents.js");
+    vi.mocked(statePin).mockImplementationOnce(async (...args) => {
+      const pin = await real.statePin(...args);
+      expect((await closeDay(b, { business_date: shift.business_date })).status).toBe(200);
+      return pin;
+    });
+    const approved = await call<{ data: { status: string } }>("POST", `/v1/proposals/${proposed.body.data.id}/approve`, { token: b.m.admin.token, body: {} });
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    expect(vi.mocked(statePin)).toHaveBeenCalled();
+    expect(approved.body.data.status).toBe("failed");
     expect(await closes(b)).toEqual([shift.business_date]);
   });
 

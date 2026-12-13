@@ -305,6 +305,10 @@ export async function createProposal(input: { principal: Principal; spec: Operat
   // Pin the proposal to the order as it is now, whatever the proposer sent: the approver approves this version and total.
   const [order] = orderId ? await db().select({ version: orders.version, total: orders.total }).from(orders).where(eq(orders.id, orderId)).limit(1) : [];
   if (order && typeof b.expected_version === "number" && b.expected_version !== order.version) throw AppError.version("The order was changed by someone else", { current_version: order.version, expected_version: b.expected_version, order_id: orderId });
+  const pin = await statePin(spec.op, input.path, input.body, true);
+  // A close with no date is stored with the day it was pinned to: the replay closes exactly that day, or fails as closed,
+  // never the day the clock has moved on to by then.
+  const body = spec.op === "business_days.close" && typeof pin?.business_date === "string" && typeof b.business_date !== "string" ? { ...b, business_date: pin.business_date } : input.body;
   const [row] = await db()
     .insert(proposals)
     .values({
@@ -314,7 +318,7 @@ export async function createProposal(input: { principal: Principal; spec: Operat
       tier: spec.tier,
       method: input.method,
       path: input.path,
-      body: input.body ?? null,
+      body: body ?? null,
       idempotencyKey: input.idempotencyKey,
       expectedVersion: order ? order.version : typeof b.expected_version === "number" ? b.expected_version : null,
       targetKind,
@@ -322,7 +326,7 @@ export async function createProposal(input: { principal: Principal; spec: Operat
       orderId: order ? orderId : null,
       orderTotal: order?.total ?? null,
       effect: input.effect ?? null,
-      pin: await statePin(spec.op, input.path, input.body, true),
+      pin,
       rationale: input.rationale,
       proposedByType: p.type,
       proposedById: p.id,

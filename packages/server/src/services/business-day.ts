@@ -85,10 +85,12 @@ export function previousDate(date: string): string {
 
 /**
  * Whether a business day was traded at an outlet: it has a payment, a refund, an order that is not one cancelled with
- * nothing sent (an order opened by mistake and cancelled is not trading), or a shift still open on it. A drawer opened
- * and closed with nothing sold on that day is not trading; there is no other dated cash record (pay-ins, pay-outs) to
- * count. The one definition the day to close is chosen by. An SQL boolean, each probe an indexed lookup of that one day,
- * stopping at the first hit (a CASE is evaluated in order):
+ * nothing sent (an order opened by mistake and cancelled is not trading), or a shift of it: for the clock's day only
+ * one still open (a drawer opened and closed with nothing sold is not trading), for the day before (`prior`) any shift
+ * of it, open or closed, so a night with only a drawer counted after the cutoff is still the night to close, never
+ * skipped for the new day. There is no other dated cash record (pay-ins, pay-outs) to count. The one definition the day
+ * to close is chosen by. An SQL boolean, each probe an indexed lookup of that one day, stopping at the first hit (a
+ * CASE is evaluated in order):
  * - payments: `payments_outlet_date_idx` (outlet_id, business_date);
  * - orders: `orders_outlet_business_date_idx` (outlet_id, business_date), and for a cancelled one its lines by
  *   `order_lines_order_idx` (order_id, status): reaches past the day's first order only while its orders are cancelled;
@@ -96,18 +98,23 @@ export function previousDate(date: string): string {
  * - open shifts, by the partial unique indexes on open shifts: `shifts_one_open_per_outlet` (outlet_id) for the
  *   outlet-wide one, and the outlet's stations (`stations_outlet_idx`) then `shifts_one_open_per_station` (station_id).
  *   Not `shifts_outlet_idx` (outlet_id, status): under row-level security a comparison of the status enum is not
- *   leakproof, so that index finds every shift the outlet ever had.
- * A day with nothing on it reads no rows but the outlet's stations and their open shifts.
+ *   leakproof, so that index finds every shift the outlet ever had;
+ * - any shift of the day before (`prior`): `shifts_outlet_idx` by its outlet_id, the outlet's shifts read until one of
+ *   that day (only while that day is not closed).
+ * A day with nothing on it reads no rows but the outlet's stations and their open shifts (and, for `prior`, the outlet's shifts).
  */
-export function tradedSql(merchantId: string, outletId: string, day: string) {
+export function tradedSql(merchantId: string, outletId: string, day: string, prior = false) {
+  const shift = prior
+    ? tx()`when exists (select 1 from shifts where outlet_id = ${outletId} and business_date = ${day}) then true`
+    : tx()`when exists (select 1 from shifts where outlet_id = ${outletId} and station_id is null and status = 'open' and business_date = ${day}) then true
+    when exists (select 1 from stations st join shifts s on s.station_id = st.id where st.merchant_id = ${merchantId} and st.outlet_id = ${outletId}
+      and s.status = 'open' and s.business_date = ${day}) then true`;
   return tx()`case
     when exists (select 1 from payments where outlet_id = ${outletId} and business_date = ${day}) then true
     when exists (select 1 from orders o where o.outlet_id = ${outletId} and o.business_date = ${day}
       and (o.status <> 'cancelled' or exists (select 1 from order_lines l where l.order_id = o.id and l.fired_at is not null))) then true
     when exists (select 1 from refunds where outlet_id = ${outletId} and business_date = ${day}) then true
-    when exists (select 1 from shifts where outlet_id = ${outletId} and station_id is null and status = 'open' and business_date = ${day}) then true
-    when exists (select 1 from stations st join shifts s on s.station_id = st.id where st.merchant_id = ${merchantId} and st.outlet_id = ${outletId}
-      and s.status = 'open' and s.business_date = ${day}) then true
+    ${shift}
     else false end`;
 }
 
@@ -139,16 +146,26 @@ export async function businessDayToClose(
   const [was] = await tx()<{ brands: string | null }[]>`select current_setting('app.current_brands', true) as brands`;
   if (was?.brands !== "*") await tx()`select set_config('app.current_brands', '*', true)`;
   let row: ToCloseRow | undefined;
+  let failed = false;
   try {
     [row] = await tx()<ToCloseRow[]>`
     select n.closed_at as night_closed, t.closed_at as today_closed,
-      case when n.closed_at is null then ${tradedSql(merchantId, outletId, night)} end as night_traded,
+      case when n.closed_at is null then ${tradedSql(merchantId, outletId, night, true)} end as night_traded,
       ${tradedSql(merchantId, outletId, today)} as today_traded
     from (select 1) one
     left join business_day_closes n on n.outlet_id = ${outletId} and n.business_date = ${night}
     left join business_day_closes t on t.outlet_id = ${outletId} and t.business_date = ${today}`;
+  } catch (e) {
+    failed = true;
+    throw e;
   } finally {
-    if (was?.brands !== "*") await tx()`select set_config('app.current_brands', ${was?.brands ?? ""}, true)`;
+    try {
+      if (was?.brands !== "*") await tx()`select set_config('app.current_brands', ${was?.brands ?? ""}, true)`;
+    } catch (reset) {
+      // As in asSystem: a failed probe (a statement or lock timeout) aborts the transaction, so the reset fails too
+      // (25P02); the caller gets the probe's error. The aborted transaction rolls back, setting and all.
+      if (!(failed && (reset as { code?: string }).code === "25P02")) throw reset;
+    }
   }
   if (row?.night_traded) return { business_date: night, traded: true, prior_closed: null };
   const traded = Boolean(row?.today_traded);

@@ -855,15 +855,16 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     if (!(await outletVisible(p, id))) throw AppError.notFound("outlet", id);
     // None of these reads depends on another: they go together, not one round trip after the other.
+    const at = new Date(); // one instant for the business day and the day to close
     const [areaRows, tableRows, open, extras, day] = await Promise.all([
       db().select().from(areas).where(eq(areas.outletId, id)).orderBy(asc(areas.sort), asc(areas.name)),
       db().select().from(tables).where(and(eq(tables.outletId, id), isNull(tables.archivedAt))).orderBy(asc(tables.name), asc(tables.id)),
       db().select().from(orders).where(and(eq(orders.outletId, id), inArray(orders.status, [...OPEN_STATUSES]))).orderBy(asc(orders.openedAt), asc(orders.id)),
       Promise.all(floorExtras.map((f) => f(id))),
-      businessDayState(p.merchantId, id),
+      businessDayState(p.merchantId, id, at),
     ]);
     // After the others, not with them: it reads every brand for a moment (businessDayToClose).
-    const toClose = await businessDayToClose(p.merchantId, id, new Date(), day.bd);
+    const toClose = await businessDayToClose(p.merchantId, id, at, day.bd);
     const byTable = new Map(open.filter((o) => o.tableId).map((o) => [o.tableId!, o]));
     const pendingByOrder = new Map<string, number>();
     const requestsByTable = new Map<string, number>();
