@@ -233,6 +233,8 @@ describe("split bills print rows that add up", () => {
 describe("amounts beyond 32 bits", () => {
   for (const [currency, locale, price, zone] of [["IDR", "id-ID", 1_200_000_000, "Asia/Jakarta"], ["VND", "vi-VN", 1_500_000_000, "Asia/Ho_Chi_Minh"]] as const) {
     it(`${currency}: orders, payments, shift close, Z-report, day close and sales summary past 2^31 minor units`, async () => {
+      // The day's sales are compared with its drawer's tenders and the day is closed: the case must not straddle the cutoff.
+      pinBusinessDay();
       const r = await regionMerchant(`Big ${currency}`, { preset: "blank", timeZone: zone, currency, locale }, [price]);
       const shift = await r.must<{ data: { id: string } }>("POST", "/v1/shifts", { outlet_id: r.m.outletId, station_id: null, float_cents: 0 });
       let taken = 0;
@@ -313,7 +315,8 @@ describe("refunds", () => {
 
   it("repeated small cash refunds never hand out more cash than was taken (eu-vat, 0.05 rounding)", async () => {
     const r = await regionMerchant("Euro5", { preset: "eu-vat", timeZone: "Europe/Amsterdam", cashRoundingIncrement: 5 }, [1002]);
-    await r.must("POST", "/v1/shifts", { outlet_id: r.m.outletId, station_id: null, float_cents: 0 });
+    // The refunds are dated on the drawer's business day: past the cutoff the outlet's current day is the next one.
+    const day = (await r.must<{ data: { business_date: string } }>("POST", "/v1/shifts", { outlet_id: r.m.outletId, station_id: null, float_cents: 0 })).data.business_date;
     const s = await r.order([{ p: 0 }]);
     await r.must("POST", `/v1/checks/${s.checks[0]!.id}/payments`, { payment_id: randomUUID(), tender_type_id: r.ids.cash, amount: 1002, tendered: 1000 });
     let cashOut = 0;
@@ -324,7 +327,7 @@ describe("refunds", () => {
     }
     // 40 × 0.03 = 1.20 refunded: the drawer pays out 1.20, rounded on the running total, not 40 × 0.05 = 2.00.
     expect(cashOut).toBe(120);
-    const z = await r.must<{ data: ZReport & { cash: { refunds: number } } }>("GET", `/v1/outlets/${r.m.outletId}/z-report`);
+    const z = await r.must<{ data: ZReport & { cash: { refunds: number } } }>("GET", `/v1/outlets/${r.m.outletId}/z-report?business_date=${day}`);
     expect(wholeDayCash(z.data.cash).refunds).toBe(120);
   });
 });
