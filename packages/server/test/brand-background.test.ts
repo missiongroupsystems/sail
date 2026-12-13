@@ -11,6 +11,7 @@ import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./
  */
 let db: TestDb;
 let A: SeededMerchant;
+let B: SeededMerchant;
 let call: ReturnType<typeof api>["call"];
 const ids = { product: randomUUID(), menu: randomUUID(), link: randomUUID() };
 type BrandBody = { data: { background_color: string | null; accent_color: string | null } };
@@ -20,6 +21,7 @@ beforeAll(async () => {
   db = await freshDb();
   call = api(buildApp()).call;
   A = await seedMerchant(db.sql, "Alpha");
+  B = await seedMerchant(db.sql, "Beta");
   const t = A.admin.token;
   for (const [path, body] of [
     ["/v1/products", { id: ids.product, name: "Kopi", price: 180 }],
@@ -76,5 +78,43 @@ describe("a brand's background colour", () => {
     const r = await call<BrandBody>("POST", "/v1/brands", { token: A.admin.token, body: { name: "Cream", background_color: "#F6F1E7" } });
     expect(r.status).toBe(201);
     expect(r.body.data.background_color).toBe("#F6F1E7");
+  });
+
+  it("refuses a mid tone or a saturated colour the guest page cannot keep its text hierarchy on, under the field, and stores nothing", async () => {
+    for (const background_color of ["#777777", "#2E8B57", "#B4235E"]) {
+      const created = await call<Refusal & { message: string }>("POST", "/v1/brands", { token: A.admin.token, body: { name: `Mid ${background_color}`, background_color } });
+      expect(created.status, `${background_color}: ${JSON.stringify(created.body)}`).toBe(400);
+      expect(created.body).toMatchObject({ code: "validation", message: "Pick a lighter or darker colour so text stays readable.", details: { field: "background_color" } });
+      const patched = await call<Refusal>("PATCH", `/v1/brands/${A.brandId}`, { token: A.admin.token, body: { background_color } });
+      expect(patched.status, background_color).toBe(400);
+      expect(patched.body).toMatchObject({ code: "validation", details: { field: "background_color" } });
+      expect(await stored(A.brandId)).toBeNull();
+    }
+    const [left] = await db.sql<{ n: number }[]>`select count(*)::int as n from brands where name like 'Mid %'`;
+    expect(left!.n).toBe(0);
+  });
+
+  it("is refused to a role that cannot edit the set-up, and stays as it was", async () => {
+    for (const who of [A.cashier, A.server]) {
+      const r = await call<Refusal>("PATCH", `/v1/brands/${A.brandId}`, { token: who.token, body: { background_color: "#14213D" } });
+      expect(r.status, JSON.stringify(r.body)).toBe(403);
+      expect(r.body.code).toBe("permission_denied");
+    }
+    expect(await stored(A.brandId)).toBeNull();
+  });
+
+  it("cannot be set on another merchant's brand: it answers as a missing one and the brand keeps its colour", async () => {
+    const r = await call<Refusal>("PATCH", `/v1/brands/${B.brandId}`, { token: A.admin.token, body: { background_color: "#14213D" } });
+    expect(r.status, JSON.stringify(r.body)).toBe(404);
+    expect(await stored(B.brandId)).toBeNull();
+  });
+
+  it("is written to the audit log and the brand.updated event when it changes", async () => {
+    const r = await call<BrandBody>("PATCH", `/v1/brands/${A.brandId}`, { token: A.admin.token, body: { background_color: "#F6F1E7" } });
+    expect(r.status).toBe(200);
+    const [audit] = await db.sql<{ action: string; details: Record<string, unknown> }[]>`select action, details from audit_log where target_id = ${A.brandId} order by occurred_at desc limit 1`;
+    expect(audit).toMatchObject({ action: "brands.update", details: { background_color: "#F6F1E7" } });
+    const [ev] = await db.sql<{ payload: Record<string, unknown> }[]>`select payload from events where type = 'brand.updated' and aggregate_id = ${A.brandId} order by seq desc limit 1`;
+    expect(ev?.payload).toMatchObject({ background_color: "#F6F1E7" });
   });
 });
