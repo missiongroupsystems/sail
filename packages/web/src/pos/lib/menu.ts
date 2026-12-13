@@ -1,4 +1,4 @@
-import { foldForSearch } from "@sail/shared";
+import { foldForSearch, foldQuery } from "@sail/shared";
 import type { CompiledMenu, CompiledProduct, Layout, LayoutTile, OrderType, ProductTile } from "../api/types";
 
 /** The register's price for the order type (display only; the register prices the line). */
@@ -27,20 +27,24 @@ export function tileIndex(layout: Layout | undefined): Map<string, Pick<ProductT
   return m;
 }
 
-/** Search the channel's menu, never the whole catalogue, accents and case left out. Starts after one character. */
+/**
+ * Search the channel's menu, never the whole catalogue, accents and case left out. Starts after one character; only
+ * spaces or only accent marks is no search (`foldQuery`). Each product is folded once a search.
+ */
 export function searchMenu(menu: CompiledMenu, query: string, limit = 60): CompiledProduct[] {
-  const q = foldForSearch(query.trim());
+  const q = foldQuery(query);
   if (!q) return [];
   const onMenu = new Set<string>();
   for (const s of menu.menu.sections) for (const it of s.items) onMenu.add(it.product_id);
-  const out: CompiledProduct[] = [];
+  const out: { p: CompiledProduct; first: boolean }[] = [];
   for (const id of onMenu) {
     const p = menu.products[id];
     if (!p) continue;
-    if ([p.name, p.sku ?? "", p.kitchen_name ?? ""].some((t) => foldForSearch(t).includes(q))) out.push(p);
+    const name = foldForSearch(p.name);
+    if (name.includes(q) || foldForSearch(p.sku ?? "").includes(q) || foldForSearch(p.kitchen_name ?? "").includes(q)) out.push({ p, first: name.startsWith(q) });
     if (out.length >= limit) break;
   }
-  return out.sort((a, b) => Number(foldForSearch(b.name).startsWith(q)) - Number(foldForSearch(a.name).startsWith(q)) || a.name.localeCompare(b.name));
+  return out.sort((a, b) => Number(b.first) - Number(a.first) || a.p.name.localeCompare(b.p.name)).map((r) => r.p);
 }
 
 /** When the station has no layout, build pages from the menu's top-level sections. */

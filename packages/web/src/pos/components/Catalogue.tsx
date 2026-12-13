@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import type { CompiledProduct, FolderTile as FolderTileData, OrderSnapshot, ProductTile } from "../api/types";
 import type { useOrderActions } from "../hooks/useOrderActions";
 import { needsChoices, priceFor, searchMenu, tileIndex, tileRestriction } from "../lib/menu";
+import { foldQuery } from "@sail/shared";
 import { useUiStore } from "../state/ui";
 import { defaultSelection, ModifierPicker, toModifiers, unmetRequirement, type Selection } from "./ModifierPicker";
 import { usePos } from "./PosContext";
@@ -34,7 +35,7 @@ export function Catalogue({ order, actions, activeSeat, waitingLineIds }: Catalo
 
   const page = layout?.pages.find((p) => p.id === pageId) ?? layout?.pages[0] ?? null;
   const layoutTiles = useMemo(() => tileIndex(layout), [layout]);
-  const results = useMemo(() => (menu && query.trim() ? searchMenu(menu, query) : null), [menu, query]);
+  const results = useMemo(() => (menu && foldQuery(query) ? searchMenu(menu, query) : null), [menu, query]);
   // How many of each item the order holds (voided ones out, and a waiting QR order's, which is on no bill until
   // accepted): a count on its tile (review 3, S8).
   const onOrder = useMemo(() => {
