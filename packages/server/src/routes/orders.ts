@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { and, asc, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { AllergyFlagsSchema, AmountSchema, canMergeInto, sameAllergens, sortAllergens, CourseNoSchema, MAX_COURSES, toE164, type MergeLine, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
 import { db, markDryRun, settleInvariants, tx } from "../db/client.js";
 import { areas, channelLinks, checks, customerGroupMembers, customers, events, guestRounds, kitchenTickets, orderLines, orderManualApplications, orders, outlets, stations, tables, voidReasons } from "../db/schema/index.js";
@@ -8,6 +8,7 @@ import type { AppContext, AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutationResponse, z, untrusted } from "../lib/openapi.js";
 import { appendEvent, type AppendedEvent } from "../lib/events.js";
 import { recordAudit } from "../lib/audit.js";
+import { foldedLike } from "../lib/search.js";
 import { outletVisible, principalRole, type Principal } from "../auth/principal.js";
 import { compileMenu } from "../services/menu.js";
 import { buildLines, resolveModifiers, type BuiltLine, type LineInput } from "../services/lines.js";
@@ -310,7 +311,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       method: "get",
       path: "/v1/outlets/{id}/orders",
       tags: ["orders"],
-      request: { params: z.object({ id: z.uuid() }), query: z.object({ status: z.string().optional(), order_type: OrderTypeSchema.optional(), business_date: z.string().optional(), business_date_from: z.iso.date().optional(), business_date_to: z.iso.date().optional(), table_id: z.uuid().optional(), open_only: z.enum(["true", "false"]).optional(), q: z.string().optional(), limit: z.coerce.number().int().min(1).max(500).default(200) }) },
+      request: { params: z.object({ id: z.uuid() }), query: z.object({ status: z.string().optional(), order_type: OrderTypeSchema.optional(), business_date: z.string().optional(), business_date_from: z.iso.date().optional(), business_date_to: z.iso.date().optional(), table_id: z.uuid().optional(), open_only: z.enum(["true", "false"]).optional(), q: z.string().optional().describe("Any part of the order number or the customer's name or mobile. Accents and case are ignored."), limit: z.coerce.number().int().min(1).max(500).default(200) }) },
       responses: { 200: jsonResponse(listResponse(SnapshotSchema)), ...errorResponses },
     },
     async (c) => {
@@ -328,7 +329,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       if (q.business_date_from) conds.push(gte(orders.businessDate, q.business_date_from));
       if (q.business_date_to) conds.push(lte(orders.businessDate, q.business_date_to));
       if (q.table_id) conds.push(eq(orders.tableId, q.table_id));
-      if (q.q) conds.push(sql`(${orders.orderNo} ilike ${"%" + q.q + "%"} or ${orders.customerRef}::text ilike ${"%" + q.q + "%"})`);
+      if (q.q) conds.push(or(foldedLike(orders.orderNo, q.q), foldedLike(sql`${orders.customerRef}::text`, q.q))!);
       const rows = await db()
         .select({ id: orders.id })
         .from(orders)

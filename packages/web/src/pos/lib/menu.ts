@@ -1,3 +1,4 @@
+import { foldForSearch } from "@sail/shared";
 import type { CompiledMenu, CompiledProduct, Layout, LayoutTile, OrderType, ProductTile } from "../api/types";
 
 /** The register's price for the order type (display only; the register prices the line). */
@@ -26,9 +27,9 @@ export function tileIndex(layout: Layout | undefined): Map<string, Pick<ProductT
   return m;
 }
 
-/** Search the channel's menu, never the whole catalogue. Starts after one character. */
+/** Search the channel's menu, never the whole catalogue, accents and case left out. Starts after one character. */
 export function searchMenu(menu: CompiledMenu, query: string, limit = 60): CompiledProduct[] {
-  const q = query.trim().toLowerCase();
+  const q = foldForSearch(query.trim());
   if (!q) return [];
   const onMenu = new Set<string>();
   for (const s of menu.menu.sections) for (const it of s.items) onMenu.add(it.product_id);
@@ -36,10 +37,10 @@ export function searchMenu(menu: CompiledMenu, query: string, limit = 60): Compi
   for (const id of onMenu) {
     const p = menu.products[id];
     if (!p) continue;
-    if (p.name.toLowerCase().includes(q) || (p.sku ?? "").toLowerCase().includes(q) || (p.kitchen_name ?? "").toLowerCase().includes(q)) out.push(p);
+    if ([p.name, p.sku ?? "", p.kitchen_name ?? ""].some((t) => foldForSearch(t).includes(q))) out.push(p);
     if (out.length >= limit) break;
   }
-  return out.sort((a, b) => Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)) || a.name.localeCompare(b.name));
+  return out.sort((a, b) => Number(foldForSearch(b.name).startsWith(q)) - Number(foldForSearch(a.name).startsWith(q)) || a.name.localeCompare(b.name));
 }
 
 /** When the station has no layout, build pages from the menu's top-level sections. */

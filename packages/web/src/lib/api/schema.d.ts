@@ -9224,6 +9224,7 @@ export interface operations {
     "products.list": {
         parameters: {
             query?: {
+                /** @description Any part of the name or SKU. Accents and case are ignored: "cafe" finds "Café". */
                 q?: string;
                 brand_id?: string;
                 category_id?: string;
@@ -10274,6 +10275,7 @@ export interface operations {
     "modifier_groups.list": {
         parameters: {
             query?: {
+                /** @description Any part of the name. Accents and case are ignored. */
                 q?: string;
                 include_archived?: "true" | "false";
                 limit?: number;
@@ -17122,6 +17124,7 @@ export interface operations {
         parameters: {
             query?: {
                 mobile?: string;
+                /** @description Any part of the name, or 3 or more digits of the mobile. Accents and case are ignored in the name. */
                 q?: string;
                 group_id?: string;
                 include_archived?: "true" | "false";
@@ -22301,6 +22304,7 @@ export interface operations {
                 business_date_to?: string;
                 table_id?: string;
                 open_only?: "true" | "false";
+                /** @description Any part of the order number or the customer's name or mobile. Accents and case are ignored. */
                 q?: string;
                 limit?: number;
             };

@@ -1,6 +1,6 @@
 "use client";
 
-import { BrandLogo, fromPrice, Icon, MenuItemRow, ScrollTabs, type MenuItemState } from "@sail/ui";
+import { BrandLogo, foldForSearch, fromPrice, Icon, MenuItemRow, ScrollTabs, type MenuItemState } from "@sail/ui";
 import { ChevronRight, CircleX, ConciergeBell, ReceiptText, Search, X } from "lucide-react";
 import { Button as AriaButton, Input, SearchField } from "react-aria-components";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -179,10 +179,10 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
     window.scrollTo({ top: aim, behavior: pageScrollBehaviour() });
   };
 
-  // Search the loaded menu by name, on the phone (a round search button); the register is not asked.
+  // Search the loaded menu by name, on the phone (a round search button), accents and case left out; the register is not asked.
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
-  const q = query.trim().toLocaleLowerCase();
+  const q = foldForSearch(query.trim());
   const found = useMemo(() => {
     if (!q) return [];
     const seen = new Set<string>();
@@ -190,7 +190,7 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
     for (const section of menu.menu.sections)
       for (const i of [...section.items].sort((a, b) => a.sort - b.sort)) {
         const p = menu.products[i.product_id];
-        if (!p || seen.has(p.id) || !guestOrderable(p) || !p.name.toLocaleLowerCase().includes(q)) continue;
+        if (!p || seen.has(p.id) || !guestOrderable(p) || !foldForSearch(p.name).includes(q)) continue;
         seen.add(p.id);
         out.push({ p, section });
       }

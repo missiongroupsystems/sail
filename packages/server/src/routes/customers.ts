@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { operation, PERMISSIONS, phoneSearchDigits, registerOperations, roleAtLeast, toE164 } from "@sail/shared";
 import { aboveCeiling } from "../services/agents.js";
 import { principalRole } from "../auth/principal.js";
@@ -10,6 +10,7 @@ import type { AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutationResponse, z, untrusted } from "../lib/openapi.js";
 import { appendEvent } from "../lib/events.js";
 import { recordAudit } from "../lib/audit.js";
+import { foldedLike } from "../lib/search.js";
 import { compact, defineCrud } from "../lib/crud.js";
 
 registerOperations({
@@ -49,11 +50,8 @@ export async function adoptLegacyMobile(merchantId: string, e164: string, locale
   if (legacy) await db().update(customers).set({ mobile: e164, updatedAt: new Date() }).where(eq(customers.id, legacy.id));
 }
 
-/** `typed` as letters in a LIKE pattern: "%" and "_" are not wildcards. */
-const escapeLike = (typed: string) => typed.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-
 export function customerRoutes(app: OpenAPIHono<AppEnv>) {
-  defineOp(app, { op: "customers.find", method: "get", path: "/v1/customers", tags: ["customers"], request: { query: z.object({ mobile: z.string().optional(), q: z.string().optional(), group_id: z.uuid().optional(), include_archived: z.enum(["true", "false"]).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }) }, responses: { 200: jsonResponse(listResponse(CustomerSchema)), ...errorResponses } }, async (c) => {
+  defineOp(app, { op: "customers.find", method: "get", path: "/v1/customers", tags: ["customers"], request: { query: z.object({ mobile: z.string().optional(), q: z.string().optional().describe("Any part of the name, or 3 or more digits of the mobile. Accents and case are ignored in the name."), group_id: z.uuid().optional(), include_archived: z.enum(["true", "false"]).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }) }, responses: { 200: jsonResponse(listResponse(CustomerSchema)), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
     const q = c.req.valid("query");
     const conds: SQL[] = [eq(customers.merchantId, p.merchantId)];
@@ -73,8 +71,8 @@ export function customerRoutes(app: OpenAPIHono<AppEnv>) {
     if (q.mobile) conds.push(byDigits(q.mobile) ?? sql`false`);
     if (q.q) {
       const digits = byDigits(q.q);
-      // Any part of the name ("Another" finds "T3 Another"); "%" and "_" typed are letters, not wildcards.
-      const byName = ilike(customers.name, `%${escapeLike(q.q)}%`);
+      // Any part of the name ("Another" finds "T3 Another"), accents and case left out; "%" and "_" typed are letters.
+      const byName = foldedLike(customers.name, q.q);
       conds.push((digits ? or(byName, digits) : byName)!);
     }
     if (q.group_id) {
@@ -87,7 +85,7 @@ export function customerRoutes(app: OpenAPIHono<AppEnv>) {
       .from(customers)
       .where(and(...conds))
       // A name that starts with the query comes first, so a short query keeps the obvious match on the first page.
-      .orderBy(...(q.q ? [desc(sql`${customers.name} ilike ${`${escapeLike(q.q)}%`}`)] : []), asc(customers.name), asc(customers.id))
+      .orderBy(...(q.q ? [desc(foldedLike(customers.name, q.q, "start"))] : []), asc(customers.name), asc(customers.id))
       .limit(q.limit);
     return c.json({ data: await toCustomer(rows), next_cursor: null }, 200);
   });
