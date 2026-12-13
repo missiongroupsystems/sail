@@ -31154,7 +31154,8 @@
                               "wall",
                               "bar",
                               "counter",
-                              "pillar"
+                              "pillar",
+                              "plant"
                             ]
                           },
                           "label": {
@@ -31531,7 +31532,8 @@
                       "wall",
                       "bar",
                       "counter",
-                      "pillar"
+                      "pillar",
+                      "plant"
                     ]
                   },
                   "label": {
@@ -31599,7 +31601,8 @@
                             "wall",
                             "bar",
                             "counter",
-                            "pillar"
+                            "pillar",
+                            "plant"
                           ]
                         },
                         "label": {
@@ -32022,7 +32025,8 @@
                             "wall",
                             "bar",
                             "counter",
-                            "pillar"
+                            "pillar",
+                            "plant"
                           ]
                         },
                         "label": {
@@ -32447,7 +32451,8 @@
                             "wall",
                             "bar",
                             "counter",
-                            "pillar"
+                            "pillar",
+                            "plant"
                           ]
                         },
                         "label": {

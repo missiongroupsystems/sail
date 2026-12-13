@@ -14655,7 +14655,7 @@ export interface operations {
                             outlet_id: string;
                             area_id: string;
                             /** @enum {string} */
-                            kind: "wall" | "bar" | "counter" | "pillar";
+                            kind: "wall" | "bar" | "counter" | "pillar" | "plant";
                             label: string | null;
                             x: number;
                             y: number;
@@ -14789,7 +14789,7 @@ export interface operations {
                     /** Format: uuid */
                     area_id: string;
                     /** @enum {string} */
-                    kind: "wall" | "bar" | "counter" | "pillar";
+                    kind: "wall" | "bar" | "counter" | "pillar" | "plant";
                     /** @description Short text drawn in its middle; null for none. */
                     label?: string | null;
                     x?: number;
@@ -14812,7 +14812,7 @@ export interface operations {
                             outlet_id: string;
                             area_id: string;
                             /** @enum {string} */
-                            kind: "wall" | "bar" | "counter" | "pillar";
+                            kind: "wall" | "bar" | "counter" | "pillar" | "plant";
                             label: string | null;
                             x: number;
                             y: number;
@@ -14958,7 +14958,7 @@ export interface operations {
                             outlet_id: string;
                             area_id: string;
                             /** @enum {string} */
-                            kind: "wall" | "bar" | "counter" | "pillar";
+                            kind: "wall" | "bar" | "counter" | "pillar" | "plant";
                             label: string | null;
                             x: number;
                             y: number;
@@ -15109,7 +15109,7 @@ export interface operations {
                             outlet_id: string;
                             area_id: string;
                             /** @enum {string} */
-                            kind: "wall" | "bar" | "counter" | "pillar";
+                            kind: "wall" | "bar" | "counter" | "pillar" | "plant";
                             label: string | null;
                             x: number;
                             y: number;

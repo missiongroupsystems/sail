@@ -135,7 +135,7 @@ export type FloorTable = {
   order: { id: string; order_no: string; status: OrderStatus; pax: number | null; opened_at: string; elapsed_seconds: number; total: number; version: number; pending_rounds: number } | null;
   requests_waiting: number;
 };
-export type FloorDecor = { id: string; area_id: string; kind: string; label: string | null; x: number; y: number; w: number; h: number };
+export type FloorDecor = { id: string; area_id: string; kind: "wall" | "bar" | "counter" | "pillar" | "plant"; label: string | null; x: number; y: number; w: number; h: number };
 export type FloorSnapshot = {
   outlet_id: string;
   as_of: string;

@@ -97,9 +97,11 @@ describe("floor decor", () => {
     expect(other.body.data.decor.map((d) => (d as { id: string }).id)).not.toContain(wall.id);
   });
 
-  it("refuses what is not a short rectangle on the outlet's own area", async () => {
+  it("refuses what is not a short shape on the outlet's own area", async () => {
     const t = A.admin.token;
-    expect((await add(t, { outlet_id: A.outletId, area_id: area1, kind: "plant" })).status).toBe(400);
+    // A plant is one of the kinds; a kind the register does not know is refused.
+    expect((await add(t, { outlet_id: A.outletId, area_id: area1, kind: "plant" })).status).toBe(201);
+    expect((await add(t, { outlet_id: A.outletId, area_id: area1, kind: "sofa" })).status).toBe(400);
     expect((await add(t, { outlet_id: A.outletId, area_id: area1, kind: "wall", label: "x".repeat(25) })).status).toBe(400);
     expect((await add(t, { outlet_id: A.outletId, area_id: area1, kind: "wall", w: 0 })).status).toBe(400);
     // A change is held to the same rules, and leaves the rectangle as it was.
@@ -171,6 +173,13 @@ describe("floor decor", () => {
     expect(row!.x).toBe(0);
   });
 
+  it("the guest database role has no privileges on it: the guest app draws no floor plan", async () => {
+    const grants = await db.sql<{ privilege_type: string }[]>`select privilege_type from information_schema.role_table_grants where grantee = 'app_guest' and table_name = 'floor_decor'`;
+    expect(grants).toEqual([]);
+    const [any] = await db.sql<{ ok: boolean }[]>`select has_table_privilege('app_guest', 'floor_decor', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') as ok`;
+    expect(any!.ok).toBe(false);
+  });
+
   it("a station reads it and cannot write it", async () => {
     const made = (await add(A.admin.token, { outlet_id: A.outletId, area_id: area1, kind: "wall", label: "Pass" })).body.data;
     const floor = await call<{ data: { decor: { id: string }[] } }>("GET", `/v1/outlets/${A.outletId}/floor`, { token: stationServer });
@@ -191,8 +200,11 @@ describe("floor decor", () => {
     const row = (over: Record<string, unknown>) => ({ merchant_id: A.merchantId, outlet_id: A.outletId, area_id: area1, kind: "wall", ...over });
     const insert = (over: Record<string, unknown>) => db.sql`insert into floor_decor ${db.sql(row(over))}`.then(() => "ok", (e: { constraint_name?: string }) => e.constraint_name);
     expect(await insert({})).toBe("ok");
-    expect(await insert({ kind: "plant" })).toBe("floor_decor_kind");
-    for (const bad of [{ x: -1 }, { y: -1 }, { w: 0 }, { h: 0 }]) expect(await insert(bad), JSON.stringify(bad)).toBe("floor_decor_geometry");
+    expect(await insert({ kind: "plant" })).toBe("ok");
+    expect(await insert({ kind: "sofa" })).toBe("floor_decor_kind");
+    // The same caps as the API: x and y from 0 to 10000, w and h from 1 to 1000.
+    expect(await insert({ x: 10_000, y: 10_000, w: 1_000, h: 1_000 })).toBe("ok");
+    for (const bad of [{ x: -1 }, { y: -1 }, { w: 0 }, { h: 0 }, { x: 10_001 }, { y: 10_001 }, { w: 1_001 }, { h: 1_001 }]) expect(await insert(bad), JSON.stringify(bad)).toBe("floor_decor_geometry");
     expect(await insert({ label: "" })).toBe("floor_decor_label");
     expect(await insert({ label: "x".repeat(25) })).toBe("floor_decor_label");
     expect(await insert({ label: "x".repeat(24) })).toBe("ok");

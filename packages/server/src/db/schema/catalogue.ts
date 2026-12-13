@@ -343,7 +343,7 @@ export const tables = pgTable(
   (t) => [index("tables_outlet_idx").on(t.outletId), uniqueIndex("tables_legacy_uq").on(t.merchantId, t.legacyId)],
 );
 
-/** A plain rectangle on an area's floor plan (a wall, the bar), drawn behind the tables. Not a table: nothing is ordered at it. */
+/** A plain shape on an area's floor plan (a wall, the bar, a plant), drawn behind the tables. Not a table: nothing is ordered at it. */
 export const floorDecor = pgTable(
   "floor_decor",
   {
@@ -356,7 +356,7 @@ export const floorDecor = pgTable(
       .notNull()
       .references(() => areas.id, { onDelete: "cascade" }),
     /** What it stands for; it is drawn the same whatever the kind. */
-    kind: text("kind", { enum: ["wall", "bar", "counter", "pillar"] }).notNull(),
+    kind: text("kind", { enum: ["wall", "bar", "counter", "pillar", "plant"] }).notNull(),
     /** Optional short text drawn in its middle. */
     label: text("label"),
     /** Position and size in grid units, as a table's. */
