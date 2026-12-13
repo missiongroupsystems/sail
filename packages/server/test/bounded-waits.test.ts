@@ -4,6 +4,7 @@ import "../src/modules.js";
 import { buildApp } from "../src/app.js";
 import { asSystem, tx, withOwnTransaction, withTransaction } from "../src/db/client.js";
 import { databaseSnapshot } from "../src/middleware/slow-requests.js";
+import { businessDayToClose } from "../src/services/business-day.js";
 import type { TransactionSql } from "postgres";
 import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
@@ -114,6 +115,38 @@ describe("bounded waits", () => {
       expect([seen, outer]).toEqual(["55P03", "55P03"]);
     } finally {
       await release();
+    }
+  });
+
+  it("a lock timeout in the day-to-close probe keeps its own error (55P03), not the aborted transaction's on the brand reset", async () => {
+    // Fails if the reset of the brands runs unguarded: on the aborted transaction it fails (25P02), and the code that
+    // called businessDayToClose sees that instead of the lock timeout (as asSystem above).
+    const release = await hold((t) => t`lock table refunds in access exclusive mode`);
+    try {
+      let seen: string | undefined;
+      await within(
+        5_000,
+        withTransaction(async () => {
+          await tx()`select set_config('app.current_brands', ${m.brandId}, true)`;
+          await businessDayToClose(m.merchantId, m.outletId).catch((e: { code?: string }) => void (seen = e.code));
+        }).catch(() => null),
+      );
+      expect(seen).toBe("55P03");
+    } finally {
+      await release();
+    }
+  });
+
+  it("a lock timeout in the floor's day-to-close probe answers 503 for a brand-scoped manager", async () => {
+    await db.sql`update staff set brand_ids = ${db.sql.array([m.brandId])}::uuid[] where id = ${m.manager.id}`;
+    const release = await hold((t) => t`lock table refunds in access exclusive mode`);
+    try {
+      const r = await within(5_000, call<{ code: string }>("GET", `/v1/outlets/${m.outletId}/floor`, { token: m.manager.token }));
+      expect(r.status, JSON.stringify(r.body)).toBe(503);
+      expect(r.body.code).toBe("overloaded");
+    } finally {
+      await release();
+      await db.sql`update staff set brand_ids = '{}' where id = ${m.manager.id}`;
     }
   });
 
