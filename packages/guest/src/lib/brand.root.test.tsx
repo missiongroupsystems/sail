@@ -87,14 +87,14 @@ describe("the guest app's brand on the root element", () => {
     expect(document.querySelector('meta[name="theme-color"]')).toBeNull();
   });
 
-  it("colours the meta the page has when the bar is set, not one it held from before", () => {
+  it("gives the white back to the meta the page has when the bar is undone, not one it held from before", () => {
     render(DARK);
-    // The layout renders its meta again, as the white one.
-    document.head.innerHTML = '<meta name="theme-color" content="#ffffff">';
-    render({ ...DARK, background_color: "#F6F1E7" });
-    expect(themeColor()).toBe("#f6f1e7");
+    // The head is rendered again while the brand is up: a new meta element, still in the page colour.
+    const set = document.querySelector('meta[name="theme-color"]')!;
+    set.replaceWith(set.cloneNode());
     render(null);
     expect(themeColor()).toBe("#ffffff");
+    expect(document.querySelectorAll('meta[name="theme-color"]')).toHaveLength(1);
   });
 
   it("a background the page cannot keep its hierarchy on is not applied: white page, white bar", () => {
