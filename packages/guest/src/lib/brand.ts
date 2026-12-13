@@ -1,5 +1,5 @@
 import { brandAccentStyle, brandBackground } from "@sail/ui";
-import type { CSSProperties } from "react";
+import { useEffect, type CSSProperties } from "react";
 import { displayFontVariable } from "./display-fonts";
 import type { Brand } from "./types";
 
@@ -20,4 +20,33 @@ export function brandStyle(brand: Pick<Brand, "accent_color" | "background_color
 /** The theme the brand's background reads in (Service on a dark one); null keeps the guest app's own. */
 export function brandTheme(brand: Pick<Brand, "accent_color" | "background_color"> | null | undefined): "day" | "service" | null {
   return brandBackground(brand?.background_color, brand?.accent_color)?.theme ?? null;
+}
+
+/**
+ * The brand on the root element, so sheets rendered in a portal get it too: `data-brand`, its tokens, the Service theme
+ * on a dark background, and the phone's browser bar (theme-color) in the page colour. All undone when it goes.
+ */
+export function useBrandRoot(brand: Pick<Brand, "id" | "accent_color" | "background_color" | "display_font"> | null | undefined) {
+  const id = brand?.id ?? null;
+  const accent_color = brand?.accent_color ?? null;
+  const background_color = brand?.background_color ?? null;
+  const display_font = brand?.display_font ?? null;
+  useEffect(() => {
+    if (!id) return;
+    const root = document.documentElement;
+    const style = brandStyle({ accent_color, background_color, display_font }) as Record<string, string>;
+    const theme = brandTheme({ accent_color, background_color });
+    root.dataset.brand = id;
+    if (theme === "service") root.dataset.theme = theme;
+    for (const [k, v] of Object.entries(style)) root.style.setProperty(k, v);
+    const meta = style["--bg"] ? document.querySelector<HTMLMetaElement>('meta[name="theme-color"]') : null;
+    const was = meta?.content;
+    if (meta) meta.content = style["--bg"]!;
+    return () => {
+      delete root.dataset.brand;
+      delete root.dataset.theme;
+      for (const k of Object.keys(style)) root.style.removeProperty(k);
+      if (meta && was !== undefined) meta.content = was;
+    };
+  }, [id, accent_color, background_color, display_font]);
 }
