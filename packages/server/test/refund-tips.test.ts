@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/modules.js";
 import { buildApp } from "../src/app.js";
-import { api, freshDb, seedMerchant, wholeDayCash, type SeededMerchant, type TestDb } from "./helpers.js";
+import { api, freshDb, pinBusinessDayForSuite, seedMerchant, wholeDayCash, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /**
  * A tip is not part of the bill, but it is money the guest paid: a whole-bill refund gives it back with the bill, a
@@ -20,6 +20,10 @@ type Check = { id: string; status: string; balance: number; totals: { total: num
 type Snap = { id: string; lines: { id: string; name: string }[]; checks: Check[] };
 type Err = { code?: string; message?: string; remedy?: string; details?: Record<string, unknown> };
 type Refunds = { count: number; amount: number; net: number; fees: number; tax: number; tips: number };
+
+// The file's sales, refunds and drawers add up as one business day (the last case checks the day's Z-report against
+// every row), so the day must not turn at the cutoff while it runs.
+pinBusinessDayForSuite();
 
 beforeAll(async () => {
   db = await freshDb();

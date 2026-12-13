@@ -6,7 +6,7 @@ import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
 import { resetGuestRateLimitsForTests, revokeStaleSessions } from "../src/services/guest.js";
 import { startListener, stopListener } from "../src/sse/listener.js";
-import { api, freshDb, readSse, seedMerchant, TEST_SECRETS, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
+import { advancePinnedClock, api, freshDb, pinBusinessDay, readSse, seedMerchant, TEST_SECRETS, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
 
 let db: TestDb;
 let app: App;
@@ -435,6 +435,8 @@ describe("Scan to Order", () => {
   });
 
   it("a phone reloaded on its paid screen opens a held stream: `ended` and no `hello`, a void or a reopen brings it back, a reconnect after one hears `hello`, a later rotation says so, and nothing else is let in (review5 W1)", async () => {
+    // The order is reopened (only on its own business day, reopen_same_business_day): the case must not straddle the cutoff.
+    pinBusinessDay();
     await resetGuestRateLimitsForTests();
     const seated = await call<{ data: Snap }>("POST", "/v1/orders", { token: serverPin, body: { order_id: randomUUID(), order_type: "dine_in", table_id: ids.table12, pax: 2 } });
     expect(seated.status, JSON.stringify(seated.body)).toBe(201);
@@ -477,6 +479,9 @@ describe("Scan to Order", () => {
     const held2 = await stream();
     const held2Frames = readSse(held2, 2, 6000);
     await new Promise((r) => setTimeout(r, 150));
+    // The pinned clock does not move by itself: moved on, the rotation is stamped after the payment, as it is made, so
+    // "rotated since the payment" is not met by a tie.
+    advancePinnedClock();
     qrUrl12 = (await call<{ data: { url: string } }>("POST", `/v1/tables/${ids.table12}/qr/rotate`, { token: A.admin.token, body: {} })).body.data.url;
     const got2 = await held2Frames;
     expect(got2.map((f) => f.event)).toEqual(["ended", "ended"]);

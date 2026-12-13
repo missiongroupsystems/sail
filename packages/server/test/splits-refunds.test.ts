@@ -5,7 +5,7 @@ import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
-import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
+import { api, freshDb, pinBusinessDay, pinBusinessDayForSuite, seedMerchant, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
 
 let db: TestDb;
 let app: App;
@@ -310,6 +310,8 @@ describe("refunds", () => {
   });
 
   it("refunds are capped per payment in the database and never restore daily caps", async () => {
+    // A daily cap counts one business day, and starts again at the cutoff: the case must not straddle it.
+    pinBusinessDay();
     await call("POST", "/v1/stock/daily-cap", { token: A.manager.token, body: { outlet_id: A.outletId, product_id: ids.kopi, quantity: 1 } });
     const o = await open(cashierPin, { order_type: "takeaway" });
     const added = await addLines(cashierPin, o.body.data.id, [{ line_id: randomUUID(), product_id: ids.kopi, quantity: 1 }]);
@@ -332,6 +334,9 @@ describe("refunds", () => {
 });
 
 describe("a re-split keeps numbered documents", () => {
+  // Each case reopens or voids a paid order (a reopen only on its own business day, reopen_same_business_day): the day
+  // must not turn at the cutoff while they run.
+  pinBusinessDayForSuite();
   const snap = async (orderId: string) => (await call<{ data: Snap }>("GET", `/v1/orders/${orderId}`, { token: managerPin })).body.data;
   const invoice = async (checkId: string) => {
     const inv = await call<{ data: { invoice_no: string } }>("POST", `/v1/checks/${checkId}/invoice`, { token: managerPin, body: {} });

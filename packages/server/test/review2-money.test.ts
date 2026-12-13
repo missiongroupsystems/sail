@@ -8,7 +8,7 @@ import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
 import { resetGuestRateLimitsForTests } from "../src/services/guest.js";
 import { pdfStrings } from "./pdf-strings.js";
-import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
+import { api, freshDb, pinBusinessDayForSuite, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /** Second review round, money: a US diner (4% state + 4.5% local) and an EU café (VAT 10% and 20% inside the price). */
 let db: TestDb;
@@ -73,6 +73,10 @@ async function world(name: string, preset: "us" | "eu-vat", products: { key: str
 
 let US: World;
 let EU: World;
+
+// Each outlet's drawer is opened at setup and every case pays and refunds into it, while a sale counts on the day its
+// order opens: the reports add up only on one business day, so the day must not turn at the cutoff while the file runs.
+pinBusinessDayForSuite();
 
 beforeAll(async () => {
   db = await freshDb({ GUEST_APP_URL: "https://order.example.test" });

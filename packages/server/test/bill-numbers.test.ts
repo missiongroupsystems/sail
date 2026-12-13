@@ -4,7 +4,7 @@ import "../src/modules.js";
 import { buildApp } from "../src/app.js";
 import { billDocumentFor } from "../src/services/checks.js";
 import { withTransaction } from "../src/db/client.js";
-import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
+import { api, freshDb, pinBusinessDay, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /**
  * A bill keeps its number. Closing an order drops an empty bill, so the numbers left can have a gap (Bill 1, Bill 3);
@@ -66,6 +66,8 @@ async function paidWithAGap(): Promise<Snap> {
 
 describe("bill numbers after an empty bill is dropped", () => {
   it("after a reopen, Add a bill takes the next number after the highest (Bill 4) and the others keep theirs", async () => {
+    // A reopen is for the order's own business day (reopen_same_business_day): the case must not straddle the cutoff.
+    pinBusinessDay();
     const closed = await paidWithAGap();
     expect((await call<Body>("POST", `/v1/orders/${closed.id}/reopen`, { token: manager, body: { reason: "Wrong items" } })).status).toBe(200);
     const added = await call<Body>("POST", `/v1/orders/${closed.id}/checks/allocate`, { token: manager, body: { moves: [], add_checks: 1 } });

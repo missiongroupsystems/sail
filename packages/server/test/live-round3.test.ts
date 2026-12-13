@@ -17,15 +17,17 @@ afterAll(async () => db.drop());
 
 describe("a blind close stays blind (S-9, R A-N3)", () => {
   it("while a drawer is open, the Z-report a Cashier reads carries the floats and counts but no figure the expected cash could be worked out from; a Manager still gets it all", async () => {
-    const shift = await call<{ data: { id: string } }>("POST", "/v1/shifts", { token: w.pins.cashier, body: { float_cents: 10_000 } });
+    const shift = await call<{ data: { id: string; business_date: string } }>("POST", "/v1/shifts", { token: w.pins.cashier, body: { float_cents: 10_000 } });
     expect(shift.status, JSON.stringify(shift.body)).toBe(201);
+    // The drawer's own business day: past the cutoff the outlet's current day is the next one, which holds no drawer.
+    const day = `business_date=${shift.body.data.business_date}`;
     const o = await h.orderWith(w.pins.cashier, [{ product_id: w.ids.laksa }]);
     await h.fire(w.pins.cashier, o.id);
     expect((await h.pay(w.pins.cashier, o.checks[0]!.id, { tender_type_id: w.ids.cash, amount: o.balance })).status).toBe(200);
     await call("POST", `/v1/orders/${o.id}/complete`, { token: w.pins.cashier, body: {} });
     const expected = 10_000 + o.balance;
 
-    for (const path of [`/v1/outlets/${w.m.outletId}/z-report`, `/v1/outlets/${w.m.outletId}/z-report?station_id=${w.ids.station}`]) {
+    for (const path of [`/v1/outlets/${w.m.outletId}/z-report?${day}`, `/v1/outlets/${w.m.outletId}/z-report?station_id=${w.ids.station}&${day}`]) {
       const z = await call<{ data: Record<string, unknown> & { cash: Record<string, unknown> } }>("GET", path, { token: w.pins.cashier });
       expect(z.status).toBe(200);
       expect(z.body.data.withheld).toBe("open_shift");
@@ -42,14 +44,14 @@ describe("a blind close stays blind (S-9, R A-N3)", () => {
       expect(figures).not.toContain(o.balance);
     }
 
-    const manager = await call<{ data: { withheld?: string; cash: { open_shifts: { expected: number } } } }>("GET", `/v1/outlets/${w.m.outletId}/z-report`, { token: w.pins.manager });
+    const manager = await call<{ data: { withheld?: string; cash: { open_shifts: { expected: number } } } }>("GET", `/v1/outlets/${w.m.outletId}/z-report?${day}`, { token: w.pins.manager });
     expect(manager.body.data.withheld).toBeUndefined();
     expect(manager.body.data.cash.open_shifts.expected).toBe(expected);
 
     // Once the drawer is counted and closed, the Cashier sees the figures again.
     const closed = await call("POST", `/v1/shifts/${shift.body.data.id}/close`, { token: w.pins.cashier, body: { counted_cash_cents: expected } });
     expect(closed.status, JSON.stringify(closed.body)).toBe(200);
-    const after = await call<{ data: { withheld?: string; cash: { expected: number; variance: number } } }>("GET", `/v1/outlets/${w.m.outletId}/z-report`, { token: w.pins.cashier });
+    const after = await call<{ data: { withheld?: string; cash: { expected: number; variance: number } } }>("GET", `/v1/outlets/${w.m.outletId}/z-report?${day}`, { token: w.pins.cashier });
     expect(after.body.data.withheld).toBeUndefined();
     expect(after.body.data.cash).toMatchObject({ expected, variance: 0 });
   });
@@ -57,10 +59,10 @@ describe("a blind close stays blind (S-9, R A-N3)", () => {
 
 describe("a blind close counts every drawer at the outlet (S-9)", () => {
   it("a whole-outlet drawer opened in the back office keeps a station's own report blind for a Cashier", async () => {
-    const shift = await call<{ data: { id: string } }>("POST", "/v1/shifts", { token: w.m.admin.token, body: { outlet_id: w.m.outletId, station_id: null, float_cents: 7_500 } });
+    const shift = await call<{ data: { id: string; business_date: string } }>("POST", "/v1/shifts", { token: w.m.admin.token, body: { outlet_id: w.m.outletId, station_id: null, float_cents: 7_500 } });
     expect(shift.status, JSON.stringify(shift.body)).toBe(201);
     try {
-      const z = await call<{ data: { withheld?: string; cash: unknown } }>("GET", `/v1/outlets/${w.m.outletId}/z-report?station_id=${w.ids.station}`, { token: w.pins.cashier });
+      const z = await call<{ data: { withheld?: string; cash: unknown } }>("GET", `/v1/outlets/${w.m.outletId}/z-report?station_id=${w.ids.station}&business_date=${shift.body.data.business_date}`, { token: w.pins.cashier });
       expect(z.body.data.withheld).toBe("open_shift");
       expect(z.body.data.cash).toMatchObject({ open_shifts: { count: 1, float: 7_500 } });
     } finally {

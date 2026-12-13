@@ -5,7 +5,7 @@ import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
-import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
+import { api, freshDb, pinBusinessDayForSuite, seedMerchant, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
 
 let db: TestDb;
 let app: App;
@@ -24,6 +24,10 @@ type Mut = { status: number; body: { data: Snap; payment?: { change_due: number;
 const open = (token: string, body: Record<string, unknown>) => call<Mut["body"]>("POST", "/v1/orders", { token, body: { order_id: randomUUID(), ...body } });
 const addLines = (token: string, orderId: string, lines: Record<string, unknown>[]) => call<Mut["body"]>("POST", `/v1/orders/${orderId}/lines`, { token, body: { lines } });
 const pay = (token: string, checkId: string, body: Record<string, unknown>, key?: string) => call<Mut["body"]>("POST", `/v1/checks/${checkId}/payments`, { token, body: { payment_id: randomUUID(), ...body }, idempotencyKey: key });
+
+// The cases add up as one business day: the shifts case closes the day on the orders the earlier cases left open and
+// counts them, so the day must not turn at the cutoff while the file runs.
+pinBusinessDayForSuite();
 
 beforeAll(async () => {
   db = await freshDb();

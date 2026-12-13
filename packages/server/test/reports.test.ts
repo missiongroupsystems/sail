@@ -5,7 +5,8 @@ import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
-import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
+import { businessDateFor, shiftDate } from "../src/lib/time.js";
+import { api, freshDb, pinBusinessDayForSuite, seedMerchant, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
 
 let db: TestDb;
 let app: App;
@@ -15,6 +16,10 @@ let cashierPin: string;
 let managerPin: string;
 const ids = { food: randomUUID(), drinks: randomUUID(), laksa: randomUUID(), kopi: randomUUID(), menu: randomUUID(), link: randomUUID(), area: randomUUID(), table: randomUUID(), station: randomUUID(), cash: randomUUID(), card: randomUUID(), printer: randomUUID(), reason: randomUUID() };
 type Snap = { id: string; totals: { total: number; subtotal: number; discount_total: number; fee_total: number; tax_total: number }; checks: { id: string; totals: { total: number } }[]; lines: { id: string }[] };
+
+// Every report reads the day of the sales, voids and refunds made below: the day must not turn at the cutoff while the
+// file runs.
+pinBusinessDayForSuite();
 
 beforeAll(async () => {
   db = await freshDb();
@@ -158,7 +163,9 @@ describe("reports", () => {
     expect(ex.body.data.refunds[0]).toMatchObject({ kind: "amount", refunded_by: "Mia Manager", reason: "Spilled", refund_receipt_no: "RR-000001" });
 
     await db.sql`update print_jobs set created_at = created_at - interval '30 seconds' where outlet_id = ${A.outletId}`;
-    const ph = await call<{ data: { printer_name: string; jobs: number; printed: number; late: number }[] }>("GET", `/v1/reports/print-health?outlet_id=${A.outletId}`, { token: A.manager.token });
+    // Aged 30 seconds, a job made just after the cutoff is back on the business day before: read both days.
+    const today = businessDateFor(new Date(), "04:00", "Asia/Singapore");
+    const ph = await call<{ data: { printer_name: string; jobs: number; printed: number; late: number }[] }>("GET", `/v1/reports/print-health?outlet_id=${A.outletId}&from=${shiftDate(today, -1)}&to=${today}`, { token: A.manager.token });
     expect(ph.status, JSON.stringify(ph.body)).toBe(200);
     expect(ph.body.data[0]).toMatchObject({ printer_name: "Kitchen", printed: 0 });
     expect(ph.body.data[0]!.late).toBe(ph.body.data[0]!.jobs);
