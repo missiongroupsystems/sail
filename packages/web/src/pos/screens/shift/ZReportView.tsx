@@ -4,17 +4,22 @@ import { Button, SegmentedControl, useLocale } from "@sail/ui";
 import { useState } from "react";
 import { usePos } from "../../components/PosContext";
 import { useZReport } from "../../hooks/queries";
+import { dayPanelClosed, dayPanelDay } from "../../lib/day-close";
 import { DayPanel } from "./DayPanel";
 import { ZFigures } from "./ZFigures";
 
 /** The Z-report: sales, tenders with the card total at 34pt, expected vs counted, voids, refunds and covers, every figure from the register. */
 export function ZReportView({ blind = false }: { blind?: boolean }) {
   const { clock, businessDay } = useLocale();
-  const { station } = usePos();
+  const { station, floor } = usePos();
   const [scope, setScope] = useState<"station" | "outlet">("station");
   // A closed day's report is the register's snapshot for the whole outlet, offered beside today's once the day rolls over.
   const [day, setDay] = useState<string | null>(null);
-  const report = useZReport(station.outlet_id, day || scope === "outlet" ? null : station.id, day);
+  // Unless one is picked, the day the day panel names (last night just after the cutoff, until the new day is traded):
+  // the figures shown are the ones its close stores, or stored. A day shown closed is the whole outlet's snapshot.
+  const panelClosed = dayPanelClosed(null, floor);
+  const shownClosed = Boolean(day || panelClosed);
+  const report = useZReport(station.outlet_id, shownClosed || scope === "outlet" ? null : station.id, day ?? dayPanelDay(null, floor));
   const r = report.data;
   const previous = !day ? (r?.previous_closed_date ?? null) : null;
 
@@ -35,7 +40,7 @@ export function ZReportView({ blind = false }: { blind?: boolean }) {
             <Button size="lg" variant="quiet" onPress={() => setDay(null)}>
               Back to today
             </Button>
-          ) : (
+          ) : shownClosed ? null : (
             <SegmentedControl aria-label="Report scope" options={[{ id: "station", label: "This station" }, { id: "outlet", label: "Whole outlet" }]} selectedId={scope} onSelect={(id) => setScope(id as "station" | "outlet")} />
           )}
         </div>

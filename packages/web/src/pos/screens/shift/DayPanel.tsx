@@ -9,13 +9,14 @@ import { usePos } from "../../components/PosContext";
 import { useOpenOrders, useShifts } from "../../hooks/queries";
 import { useApi } from "../../hooks/useApi";
 import { roleAtLeast } from "../../hooks/useOrderActions";
-import { dayPanelClosed, dayToClose } from "../../lib/day-close";
+import { dayPanelClosed, dayPanelDay } from "../../lib/day-close";
 import { ORDER_TYPE_LABEL } from "../../lib/format";
 import { useUiStore } from "../../state/ui";
 
 /**
  * "The day": closing the business day, for a Manager, once every shift of it is closed. The day is the register's
- * `day_to_close`: the night just traded until it is closed, even past the cutoff. The register snapshots the Z-report;
+ * `day_to_close`: the night just traded until it is closed, even past the cutoff; once it is, the night shows closed
+ * until the new day is traded. The register snapshots the Z-report;
  * open orders are listed in the confirmation first. On the Shift page it sits beside the station's shift.
  */
 export function DayPanel({ className, layout = "panel" }: { className?: string; layout?: "panel" | "row" }) {
@@ -26,11 +27,11 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
   const notify = useUiStore((s) => s.notify);
   const [busy, setBusy] = useState(false);
   const [closed, setClosed] = useState<{ at: string; day: string } | null>(null);
-  // The register says when the clock's day was closed early (however this page was opened); the next day can be closed
-  // once it has started.
+  // The register says when the clock's day was closed early, or the night was closed and the new day has no trading yet
+  // (however this page was opened); the next day can be closed once it has started and been traded.
   const closedDay = dayPanelClosed(closed, floor);
-  // The day offered, shown and sent: what the panel names is what the register closes.
-  const day = dayToClose(floor);
+  // The day named, offered and sent: what the panel names is what the register closes.
+  const day = dayPanelDay(closed, floor);
   const closedAt = closedDay?.at ?? null;
   const [confirming, setConfirming] = useState(false);
   const openOrders = useOpenOrders(station.outlet_id);
