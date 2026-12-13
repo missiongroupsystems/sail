@@ -461,6 +461,55 @@ test("a dish stays where it is when the table's order is read after the menu", a
   }
 });
 
+/*
+ * The order's bar can also come after the guest has scrolled down the menu: staff add the table's first line, and later
+ * void it. WebKit keeps no scroll anchor, so each time the bar came or went, every dish moved by its height under the
+ * guest's tap. A dish on screen stays where it is, to the pixel, and a tap there opens it.
+ */
+test("a dish on screen stays where it is when the order's bar comes and goes while the guest is scrolled down", async ({ page }) => {
+  const { token, orderId } = await seatedTable();
+  const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
+  const bar = page.getByRole("button", { name: "See what the table has ordered" });
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
+    await expect(bar).toHaveCount(0);
+    await page.evaluate(() => window.scrollTo({ top: 900, behavior: "instant" }));
+    await scrollSettled(page);
+    // A dish in the middle of the screen, under the sticky bar.
+    const dish = await page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll<HTMLElement>("main section button[aria-label]"));
+      const row = rows.find((r) => r.getBoundingClientRect().top > window.innerHeight / 3)!;
+      row.dataset.probe = "";
+      const r = row.getBoundingClientRect();
+      return { name: row.getAttribute("aria-label")!.split(",")[0]!, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    const top = () => page.locator("[data-probe]").evaluate((el) => el.getBoundingClientRect().top);
+    const before = await top();
+    const tapOpens = async () => {
+      await page.touchscreen.tap(dish.x, dish.y);
+      const sheet = page.getByRole("dialog", { name: dish.name });
+      await expect(sheet).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(sheet).toHaveCount(0);
+    };
+
+    const lineId = crypto.randomUUID();
+    await register("POST", `/v1/orders/${orderId}/lines`, { lines: [{ line_id: lineId, product_id: kopiProduct!.id, quantity: 1 }] });
+    await expect(bar).toHaveCount(1);
+    expect(Math.abs((await top()) - before), `${dish.name}'s place on screen once the bar is in`).toBeLessThanOrEqual(1);
+    await tapOpens();
+
+    await register("POST", `/v1/orders/${orderId}/lines/${lineId}/void`, { reason_text: "Wrong table" });
+    await expect(bar).toHaveCount(0);
+    expect(Math.abs((await top()) - before), `${dish.name}'s place on screen once the bar has gone`).toBeLessThanOrEqual(1);
+    await tapOpens();
+  } finally {
+    await page.goto("about:blank");
+    await settleOrder(orderId);
+  }
+});
+
 /** Notes in the page whether the loading skeleton is ever put back, from now on. */
 async function watchSkeleton(page: Page): Promise<() => Promise<boolean>> {
   await page.evaluate(() => {
