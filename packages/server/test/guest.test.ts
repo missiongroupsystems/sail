@@ -6,7 +6,8 @@ import { withTransaction } from "../src/db/client.js";
 import { seedRulesForMerchant } from "../src/services/pricing-rules.js";
 import { resetGuestRateLimitsForTests, revokeStaleSessions } from "../src/services/guest.js";
 import { startListener, stopListener } from "../src/sse/listener.js";
-import { pdfEmbeddedFonts, pdfStrings } from "./pdf-strings.js";
+import { runWidth } from "./font-advances.js";
+import { pdfDrawing, pdfEmbeddedFonts, pdfStrings, pdfTextRuns } from "./pdf-strings.js";
 import { advancePinnedClock, api, freshDb, pinBusinessDay, readSse, seedMerchant, TEST_SECRETS, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
 
 let db: TestDb;
@@ -109,17 +110,38 @@ describe("Scan to Order", () => {
     qrUrl13 = (await call<{ data: { url: string } }>("POST", `/v1/tables/${ids.table13}/qr/rotate`, { token: A.admin.token, body: {} })).body.data.url;
   });
 
+  const qrSheet = async () => {
+    const res = await app.request(`/v1/outlets/${A.outletId}/qr-sheet.pdf`, { method: "POST", headers: { authorization: `Bearer ${A.admin.token}`, "content-type": "application/json", "idempotency-key": randomUUID() }, body: "{}" });
+    expect(res.status).toBe(200);
+    return new Uint8Array(await res.arrayBuffer());
+  };
+
   it("the QR sheet prints a table's Chinese, Japanese or Korean name in the embedded CJK face", async () => {
     await db.sql`update tables set name = '十三番 테이블' where id = ${ids.table13}`;
     try {
-      const res = await app.request(`/v1/outlets/${A.outletId}/qr-sheet.pdf`, { method: "POST", headers: { authorization: `Bearer ${A.admin.token}`, "content-type": "application/json", "idempotency-key": randomUUID() }, body: "{}" });
-      expect(res.status).toBe(200);
-      const bytes = new Uint8Array(await res.arrayBuffer());
+      const bytes = await qrSheet();
       expect(await pdfEmbeddedFonts(bytes)).toContain("SAILAC+SansCJK-Regular");
       expect((await pdfStrings(bytes)).join("")).toContain("Table 十三番 테이블");
+      // A name too long for the card's line is drawn smaller, on at most two lines inside the card, cut with "…".
+      const long = "港湾ダイニング東京本店海鮮料理部門国際事業本部第二営業所窓際の大きな丸いテーブル";
+      await db.sql`update tables set name = ${long} where id = ${ids.table13}`;
+      const runs = (await pdfTextRuns(await qrSheet())).filter((r) => r.size === 11);
+      const lines = [...new Set(runs.map((r) => r.y))].map((y) => runs.filter((r) => r.y === y));
+      expect(lines).toHaveLength(2);
+      const text = lines.map((l) => l.map((r) => r.text).join(""));
+      expect(text[1]).toMatch(/…$/);
+      expect(`Table ${long}`.startsWith(text.join("").slice(0, -1))).toBe(true);
+      for (const l of lines) expect(l[0]!.x + l.reduce((w, r) => w + runWidth(r), 0)).toBeLessThanOrEqual(l[0]!.x + 218);
     } finally {
       await db.sql`update tables set name = '13' where id = ${ids.table13}`;
     }
+  });
+
+  it("a Latin-only QR sheet embeds no CJK face and draws exactly as before there was one", async () => {
+    const bytes = await qrSheet();
+    expect(await pdfEmbeddedFonts(bytes)).toEqual(["SAILAA+InstrumentSans-Regular", "SAILAB+InstrumentSans-SemiBold"]);
+    // Its pages and fonts, as main drew them before CJK text could be drawn (the codes themselves differ on every run).
+    expect(await pdfDrawing(bytes)).toBe("63491fd2d9e5dca28bf1ac374ab4cf16cba322c32d0a65bb91d6f5218e3e0d88");
   });
 
   it("a photographed QR code for a table with no open order cannot create an order (default setting), but can browse the menu", async () => {

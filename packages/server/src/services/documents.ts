@@ -1,7 +1,7 @@
 import { PDFDocument, rgb } from "pdf-lib";
 import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { BillDocument } from "@sail/shared";
-import { drawPdfText, embedPdfFonts, pdfDateTime, pdfMoney, pdfText, pdfTextWidth, savePdf } from "../lib/pdf-text.js";
+import { CJK, drawPdfText, embedPdfFonts, pdfDateTime, pdfMoney, pdfText, pdfTextWidth, savePdf } from "../lib/pdf-text.js";
 import { db, tx } from "../db/client.js";
 import { checks, digitalReceipts, invoiceCancellations, merchants, outlets, refunds } from "../db/schema/index.js";
 import type { Principal } from "../auth/principal.js";
@@ -210,27 +210,43 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
   // line's whole price in the item column, with no unit price (review 3: the unit read as the price of one).
   for (const l of doc.lines) {
     const unit = l.unit_price + l.modifiers.reduce((n, m) => n + (m.unit_price ?? (l.quantity ? Math.round(m.price / l.quantity) : 0)), 0);
+    // The item column ends a clear gap before this row's Unit: a longer name wraps, and its rows move down by one line each.
+    const unitShown = l.share ? "\u2014" : money(unit);
+    const room = 460 - width(safe(unitShown), 10) - 12 - 90;
+    const wrap = (raw: string, size: number, x: number) => wrapToWidth(safe(raw), (s) => width(s, size), room + 90 - x);
+    let more: string[];
     if (l.share) {
       // "1/2 · Share of 2 × Toasted sandwich (€19.00) · €9.50": the share of the whole line's price, which the row names.
       text(l.share, 48, 10);
       // A credit note's share is of "−1 × Classic burger": the same true minus as its amounts (review 5, V8).
       const qty = l.quantity < 0 ? `\u2212${-l.quantity}` : String(l.quantity);
-      text(`Share of ${l.quantity === 1 ? "" : `${qty} × `}${l.name} (${money(unit * l.quantity)})`, 90, 10);
+      more = wrap(`Share of ${l.quantity === 1 ? "" : `${qty} × `}${l.name} (${money(unit * l.quantity)})`, 10, 90);
+      text(more.shift()!, 90, 10);
       // A share has no price of one: the Unit column says so rather than standing empty under its header.
-      right("\u2014", 460, 10);
+      right(unitShown, 460, 10);
     } else {
       // One minus sign for quantities and amounts alike (a credit note prints "−1", as its "−€4.95").
       text(l.quantity < 0 ? `\u2212${-l.quantity}` : String(l.quantity), 48, 10);
-      text(l.name, 90, 10);
-      right(money(unit), 460, 10);
+      more = wrap(l.name, 10, 90);
+      text(more.shift()!, 90, 10);
+      right(unitShown, 460, 10);
     }
     right(money(l.amount), 547, 10);
+    for (const line of more) {
+      y -= 12;
+      text(line, 90, 10);
+    }
     y -= 14;
     for (const m of l.modifiers) {
       const each = m.unit_price ?? (l.quantity ? Math.round(m.price / l.quantity) : 0);
-      text(each ? `+ ${m.name} ${money(each)}` : `+ ${m.name}`, 100, 9, font, grey);
+      for (const [i, line] of wrap(each ? `+ ${m.name} ${money(each)}` : `+ ${m.name}`, 9, 100).entries()) {
+        if (i) y -= 11;
+        text(line, 100, 9, font, grey);
+      }
       y -= 12;
     }
+    // Ideographs fill the em box: without more room a CJK option line sits as close to the next item as to its own.
+    if (l.modifiers.length && fonts.cjk) y -= 4;
   }
   y -= 4;
   rule();
@@ -253,7 +269,7 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
   if (doc.totals.tax_mode === "inclusive") for (const t of taxes) row(`${t.name} (included)`, t.amount);
   if (doc.tax_note) {
     // In the totals column, from where its labels start, wrapped to its width (between characters in a note with no spaces).
-    for (const [i, line] of wrapToWidth(safe(doc.tax_note), (s) => width(s, 8), 547 - 340).entries()) {
+    for (const [i, line] of wrapToWidth(safe(doc.tax_note), (s) => width(s, 8), 547 - 340, true).entries()) {
       if (i) y -= 11;
       text(line, 340, 8, font, grey);
     }
@@ -292,23 +308,31 @@ export async function renderInvoicePdf(doc: InvoiceDocument, kind: "TAX INVOICE"
   return savePdf(pdf);
 }
 
-/** Lines of `s` no wider than `width`, broken at spaces; a word wider than the line on its own is broken between characters. */
-export function wrapToWidth(s: string, measure: (s: string) => number, width: number): string[] {
+/**
+ * Lines of `s` no wider than `width`, broken at spaces; a word wider than the line on its own is broken between characters,
+ * and a word with CJK text in it wherever the line ends. `keepSpaces` keeps runs of spaces as written (the tax note, as
+ * it was drawn before it could break a word).
+ */
+export function wrapToWidth(s: string, measure: (s: string) => number, width: number, keepSpaces = false): string[] {
   // A name that fits is drawn as given, spacing and all.
   if (measure(s) <= width) return [s];
   const lines: string[] = [];
   let line = "";
-  for (const word of s.split(/ +/).filter(Boolean)) {
+  for (const word of keepSpaces ? s.split(" ") : s.split(/ +/).filter(Boolean)) {
     const next = line ? `${line} ${word}` : word;
     if (measure(next) <= width) {
       line = next;
       continue;
     }
-    if (line) lines.push(line);
-    line = "";
+    // Chinese, Japanese and Korean break between any two characters: such a word fills the line it starts on.
+    if (CJK.test(word)) line &&= `${line} `;
+    else {
+      if (line) lines.push(line);
+      line = "";
+    }
     for (const ch of word) {
       if (line && measure(line + ch) > width) {
-        lines.push(line);
+        lines.push(line.trimEnd());
         line = "";
       }
       line += ch;

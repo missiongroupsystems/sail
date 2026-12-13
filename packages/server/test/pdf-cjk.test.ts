@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
-import { beforeAll, describe, expect, it } from "vitest";
-import { embedPdfFonts, pdfText, pdfTextWidth, type PdfFonts } from "../src/lib/pdf-text.js";
+import fontkit from "@pdf-lib/fontkit";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { embedPdfFonts, pdfText, type PdfFonts } from "../src/lib/pdf-text.js";
 import { renderInvoicePdf, type InvoiceDocument } from "../src/services/documents.js";
 import { dailySummaryPdf } from "../src/services/reports.js";
 import { dailySummary } from "./fixtures/daily-summary.js";
 import { invoiceDocument } from "./fixtures/invoice-documents.js";
-import { pdfEmbeddedFonts, pdfTextRuns, type PdfTextRun } from "./pdf-strings.js";
+import { fontWidths, runWidth } from "./font-advances.js";
+import { pdfEmbeddedFonts, pdfTextRuns } from "./pdf-strings.js";
 
 /**
  * Chinese, Japanese and Korean names on the PDFs: drawn in the embedded CJK face, run by run where Instrument Sans has
@@ -36,7 +38,8 @@ function cjkInvoice(seller = "株式会社 港湾ダイニング"): InvoiceDocum
   return doc;
 }
 
-const widthOf = (r: PdfTextRun) => pdfTextWidth(fonts, r.text, r.size, r.font.includes("SemiBold") ? fonts.bold : r.font.includes("SansCJK") ? fonts.cjk!.font : fonts.font);
+/** A run's width, from the advance widths in its face's own tables, not from the code that laid the page out. */
+const widthOf = runWidth;
 /** The PDF's text a line at a time: the runs drawn one after another on one baseline, joined. */
 async function pdfLines(bytes: Uint8Array): Promise<string[]> {
   const out: { y: number; text: string }[] = [];
@@ -75,7 +78,7 @@ describe("Chinese, Japanese and Korean text on the PDFs", () => {
     expect(cjk.font).toMatch(/SansCJK/);
     expect(latin).toMatchObject({ text: " Ramen", y: cjk.y, size: cjk.size });
     expect(latin.font).toMatch(/^InstrumentSans-Regular/);
-    expect(latin.x).toBeCloseTo(cjk.x + fonts.cjk!.font.widthOfTextAtSize("ラーメン", cjk.size), 3);
+    expect(latin.x).toBeCloseTo(cjk.x + fontWidths.cjk("ラーメン", cjk.size), 3);
     // An amount right-aligned after a CJK label ends at the column's edge, as a Latin one does.
     const tax = runs.findIndex((r) => r.text === "消費税");
     const label = runs.slice(tax, tax + 2);
@@ -99,7 +102,7 @@ describe("Chinese, Japanese and Korean text on the PDFs", () => {
     }
     // The lines are full: one more character would not have fitted.
     const [first, second] = lines;
-    expect(first!.x + pdfTextWidth(fonts, first!.text + second!.text[0], 16, fonts.bold)).toBeGreaterThan(titleLeft - 24);
+    expect(first!.x + fontWidths.cjk(first!.text + second!.text[0], 16)).toBeGreaterThan(titleLeft - 24);
   });
 
   it("a tax note with no spaces wraps within the totals column", async () => {
@@ -125,5 +128,71 @@ describe("Chinese, Japanese and Korean text on the PDFs", () => {
     const report = await dailySummaryPdf(dailySummary({ outlet: "Harbour Quay", tender: "Cash", tax: "GST 10%" }));
     expect(await pdfEmbeddedFonts(report)).toEqual(LATIN);
     expect(undated(report)).toBe("94e471cffc9f612b74062848d1757f5ffb310aa855afbb298f703662ce10fd51");
+  });
+  it.each([
+    ["Chinese and Japanese", "港湾特製海鮮ラーメン大盛り味玉チャーシュー追加白髪ねぎ別皿スープ多め麺かため背脂少なめ", "辛味噌トッピング追加と替え玉一回分の無料券を使用して麺をかためでお願いします", ""],
+    ["Latin", "Slow-braised beef short rib with charred spring onions, pickled shallots and a smoked bone-marrow jus", "Extra smoked bone-marrow jus on the side, no shallots on top, and a second spoon please", " "],
+  ])("a long %s item or option name wraps inside the item column, and the rows below it move down", async (_, name, option, join) => {
+    const doc = join ? invoiceDocument("Harbour Quay Pte. Ltd.") : cjkInvoice();
+    doc.lines[0] = { ...doc.lines[0]!, name, modifiers: [{ name: option, price: 200, unit_price: 100 }] };
+    const runs = await pdfTextRuns(await renderInvoicePdf(doc));
+    const at = runs.findIndex((r) => r.x === 90 && r.size === 10);
+    const [unit, amount] = [runs[at + 1]!, runs[at + 2]!];
+    // The Unit and Amount of the row stand on its first line, where they always did.
+    expect([unit.y, amount.y]).toEqual([runs[at]!.y, runs[at]!.y]);
+    expect(unit.x + widthOf(unit)).toBeCloseTo(460, 3);
+    expect(amount.x + widthOf(amount)).toBeCloseTo(547, 3);
+    const end = runs.findIndex((r, i) => i > at && r.x === 48);
+    const item = [runs[at]!, ...runs.slice(at + 3, end).filter((r) => r.x === 90)];
+    const optionRuns = runs.slice(at + 3, end).filter((r) => r.x >= 100 && r.size === 9);
+    const options = [...new Set(optionRuns.map((r) => r.y))].map((y) => optionRuns.filter((r) => r.y === y));
+    expect(item.length).toBeGreaterThan(1);
+    expect(options.length).toBeGreaterThan(1);
+    expect(item.map((r) => r.text).join(join)).toBe(name);
+    expect(options.map((l) => l.map((r) => r.text).join("")).join(join)).toBe(`+ ${option} $1.00`);
+    // Every line ends a clear gap before the Unit column; each is one line below the one before.
+    for (const line of [...item.map((r) => [r]), ...options]) expect(line.at(-1)!.x + widthOf(line.at(-1)!), line.map((r) => r.text).join("")).toBeLessThanOrEqual(unit.x - 12 + 1e-6);
+    for (const [i, r] of item.entries()) expect(r.y).toBeCloseTo(item[0]!.y - 12 * i, 3);
+    for (const [i, l] of options.entries()) expect(l[0]!.y).toBeCloseTo(item.at(-1)!.y - 14 - 11 * i, 3);
+    // The next item is a full row below the last option line; with ideographs, which fill the em box, 4 pt more.
+    expect(options.at(-1)![0]!.y - runs[end]!.y).toBeCloseTo(join ? 12 : 16, 3);
+  });
+
+  it("Korean typed as separate jamo (NFD) prints as the syllables", async () => {
+    const nfd = "\u1112\u1161\u11ab\u1100\u116e\u11a8 \u1100\u1175\u11b7\u110e\u1175";
+    expect(pdfText(nfd, fonts)).toBe("한국 김치");
+    const doc = cjkInvoice();
+    doc.lines[2]!.name = nfd;
+    const lines = (await pdfLines(await renderInvoicePdf(doc))).join("\n");
+    expect(lines).toContain("한국 김치");
+    expect(lines).not.toContain("?");
+  });
+
+  it("a CJK invoice embeds only the glyphs it draws", async () => {
+    const doc = cjkInvoice();
+    doc.lines[0]!.name = "港湾特製海鮮ラーメン大盛り味玉チャーシュー追加白髪ねぎ別皿スープ多め麺かため背脂少なめ";
+    // The whole face is 8.9 MB; a subset of the hundred or so glyphs an invoice uses is a few kilobytes.
+    expect((await renderInvoicePdf(doc)).length).toBeLessThan(64_000);
+  });
+
+  it("the CJK face is parsed once and shared, and each document is still the same, byte for byte, whatever came before", async () => {
+    const summary = () => dailySummaryPdf(dailySummary({ outlet: "港湾店", tender: "現金 현금", tax: "消費税" }));
+    // Rendered when each document parsed the face for itself.
+    expect(undated(await summary())).toBe("e9fb7f96102fddaa4a4ed6fc0bc53d7c1a6457cf65007dd1025d04ba855c5556");
+    const create = vi.spyOn(fontkit, "create");
+    const first = await renderInvoicePdf(cjkInvoice());
+    await renderInvoicePdf(cjkInvoice("株式会社 別の店 김치찌개 전문점"));
+    expect(sha(await renderInvoicePdf(cjkInvoice()))).toBe(sha(first));
+    // Only Instrument Sans (about 100 kB each) is parsed per document, never the 8.9 MB CJK face again.
+    expect(create.mock.calls.filter(([bytes]) => bytes.length > 1_000_000).length).toBe(0);
+    create.mockRestore();
+    expect(undated(await summary())).toBe("e9fb7f96102fddaa4a4ed6fc0bc53d7c1a6457cf65007dd1025d04ba855c5556");
+  });
+
+  it("a Latin tax note with runs of spaces wraps as it did before", async () => {
+    const doc = invoiceDocument("Harbour Quay Pte. Ltd.");
+    doc.tax_note = "Prices  include GST at the prevailing rate.  A service charge  of 10% is not subject to GST and is shown  separately.";
+    // Rendered from this document before CJK text could be drawn.
+    expect(sha(await renderInvoicePdf(doc))).toBe("ef6c4815ee3a39abbe0988a7986b2fb0251b39fa53e02194189da64c45f47d01");
   });
 });

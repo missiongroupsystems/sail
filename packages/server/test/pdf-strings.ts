@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFRef } from "pdf-lib";
 
 /**
@@ -62,4 +63,24 @@ export async function pdfEmbeddedFonts(bytes: Uint8Array): Promise<string[]> {
     if (obj.get(PDFName.of("FontFile2")) || obj.get(PDFName.of("FontFile3"))) out.push(obj.lookup(PDFName.of("FontName"), PDFName).decodeText());
   }
   return out.sort();
+}
+
+/**
+ * A fingerprint of what a PDF draws, apart from its images and dates: every page's content stream and every embedded
+ * font file. A QR sheet's codes (images) differ on every run; what is drawn around them, and in which fonts, does not.
+ */
+export async function pdfDrawing(bytes: Uint8Array): Promise<string> {
+  const pdf = await PDFDocument.load(bytes);
+  const hash = createHash("sha256");
+  for (const page of pdf.getPages()) {
+    const contents = page.node.Contents();
+    for (const s of contents instanceof PDFArray ? contents.asArray().map((r) => pdf.context.lookup(r)) : [contents]) hash.update(decodePDFRawStream(s as PDFRawStream).decode());
+  }
+  for (const [, obj] of pdf.context.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFDict) || obj.get(PDFName.of("Type")) !== PDFName.of("FontDescriptor")) continue;
+    hash.update(obj.lookup(PDFName.of("FontName"), PDFName).decodeText());
+    const file = obj.lookup(PDFName.of("FontFile2")) ?? obj.lookup(PDFName.of("FontFile3"));
+    if (file) hash.update(decodePDFRawStream(file as PDFRawStream).decode());
+  }
+  return hash.digest("hex");
 }

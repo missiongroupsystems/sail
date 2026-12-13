@@ -4,6 +4,7 @@ import { tx } from "../db/client.js";
 import { toCsv } from "./csv.js";
 import { businessDayInputs } from "./business-day.js";
 import { shiftDate } from "../lib/time.js";
+import { wrapToWidth } from "./documents.js";
 import { drawPdfText, embedPdfFonts, pdfMoney, pdfText, pdfTextWidth, savePdf } from "../lib/pdf-text.js";
 import type { ZReport } from "./shifts.js";
 import { taxInPrices } from "../lib/tax-in-prices.js";
@@ -236,8 +237,15 @@ export async function dailySummaryPdf(input: { outletName: string; businessDate:
     text(title, 48, 12, bold);
     y -= 16;
   };
-  text(input.outletName, 48, 16, bold);
-  right(`Daily summary · ${input.businessDate}`, 547, 11, font);
+  // The outlet's name wraps a clear gap before the title; each line it takes after the first moves the rest down.
+  const title = `Daily summary · ${input.businessDate}`;
+  const [first, ...more] = wrapToWidth(safe(input.outletName), (s) => pdfTextWidth(fonts, s, 16, bold), 547 - pdfTextWidth(fonts, safe(title), 11) - 24 - 48);
+  text(first!, 48, 16, bold);
+  right(title, 547, 11, font);
+  for (const line of more) {
+    y -= 20;
+    text(line, 48, 16, bold);
+  }
   y -= 24;
   // The same rows as the Z-report screen (packages/ui report-blocks), so each total follows from the rows above it.
   const z = input.z;
