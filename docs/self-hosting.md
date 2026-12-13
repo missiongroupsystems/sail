@@ -122,7 +122,20 @@ The database must be UTF8 (`createdb --encoding=UTF8`); every role stops at star
 | --- | --- | --- |
 | 17 or newer | `builtin`: the `pg_c_utf8` collation | For every letter, up to letters added to Unicode after the database's version |
 | 13 to 16, built with ICU (most packages are) | `icu`: the `und-x-icu` collation | For every letter the server's ICU version knows |
-| 13 to 16, without ICU | `table`: a table of letters from U+0041 to U+04FF | Not for upper-case letters beyond the table (Armenian, Georgian, full-width Latin), and slower on names with accents |
+| 13 to 16, without ICU | `table`: a table of letters from U+0041 to U+04FF | Not for upper-case letters beyond the table (below), and much slower on names that are not plain ASCII |
+
+On the `table` fallback the register logs a warning at start-up, once: search is on the slow fallback because the database has neither the built-in Unicode collation nor ICU; the fix is Postgres 17 or newer, or a Postgres built with ICU. The fallback does not fold upper-case letters outside U+0041 to U+04FF, among them Armenian, Georgian, full-width Latin, Cyrillic Supplement, Cherokee, Glagolitic, Coptic, Latin Extended Additional, C and D (such as "Ỻ" or "Ɑ"), Roman numerals, circled letters, Deseret, Osage and Adlam: a name written with them in capitals is found by the POS and the guest app but not by the register's search. The `icu` fold folds the letters the server's ICU version knows (ICU 60 knows Unicode 10.0, so it keeps letters added since, such as Georgian Mtavruli, as written).
+
+A folded search reads every row it searches, as a plain `ilike '%…%'` does, and costs more for each row it reads. Measured per 1M rows scanned, on one core of Postgres 17, against a plain `ilike` on the same rows:
+
+| Names | `builtin` | `icu` | `table` |
+| --- | --- | --- | --- |
+| All plain ASCII | about 1.3× | about 2.4× | about 1× |
+| One in six with accents | about 4× | about 5× | about 12× |
+| All with accents (Latin) | about 15× | about 17× | 60× to 120× |
+| Chinese, Japanese, Korean or Thai | about 7× | about 9× | not measured |
+
+A plain `ilike` over 1M names takes 130 to 250 ms, so a search over 1M names that all have accents takes about 4 seconds on the collation paths and up to 16 on the fallback. The cost is per row scanned: it matters only for very large searches with no other filter (a merchant's menu or customer list is far smaller, and an order search reads one outlet's orders, within a date range when one is given).
 
 ### Indexes on large tables
 
