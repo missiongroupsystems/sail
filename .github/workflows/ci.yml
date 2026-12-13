@@ -70,13 +70,19 @@ jobs:
   e2e:
     # The browser runs in another time zone and language from the servers, one pairing behind UTC and one ahead, so a
     # page that renders the device's zone, language or clock on the server fails hydration here.
-    name: End-to-end (Playwright, ${{ matrix.name }})
+    # Each pairing runs in two shards on their own runners, each on its own fresh stack and database. Playwright cuts the
+    # serial file order in two (whole files, project by project), so shard 1 runs exactly the first half of the old single
+    # run, and shard 2 the rest from a fresh database; the specs of shard 2 do not need anything shard 1 leaves behind.
+    name: End-to-end (Playwright, ${{ matrix.name }}) (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
-    # A green run takes about 39 minutes (430+ tests, one worker); 75 leaves room for a slow runner.
+    # The unsharded run took 34 to 41 minutes (450+ tests, one worker), so a shard about half; 75 leaves room for a slow runner.
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
+        # Every name in every shard; the include entries below add each name's zones and language.
+        name: ["server UTC, browser New York de-DE", "server Tokyo, browser Kolkata ja-JP"]
+        shard: [1, 2]
         include:
           - name: server UTC, browser New York de-DE
             server_tz: UTC
@@ -107,7 +113,7 @@ jobs:
         env:
           E2E_SERVER_TZ: ${{ matrix.server_tz }}
       - name: Back office, POS and guest app in a browser
-        run: pnpm test:e2e
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/2
         env:
           E2E_SERVERS: production
           E2E_SERVER_TZ: ${{ matrix.server_tz }}
