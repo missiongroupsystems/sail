@@ -49,6 +49,14 @@ const RECHECK_MS = 15_000;
 const RECHECK_MAX_MS = 60_000;
 
 export function GuestApp({ token }: { token: string }) {
+  /*
+   * The guest app puts the page where it belongs itself (the top of each screen; the menu's dishes keep their place when
+   * the order bar comes or goes). A sheet goes Back when it closes, and the browser would put the page back where it was
+   * when the sheet opened, moving every dish when the bar came or went behind the sheet.
+   */
+  useEffect(() => {
+    if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+  }, []);
   return (
     <QueryProvider>
       <GuestAppInner token={token} />
