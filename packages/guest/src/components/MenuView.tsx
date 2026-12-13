@@ -352,6 +352,8 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
         ))}
         {/* How paying works is said on the order status and Our table, once there is something to pay for. */}
         <p className="mx-4 mt-8 rounded-sheet bg-surface-2 px-4 py-3.5 text-[13.5px] leading-relaxed text-ink-2">{priceNote(orderView?.tax)}</p>
+        {/* A dish shows "Contains" only where the kitchen listed allergens, so one with none listed is not a promise. */}
+        {groups.length > 0 ? <p className="mt-4 px-8 text-caption text-ink-3">Allergens are shown where listed. Please tell staff about any allergy.</p> : null}
       </main>
 
       {canOrder && basketCount > 0 ? <BasketBar count={basketCount} quote={basketQuote} onPress={onReview} /> : null}
