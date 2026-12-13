@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { devLocal, expect, register, SG_ADMIN, test, WEB } from "./fixtures";
 
-/** Menu > Import with accented and Chinese names: templates, a file that is not UTF-8, a name-and-price file, the export. */
+/** Menu > Import with accented and Chinese names and allergens: templates, a file that is not UTF-8, a name-and-price file, the export. */
 
 async function signIn(page: Page) {
   await page.goto(`${WEB}/login`);
@@ -26,6 +26,7 @@ test("an import with accented and Chinese names and no SKUs keeps the names, and
   const template = readFileSync(await (await download).path());
   expect([...template.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
   expect(template.toString("utf8")).toMatch(/^﻿name,price,sku,/);
+  expect(template.toString("utf8")).toContain(",tags,allergens,");
 
   // A file saved in another encoding is refused, never read with replacement characters.
   const latin1 = info.outputPath("latin1-products.csv");
@@ -34,14 +35,18 @@ test("an import with accented and Chinese names and no SKUs keeps the names, and
   await expect(page.getByText("latin1-products.csv is not UTF-8. Save as CSV UTF-8 and choose again.")).toBeVisible();
   await expect(page.getByRole("button", { name: /Run a dry run/ })).toHaveCount(0);
 
-  // Name and price only, with accents in the header and the names.
+  // Name and price, with accents in the header and the names, and allergens by code or name.
   const tag = String(Date.now()).slice(-6);
   const names = [`Crème brûlée ${tag}`, `Phở bò ${tag}`, `牛肉麵 ${tag}`];
   const file = info.outputPath("products.csv");
-  writeFileSync(file, `﻿Námé,Price\n${names.map((n, i) => `${n},${9 + i}.00`).join("\n")}\n`);
+  const cells = ["Milk;eggs", "", " Peanuts | soy "];
+  writeFileSync(file, `﻿Námé,Price,Allergens\n${names.map((n, i) => `${n},${9 + i}.00,${cells[i]}`).join("\n")}\n`);
   await page.locator("input[type=file]").setInputFiles(file);
   await expect(page.getByText(/is not UTF-8/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Column for name" })).toHaveText("Námé");
+  await expect(page.getByRole("button", { name: "Column for allergens" })).toHaveText("Allergens");
+  await page.getByRole("button", { name: "Column for allergens" }).focus();
+  await expect(page.getByText("Like gluten;milk, separated by ; or |")).toBeVisible();
   await page.getByRole("button", { name: /Run a dry run on 1 file/ }).click();
   await expect(page.getByRole("button", { name: "Apply 3 changes" })).toBeEnabled();
   await expect(page.getByText(/3 rows have no sku, legacy_id or sail_id/)).toBeVisible();
@@ -49,8 +54,9 @@ test("an import with accented and Chinese names and no SKUs keeps the names, and
   await page.getByRole("button", { name: "Apply 3 changes" }).click();
   await expect(page.getByRole("grid", { name: "Import jobs" }).getByRole("row").nth(1)).toContainText("Applied");
 
-  const products = await register<{ data: { name: string; sku: string | null }[] }>("GET", `/v1/products?q=${tag}&limit=10`);
+  const products = await register<{ data: { name: string; sku: string | null; allergens: string[] }[] }>("GET", `/v1/products?q=${tag}&limit=10`);
   expect(products.data.map((p) => p.name).sort()).toEqual([...names].sort());
+  expect(Object.fromEntries(products.data.map((p) => [p.name, p.allergens]))).toEqual({ [names[0]!]: ["eggs", "milk"], [names[1]!]: [], [names[2]!]: ["peanuts", "soy"] });
   for (const p of products.data) expect(p.sku).toMatch(/^\d{4,6}$/);
 
   // The export starts with a byte-order mark and carries the names as written.

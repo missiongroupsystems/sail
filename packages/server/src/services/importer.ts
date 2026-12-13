@@ -1,4 +1,4 @@
-import { currencyExponent, MAX_AMOUNT, toE164 } from "@sail/shared";
+import { ALLERGENS, currencyExponent, MAX_AMOUNT, sortAllergens, toE164, type AllergenCode } from "@sail/shared";
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { ROLES } from "@sail/shared";
@@ -292,6 +292,22 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
     if (n >= 1 && n <= names.length) return n;
     throw new Error(`course "${value}" is not one of the courses: ${names.join(", ")}`);
   };
+  /**
+   * A product's `allergens` cell: codes or names from the shared list (any case), separated as tags are. Stored once
+   * each, in the list's order; a value not in the list refuses the row, naming it.
+   */
+  const allergensCell = (value: string): AllergenCode[] => {
+    const codes: AllergenCode[] = [];
+    const unknown: string[] = [];
+    for (const part of value.split(/[;|]/).map((s) => s.trim()).filter(Boolean)) {
+      const k = part.toLowerCase();
+      const hit = ALLERGENS.find((a) => a.code === k || a.name.toLowerCase() === k);
+      if (hit) codes.push(hit.code);
+      else unknown.push(`"${part}"`);
+    }
+    if (unknown.length) throw new Error(`allergens ${unknown.join(", ")} ${unknown.length === 1 ? "is not an allergen" : "are not allergens"}: use ${ALLERGENS.map((a) => a.code).join(", ")}`);
+    return sortAllergens(codes);
+  };
   // Products name their tax class by name; blank is the merchant's default class.
   const taxClasses = new Map((await sql<{ id: string; name: string }[]>`select id, name from tax_classes where merchant_id = ${merchantId} and archived_at is null`).map((c) => [c.name.toLowerCase(), c.id]));
 
@@ -545,10 +561,12 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               });
               // A blank cell is no course; a file without the column keeps the stored one.
               const courseNo = check(() => opt(row, "course", courseCell, null), null);
+              // A blank cell is no allergens; a file without the column keeps the stored ones.
+              const allergens = check(() => opt(row, "allergens", allergensCell, []), []);
               if (errors.length) throw new Error(errors.join("; "));
               const madeUpSku = keyLess ? makeUpSku() : null;
               const text = (f: string) => opt(row, f, (v) => v, null);
-              const values = { name, sku: madeUpSku ?? given("sku", sku), description: text("description"), price: priceCents, category_id: categoryId, brand_id: brandId, tags: opt(row, "tags", (v) => v.split(/[;|]/).map((s) => s.trim()).filter(Boolean), []), has_deposit: opt(row, "has_deposit", bool, false), tax_class_id: taxClassId, open_price: opt(row, "open_price", bool, false), kind: given("kind", kind), kitchen_name: text("kitchen_name"), default_course_no: courseNo, archived_at: opt(row, "archived", (v) => (bool(v) ? new Date().toISOString() : null), null) };
+              const values = { name, sku: madeUpSku ?? given("sku", sku), description: text("description"), price: priceCents, category_id: categoryId, brand_id: brandId, tags: opt(row, "tags", (v) => v.split(/[;|]/).map((s) => s.trim()).filter(Boolean), []), allergens, has_deposit: opt(row, "has_deposit", bool, false), tax_class_id: taxClassId, open_price: opt(row, "open_price", bool, false), kind: given("kind", kind), kitchen_name: text("kitchen_name"), default_course_no: courseNo, archived_at: opt(row, "archived", (v) => (bool(v) ? new Date().toISOString() : null), null) };
               const [bySailId] = sailId ? await sql<{ id: string }[]>`select id from products where merchant_id = ${merchantId} and id = ${sailId} limit 1` : [];
               // A Sail id from another business or database names nothing here: without a SKU or legacy id the row would
               // create a new copy on every run, so it is refused instead.
