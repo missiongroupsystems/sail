@@ -110,6 +110,7 @@ export function floorRoutes(app: OpenAPIHono<AppEnv>) {
     toApi: (r) => ({ id: r.id, outlet_id: r.outletId, area_id: r.areaId, kind: r.kind, label: r.label, x: r.x, y: r.y, w: r.w, h: r.h, archived: r.archivedAt != null }),
     fromCreate: (b) => ({ id: b.id, merchantId: "", outletId: b.outlet_id, areaId: b.area_id, kind: b.kind, label: b.label ?? null, x: b.x ?? 0, y: b.y ?? 0, w: b.w ?? 2, h: b.h ?? 1 }),
     fromPatch: (b) => compact({ label: b.label, x: b.x, y: b.y, w: b.w, h: b.h }),
+    createAudit: (r) => ({ kind: r.kind, area_id: r.area_id, label: r.label }),
     listQuery: z.object({ area_id: z.uuid().optional() }),
     listWhere: (q) => (q.area_id ? [eq(floorDecor.areaId, q.area_id as string)] : []),
   });

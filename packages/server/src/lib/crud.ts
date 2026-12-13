@@ -50,6 +50,8 @@ export type CrudConfig<TTable extends PgTable, TApi extends z.ZodTypeAny, TCreat
    * `sort` sent, else last); archiving keeps its number and moves no other row. Needs `sort` and `archivedAt`.
    */
   places?: boolean;
+  /** What the create's audit entry records (default: the row's name). */
+  createAudit?: (row: z.infer<TApi>) => Record<string, unknown>;
   /** Extra list filters from the query string. */
   listQuery?: z.ZodObject<z.ZodRawShape>;
   listWhere?: (q: Record<string, unknown>) => SQL[];
@@ -169,7 +171,7 @@ export function defineCrud<TTable extends PgTable, TApi extends z.ZodTypeAny, TC
     const apiRow = cfg.toApi(row as TTable["$inferSelect"]);
     const id = (row as { id: string }).id;
     const ev = await appendEvent({ merchantId: p.merchantId, outletId, type: `${cfg.aggregateKind}.created`, aggregate: { kind: cfg.aggregateKind, id }, operationId: `${g}.create`, payload: apiRow, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
-    await recordAudit(p, { action: `${g}.create`, targetKind: cfg.aggregateKind, targetId: id, outletId, details: { name: (apiRow as { name?: string }).name } });
+    await recordAudit(p, { action: `${g}.create`, targetKind: cfg.aggregateKind, targetId: id, outletId, details: cfg.createAudit ? cfg.createAudit(apiRow) : { name: (apiRow as { name?: string }).name } });
     return c.json({ data: apiRow, events: [ev], warnings: [] }, 201);
   }) as never);
 
