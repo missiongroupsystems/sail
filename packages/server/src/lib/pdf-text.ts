@@ -35,18 +35,17 @@ export function assertCjkFontFile(): void {
 
 type Face = { bytes: Uint8Array; font: Coverage };
 let cjkFace: Promise<Face> | undefined;
-/** The CJK face, read, decompressed and parsed once, on first use; a failed read is tried again by the next document. */
+/** The CJK face, read, decompressed and parsed once, on first use; after any failure the next document tries again. */
 function loadCjkFace(): Promise<Face> {
-  return (cjkFace ??= readFile(CJK_FONT_FILE).then(
-    (br) => {
+  return (cjkFace ??= readFile(CJK_FONT_FILE)
+    .then((br) => {
       const bytes = brotliDecompressSync(br);
       return { bytes, font: fontkit.create(bytes) as unknown as Coverage };
-    },
-    (e: unknown) => {
+    })
+    .catch((e: unknown) => {
       cjkFace = undefined;
       throw new Error(`Could not read the PDF font ${fileURLToPath(CJK_FONT_FILE)}`, { cause: e });
-    },
-  ));
+    }));
 }
 
 /**
@@ -74,11 +73,15 @@ export async function embedPdfFonts(pdf: PDFDocument, content?: unknown): Promis
   pdf.registerFontkit(fontkit);
   const font = await pdf.embedFont(REGULAR, { subset: true, customName: "SAILAA+InstrumentSans-Regular" });
   const bold = await pdf.embedFont(SEMIBOLD, { subset: true, customName: "SAILAB+InstrumentSans-SemiBold" });
-  if (!CJK.test(JSON.stringify(content) ?? "")) return { font, bold };
+  // NFC first: Korean stored as separate jamo is CJK text only once composed into the syllables.
+  if (!CJK.test((JSON.stringify(content) ?? "").normalize("NFC"))) return { font, bold };
   const face = await loadCjkFace();
   // pdf-lib parses the bytes it is given with fontkit.create on every embed, the whole 8.9 MB face for each document:
-  // this hands it the face parsed once. Each document still builds its own subset; the parsed face is only read.
-  pdf.registerFontkit({ create: (b: Uint8Array) => (b === face.bytes ? face.font : fontkit.create(b)) } as unknown as typeof fontkit);
+  // this hands it the face parsed once. The face's glyph objects remember the character that first reached them, which
+  // the PDF's text is read back with (U+301C and U+FF5E share one glyph): each document gets a view of the parsed face
+  // with its own glyphs and layout engine, so its bytes never depend on what was rendered before it.
+  const own = () => Object.assign(Object.create(face.font) as object, { _glyphs: {} });
+  pdf.registerFontkit({ create: (b: Uint8Array) => (b === face.bytes ? own() : fontkit.create(b)) } as unknown as typeof fontkit);
   return { font, bold, cjk: { font: await pdf.embedFont(face.bytes, { subset: true, customName: "SAILAC+SansCJK-Regular" }), coverage: face.font } };
 }
 

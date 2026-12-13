@@ -168,6 +168,16 @@ describe("Chinese, Japanese and Korean text on the PDFs", () => {
     expect(lines).not.toContain("?");
   });
 
+  it("a Latin invoice whose only CJK text is Korean typed as separate jamo embeds the CJK face", async () => {
+    const doc = invoiceDocument("Harbour Quay Pte. Ltd.");
+    doc.lines[1]!.name = "\u1100\u1175\u11b7\u110e\u1175 Kimchi";
+    const bytes = await renderInvoicePdf(doc);
+    expect(await pdfEmbeddedFonts(bytes)).toEqual([...LATIN, CJK_FONT]);
+    const lines = (await pdfLines(bytes)).join("\n");
+    expect(lines).toContain("김치 Kimchi");
+    expect(lines).not.toContain("?");
+  });
+
   it("a CJK invoice embeds only the glyphs it draws", async () => {
     const doc = cjkInvoice();
     doc.lines[0]!.name = "港湾特製海鮮ラーメン大盛り味玉チャーシュー追加白髪ねぎ別皿スープ多め麺かため背脂少なめ";
