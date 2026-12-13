@@ -93,16 +93,21 @@ export function previousDate(date: string): string {
  * - orders: `orders_outlet_business_date_idx` (outlet_id, business_date), and for a cancelled one its lines by
  *   `order_lines_order_idx` (order_id, status): reaches past the day's first order only while its orders are cancelled;
  * - refunds: `refunds_outlet_date_idx` (outlet_id, business_date);
- * - open shifts: `shifts_outlet_idx` (outlet_id, status), the outlet's few open shifts, filtered by the day.
- * A day with nothing on it reads no rows but those open shifts.
+ * - open shifts, by the partial unique indexes on open shifts: `shifts_one_open_per_outlet` (outlet_id) for the
+ *   outlet-wide one, and the outlet's stations (`stations_outlet_idx`) then `shifts_one_open_per_station` (station_id).
+ *   Not `shifts_outlet_idx` (outlet_id, status): under row-level security a comparison of the status enum is not
+ *   leakproof, so that index finds every shift the outlet ever had.
+ * A day with nothing on it reads no rows but the outlet's stations and their open shifts.
  */
-export function tradedSql(outletId: string, day: string) {
+export function tradedSql(merchantId: string, outletId: string, day: string) {
   return tx()`case
     when exists (select 1 from payments where outlet_id = ${outletId} and business_date = ${day}) then true
     when exists (select 1 from orders o where o.outlet_id = ${outletId} and o.business_date = ${day}
       and (o.status <> 'cancelled' or exists (select 1 from order_lines l where l.order_id = o.id and l.fired_at is not null))) then true
     when exists (select 1 from refunds where outlet_id = ${outletId} and business_date = ${day}) then true
-    when exists (select 1 from shifts where outlet_id = ${outletId} and status = 'open' and business_date = ${day}) then true
+    when exists (select 1 from shifts where outlet_id = ${outletId} and station_id is null and status = 'open' and business_date = ${day}) then true
+    when exists (select 1 from stations st join shifts s on s.station_id = st.id where st.merchant_id = ${merchantId} and st.outlet_id = ${outletId}
+      and s.status = 'open' and s.business_date = ${day}) then true
     else false end`;
 }
 
@@ -137,8 +142,8 @@ export async function businessDayToClose(
   try {
     [row] = await tx()<ToCloseRow[]>`
     select n.closed_at as night_closed, t.closed_at as today_closed,
-      case when n.closed_at is null then ${tradedSql(outletId, night)} end as night_traded,
-      ${tradedSql(outletId, today)} as today_traded
+      case when n.closed_at is null then ${tradedSql(merchantId, outletId, night)} end as night_traded,
+      ${tradedSql(merchantId, outletId, today)} as today_traded
     from (select 1) one
     left join business_day_closes n on n.outlet_id = ${outletId} and n.business_date = ${night}
     left join business_day_closes t on t.outlet_id = ${outletId} and t.business_date = ${today}`;

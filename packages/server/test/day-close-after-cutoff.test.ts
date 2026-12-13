@@ -346,8 +346,8 @@ describe("the day the POS offers to close", () => {
   });
 
   it("a shift still open is trading; a drawer opened and closed with nothing else on its day is not", async () => {
-    // Fails if open shifts do not count (first half: yesterday would not be offered), or if a closed shift counts again
-    // (second half: yesterday would be offered).
+    // Fails if open shifts do not count (first and last parts: yesterday would not be offered; the last for a station's
+    // drawer), or if a closed shift counts again (second part: yesterday would be offered).
     const open = await bar("Open drawer bar");
     pinBusinessDay();
     const cut = lastCutoff();
@@ -367,6 +367,16 @@ describe("the day the POS offers to close", () => {
     expect(f).toMatchObject({ day_to_close: f.business_date, prior_day_closed: null });
     expect((await closeDay(closed)).body.details?.invariant).toBe("no_trading");
     expect(await closes(closed)).toEqual([]);
+
+    // A station's drawer, still open, is trading too.
+    const till = await bar("Till drawer bar");
+    const station = randomUUID();
+    expect((await call("POST", "/v1/stations", { token: till.m.admin.token, body: { id: station, outlet_id: till.m.outletId, brand_id: till.m.brandId, name: "Till" } })).status).toBe(201);
+    at(cut - 60 * 60_000);
+    const own = await call<{ data: { business_date: string } }>("POST", "/v1/shifts", { token: till.m.manager.token, body: { outlet_id: till.m.outletId, station_id: station, float_cents: 10_000 } });
+    expect(own.status, JSON.stringify(own.body)).toBe(201);
+    at(cut + 10 * 60_000);
+    expect(await floor(till)).toMatchObject({ day_to_close: own.body.data.business_date, prior_day_closed: null });
   });
 
   it("with the night open and traded, it is the night even once the new day has trading too", async () => {
