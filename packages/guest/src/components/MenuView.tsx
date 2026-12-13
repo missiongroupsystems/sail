@@ -12,6 +12,7 @@ import { priceNote } from "./priceNote";
 import type { Quote } from "./useQuote";
 import { BasketBar } from "./BasketBar";
 import { photoSrc } from "@/lib/api";
+import { useKeepPlace } from "@/lib/keep-place";
 import { StaffBanner } from "./StaffBanner";
 
 export type MenuViewProps = {
@@ -179,6 +180,23 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
     window.scrollTo({ top: aim, behavior: pageScrollBehaviour() });
   };
 
+  /*
+   * The order bar and the "isn't ready" banner above the dishes can come or go while the guest is scrolled down the menu
+   * (another phone or staff add the table's first line, every line is voided, staff seat the table). In browsers without
+   * scroll anchoring (Safari up to 18), every dish would move by the block's height under the guest's tap: the page
+   * moves with them instead. When the guest had already scrolled past the block, a chip's scroll that is on its way goes
+   * on to its section's new place.
+   */
+  const aboveRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLElement>(null);
+  useKeepPlace(aboveRef, listRef, (to, by) => {
+    window.scrollTo({ top: to, behavior: "instant" });
+    const held = hold.current;
+    if (!held.timer) return;
+    held.aim = Math.min(Math.max(0, held.aim + by), Math.max(0, document.documentElement.scrollHeight - window.innerHeight));
+    window.scrollTo({ top: held.aim, behavior: pageScrollBehaviour() });
+  });
+
   // Search the loaded menu by name, on the phone (a round search button); the register is not asked.
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
@@ -237,6 +255,7 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
 
   return (
     <>
+      <div ref={aboveRef}>
       {brandRow}
       {!canOrder ? <StaffBanner className="mx-4 mb-3" onCheck={onCheckAgain} /> : null}
       {latest || tableHasLines ? (
@@ -245,6 +264,7 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
           <ChevronRight size={20} className="shrink-0 text-ink-2" aria-hidden />
         </button>
       ) : null}
+      </div>
 
       {/* The one sticky bar: search, Call staff where the thumb finds it, then the section chips; searching, the field. */}
       <div ref={headerRef} className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-rule-subtle bg-surface pl-4">
@@ -299,7 +319,7 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
         )}
       </div>
 
-      <main className="w-full pb-32">
+      <main ref={listRef} className="w-full pb-32">
         {searching && q ? (
           <section aria-label="Search results">
             {found.length === 0 ? <p className="px-4 py-12 text-center text-[15px] text-ink-2">Nothing on the menu matches &ldquo;{query.trim()}&rdquo;.</p> : null}
@@ -332,6 +352,8 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
         ))}
         {/* How paying works is said on the order status and Our table, once there is something to pay for. */}
         <p className="mx-4 mt-8 rounded-sheet bg-surface-2 px-4 py-3.5 text-[13.5px] leading-relaxed text-ink-2">{priceNote(orderView?.tax)}</p>
+        {/* A dish shows "Contains" only where the kitchen listed allergens, so one with none listed is not a promise. */}
+        {groups.length > 0 ? <p className="mt-4 px-8 text-caption text-ink-3">Allergens are shown where listed. Please tell staff about any allergy.</p> : null}
       </main>
 
       {canOrder && basketCount > 0 ? <BasketBar count={basketCount} quote={basketQuote} onPress={onReview} /> : null}
