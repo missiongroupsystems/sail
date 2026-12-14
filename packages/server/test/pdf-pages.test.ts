@@ -202,6 +202,13 @@ describe("long documents run to more pages", () => {
     expect(lines.at(-1)!.text.endsWith("\u2026")).toBe(true);
   });
 
+  it("a footer line of 5,000,000 spaces between two words renders in under 1 s, as the two words", async () => {
+    const started = performance.now();
+    const { lines } = await withFooter(1, [`Thank${" ".repeat(5_000_000)}you`]);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(lines.map((r) => r.text)).toEqual(["Thank you"]);
+  });
+
   it("blank footer lines are dropped: 8 lines and a trailing empty one print the 8 lines with no ellipsis", async () => {
     expect((await withFooter(1, [...footerOf(8), ""])).lines.map((r) => r.text)).toEqual(footerOf(8));
     expect((await withFooter(1, [...footerOf(4), " ", ...footerOf(8).slice(4), "\u00a0"])).lines.map((r) => r.text)).toEqual(footerOf(8));
