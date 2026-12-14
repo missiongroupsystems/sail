@@ -771,7 +771,7 @@ describe("layout", () => {
     ]);
   });
 
-  it("hard-breaks an unbroken word in one pass: a 1,000,000-character footer line lays out in under 2 s, as the old cut did", () => {
+  it("hard-breaks an unbroken word in one pass: a 1,000,000-character footer line lays out in the same lines as the old cut, in under 2 s", () => {
     // The hard break as it was: measure, cut and slice what is left for every piece (quadratic in the word's length).
     const oldWrap = (word: string, first: number, rest: number): string[] => {
       const lines: string[] = [];
@@ -797,6 +797,12 @@ describe("layout", () => {
     const pieces = doc.flatMap((c) => (c.kind === "text" && c.align === "center" && /[叻沙😀]/u.test(c.text) ? [c.text] : []));
     expect(pieces.join("")).toBe(million);
     expect(pieces.every((p) => displayWidth(p) <= 48)).toBe(true);
+  });
+
+  it("hard-breaks with a NaN width as the old cut did, instead of looping forever", () => {
+    expect(wrapWidths("abcdefghijklmnop qr", NaN, 5)).toEqual(["abcdefghijklmnop", "qr"]);
+    expect(wrapWidths("abcdefghijklmnop qr", 5, NaN)).toEqual(["abcde", "fghijklmnop", "qr"]);
+    expect(wrapWidths("abcdefghijklmnop qr", NaN, NaN)).toEqual(["abcdefghijklmnop", "qr"]);
   });
 
   it("documentToText applies alignment by padding and skips feeds", () => {

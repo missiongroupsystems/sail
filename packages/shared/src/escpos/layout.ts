@@ -131,7 +131,7 @@ export function wrapWidths(text: string, firstWidth: number, restWidth: number):
             // word (measuring and slicing what is left once per piece would be quadratic in the word's length).
             let rest = ww;
             let pos = 0;
-            while (rest > widthFor()) {
+            do {
               const lineWidth = widthFor();
               let end = pos;
               let w = 0;
@@ -145,7 +145,7 @@ export function wrapWidths(text: string, firstWidth: number, restWidth: number):
               lines.push(word.slice(pos, end));
               rest -= w;
               pos = end;
-            }
+            } while (rest > widthFor()); // runs at least once, so a NaN width still makes progress
             word = word.slice(pos);
           }
         } else if (currentWidth + 1 + ww <= avail) {
