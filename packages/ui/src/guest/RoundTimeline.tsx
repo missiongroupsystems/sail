@@ -1,4 +1,4 @@
-import { Check, Circle, XCircle } from "lucide-react";
+import { AlertTriangle, Check, Circle, XCircle } from "lucide-react";
 import { cx } from "../lib/cx";
 import { Icon } from "../components/Icon";
 
@@ -47,7 +47,10 @@ export function RoundTimeline({ stage, rejectReason, holdOrders = true, classNam
               {isRejectedStep ? <Icon icon={XCircle} size={24} /> : done || current ? <Icon icon={Check} size={14} strokeWidth={3} /> : <Icon icon={Circle} size={24} strokeWidth={1.5} />}
             </span>
             <span className="flex min-w-0 flex-col pt-0.5">
-              <span className={cx("text-[15.5px] leading-6", future ? "text-ink-3" : "font-medium text-ink", isRejectedStep && "text-status-alert")}>{label}</span>
+              <span className={cx("text-[15.5px] leading-6", future ? "text-ink-3" : "font-medium text-ink", isRejectedStep && "inline-flex items-center gap-1.5 text-status-alert")}>
+                {isRejectedStep ? <Icon icon={AlertTriangle} size={16} /> : null}
+                {label}
+              </span>
               {isRejectedStep && rejectReason ? <span className="text-[14px] leading-snug text-ink-2 wrap-anywhere">{rejectReason}</span> : null}
               {/* Held orders: the banner above already says staff will accept it. The first-order rule is said here only. */}
               {current && !isRejectedStep && stage === "sent" && !holdOrders ? <span className="text-[14px] leading-snug text-ink-2">Staff accept the first order from each phone. After that, this phone&rsquo;s orders go straight to the kitchen.</span> : null}

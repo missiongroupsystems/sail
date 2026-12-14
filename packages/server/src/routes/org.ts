@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { AmountSchema, currencyExponent, LOGO_HINT, LOGO_MAX_BYTES, logoUrlProblem, MAX_COURSES, plural, TaxModeSchema, TaxRoundingSchema } from "@sail/shared";
+import { AmountSchema, BACKGROUND_PROBLEM, backgroundAllowed, currencyExponent, LOGO_HINT, LOGO_MAX_BYTES, logoUrlProblem, MAX_COURSES, plural, TaxModeSchema, TaxRoundingSchema } from "@sail/shared";
 import { config } from "../config.js";
 import { db, tx } from "../db/client.js";
 import { withEveryOutlet } from "../db/every-outlet.js";
@@ -63,13 +63,14 @@ export const BrandSchema = z.object({
   id: z.string(),
   name: z.string(),
   accent_color: z.string().nullable(),
+  background_color: z.string().nullable().describe("The guest app's page background (hex); null for the default white."),
   display_font: z.string().nullable(),
   logo_url: z.string().nullable().describe("The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one."),
   has_logo: z.boolean(),
   legacy_id: z.string().nullable(),
   archived: z.boolean(),
 });
-const BrandInput = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1), accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(), display_font: z.string().nullable().optional(), logo_url: z.string().nullable().optional().describe("The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it."), legacy_id: z.string().nullable().optional() });
+const BrandInput = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1), accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(), background_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional().describe("The guest app's page background (#rrggbb); null for the default white. Stored upper-cased. Refused when the guest page could not keep its text hierarchy on it (mid tones and many saturated colours); on update only when it differs from the stored one."), display_font: z.string().nullable().optional(), logo_url: z.string().nullable().optional().describe("The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it."), legacy_id: z.string().nullable().optional() });
 const BrandPatch = BrandInput.omit({ id: true }).partial().extend({ archived: z.boolean().optional() });
 /** A logo the register can keep in the brand's row (shared/logo.ts): refused under the field otherwise. */
 function assertLogo(url: string | null | undefined, was?: string | null) {
@@ -77,6 +78,11 @@ function assertLogo(url: string | null | undefined, was?: string | null) {
   if (url === was) return;
   const problem = url ? logoUrlProblem(url) : null;
   if (problem) throw AppError.validation(problem, { remedy: LOGO_HINT, details: { field: "logo_url", max_bytes: LOGO_MAX_BYTES } });
+}
+
+/** A background the guest page cannot keep its text hierarchy on (shared/contrast.ts) is refused under the field. */
+function assertBackground(hex: string | null | undefined) {
+  if (hex && !backgroundAllowed(hex)) throw AppError.validation(BACKGROUND_PROBLEM, { remedy: "Choose a lighter or darker background, or clear it for the default white page.", details: { field: "background_color" } });
 }
 
 /** An empty logo is no logo: "" is taken as null everywhere, so it is never stored, marked or counted as one. */
@@ -184,7 +190,7 @@ const StationPatch = StationInput.omit({ id: true, outlet_id: true, kind: true }
 
 /* ---- Mappers ------------------------------------------------------------ */
 
-export const toBrand = (b: typeof brands.$inferSelect) => ({ id: b.id, name: b.name, accent_color: b.accentColor, display_font: b.displayFont, logo_url: noEmptyLogo(b.logoUrl), has_logo: !!b.logoUrl, legacy_id: b.legacyId, archived: b.archivedAt != null });
+export const toBrand = (b: typeof brands.$inferSelect) => ({ id: b.id, name: b.name, accent_color: b.accentColor, background_color: b.backgroundColor, display_font: b.displayFont, logo_url: noEmptyLogo(b.logoUrl), has_logo: !!b.logoUrl, legacy_id: b.legacyId, archived: b.archivedAt != null });
 /** A brand as the caller reads it: an agent is given a logo's https address only, never a data URL's bytes (lib/agent-logo.ts). */
 const brandFor = (p: Pick<Principal, "type">) => (b: typeof brands.$inferSelect) => ({ ...toBrand(b), logo_url: logoFor(p, noEmptyLogo(b.logoUrl)) });
 /** A new brand as its brand.created event: the logo's marker only when one was set, and never its bytes. */
@@ -409,7 +415,8 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     if (brandScopeFor(p) !== "*") throw new AppError("permission_denied", "You work for some brands only, so you cannot add one", { remedy: "Ask someone who works for every brand to add it, and to give you that brand too." });
     const logoUrl = noEmptyLogo(body.logo_url) ?? null;
     assertLogo(logoUrl);
-    const [row] = await db().insert(brands).values({ id: body.id, merchantId: p.merchantId, name: body.name, accentColor: body.accent_color ?? null, displayFont: body.display_font ?? null, logoUrl, legacyId: body.legacy_id ?? null }).returning();
+    assertBackground(body.background_color);
+    const [row] = await db().insert(brands).values({ id: body.id, merchantId: p.merchantId, name: body.name, accentColor: body.accent_color ?? null, backgroundColor: body.background_color?.toUpperCase() ?? null, displayFont: body.display_font ?? null, logoUrl, legacyId: body.legacy_id ?? null }).returning();
     const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "brand.created", aggregate: { kind: "brand", id: row!.id }, operationId: "brands.create", payload: createdPayload(row!), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
     await recordAudit(p, { action: "brands.create", targetKind: "brand", targetId: row!.id, details: { name: row!.name, ...(row!.logoUrl && logoMarker(row!.logoUrl)) } });
     return c.json({ data: brandFor(p)(row!), events: [ev], warnings: [] }, 201);
@@ -420,14 +427,19 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     const sent = c.req.valid("json");
     if (Object.keys(sent).length === 0) throw AppError.validation("Nothing to update");
-    const body = sent.logo_url === undefined ? sent : { ...sent, logo_url: noEmptyLogo(sent.logo_url) };
+    // The background is stored upper-cased, so a stored one compares equal however it was typed.
+    const body = { ...sent, ...(sent.logo_url !== undefined && { logo_url: noEmptyLogo(sent.logo_url) }), ...(sent.background_color && { background_color: sent.background_color.toUpperCase() }) };
     // A brand outside the caller's scope is not theirs to change, and is not listed to them: it answers as a missing one.
     const scope = brandScopeFor(p);
     if (scope !== "*" && !scope.split(",").includes(id)) throw AppError.notFound("brand", id);
-    const [was] = body.logo_url !== undefined ? await db().select({ logoUrl: brands.logoUrl }).from(brands).where(and(eq(brands.id, id), eq(brands.merchantId, p.merchantId))).limit(1) : [];
+    const [was] = body.logo_url !== undefined || body.background_color !== undefined ? await db().select({ logoUrl: brands.logoUrl, backgroundColor: brands.backgroundColor }).from(brands).where(and(eq(brands.id, id), eq(brands.merchantId, p.merchantId))).limit(1) : [];
     if (body.logo_url) assertLogo(body.logo_url, was?.logoUrl);
-    // The audit entry and the event mark the logo only when it changes: a form that sends back the stored logo with a rename did not set one.
-    const change = body.logo_url !== undefined && body.logo_url === (noEmptyLogo(was?.logoUrl) ?? null) ? { ...body, logo_url: undefined } : body;
+    // Only a changed background is checked: a form that sends back the stored one with a rename saves, even if the rule has since tightened.
+    if (body.background_color !== was?.backgroundColor?.toUpperCase()) assertBackground(body.background_color);
+    // The audit entry and the event mark the logo and the background only when they change: a form that sends back the stored ones with a rename did not set them.
+    const { background_color: _sameBackground, ...rest } = body;
+    const unchanged = body.background_color !== undefined && body.background_color === (was?.backgroundColor?.toUpperCase() ?? null) ? rest : body;
+    const change = body.logo_url !== undefined && body.logo_url === (noEmptyLogo(was?.logoUrl) ?? null) ? { ...unchanged, logo_url: undefined } : unchanged;
     // An archived brand leaves the back office's scope, so its outlets would trade on with nobody able to see them.
     if (body.archived === true) {
       const live = await withEveryOutlet(() => db().select({ id: outlets.id }).from(outlets).where(and(eq(outlets.merchantId, p.merchantId), eq(outlets.brandId, id), isNull(outlets.archivedAt))).limit(1));
@@ -438,6 +450,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
       .set({
         ...(body.name !== undefined && { name: body.name }),
         ...(body.accent_color !== undefined && { accentColor: body.accent_color }),
+        ...(body.background_color !== undefined && { backgroundColor: body.background_color }),
         ...(body.display_font !== undefined && { displayFont: body.display_font }),
         ...(body.logo_url !== undefined && { logoUrl: body.logo_url }),
         ...(body.legacy_id !== undefined && { legacyId: body.legacy_id }),

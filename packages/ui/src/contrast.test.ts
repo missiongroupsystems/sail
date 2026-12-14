@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { accentText, brandAccentStyle, contrastRatio, hexToRgb, onAccent, type Rgb } from "./lib/contrast";
+import { accentText, backgroundAllowed, brandAccentStyle, brandBackground, contrastRatio, DAY_QUIET, hexToRgb, INK_MIN, INK_STEP, onAccent, QUIET_MIN, THEME_LINES, THEME_TEXT, type Rgb } from "./lib/contrast";
 
 /*
  * WCAG AA for every text-and-fill pair the components wear, in Day and in Service. The values are read from
@@ -198,5 +198,156 @@ describe("brandAccentStyle", () => {
     expect(brandAccentStyle("")).toEqual({});
     expect(brandAccentStyle("red")).toEqual({});
     expect(brandAccentStyle("#fff")).toEqual({});
+  });
+});
+
+describe("brandBackground", () => {
+  const LIGHT = "#F6F1E7";
+  const DARK = "#14213D";
+  /** Mid tones and saturated colours on which the inks would collapse into one and an error would lose its red. */
+  const REFUSED = ["#777777", "#2E8B57", "#B4235E", "#5B4CD6", "#808080", "#5A5A5A", "#2E7D57"];
+  /** Deep brand colours white text reads well on. */
+  const DEEP = ["#2C5F2D", "#1A5276", "#4A5568", "#4A4A4A", "#3D5A40", "#6D4C41"];
+  const ACCENTS = [null, "#B4235E", "#173527", "#F5D90A", "#1B2A4A", "#FFFFFF", "#5B4CD6"];
+  /** The guest's tokens with a background applied: its theme's tokens from styles.css, then the brand's. */
+  const applied = (background: string, accent: string | null = null) => {
+    const b = brandBackground(background, accent)!;
+    return { theme: b.theme, vars: { ...(b.theme === "service" ? SERVICE : DAY), ...block('[data-surface="guest"]'), ...b.style } };
+  };
+  const hex = (r: number, g: number, b: number) => `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+  /** Every 34th step of each channel (512 colours), and the ones the guest app is allowed to take. */
+  const SWEEP: string[] = [];
+  for (let r = 0; r <= 255; r += 34) for (let g = 0; g <= 255; g += 34) for (let b = 0; b <= 255; b += 34) SWEEP.push(hex(Math.min(r, 255), Math.min(g, 255), Math.min(b, 255)));
+  const ALLOWED = SWEEP.filter(backgroundAllowed);
+  const c = (fg: string, bg: string, vars: Record<string, string>) => contrastRatio(seen(fg, vars, bg), seen(bg, vars));
+  const GROUNDS = ["--bg", "--surface-2", "--surface-3", "--status-alert-tint", "--status-sent-tint"];
+
+  it("sets nothing without a background or with one that is not #rrggbb, so the guest app keeps its white page", () => {
+    for (const none of [null, undefined, "", "white", "#fff", "#12345G"]) expect(brandBackground(none, "#173527")).toBeNull();
+  });
+
+  it("reads its Day and Service starting values from styles.css, so it cannot drift from the themes", () => {
+    for (const [token, value] of Object.entries(THEME_TEXT.day)) expect(DAY[token], token).toBe(value);
+    for (const [token, value] of Object.entries(THEME_TEXT.service)) expect(SERVICE[token], token).toBe(value);
+    for (const [theme, vars] of [["day", DAY], ["service", SERVICE]] as const)
+      for (const t of ["--line-subtle", "--line", "--line-strong", "--line-dashed"] as const) {
+        const { r, g, b } = hexToRgb(THEME_LINES[theme].ink)!;
+        expect(vars[t], t).toBe(`rgba(${r}, ${g}, ${b}, ${THEME_LINES[theme][t]})`);
+      }
+    expect(DAY["--surface"]).toBe(DAY_QUIET.surface);
+    expect(DAY["--surface-2"]).toBe(DAY_QUIET["--surface-2"]);
+    // The palest of Day's tints on white is the one every brand tint must at least match.
+    const tints = Object.keys(DAY).filter((t) => t.endsWith("-tint"));
+    expect(Math.min(...tints.map((t) => c(t, "--surface", DAY)))).toBeCloseTo(QUIET_MIN.tint, 6);
+  });
+
+  it("refuses a mid tone or a saturated colour on which the page would lose its hierarchy, and takes light and dark ones", () => {
+    for (const bg of REFUSED) {
+      expect(backgroundAllowed(bg), bg).toBe(false);
+      expect(brandBackground(bg, "#B4235E"), bg).toBeNull();
+    }
+    for (const bg of ["#FFFFFF", LIGHT, "#FFF8E7", "#E8F0FA", "#FDE68A", "#D9D9D9", DARK, "#1B2A4A", "#264653", "#333333", "#000000", ...DEEP]) expect(backgroundAllowed(bg), bg).toBe(true);
+    // About three in five are taken (61%): a sanity bound, so a change to the rule that refuses far more or far fewer shows.
+    expect(ALLOWED.length / SWEEP.length).toBeGreaterThan(0.55);
+    expect(ALLOWED.length / SWEEP.length).toBeLessThan(0.67);
+  });
+
+  it("picks dark ink on a light background and light ink on a dark one", () => {
+    expect(applied(LIGHT).theme).toBe("day");
+    expect(applied(LIGHT).vars["--ink"]).toBe(DAY["--ink"]);
+    expect(applied(DARK).theme).toBe("service");
+    expect(applied(DARK).vars["--ink"]).toBe(SERVICE["--ink"]);
+  });
+
+  it("on every allowed background keeps the hierarchy: ink at 7:1 on the page, each ink a distinct step above the next there, all at 4.5:1 on every fill", () => {
+    for (const bg of ALLOWED) {
+      const { vars } = applied(bg);
+      const [ink, ink2, ink3] = ["--ink", "--ink-2", "--ink-3"].map((t) => c(t, "--bg", vars)) as [number, number, number];
+      expect(ink, `ink on ${bg}`).toBeGreaterThanOrEqual(INK_MIN);
+      expect(ink / ink2, `ink over ink-2 on ${bg}`).toBeGreaterThanOrEqual(INK_STEP);
+      expect(ink2 / ink3, `ink-2 over ink-3 on ${bg}`).toBeGreaterThanOrEqual(INK_STEP);
+      for (const ground of GROUNDS) for (const t of ["--ink", "--ink-2", "--ink-3"]) expect(c(t, ground, vars), `${t} on ${ground} of ${bg}`).toBeGreaterThanOrEqual(4.5);
+      expect(new Set([vars["--ink"], vars["--ink-2"], vars["--ink-3"]]).size, `three inks on ${bg}`).toBe(3);
+    }
+  });
+
+  it("on every allowed background an error and a warning read at 4.5:1 on the page, its fills and their own tint", () => {
+    for (const bg of [...ALLOWED, ...DEEP]) {
+      const { vars } = applied(bg);
+      for (const t of ["--status-alert", "--status-sent"] as const)
+        for (const ground of ["--bg", "--surface-2", "--surface-3", `${t}-tint`]) expect(c(t, ground, vars), `${t} on ${ground} of ${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("keeps the error red and the warning amber: takes a page they still read on in colour, refuses one where they would turn grey", () => {
+    // Measured on the page / its darker fill (--surface-3), the lowest of the grounds.
+    const TAKEN: Record<string, [alert: string, sent: string]> = {
+      "#2C5F2D": ["#fbd4d0", "#eedaba"], // red 5.55 / 4.52:1, amber 5.53 / 4.50:1
+      "#4A5568": ["#fbd6d1", "#efdcbd"], // red 5.61 / 4.53:1, amber 5.61 / 4.53:1
+      "#F6F1E7": ["#b43228", "#825b0f"], // red 5.44 / 4.56:1, amber 5.40 / 4.53:1
+      "#14213D": ["#f27a6c", "#d6a85a"], // red 5.91 / 4.66:1, amber 7.31 / 5.76:1
+    };
+    for (const [bg, [alert, sent]] of Object.entries(TAKEN)) {
+      const { vars } = applied(bg);
+      expect([vars["--status-alert"], vars["--status-sent"]], bg).toEqual([alert, sent]);
+      const red = hexToRgb(alert)!;
+      const amber = hexToRgb(sent)!;
+      expect(red.r > red.g && red.r > red.b, `${alert} is red`).toBe(true);
+      expect(amber.r > amber.g && amber.g > amber.b, `${sent} is amber`).toBe(true);
+    }
+    // The ink reads on these (white 7.46, 7.06 and 7.23:1), but the red, lightened as far as it stays red (#fbd6d1),
+    // reaches only 4.47, 4.45 and 4.48:1 on the darker fill; any lighter and it is grey, so the page is refused.
+    for (const bg of ["#555555", "#7733BB", "#1155AA"]) expect(backgroundAllowed(bg), bg).toBe(false);
+  });
+
+  it("on every allowed background every text and mark pair the components wear clears its bar", () => {
+    for (const bg of ALLOWED) {
+      const { vars } = applied(bg);
+      for (const p of PAIRS) expect(c(p.fg, p.bg, vars), `${p.fg} on ${p.bg} (${p.where}) of ${bg}`).toBeGreaterThanOrEqual(p.bar);
+    }
+  });
+
+  it("on every allowed background the quiet tokens show at least as much as Day's do on white, and the toast stands off the page", () => {
+    // The grabber on a photo: white at 80% on the scrim band, measured over the fill a photo shows while it loads.
+    const grabber = (vars: Record<string, string>) => {
+      const band = seen("--scrim", vars, "--surface-2");
+      const w = { r: 255 * 0.8 + band.r * 0.2, g: 255 * 0.8 + band.g * 0.2, b: 255 * 0.8 + band.b * 0.2 };
+      return contrastRatio(w, band);
+    };
+    const dayGrabber = grabber(DAY);
+    for (const bg of ALLOWED) {
+      const { vars } = applied(bg);
+      // Disabled text may be faint, but no fainter than Day's on its fill, and still below the hint ink.
+      expect(c("--ink-disabled", "--surface-2", vars), `disabled label on ${bg}`).toBeGreaterThanOrEqual(QUIET_MIN.disabled);
+      expect(c("--ink-disabled", "--surface-2", vars), `disabled below ink-3 on ${bg}`).toBeLessThan(c("--ink-3", "--surface-2", vars));
+      for (const t of ["--status-seated-tint", "--status-sent-tint", "--status-bill-tint", "--status-paid-tint", "--status-alert-tint", "--agent-tint"]) expect(c(t, "--bg", vars), `${t} on ${bg}`).toBeGreaterThanOrEqual(QUIET_MIN.tint);
+      for (const t of ["--line-subtle", "--line", "--line-strong", "--line-dashed"] as const) expect(c(t, "--bg", vars), `${t} on ${bg}`).toBeGreaterThanOrEqual(QUIET_MIN[t] - 0.01);
+      // A toast carries state: 3:1 against the page, and its words 4.5:1 on it.
+      expect(c("--toast", "--bg", vars), `toast on ${bg}`).toBeGreaterThanOrEqual(3);
+      expect(c("--on-toast", "--toast", vars), `toast text on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      expect(grabber(vars), `grabber on ${bg}`).toBeGreaterThanOrEqual(dayGrabber - 0.01);
+    }
+  });
+
+  it("on every allowed background, with any accent, the accent's fill stands 3:1 off the page and carries its label", () => {
+    for (const bg of ALLOWED)
+      for (const accent of ACCENTS) {
+        const { vars } = applied(bg, accent);
+        expect(c("--brand-accent", "--bg", vars), `${accent} on ${bg}`).toBeGreaterThanOrEqual(3);
+        expect(c("--on-brand-accent", "--brand-accent", vars), `label on ${accent}, ${bg}`).toBeGreaterThanOrEqual(4.5);
+        for (const ground of GROUNDS) expect(c("--brand-accent-text", ground, vars), `${accent} as text on ${ground} of ${bg}`).toBeGreaterThanOrEqual(4.5);
+      }
+  });
+
+  it("keeps an accent that stands out on the page, and gives the ink's fill to one lost on it", () => {
+    const kept = applied(LIGHT, "#B4235E").vars;
+    expect(kept["--brand-accent"]).toBe("#B4235E");
+    expect(kept["--on-brand-accent"]).toBe(onAccent("#B4235E"));
+    // A dark accent on a dark page, and the default ink accent on one: the fill turns light, the label takes the page.
+    for (const accent of ["#1B2A4A", null]) {
+      const lost = applied(DARK, accent).vars;
+      expect(lost["--brand-accent"]).toBe(lost["--ink"]);
+      expect(lost["--on-brand-accent"]).toBe(DARK.toLowerCase());
+    }
   });
 });

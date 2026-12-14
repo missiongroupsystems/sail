@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button as AriaButton, type ButtonProps as AriaButtonProps } from "react-aria-components";
 import { cx } from "../lib/cx";
@@ -43,6 +43,11 @@ export function BrandButton({ variant = "secondary", block = false, className, c
         <>
           <Icon icon={Loader2} size={18} className="keep-motion animate-spin" />
           <span className="opacity-70">{children}</span>
+        </>
+      ) : variant === "destructive" ? (
+        <>
+          <Icon icon={AlertTriangle} size={16} />
+          {children}
         </>
       ) : (
         children

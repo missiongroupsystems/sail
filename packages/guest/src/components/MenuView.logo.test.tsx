@@ -10,7 +10,7 @@ const LOGO = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcv
 const session = { table: { id: "t-1", name: "4" }, outlet: { id: "o-1", name: "Quay" }, hold_orders: false, service_requests: [] } as unknown as GuestSession;
 const menu = (logo_url: string | null) =>
   ({
-    brand: { id: "b-1", name: "Juniper Kitchen", accent_color: null, display_font: null, logo_url },
+    brand: { id: "b-1", name: "Juniper Kitchen", accent_color: null, background_color: null, display_font: null, logo_url },
     outlet: { id: "o-1", name: "Quay", phone: null },
     menu: { id: "m-1", name: "All day", sections: [] },
     products: {},
