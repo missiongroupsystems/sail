@@ -144,6 +144,18 @@ describe("a brand's background colour", () => {
     expect(ev?.payload).toMatchObject({ background_color: "#F6F1E7" });
   });
 
+  it("is written to the audit log and the brand.updated event as null when it is cleared", async () => {
+    // Fails if the stored colour is read only for a truthy background: a null sent then compares equal to "none stored".
+    const created = await call<{ data: { id: string } }>("POST", "/v1/brands", { token: A.admin.token, body: { name: "Cleared", background_color: "#F6F1E7" } });
+    const id = created.body.data.id;
+    const r = await call<BrandBody>("PATCH", `/v1/brands/${id}`, { token: A.admin.token, body: { background_color: null } });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const [audit] = await db.sql<{ details: Record<string, unknown> }[]>`select details from audit_log where action = 'brands.update' and target_id = ${id} order by occurred_at desc limit 1`;
+    expect(audit?.details).toEqual({ background_color: null });
+    const [ev] = await db.sql<{ payload: Record<string, unknown> }[]>`select payload from events where type = 'brand.updated' and aggregate_id = ${id} order by seq desc limit 1`;
+    expect(ev?.payload).toEqual({ background_color: null });
+  });
+
   it("is left out of the audit log and the event when a rename sends it back unchanged", async () => {
     const created = await call<{ data: { id: string } }>("POST", "/v1/brands", { token: A.admin.token, body: { name: "Audited", background_color: "#F6F1E7" } });
     const id = created.body.data.id;
