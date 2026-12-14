@@ -315,8 +315,15 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
       const patch = c.req.valid("json");
       const [current] = await db().select({ currency: merchantSettings.currency, locale: merchantSettings.locale, receiptFooter: merchantSettings.receiptFooter }).from(merchantSettings).where(eq(merchantSettings.merchantId, p.merchantId)).limit(1);
       if (!current) throw AppError.notFound("merchant");
-      // A stored footer sent back unchanged is not a change: one saved before the limit stays as it was.
-      if (patch.receipt_footer != null && patch.receipt_footer !== current.receiptFooter && patch.receipt_footer.length > RECEIPT_FOOTER_MAX) throw AppError.validation("The receipt footer (receipt_footer) is at most 2,000 characters", { remedy: "Shorten the footer.", details: { field: "receipt_footer", max_length: RECEIPT_FOOTER_MAX } });
+      // The limit counts the footer without leading and trailing white space (the back office sends it trimmed). Within
+      // the limit as sent, it is saved as sent; past it: the stored footer sent back (trimmed or not) is not a change and
+      // stays as it was, one that fits once trimmed is saved trimmed (so the limit bounds what is stored), any other is refused.
+      if (patch.receipt_footer != null && patch.receipt_footer.length > RECEIPT_FOOTER_MAX) {
+        const trimmed = patch.receipt_footer.trim();
+        if (trimmed === current.receiptFooter?.trim()) delete patch.receipt_footer;
+        else if (trimmed.length <= RECEIPT_FOOTER_MAX) patch.receipt_footer = trimmed;
+        else throw AppError.validation("The receipt footer (receipt_footer) is at most 2,000 characters", { remedy: "Shorten the footer.", details: { field: "receipt_footer", max_length: RECEIPT_FOOTER_MAX } });
+      }
       if (patch.cash_rounding_increment != null && !isCashRoundingIncrement(patch.cash_rounding_increment)) throw AppError.validation("Cash rounding must be to 1, 2 or 5 of a unit or a power of ten of it, or off", { remedy: "For example 0.05 for CHF, or 1 krona for SEK.", details: { field: "cash_rounding_increment" } });
       if (patch.cash_denominations != null && !validDenominations(patch.cash_denominations)) throw AppError.validation("Cash notes and coins must be different positive amounts, largest first", { details: { field: "cash_denominations" } });
       if (patch.cash_variance_threshold != null && patch.cash_variance_threshold < 0) throw AppError.validation("The drawer difference allowed without a reason cannot be negative", { details: { field: "cash_variance_threshold" } });

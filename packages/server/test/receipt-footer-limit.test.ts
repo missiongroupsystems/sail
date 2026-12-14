@@ -43,4 +43,23 @@ describe("receipt_footer is at most 2,000 characters", () => {
     expect((await patch({ tips_enabled: false, receipt_footer: long })).status).toBe(200);
     expect((await patch({ receipt_footer: `${long}c` })).status).toBe(400);
   });
+
+  it("a stored long footer with a trailing newline, sent back trimmed as the back office does with another field changed, saves the other field", async () => {
+    const long = "d".repeat(2500);
+    await db.sql`update merchant_settings set receipt_footer = ${`${long}\n`}, tips_enabled = false where merchant_id = ${m.merchantId}`;
+    const r = await patch({ tips_enabled: true, receipt_footer: long });
+    expect(r.status).toBe(200);
+    expect(r.body.data.settings).toMatchObject({ tips_enabled: true, receipt_footer: `${long}\n` });
+  });
+
+  it("2,001 characters with white space around them are still refused", async () => {
+    const r = await patch({ receipt_footer: `  ${"e".repeat(2001)}\n` });
+    expect(r.status).toBe(400);
+    expect(r.body.details).toEqual({ field: "receipt_footer", max_length: 2000 });
+  });
+
+  it("a footer of white space only is accepted, past the limit too", async () => {
+    expect((await patch({ receipt_footer: " ".repeat(2500) })).status).toBe(200);
+    expect((await patch({ receipt_footer: `  Thanks${" ".repeat(2500)}` })).body.data.settings.receipt_footer).toBe("Thanks");
+  });
 });
