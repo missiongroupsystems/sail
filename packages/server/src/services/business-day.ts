@@ -101,8 +101,8 @@ export function previousDate(date: string): string {
  *   leakproof, so that index finds every shift the outlet ever had;
  * - any shift of the day before, opened since `prior` (the start of the day before that: a shift is dated on the
  *   business day it opens in, or the next once that day was closed early): `shifts_outlet_idx` by its outlet_id, the
- *   outlet's shifts read until one of that day (only while that day is not closed). No index has opened_at, so the
- *   window bounds the rows matched, not the rows read.
+ *   outlet's shifts read until one of that day (only while that day is not closed).
+ *   The window bounds the rows matched, not the rows read: no index has opened_at.
  * A day with nothing on it reads no rows but the outlet's stations and their open shifts (and, for `prior`, the outlet's shifts).
  */
 export function tradedSql(merchantId: string, outletId: string, day: string, prior?: Date) {

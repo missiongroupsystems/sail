@@ -425,6 +425,24 @@ describe("the day the POS offers to close", () => {
     expect(await floor(b)).toMatchObject({ day_to_close: drawer.business_date });
   });
 
+  it("a drawer of the night opened before the night began, after the day before closed early, still makes it the night to close", async () => {
+    // Fails if the night's window starts at the night's own start: this shift is dated the night but opened before it.
+    const b = await bar("Early night drawer bar");
+    pinBusinessDay();
+    const cut = lastCutoff();
+    at(cut - DAY - 8 * 60 * 60_000); // the day before the night, 20:00
+    const before = (await floor(b)).business_date;
+    expect((await closeDay(b, { business_date: before })).status).toBe(200);
+    at(cut - DAY - 7 * 60 * 60_000); // 21:00, after the early close: dated the night
+    const drawer = await openShift(b);
+    await db.sql`update shifts set opened_at = ${new Date(cut - DAY - 7 * 60 * 60_000).toISOString()} where id = ${drawer.id}`; // the database's clock is not pinned
+    const night = drawer.business_date;
+    expect(night > before).toBe(true);
+    await closeShift(b, drawer.id, 10_000);
+    at(cut + 10 * 60_000);
+    expect(await floor(b)).toMatchObject({ day_to_close: night, prior_day_closed: null });
+  });
+
   it("a night with only a drawer counted after the cutoff is offered and closed by its date; the new day stays open", async () => {
     // Fails if a closed shift of the night does not count: the floor offers the new day, the POS sends that date (no
     // no_trading guard on a dated close), and the empty new day is closed at 04:06, so its trading lands on the day after.
