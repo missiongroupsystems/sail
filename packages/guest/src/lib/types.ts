@@ -38,7 +38,7 @@ export type CompiledProduct = {
   image?: { url: string; width: number; height: number } | null;
 };
 export type CompiledSection = { id: string; name: string; parent_id: string | null; sort: number; available_now: boolean; items: { product_id: string; sort: number }[] };
-export type Brand = { id: string; name: string; accent_color: string | null; display_font: string | null; logo_url: string | null };
+export type Brand = { id: string; name: string; accent_color: string | null; background_color: string | null; display_font: string | null; logo_url: string | null };
 export type CompiledMenu = {
   channel_link: { id: string; channel: string; outlet_id: string; brand_id: string; menu_id: string; hold_orders: boolean; open_on_first_scan: boolean; service_requests: string[] };
   brand: Brand;

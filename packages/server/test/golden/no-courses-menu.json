@@ -13,6 +13,7 @@
     "id": "<id:3>",
     "name": "Alpha Brand",
     "accent_color": null,
+    "background_color": null,
     "display_font": null,
     "logo_url": null,
     "has_logo": false
