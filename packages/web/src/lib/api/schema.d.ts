@@ -6157,6 +6157,7 @@ export interface operations {
                     locale?: string;
                     business_registration_label?: string;
                     tax_registration_label?: string;
+                    /** @description Printed at the foot of every receipt and invoice; at most 2,000 characters. Null for none. A stored footer sent back unchanged is not checked. */
                     receipt_footer?: string | null;
                     receipt_show_outlet_phone?: boolean;
                     busy_mode_threshold?: number;

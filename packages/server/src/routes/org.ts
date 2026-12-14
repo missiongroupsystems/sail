@@ -57,7 +57,12 @@ export async function localeSettingsFor(merchantId: string): Promise<z.infer<typ
   if (!s) throw AppError.notFound("merchant");
   return { currency: s.currency, currency_exponent: currencyExponent(s.currency), locale: s.locale, timezone: s.timezone };
 }
-const SettingsPatch = MerchantSettingsSchema.omit({ currency_exponent: true }).partial().extend({ name: z.string().trim().min(1).optional() });
+/** The most characters a receipt footer is saved with; a longer one stored before the limit still reads and prints. */
+const RECEIPT_FOOTER_MAX = 2000;
+const SettingsPatch = MerchantSettingsSchema.omit({ currency_exponent: true }).partial().extend({
+  name: z.string().trim().min(1).optional(),
+  receipt_footer: z.string().nullable().optional().describe("Printed at the foot of every receipt and invoice; at most 2,000 characters. Null for none. A stored footer sent back unchanged is not checked."),
+});
 
 export const BrandSchema = z.object({
   id: z.string(),
@@ -308,8 +313,17 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     async (c) => {
       const p = c.get("principal");
       const patch = c.req.valid("json");
-      const [current] = await db().select({ currency: merchantSettings.currency, locale: merchantSettings.locale }).from(merchantSettings).where(eq(merchantSettings.merchantId, p.merchantId)).limit(1);
+      const [current] = await db().select({ currency: merchantSettings.currency, locale: merchantSettings.locale, receiptFooter: merchantSettings.receiptFooter }).from(merchantSettings).where(eq(merchantSettings.merchantId, p.merchantId)).limit(1);
       if (!current) throw AppError.notFound("merchant");
+      // The limit counts the footer without leading and trailing white space (the back office sends it trimmed). Within
+      // the limit as sent, it is saved as sent; past it: the stored footer sent back (trimmed or not) is not a change and
+      // stays as it was, one that fits once trimmed is saved trimmed (so the limit bounds what is stored), any other is refused.
+      if (patch.receipt_footer != null && patch.receipt_footer.length > RECEIPT_FOOTER_MAX) {
+        const trimmed = patch.receipt_footer.trim();
+        if (trimmed === current.receiptFooter?.trim()) delete patch.receipt_footer;
+        else if (trimmed.length <= RECEIPT_FOOTER_MAX) patch.receipt_footer = trimmed;
+        else throw AppError.validation("The receipt footer (receipt_footer) is at most 2,000 characters", { remedy: "Shorten the footer.", details: { field: "receipt_footer", max_length: RECEIPT_FOOTER_MAX } });
+      }
       if (patch.cash_rounding_increment != null && !isCashRoundingIncrement(patch.cash_rounding_increment)) throw AppError.validation("Cash rounding must be to 1, 2 or 5 of a unit or a power of ten of it, or off", { remedy: "For example 0.05 for CHF, or 1 krona for SEK.", details: { field: "cash_rounding_increment" } });
       if (patch.cash_denominations != null && !validDenominations(patch.cash_denominations)) throw AppError.validation("Cash notes and coins must be different positive amounts, largest first", { details: { field: "cash_denominations" } });
       if (patch.cash_variance_threshold != null && patch.cash_variance_threshold < 0) throw AppError.validation("The drawer difference allowed without a reason cannot be negative", { details: { field: "cash_variance_threshold" } });

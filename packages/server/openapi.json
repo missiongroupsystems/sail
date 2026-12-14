@@ -5848,7 +5848,8 @@
                     "type": [
                       "string",
                       "null"
-                    ]
+                    ],
+                    "description": "Printed at the foot of every receipt and invoice; at most 2,000 characters. Null for none. A stored footer sent back unchanged is not checked."
                   },
                   "receipt_show_outlet_phone": {
                     "type": "boolean"

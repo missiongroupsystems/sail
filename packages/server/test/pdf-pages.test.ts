@@ -202,6 +202,20 @@ describe("long documents run to more pages", () => {
     expect(lines.at(-1)!.text.endsWith("\u2026")).toBe(true);
   });
 
+  it("a footer line of 5,000,000 spaces between two words renders in under 1 s, as the two words", async () => {
+    const started = performance.now();
+    const { lines } = await withFooter(1, [`Thank${" ".repeat(5_000_000)}you`]);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(lines.map((r) => r.text)).toEqual(["Thank you"]);
+    // At the threshold, as drawn with no cut: a run of 1,000 spaces is left as it is and one of 1,001 is cut, and both lines,
+    // too wide to draw as given, wrap to the words alone (a run cut short enough to fit would keep the leading spaces).
+    for (const n of [1000, 1001]) expect((await withFooter(1, [`  Thank${" ".repeat(n)}you`])).lines.map((r) => r.text), `${n} spaces`).toEqual(["Thank you"]);
+    // The cut happens: 200,000 spaces cost about what 1,001 do (some 60 ms here), where measuring them whole takes some 650 ms.
+    const cut = performance.now();
+    await withFooter(1, [`Thank${" ".repeat(200_000)}you`]);
+    expect(performance.now() - cut).toBeLessThan(300);
+  });
+
   it("blank footer lines are dropped: 8 lines and a trailing empty one print the 8 lines with no ellipsis", async () => {
     expect((await withFooter(1, [...footerOf(8), ""])).lines.map((r) => r.text)).toEqual(footerOf(8));
     expect((await withFooter(1, [...footerOf(4), " ", ...footerOf(8).slice(4), "\u00a0"])).lines.map((r) => r.text)).toEqual(footerOf(8));

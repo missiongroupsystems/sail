@@ -1,4 +1,4 @@
-import { button, mount, press, type } from "../../../../test/dom";
+import { button, deadline, mount, press, type } from "../../../../test/dom";
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { LocaleProvider } from "@sail/ui";
@@ -24,10 +24,11 @@ const existing: Table = { id: "00000000-0000-4000-8000-000000000003", outlet_id:
 // register's answer sees it on the page, in order: no test waits a fixed time (as in FloorView.decor.test.tsx).
 notifyManager.setScheduler(queueMicrotask);
 
-/** Wait, inside act(), until `done` holds: checked each time the query client's reads or saves change, not on a timer. */
-const whenClient = (qc: QueryClient, done: () => boolean) =>
-  act(
-    () =>
+/** Wait, inside act(), until `done` holds: checked each time the query client's reads or saves change, not on a timer, and failing after 10 s. */
+const whenClient = (qc: QueryClient, what: string, done: () => boolean) =>
+  act(() =>
+    deadline(
+      what,
       new Promise<void>((resolve) => {
         const off: (() => void)[] = [];
         const check = () => {
@@ -38,6 +39,7 @@ const whenClient = (qc: QueryClient, done: () => boolean) =>
         off.push(qc.getQueryCache().subscribe(() => queueMicrotask(check)), qc.getMutationCache().subscribe(() => queueMicrotask(check)));
         check();
       }),
+    ),
   );
 
 /** `answer` lands the save and waits, inside act(), until the page has read the register's answer and acted on it. */
@@ -113,11 +115,11 @@ async function open() {
     </AppRouterContext.Provider>,
   );
   /** Every read and save the page started has been answered and taken in. */
-  const quiet = () => whenClient(qc, () => qc.isFetching() === 0 && qc.isMutating() === 0);
+  const quiet = () => whenClient(qc, "every read and save to be answered", () => qc.isFetching() === 0 && qc.isMutating() === 0);
   /** Until the cache's plan holds `done` of the table with this id (undefined once it is off the plan). */
-  const cached = (id: string, done: (t: Table | undefined) => boolean) => whenClient(qc, () => done(qc.getQueryData<Table[]>(keys.tables(OUTLET))?.find((t) => t.id === id)));
+  const cached = (id: string, done: (t: Table | undefined) => boolean) => whenClient(qc, `table ${id} on the cached plan to change`, () => done(qc.getQueryData<Table[]>(keys.tables(OUTLET))?.find((t) => t.id === id)));
   /** Until `n` table saves have reached the register (on their way, not answered). */
-  const posted = (n: number) => act(() => new Promise<void>(function wait(resolve) { if (saves.length >= n) resolve(); else arrivals.push(() => wait(resolve)); }));
+  const posted = (n: number) => act(() => deadline(`${n} table save(s) to reach the register`, new Promise<void>(function wait(resolve) { if (saves.length >= n) resolve(); else arrivals.push(() => wait(resolve)); })));
   await quiet();
   await press(button("Add table"));
   const tray = () => document.querySelector<HTMLElement>('[aria-label="Tables to add"]');

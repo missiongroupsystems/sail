@@ -241,7 +241,7 @@ async function drawInvoice(doc: InvoiceDocument, kind: "TAX INVOICE" | "CREDIT N
   const footer: string[] = [];
   for (const l of (doc.footer_lines ?? []).filter((l) => l.trim()).slice(0, FOOTER_LINES + 1)) {
     if (footer.length > FOOTER_LINES) break;
-    footer.push(...wrapToWidth(capChars(safe(l), FOOTER_CHARS), (s) => width(s, 9), 547 - 48, false, FOOTER_LINES + 1 - footer.length));
+    footer.push(...wrapToWidth(capChars(safe(l.replace(LONG_SPACES, SPACE_RUN)), FOOTER_CHARS), (s) => width(s, 9), 547 - 48, false, FOOTER_LINES + 1 - footer.length));
   }
   if (footer.length > FOOTER_LINES) {
     footer.length = FOOTER_LINES;
@@ -415,6 +415,12 @@ const FOOTER_LINES = 8;
  * lines of 499 pt, so a cut here is past the ninth line and changes nothing drawn (but for zero-width marks).
  */
 const FOOTER_CHARS = 10_000;
+/**
+ * Runs of spaces in a footer line are cut to 1,000: such a run (1,800 pt at 9 pt) is wider than the line, so the line is
+ * wrapped, which drops runs of spaces, and nothing drawn changes; a line of millions of spaces is not measured whole.
+ */
+const SPACE_RUN = " ".repeat(1000);
+const LONG_SPACES = / {1001,}/g;
 
 /** `s` up to its `max`th character other than a space, cut between code points. */
 function capChars(s: string, max: number): string {

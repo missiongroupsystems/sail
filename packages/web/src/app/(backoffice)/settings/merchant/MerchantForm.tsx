@@ -245,7 +245,7 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
           <RhfTextField control={form.control} name="business_registration_label" label="Business registration label" />
           <RhfTextField control={form.control} name="tax_registration_label" label="Tax registration label" />
         </div>
-        <RhfTextField control={form.control} name="receipt_footer" label="Receipt footer" multiline rows={3} />
+        <RhfTextField control={form.control} name="receipt_footer" label="Receipt footer" multiline rows={3} maxLength={2000} />
       </SheetSection>
 
       <InlineError error={courseError ? null : save.error} />
