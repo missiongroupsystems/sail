@@ -1,6 +1,6 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { AlertTriangle, Check } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   Checkbox as AriaCheckbox,
@@ -141,6 +141,7 @@ export function ChoiceGroup({ name, rule, required, met, mode, maxSelect, maxPer
         {parentLabel ? <span className="font-sans text-body text-ink-2"> · for {parentLabel}</span> : null}
       </Label>
       <Text slot="description" className={cx("shrink-0 rounded-chip px-2 py-0.5 text-[12.5px] font-medium", ruleTone, errorMessage ? "bg-status-alert-tint" : required && !met && "bg-status-sent-tint")} role={errorMessage ? "alert" : undefined}>
+        {errorMessage ? <Icon icon={AlertTriangle} size={13} className="mr-1 inline-block align-[-2px]" /> : null}
         {errorMessage ?? rule}
       </Text>
     </div>

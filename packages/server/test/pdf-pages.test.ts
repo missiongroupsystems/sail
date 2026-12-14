@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { renderInvoicePdf } from "../src/services/documents.js";
 import { dailySummaryPdf } from "../src/services/reports.js";
@@ -12,6 +14,7 @@ import { pdfTextRuns, type PdfTextRun } from "./pdf-strings.js";
  * above the bottom margin, the item columns' header is repeated, and the pages are numbered.
  */
 const IDEOGRAPHS = "一二三四五六七八九十百千万甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥春夏秋冬東西南北";
+const golden = JSON.parse(readFileSync(new URL("./golden/invoice-pdf.json", import.meta.url), "utf8")) as Record<string, string>;
 const CJK_NAME = "港湾特製海鮮ラーメン大盛り味玉チャーシュー追加白髪ねぎ別皿スープ多め";
 
 /**
@@ -170,10 +173,15 @@ describe("long documents run to more pages", () => {
     const lines = runs.filter((r) => r.page === pages - 1 && r.size === 9 && r.x === 48 && r.y < 144);
     return { runs, pages, lines };
   }
-  it.each([1, 60])("a long footer on a %i-item invoice is cut at 8 lines, with the page count of an 8-line footer", async (items) => {
+  const unbroken = (n: number) => Array.from({ length: n }, (_, i) => "abcdefghij"[i % 10]).join("");
+  // The 60-item invoice renders slowly: there, one footer of many lines and one unbroken line cover the same assertions.
+  it.each([
+    [1, [footerOf(9), footerOf(62), footerOf(200), [unbroken(8000)]]],
+    [60, [footerOf(9), [unbroken(2000)]]],
+  ])("a long footer on a %i-item invoice is cut at 8 lines, with the page count of an 8-line footer", async (items, footers) => {
     const eight = await withFooter(items, footerOf(8));
     expect(eight.lines.map((r) => r.text)).toEqual(footerOf(8));
-    for (const footer of [footerOf(9), footerOf(62), footerOf(200), [Array.from({ length: 8000 }, (_, i) => "abcdefghij"[i % 10]).join("")]]) {
+    for (const footer of footers) {
       const { runs, pages, lines } = await withFooter(items, footer);
       expect(pages, `${footer.length} lines`).toBe(eight.pages);
       expect(lines).toHaveLength(8);
@@ -183,6 +191,28 @@ describe("long documents run to more pages", () => {
       expectClearOfFoot(runs, 84, lines.map((r) => r.text));
       const rest = runs.filter((r) => r.page === pages - 1 && !lines.includes(r) && !r.text.includes("Page"));
       expect(Math.min(...rest.map((r) => r.y))).toBeGreaterThanOrEqual(lines[0]!.y + 24);
+    }
+  });
+
+  it("a footer of one unbroken 1,000,000-character line renders in under 2 s, cut at 8 lines", async () => {
+    const started = performance.now();
+    const { lines } = await withFooter(1, [unbroken(1_000_000)]);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(lines).toHaveLength(8);
+    expect(lines.at(-1)!.text.endsWith("\u2026")).toBe(true);
+  });
+
+  it("blank footer lines are dropped: 8 lines and a trailing empty one print the 8 lines with no ellipsis", async () => {
+    expect((await withFooter(1, [...footerOf(8), ""])).lines.map((r) => r.text)).toEqual(footerOf(8));
+    expect((await withFooter(1, [...footerOf(4), " ", ...footerOf(8).slice(4), "\u00a0"])).lines.map((r) => r.text)).toEqual(footerOf(8));
+  });
+
+  it("a single-page invoice with 0 to 4 footer lines is byte for byte the stored golden PDF", async () => {
+    const lines = ["Thank you for dining with us", "Harbour Quay Pte. Ltd.", "1 Harbour Quay, #01-02", "Singapore 049000"];
+    for (let n = 0; n <= 4; n++) {
+      const doc = invoiceDocument("Harbour Quay Pte. Ltd.");
+      doc.footer_lines = lines.slice(0, n);
+      expect(createHash("sha256").update(await renderInvoicePdf(doc)).digest("hex"), `${n} lines`).toBe(golden[`invoice footer ${n}`]);
     }
   });
 

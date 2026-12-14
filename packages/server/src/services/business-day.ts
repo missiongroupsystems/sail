@@ -99,13 +99,15 @@ export function previousDate(date: string): string {
  *   outlet-wide one, and the outlet's stations (`stations_outlet_idx`) then `shifts_one_open_per_station` (station_id).
  *   Not `shifts_outlet_idx` (outlet_id, status): under row-level security a comparison of the status enum is not
  *   leakproof, so that index finds every shift the outlet ever had;
- * - any shift of the day before (`prior`): `shifts_outlet_idx` by its outlet_id, the outlet's shifts read until one of
- *   that day (only while that day is not closed).
+ * - any shift of the day before, opened since `prior` (the start of the day before that: a shift is dated on the
+ *   business day it opens in, or the next once that day was closed early): `shifts_outlet_idx` by its outlet_id, the
+ *   outlet's shifts read until one of that day (only while that day is not closed).
+ *   The window bounds the rows matched, not the rows read: no index has opened_at.
  * A day with nothing on it reads no rows but the outlet's stations and their open shifts (and, for `prior`, the outlet's shifts).
  */
-export function tradedSql(merchantId: string, outletId: string, day: string, prior = false) {
+export function tradedSql(merchantId: string, outletId: string, day: string, prior?: Date) {
   const shift = prior
-    ? tx()`when exists (select 1 from shifts where outlet_id = ${outletId} and business_date = ${day}) then true`
+    ? tx()`when exists (select 1 from shifts where outlet_id = ${outletId} and opened_at >= ${prior.toISOString()}::timestamptz and business_date = ${day}) then true`
     : tx()`when exists (select 1 from shifts where outlet_id = ${outletId} and station_id is null and status = 'open' and business_date = ${day}) then true
     when exists (select 1 from stations st join shifts s on s.station_id = st.id where st.merchant_id = ${merchantId} and st.outlet_id = ${outletId}
       and s.status = 'open' and s.business_date = ${day}) then true`;
@@ -150,7 +152,7 @@ export async function businessDayToClose(
   try {
     [row] = await tx()<ToCloseRow[]>`
     select n.closed_at as night_closed, t.closed_at as today_closed,
-      case when n.closed_at is null then ${tradedSql(merchantId, outletId, night, true)} end as night_traded,
+      case when n.closed_at is null then ${tradedSql(merchantId, outletId, night, businessDayStart(previousDate(night), bd.cutoff, bd.timeZone))} end as night_traded,
       ${tradedSql(merchantId, outletId, today)} as today_traded
     from (select 1) one
     left join business_day_closes n on n.outlet_id = ${outletId} and n.business_date = ${night}
