@@ -236,8 +236,13 @@ async function drawInvoice(doc: InvoiceDocument, kind: "TAX INVOICE" | "CREDIT N
   columns();
   // The footer's lines, each wrapped to the text width, end at 24 (36 on numbered pages, whose number stands at 24 on a
   // line of its own); up to four start at 60 as they always have, more start higher. At most FOOTER_LINES are drawn, the
-  // last ending in "…" when there are more.
-  const footer = (doc.footer_lines ?? []).flatMap((l) => wrapToWidth(safe(l), (s) => width(s, 9), 547 - 48));
+  // last ending in "…" when there are more. Blank lines are dropped (as on the thermal receipt), and only what can reach
+  // the ninth wrapped line is wrapped: the first nine lines, each cut to FOOTER_CHARS, wrapping stopped at nine.
+  const footer: string[] = [];
+  for (const l of (doc.footer_lines ?? []).filter((l) => l.trim()).slice(0, FOOTER_LINES + 1)) {
+    if (footer.length > FOOTER_LINES) break;
+    footer.push(...wrapToWidth(capChars(safe(l), FOOTER_CHARS), (s) => width(s, 9), 547 - 48, false, FOOTER_LINES + 1 - footer.length));
+  }
   if (footer.length > FOOTER_LINES) {
     footer.length = FOOTER_LINES;
     let last = footer[FOOTER_LINES - 1]!.trimEnd();
@@ -405,6 +410,22 @@ export function numberPages(pdf: PDFDocument, fonts: PdfFonts, color: Color, lab
 
 /** The most lines an invoice's footer takes, wrapped: a longer footer is cut there, so every page keeps room for rows. */
 const FOOTER_LINES = 8;
+/**
+ * Non-space characters of a footer line wrapped: the narrowest glyph (U+00B7, 0.93 pt at 9 pt) puts under 5,400 on ten
+ * lines of 499 pt, so a cut here is past the ninth line and changes nothing drawn (but for zero-width marks).
+ */
+const FOOTER_CHARS = 10_000;
+
+/** `s` up to its `max`th character other than a space, cut between code points. */
+function capChars(s: string, max: number): string {
+  let n = 0;
+  let end = 0;
+  for (const ch of s) {
+    if (ch !== " " && ++n > max) return s.slice(0, end);
+    end += ch.length;
+  }
+  return s;
+}
 
 /** Marks a line never starts with (closing marks, the prolonged sound mark, small kana), and opening brackets it never ends with. */
 const NO_START = /^[\u301c\u309b\u309c\uff67-\uff70\uff9e\uff9f\u3001\u3002\u3005\u3009\u300b\u300d\u300f\u3011\u3015\u3017\u3019\u301f\u309d\u309e\u30fb\u30fc\u30fd\u30fe\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087\u308e\u3095\u3096\u30a1\u30a3\u30a5\u30a7\u30a9\u30c3\u30e3\u30e5\u30e7\u30ee\u30f5\u30f6\u31f0-\u31ff\uff01\uff09\uff0c\uff0e\uff1a\uff1b\uff1f\uff3d\uff5d\uff63]/;
@@ -430,9 +451,9 @@ function breakPieces(word: string): string[] {
 /**
  * Lines of `s` no wider than `width`, broken at spaces; a word wider than the line on its own is broken between characters,
  * and a word with CJK text in it wherever the line ends, between the pieces `breakPieces` gives. `keepSpaces` keeps runs
- * of spaces as written (the tax note, as it was drawn before it could break a word).
+ * of spaces as written (the tax note, as it was drawn before it could break a word). Stops once it has `max` lines.
  */
-export function wrapToWidth(s: string, measure: (s: string) => number, width: number, keepSpaces = false): string[] {
+export function wrapToWidth(s: string, measure: (s: string) => number, width: number, keepSpaces = false, max = Infinity): string[] {
   // A name that fits is drawn as given, spacing and all.
   if (measure(s) <= width) return [s];
   const lines: string[] = [];
@@ -444,6 +465,7 @@ export function wrapToWidth(s: string, measure: (s: string) => number, width: nu
     else words.push(word);
   }
   for (const word of words) {
+    if (lines.length >= max) return lines;
     const next = line ? `${line} ${word}` : word;
     if (measure(next) <= width) {
       line = next;
@@ -458,6 +480,7 @@ export function wrapToWidth(s: string, measure: (s: string) => number, width: nu
     for (const piece of CJK.test(word) ? breakPieces(word) : [word]) {
       if (line && measure(line + piece) > width) {
         lines.push(line.trimEnd());
+        if (lines.length >= max) return lines;
         line = "";
       }
       if (measure(line + piece) <= width) {
@@ -468,6 +491,7 @@ export function wrapToWidth(s: string, measure: (s: string) => number, width: nu
       for (const ch of piece) {
         if (line && measure(line + ch) > width) {
           lines.push(line.trimEnd());
+          if (lines.length >= max) return lines;
           line = "";
         }
         line += ch;
