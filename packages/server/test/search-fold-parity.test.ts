@@ -54,19 +54,18 @@ const ROWS: [string, string][] = [
 ];
 
 /**
- * Letters Unicode added after the test database's Postgres 17 (Unicode 15.1), which Node 22 knows from Unicode 16 or 17
- * on; the database keeps them as written until it has those letters too. The list must be exactly the code points that
- * fold otherwise and that the database reports as unassigned, so no fold that is wrong can hide here.
+ * Letters Unicode added after the test database's Postgres 17 (Unicode 15.1), by the Unicode version that added them;
+ * a Node built on that version or later folds them, and the database keeps them as written until it has them too. A
+ * code point may fold otherwise only if it is listed here and the database reports it unassigned, so no fold that is
+ * wrong can hide here; and each listed letter that this Node's Unicode has must fold otherwise, so the list stays true.
  */
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
-const UNICODE_SKEW = new Set<number>([
-  0x1c89, // Cyrillic Capital Tje (16.0)
-  ...[0xa7cb, 0xa7cc, 0xa7da, 0xa7dc], // Latin Extended-D capitals (16.0)
-  ...[0xa7ce, 0xa7d2, 0xa7d4], // Latin Extended-D capitals (17.0)
-  ...[0x105c9, 0x105e4], // Todhri letters whose NFD holds U+0307, a mark the browser drops; not case (16.0)
-  ...range(0x10d50, 0x10d65), // Garay capitals (16.0)
-  ...range(0x16ea0, 0x16eb8), // Beria Erfe capitals (17.0)
-]);
+const UNICODE_SKEW: [version: number, cps: number[]][] = [
+  // Cyrillic Capital Tje; Latin Extended-D capitals; Todhri letters whose NFD holds U+0307, a mark the browser drops
+  // (not case); Garay capitals
+  [16.0, [0x1c89, 0xa7cb, 0xa7cc, 0xa7da, 0xa7dc, 0x105c9, 0x105e4, ...range(0x10d50, 0x10d65)]],
+  [17.0, [0xa7ce, 0xa7d2, 0xa7d4, ...range(0x16ea0, 0x16eb8)]], // Latin Extended-D capitals, Beria Erfe capitals
+];
 
 /**
  * Upper-case letters newer than the test database's ICU (ICU 60 knows Unicode 10.0), by the Unicode version that added
@@ -103,6 +102,14 @@ const sweep = async (fold: SearchFold, from: number, to: number) => {
 };
 const show = (rows: { cp: number; alone: string }[]) => rows.map((r) => `U+${r.cp.toString(16).toUpperCase()} js=${JSON.stringify(foldForSearch(String.fromCodePoint(r.cp)))} sql=${JSON.stringify(r.alone)}`);
 
+/** The listed code points, and those of them this Node's Unicode (`process.versions.unicode`) has. */
+const cps = (list: [number, number[]][]) => list.flatMap(([, cp]) => cp);
+const knownToNode = (list: [number, number[]][]) => cps(list.filter(([v]) => v <= Number(process.versions.unicode)));
+/** `listed` that fold alike, of those this Node has: each should fold otherwise. */
+const missing = (listed: number[], differ: { cp: number }[]) => listed.filter((cp) => !differ.some((r) => r.cp === cp)).map((cp) => `U+${cp.toString(16).toUpperCase()}`);
+/** Of `list`, the code points the database reports assigned. */
+const assigned = async (list: number[]) => (await db.sql<{ cp: number }[]>`select cp from unnest(${list}::int[]) cp where unicode_assigned(chr(cp)) order by cp`).map((r) => r.cp);
+
 const fold = async (text: string) => ((await drizzle(db.sql).execute(sql`select ${foldedSql(sql`${text}::text`)} as f`)) as unknown as { f: string }[])[0]!.f;
 
 describe("search folds alike in the browser and in the database", () => {
@@ -133,23 +140,27 @@ describe("search folds alike in the browser and in the database", () => {
 
   it("every code point up to U+2FFFF, alone and after a capital letter, folds alike on the built-in path", async () => {
     const differ = await sweep("builtin", 1, 196607);
-    const unexpected = show(differ.filter((r) => !UNICODE_SKEW.has(r.cp)));
+    const skew = new Set(cps(UNICODE_SKEW));
+    const unexpected = show(differ.filter((r) => !skew.has(r.cp)));
     expect(unexpected.slice(0, 40), `${unexpected.length} code points fold otherwise`).toEqual([]);
-    const [row] = await db.sql<{ cps: number[] | null }[]>`select array_agg(cp order by cp) as cps from unnest(${differ.map((r) => r.cp)}::int[]) cp where not unicode_assigned(chr(cp))`;
-    expect(row!.cps ?? [], "the skew list is exactly the differing code points the database has not assigned").toEqual([...UNICODE_SKEW].sort((a, b) => a - b));
+    expect(await assigned(differ.map((r) => r.cp)), "a differing code point the database has assigned").toEqual([]);
+    expect(missing(knownToNode(UNICODE_SKEW), differ), `listed letters Node's Unicode ${process.versions.unicode} has that fold alike`).toEqual([]);
   });
 
   it("every code point up to U+2FFFF folds alike on the ICU path, but for letters newer than the database's ICU", async (ctx) => {
     const [row] = await db.sql<{ icu: string | null }[]>`select case when exists(select 1 from pg_collation where collname = 'und-x-icu') then icu_unicode_version() end as icu`;
     if (!row!.icu) return ctx.skip();
-    const newer = new Set([...UNICODE_SKEW, ...NEWER_THAN_ICU.filter(([v]) => v > Number(row!.icu)).flatMap(([, cps]) => cps)]);
+    const newerThanIcu = NEWER_THAN_ICU.filter(([v]) => v > Number(row!.icu));
+    const allowed = new Set([...cps(UNICODE_SKEW), ...cps(newerThanIcu)]);
     const differ = await sweep("icu", 1, 196607);
-    const unexpected = show(differ.filter((r) => !newer.has(r.cp)));
+    const unexpected = show(differ.filter((r) => !allowed.has(r.cp)));
     expect(unexpected.slice(0, 40), `${unexpected.length} code points fold otherwise (ICU ${row!.icu})`).toEqual([]);
-    expect(differ.map((r) => r.cp), "the ICU skew list is exactly the differing code points").toEqual([...newer].sort((a, b) => a - b));
+    const newer = new Set(cps(newerThanIcu));
+    expect(await assigned(differ.map((r) => r.cp).filter((cp) => !newer.has(cp))), `a differing code point the database has assigned and ICU ${row!.icu} should know`).toEqual([]);
+    expect(missing([...knownToNode(UNICODE_SKEW), ...knownToNode(newerThanIcu)], differ), `listed letters Node's Unicode ${process.versions.unicode} has that fold alike`).toEqual([]);
     expect(show(differ.filter((r) => r.alone !== String.fromCodePoint(r.cp))), "ICU keeps a letter it does not know as written").toEqual([]);
-    const [known] = await db.sql<{ n: number }[]>`select count(*)::int as n from unnest(${NEWER_THAN_ICU.flatMap(([, cps]) => cps)}::int[]) cp where not unicode_assigned(chr(cp))`;
-    expect(known!.n, "a letter newer than ICU that the database's own Unicode does not have").toBe(0);
+    const all = cps(NEWER_THAN_ICU);
+    expect(all.length - (await assigned(all)).length, "a letter newer than ICU that the database's own Unicode does not have").toBe(0);
   });
 
   it("the table path folds every code point of its range (U+0001 to U+04FF) and the rows above alike", async () => {
