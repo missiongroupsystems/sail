@@ -77,6 +77,26 @@ async function probe(board: Locator, label: string): Promise<void> {
   });
   console.log(`PROBE ${label} ${JSON.stringify(g)}`);
 }
+/** TEMP: record the board's exact scrollLeft on every frame and scroll event, without touching the test's timing. */
+const record = (board: Locator) =>
+  board.evaluate((el) => {
+    const t0 = performance.now();
+    const log: (string | number)[][] = [];
+    (window as unknown as { __rec: typeof log }).__rec = log;
+    let last = NaN;
+    const tick = () => {
+      if (el.scrollLeft !== last) log.push([Math.round(performance.now() - t0), "f", (last = el.scrollLeft)]);
+      if (log.length < 2000) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    el.addEventListener("scroll", () => log.push([Math.round(performance.now() - t0), "s", el.scrollLeft]), { passive: true });
+    el.addEventListener("scrollend", () => log.push([Math.round(performance.now() - t0), "end", el.scrollLeft]));
+    el.addEventListener("wheel", (e) => log.push([Math.round(performance.now() - t0), "w", (e as WheelEvent).deltaX]), { passive: true });
+  });
+const recorded = async (page: Page, label: string) => {
+  const t = await page.evaluate(() => Math.round(performance.now()));
+  console.log(`REC ${label} now=${t} ${JSON.stringify(await page.evaluate(() => (window as unknown as { __rec: unknown }).__rec))}`);
+};
 const before = (page: Page) => page.locator("header").getByRole("button", { name: /^\d+ before$/ });
 const more = (page: Page) => page.locator("header").getByRole("button", { name: /^\d+ more$/ });
 
@@ -117,17 +137,17 @@ for (const viewport of [{ width: 1180, height: 820 }, { width: 1920, height: 108
 
         await test.step("a swipe across and back does the same", async () => {
           const box = (await board.boundingBox())!;
+          await record(board);
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
           await page.mouse.wheel(600, 0);
           await expect(before(page)).toBeVisible();
-          await probe(board, "across");
           await page.mouse.wheel(-2000, 0);
           await expect(before(page)).toHaveCount(0);
-          await probe(board, "back");
           const at = await settled(board);
-          await probe(board, "settled");
-          await page.waitForTimeout(500);
+          await recorded(page, `settled=${at}`);
+          await page.waitForTimeout(1500);
           await probe(board, "later");
+          await recorded(page, "later");
           expect(at).toBe(0);
         });
 
