@@ -11,9 +11,11 @@ import { freshDb, type TestDb } from "./helpers.js";
  *   times on the same rows: each side runs long enough to time (a few hundred ms and more), the two alternate, and the
  *   median of several runs is compared, on one process (no parallel workers), so the machine's load and cores cancel;
  * - by the SQL it builds: on the collation paths no translate() over the case table, and plain ASCII only lower-cased.
- * The rows are menu and customer names: one name in six has accents, one customer in three.
+ * The rows are menu and customer names: one name in six has accents, one customer in three. A second table holds only
+ * Chinese, Japanese and Korean names, on which the shortcut for a name with no mark to drop must pay its way.
  */
 const ROWS = 200_000;
+const CJK_ROWS = 100_000;
 let db: TestDb;
 beforeAll(async () => {
   db = await freshDb();
@@ -21,6 +23,8 @@ beforeAll(async () => {
     case when i % 2 = 0 then null else jsonb_build_object('name', case i % 3 when 0 then 'José Núñez' else 'John Smith' end, 'mobile', '+65 9' || i) end as customer_ref, 'A' || i as order_no
     from generate_series(1, ${ROWS}) i`;
   await db.sql`analyze speed`;
+  await db.sql`create table cjk as select i, (array['宫保鸡丁 ', 'ラーメン 大盛り ', '비빔밥 ', '麻婆豆腐 ', 'ぎょうざ '])[i % 5 + 1] || i as name from generate_series(1, ${CJK_ROWS}) i`;
+  await db.sql`analyze cjk`;
 }, 120_000);
 afterAll(async () => db.drop());
 
@@ -38,9 +42,9 @@ const oldLike = (text: SQL) => sql`${oldFold(text)} like '%xyz%'`;
 
 const dialect = new PgDialect();
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
-/** `old` and `now` timed in turn, 5 times each after one warm-up of each; the median of each. */
-const race = async (old: SQL, now: SQL) => {
-  const [a, b] = [old, now].map((where) => dialect.sqlToQuery(sql`select count(*) from speed where ${where}`));
+/** `old` and `now` timed in turn on `table`, 5 times each after one warm-up of each; the median of each. */
+const race = async (old: SQL, now: SQL, table = "speed") => {
+  const [a, b] = [old, now].map((where) => dialect.sqlToQuery(sql`select count(*) from ${sql.raw(table)} where ${where}`));
   return db.sql.begin(async (tx) => {
     await tx`set local max_parallel_workers_per_gather = 0`;
     const runs: [number[], number[]] = [[], []];
@@ -68,6 +72,15 @@ describe("folded search is at least 5 times faster than the translate() fold it 
     expect(t.old / t.now, `old ${t.old.toFixed(0)} ms, now ${t.now.toFixed(0)} ms`).toBeGreaterThanOrEqual(5);
   }, 180_000);
 });
+
+it("on Chinese, Japanese and Korean names, skipping normalize() where no mark can be dropped is at least 1.15 times faster", async () => {
+  const now = foldedLike(name, "xyz");
+  const q = dialect.sqlToQuery(now);
+  const without = q.sql.replace(/\n\s*when name !~ '\[[^\n]* is nfc normalized then [^\n]*(?=\n\s*else )/, "");
+  expect(without.length, "the shortcut is the third branch").toBeLessThan(q.sql.length);
+  const t = await race(sql.raw(without.replace(/\$(\d+)/g, (_, n: string) => `'${String(q.params[Number(n) - 1])}'`)), now, "cjk");
+  expect(t.old / t.now, `without ${t.old.toFixed(0)} ms, now ${t.now.toFixed(0)} ms`).toBeGreaterThanOrEqual(1.15);
+}, 180_000);
 
 describe("the SQL a folded search builds", () => {
   afterAll(async () => {
