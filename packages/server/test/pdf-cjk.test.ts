@@ -211,6 +211,19 @@ describe("Chinese, Japanese and Korean text on the PDFs", () => {
     }
   });
 
+  it.each(["\u301c", "\u309b", "\u309c"])("%s never starts a line, inside a word or after a space", (mark) => {
+    const measure = (s: string) => pdfTextWidth(fonts, s, 10);
+    for (const name of [`港湾特製海鮮ラーメン${mark}大盛り味玉チャーシュー${mark}追加`, `港湾特製海鮮ラーメン ${mark}大盛り味玉チャーシュー ${mark}追加`]) {
+      expect(pdfText(name, fonts)).toBe(name);
+      // From the widest piece that cannot break: "シュー 〜" (a small kana and the prolonged sound mark stay with シ).
+      for (let width = Math.ceil(measure(`シュー ${mark}`)); width < measure(name); width++) {
+        const lines = wrapToWidth(pdfText(name, fonts), measure, width);
+        expect(lines.join("").replace(/ /g, ""), `${width}`).toBe(name.replace(/ /g, ""));
+        for (const line of lines.slice(1)) expect(line.trimStart().startsWith(mark), `${width}: ${lines.join(" | ")}`).toBe(false);
+      }
+    }
+  });
+
   it("the extra room under an option line is only where it or the next row is drawn in the CJK face", async () => {
     const doc = cjkInvoice();
     doc.lines = [
