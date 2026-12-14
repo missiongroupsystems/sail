@@ -15231,9 +15231,11 @@
         "parameters": [
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "description": "Any part of the name or SKU. Accents and case are ignored: \"cafe\" finds \"Café\"."
             },
             "required": false,
+            "description": "Any part of the name or SKU. Accents and case are ignored: \"cafe\" finds \"Café\".",
             "name": "q",
             "in": "query"
           },
@@ -18663,9 +18665,11 @@
         "parameters": [
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "description": "Any part of the name. Accents and case are ignored."
             },
             "required": false,
+            "description": "Any part of the name. Accents and case are ignored.",
             "name": "q",
             "in": "query"
           },
@@ -38858,9 +38862,11 @@
           },
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "description": "Any part of the name, or 3 or more digits of the mobile. Accents and case are ignored in the name."
             },
             "required": false,
+            "description": "Any part of the name, or 3 or more digits of the mobile. Accents and case are ignored in the name.",
             "name": "q",
             "in": "query"
           },
@@ -54057,9 +54063,11 @@
           },
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "description": "Any part of the order number or the customer's name or mobile. Accents and case are ignored."
             },
             "required": false,
+            "description": "Any part of the order number or the customer's name or mobile. Accents and case are ignored.",
             "name": "q",
             "in": "query"
           },

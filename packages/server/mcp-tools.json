@@ -3045,7 +3045,8 @@
         "type": "object",
         "properties": {
           "q": {
-            "type": "string"
+            "type": "string",
+            "description": "Any part of the name. Accents and case are ignored."
           },
           "include_archived": {
             "type": "string",
@@ -3782,7 +3783,8 @@
             ]
           },
           "q": {
-            "type": "string"
+            "type": "string",
+            "description": "Any part of the order number or the customer's name or mobile. Accents and case are ignored."
           },
           "limit": {
             "type": "integer",
@@ -5986,7 +5988,8 @@
         "type": "object",
         "properties": {
           "q": {
-            "type": "string"
+            "type": "string",
+            "description": "Any part of the name or SKU. Accents and case are ignored: \"cafe\" finds \"Café\"."
           },
           "brand_id": {
             "type": "string",

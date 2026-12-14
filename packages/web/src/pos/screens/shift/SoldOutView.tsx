@@ -12,6 +12,7 @@ import { posKeys, useStock } from "../../hooks/queries";
 import { useApi } from "../../hooks/useApi";
 import { roleAtLeast } from "../../hooks/useOrderActions";
 import { searchMenu } from "../../lib/menu";
+import { foldQuery } from "@sail/shared";
 import { todayAt } from "../../lib/format";
 import { useUiStore } from "../../state/ui";
 
@@ -32,7 +33,7 @@ export function SoldOutView() {
   const canMark = roleAtLeast(staff.role, "cashier");
 
   const entries = useMemo(() => new Map((stock.data ?? []).map((e) => [e.product_id, e])), [stock.data]);
-  const results = useMemo(() => (menu && query.trim() ? searchMenu(menu, query).slice(0, 40) : []), [menu, query]);
+  const results = useMemo(() => (menu && foldQuery(query) ? searchMenu(menu, query).slice(0, 40) : []), [menu, query]);
   const affected = useMemo(() => (stock.data ?? []).filter((e) => e.sold_out || e.daily_cap != null).map((e) => ({ e, p: menu?.products[e.product_id] })).filter((x) => x.p), [stock.data, menu]);
 
   const refresh = () => {
@@ -77,7 +78,7 @@ export function SoldOutView() {
         <p className="text-body text-ink-2">Search the menu, tap an item, then say for how long. Tiles update on every station.</p>
       </div>
       <SearchField value={query} onChange={setQuery} placeholder="Search the menu" label="Search the menu" />
-      {query.trim() ? (
+      {foldQuery(query) ? (
         <section className="rounded-panel border border-rule bg-surface px-3 pb-3">
           <h2 className="-mx-3 mb-2 border-b border-rule px-5 py-3.5 font-heading text-[16px] font-semibold text-ink">Results</h2>
           {results.length === 0 ? <p className="px-2 py-2 text-body text-ink-2">Nothing on this menu matches "{query}".</p> : <ul className="flex flex-col gap-1">{results.map((p) => row(p, entries.get(p.id)))}</ul>}

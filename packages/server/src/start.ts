@@ -2,7 +2,8 @@ import { serve } from "@hono/node-server";
 import type { AddressInfo } from "node:net";
 import { config } from "./config.js";
 import { logger, processRole } from "./logger.js";
-import { closePool } from "./db/client.js";
+import { closePool, pool6543 } from "./db/client.js";
+import { probeSearchFold } from "./lib/search.js";
 import { startListener, stopListener } from "./sse/listener.js";
 
 export type StartOptions = {
@@ -31,6 +32,8 @@ export async function startServer({ modules = [] }: StartOptions = {}): Promise<
   process.env.SAIL_ROLE = role;
   const cfg = config();
   await loadModules(modules);
+  // Only the roles that serve search need the fold; the worker and consumers start without the database, as their tasks retry.
+  if (role === "app" || role === "mcp") await probeSearchFold(pool6543());
 
   let started: Started;
   if (role === "app") {

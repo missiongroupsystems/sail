@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { ALLERGEN_CODES, AllergenCodeSchema, AmountSchema, changedPrice, CourseNoSchema, MAX_AMOUNT, ORDER_TYPES, OrderTypeSchema, registerOperations, sortAllergens, type OperationSpec, type PriceChange } from "@sail/shared";
+import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { ALLERGEN_CODES, AllergenCodeSchema, foldQuery, AmountSchema, changedPrice, CourseNoSchema, MAX_AMOUNT, ORDER_TYPES, OrderTypeSchema, registerOperations, sortAllergens, type OperationSpec, type PriceChange } from "@sail/shared";
 import { db, tx } from "../db/client.js";
 import { availabilityRules, menuItems, menuSections, menus, modifierGroups, modifierOptions, productModifierGroups, productPrices, products, reportCategories, stockStatus } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -10,6 +10,7 @@ import type { AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutationResponse, z } from "../lib/openapi.js";
 import { appendEvent } from "../lib/events.js";
 import { recordAudit } from "../lib/audit.js";
+import { foldedLike } from "../lib/search.js";
 import { compact, defineCrud } from "../lib/crud.js";
 import { outletVisible } from "../auth/principal.js";
 import { logoFor } from "../lib/agent-logo.js";
@@ -347,7 +348,7 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
       tags: ["catalogue"],
       request: {
         query: z.object({
-          q: z.string().optional(),
+          q: z.string().optional().describe("Any part of the name or SKU. Accents and case are ignored: \"cafe\" finds \"Café\"."),
           brand_id: z.uuid().optional(),
           category_id: z.uuid().optional(),
           tag: z.string().optional(),
@@ -368,7 +369,8 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
       if (q.category_id) conds.push(eq(products.categoryId, q.category_id));
       if (q.kind) conds.push(eq(products.kind, q.kind));
       if (q.tag) conds.push(sql`${q.tag} = any(${products.tags})`);
-      if (q.q) conds.push(or(ilike(products.name, `%${q.q}%`), ilike(products.sku, `%${q.q}%`))!);
+      const typed = foldQuery(q.q ?? "");
+      if (typed) conds.push(or(foldedLike(products.name, typed), foldedLike(products.sku, typed))!);
       // `name|id`: a name may itself hold "|", so the id is what follows the last one.
       if (q.cursor) {
         const bar = q.cursor.lastIndexOf("|");
@@ -496,12 +498,13 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
   );
 
   /* Modifier groups */
-  defineOp(app, { op: "modifier_groups.list", method: "get", path: "/v1/modifier-groups", tags: ["catalogue"], request: { query: z.object({ q: z.string().optional(), include_archived: z.enum(["true", "false"]).optional(), limit: z.coerce.number().int().min(1).max(500).default(200) }) }, responses: { 200: jsonResponse(listResponse(GroupSchema)), ...errorResponses } }, async (c) => {
+  defineOp(app, { op: "modifier_groups.list", method: "get", path: "/v1/modifier-groups", tags: ["catalogue"], request: { query: z.object({ q: z.string().optional().describe("Any part of the name. Accents and case are ignored."), include_archived: z.enum(["true", "false"]).optional(), limit: z.coerce.number().int().min(1).max(500).default(200) }) }, responses: { 200: jsonResponse(listResponse(GroupSchema)), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
     const q = c.req.valid("query");
     const conds: SQL[] = [eq(modifierGroups.merchantId, p.merchantId)];
     if (q.include_archived !== "true") conds.push(isNull(modifierGroups.archivedAt));
-    if (q.q) conds.push(ilike(modifierGroups.name, `%${q.q}%`));
+    const typed = foldQuery(q.q ?? "");
+    if (typed) conds.push(foldedLike(modifierGroups.name, typed));
     const rows = await db()
       .select()
       .from(modifierGroups)

@@ -1,10 +1,11 @@
 "use client";
 
-import { BrandLogo, fromPrice, Icon, MenuItemRow, ScrollTabs, type MenuItemState } from "@sail/ui";
+import { BrandLogo, foldQuery, fromPrice, Icon, MenuItemRow, ScrollTabs, type MenuItemState } from "@sail/ui";
 import { ChevronRight, CircleX, ConciergeBell, ReceiptText, Search, X } from "lucide-react";
 import { Button as AriaButton, Input, SearchField } from "react-aria-components";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BasketItem } from "@/lib/basket";
+import { guestOrderable, searchGuestMenu } from "@/lib/menu-search";
 import type { CompiledMenu, CompiledProduct, CompiledSection, GuestSession, OrderView } from "@/lib/types";
 import { roundStage } from "@/lib/status";
 import { stagePill } from "./StatusView";
@@ -60,11 +61,6 @@ function itemState(product: CompiledProduct, section: CompiledSection, canOrder:
   if (!section.available_now) return { state: "unavailable", reason: "Not available right now" };
   if (!product.available_now) return { state: "unavailable", reason: product.unavailable_reason ?? "Not available right now" };
   return { state: canOrder ? "orderable" : "browse", reason: null };
-}
-
-/** An open-price item needs staff to key its price (and a manager to approve it), so a guest never sees it. */
-function guestOrderable(p: CompiledProduct | undefined): p is CompiledProduct {
-  return p !== undefined && !p.open_price;
 }
 
 /** A row's photo, when the dish has one. */
@@ -197,23 +193,11 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
     window.scrollTo({ top: held.aim, behavior: pageScrollBehaviour() });
   });
 
-  // Search the loaded menu by name, on the phone (a round search button); the register is not asked.
+  // Search the loaded menu by name, on the phone (a round search button), accents and case left out; the register is not asked.
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
-  const q = query.trim().toLocaleLowerCase();
-  const found = useMemo(() => {
-    if (!q) return [];
-    const seen = new Set<string>();
-    const out: { p: CompiledProduct; section: CompiledSection }[] = [];
-    for (const section of menu.menu.sections)
-      for (const i of [...section.items].sort((a, b) => a.sort - b.sort)) {
-        const p = menu.products[i.product_id];
-        if (!p || seen.has(p.id) || !guestOrderable(p) || !p.name.toLocaleLowerCase().includes(q)) continue;
-        seen.add(p.id);
-        out.push({ p, section });
-      }
-    return out;
-  }, [menu, q]);
+  const q = foldQuery(query);
+  const found = useMemo(() => searchGuestMenu(menu, q), [menu, q]);
 
   const basketCount = basketItems.reduce((n, i) => n + i.quantity, 0);
   const myRounds = orderView?.rounds.filter((r) => r.mine) ?? [];

@@ -116,6 +116,27 @@ MIGRATE_DATABASE_URL=postgres://user:password@host:5432/sail pnpm db:migrate
 
 It checks how many migrations are applied, migrates, and checks again; it refuses to run if the database is ahead of the code. Migrations only move forward. In a built image, `node dist/migrate.js` does the same. Run migrations before starting a new API version, and keep each release's migrations compatible with the version still running (add columns and tables; drop them a release later).
 
+The database must be UTF8 (`createdb --encoding=UTF8`); the API and the MCP adapter stop at start-up with a message if it is not (the worker and consumers do not search, so they do not check). Search leaves out accents and case in SQL, and folds case the best way the database offers, picked at start-up and logged as `search fold`:
+
+| Postgres | Fold | Search matches the POS and guest app |
+| --- | --- | --- |
+| 17 or newer | `builtin`: the `pg_c_utf8` collation | For every letter, up to letters added to Unicode after the database's version |
+| 13 to 16, built with ICU (most packages are) | `icu`: the `und-x-icu` collation | For every letter the server's ICU version knows |
+| 13 to 16, without ICU | `table`: a table of letters from U+0041 to U+04FF | Not for upper-case letters beyond the table (below), and much slower on names that are not plain ASCII |
+
+On the `table` fallback each API and MCP adapter process logs a warning once, when it starts: search is on the slow fallback because the database has neither the built-in Unicode collation nor ICU; the fix is Postgres 17 or newer, or a Postgres built with ICU. The fallback does not fold upper-case letters outside U+0041 to U+04FF, among them Armenian, Georgian, full-width Latin, Cyrillic Supplement, Cherokee, Glagolitic, Coptic, Latin Extended Additional, C and D (such as "Ỻ" or "Ɑ"), Cyrillic Extended-B, the turned capital F (U+2132), Roman numerals, circled letters, Deseret, Osage, Vithkuqi, Old Hungarian, Warang Citi, Medefaidrin and Adlam: a name written with them in capitals is found by the POS and the guest app but not by the register's search. The `icu` fold folds the letters the server's ICU version knows (ICU 60 knows Unicode 10.0, so it keeps letters added since, such as Georgian Mtavruli, as written).
+
+A folded search reads every row it searches, as a plain `ilike '%…%'` does, and costs more for each row it reads. Measured per 1M rows scanned, on one core of Postgres 17, against a plain `ilike` on the same rows:
+
+| Names | `builtin` | `icu` | `table` |
+| --- | --- | --- | --- |
+| All plain ASCII | 1.2× | 2.1× | 1.0× |
+| One in six with accents | 4.4× | 5.4× | 20.5× |
+| All with accents (Latin) | 15× | 17.8× | 97× |
+| Chinese, Japanese or Korean | 8.9× | 10.9× | 67× |
+
+A plain `ilike` of one name column over 1M rows takes about 0.14 s, so the same search over 1M names that all have accents takes about 2.1 to 2.5 s on the collation paths and about 14 s on the fallback. The cost is per row scanned: it matters only for very large searches with no other filter (a merchant's menu or customer list is far smaller, and an order search reads one outlet's orders, within a date range when one is given).
+
 ### Indexes on large tables
 
 The migration runner applies each set in one transaction, where `CREATE INDEX CONCURRENTLY` cannot run, so a migration that adds an index builds it with a plain `CREATE INDEX IF NOT EXISTS`. That blocks writes to the table while it builds: a moment on most databases, longer on one with millions of rows. If `print_jobs` or `kitchen_tickets` is large, build the indexes of migration `0061_hot_path_indexes.sql` first, one at a time, on a direct connection:

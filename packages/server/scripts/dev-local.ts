@@ -92,6 +92,8 @@ if (boot && bootEu) {
 await import("../src/modules.js");
 // SAIL_DEV_MODULES: a downstream workspace's own modules (comma-separated paths), loaded after Sail's, as startServer({ modules }) does.
 for (const m of (process.env.SAIL_DEV_MODULES ?? "").split(",").filter(Boolean)) await import(pathToFileURL(resolve(m)).href);
+// Search folds as the start-up probe picks, as startServer does before it builds the app.
+await (await import("../src/lib/search.js")).probeSearchFold((await import("../src/db/client.js")).pool6543());
 const { buildApp } = await import("../src/app.js");
 const { startListener } = await import("../src/sse/listener.js");
 const app = buildApp();

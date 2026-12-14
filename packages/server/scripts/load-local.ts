@@ -40,6 +40,8 @@ process.env.DB_POOL_MAX ??= "20";
 
 const boot = await bootstrapMerchant(url, { merchantName: "Load", brandName: "Load Brand", outletName: "Load Outlet", admin: { name: "Ada", email: "admin@sail.local", pin: "123456", password: "load-test-password" }, preset: "sg", timeZone: "Asia/Singapore", cashRoundingIncrement: 5 });
 await import("../src/modules.js");
+// Search folds as the start-up probe picks, as startServer does before it builds the app.
+await (await import("../src/lib/search.js")).probeSearchFold((await import("../src/db/client.js")).pool6543());
 const { buildApp } = await import("../src/app.js");
 const { startListener, stopListener } = await import("../src/sse/listener.js");
 const { closePool } = await import("../src/db/client.js");
