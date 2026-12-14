@@ -904,7 +904,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
           : null;
         return { id: t.id, area_id: t.areaId, name: t.name, seats: t.seats, shape: t.shape, x: t.x, y: t.y, w: t.w, h: t.h, status, order, requests_waiting: requestsByTable.get(t.id) ?? 0 };
       }),
-      /** Plain rectangles (walls, the bar) drawn behind the tables; nothing is ordered at them. */
+      /** Shapes (walls, the bar, plants) drawn behind the tables; nothing is ordered at them. */
       decor: decorRows.map((d) => ({ id: d.id, area_id: d.areaId, kind: d.kind, label: d.label, x: d.x, y: d.y, w: d.w, h: d.h })),
       open_orders: open.length,
       other_orders: open.filter((o) => !o.tableId).map((o) => ({ id: o.id, order_no: o.orderNo, order_type: o.orderType, status: o.status, ready_by: o.readyBy?.toISOString() ?? null, customer_ref: o.customerRef, total: o.total })),

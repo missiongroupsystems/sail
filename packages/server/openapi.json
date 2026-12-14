@@ -31588,22 +31588,26 @@
                   "x": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 99
+                    "maximum": 99,
+                    "description": "Left edge in cells; x + w is at most 100."
                   },
                   "y": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 99
+                    "maximum": 99,
+                    "description": "Top edge in cells; y + h is at most 100."
                   },
                   "w": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 100
+                    "maximum": 100,
+                    "description": "Width in cells; x + w is at most 100."
                   },
                   "h": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 100
+                    "maximum": 100,
+                    "description": "Height in cells; y + h is at most 100."
                   }
                 },
                 "required": [
@@ -32440,22 +32444,26 @@
                   "x": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 99
+                    "maximum": 99,
+                    "description": "Left edge in cells; x + w is at most 100."
                   },
                   "y": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 99
+                    "maximum": 99,
+                    "description": "Top edge in cells; y + h is at most 100."
                   },
                   "w": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 100
+                    "maximum": 100,
+                    "description": "Width in cells; x + w is at most 100."
                   },
                   "h": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 100
+                    "maximum": 100,
+                    "description": "Height in cells; y + h is at most 100."
                   },
                   "archived": {
                     "type": "boolean"

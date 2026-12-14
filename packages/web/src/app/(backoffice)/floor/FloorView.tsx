@@ -152,8 +152,12 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
       if ((await creating.current.get(id)) === false) return null;
       return req(api.PATCH("/v1/tables/{id}", { params: { path: { id } }, body, headers: { "Idempotency-Key": idempotencyKey() } }));
     },
-    // A read still on its way would put the old table back over the change for a moment.
-    onMutate: () => qc.cancelQueries({ queryKey: keys.tables(outletId ?? "") }),
+    // The plan shows the change once any read on its way is stopped: a read whose answer was already in would otherwise
+    // write the old table over it (a nudge right after the page opens snapped back). A queued change runs this at once.
+    onMutate: async ({ id, body }) => {
+      await qc.cancelQueries({ queryKey: keys.tables(outletId ?? "") });
+      qc.setQueryData<Table[]>(keys.tables(outletId ?? ""), (prev) => prev?.map((t) => (t.id === id ? { ...t, ...body, shape: body.shape ?? t.shape } : t)));
+    },
     onError: (error, { id, body }) => {
       const fields = Object.keys(body);
       // The refused fields go back to the register's values, so the panel can tell its unsaved text from them.
@@ -172,16 +176,10 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
     // the first left it, and rewrote the panel's position fields, until the second landed. This one still counts here.
     onSettled: () => (qc.isMutating({ mutationKey: PATCH_TABLE }) === 1 ? qc.invalidateQueries({ queryKey: keys.tables(outletId ?? "") }) : undefined),
   });
-  /**
-   * A table change: the plan shows it at once, then it queues for the register. A queued mutation runs its onMutate only
-   * when the one before it settles, so the move is shown here, as it is made: a second drag while the first is still on
-   * its way no longer puts the table back where the first left it until the second starts.
-   */
+  /** A table change: the plan shows it at once (patchTable's onMutate), then it queues for the register. */
   const changeTable = (id: string, body: TablePatch) => {
     // A table whose save was refused while it was in hand has left the plan: there is nothing to change.
     if (!qc.getQueryData<Table[]>(keys.tables(outletId ?? ""))?.some((t) => t.id === id)) return;
-    void qc.cancelQueries({ queryKey: keys.tables(outletId ?? "") });
-    qc.setQueryData<Table[]>(keys.tables(outletId ?? ""), (prev) => prev?.map((t) => (t.id === id ? { ...t, ...body, shape: body.shape ?? t.shape } : t)));
     patchTable.mutate({ id, body });
   };
   /**
@@ -245,19 +243,28 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
   useEffect(() => {
     if (qc.isMutating({ mutationKey: ["floor-decor-patch"] }) === 0) for (const d of decor.data ?? []) acceptedDecor.current.set(d.id, d);
   }, [decor.data, qc]);
-  const patchDecor = useMutation<{ data: Decor } | null, ApiError, { id: string; body: DecorPatch }>({
+  const patchDecor = useMutation<{ data: Decor } | null, ApiError, { id: string; body: DecorPatch }, { index: number }>({
     mutationKey: ["floor-decor-patch"],
     scope: { id: "floor-decor-patch" },
     mutationFn: async ({ id, body }) => {
       if ((await creatingDecor.current.get(id)) === false) return null;
       return req(api.PATCH("/v1/decor/{id}", { params: { path: { id } }, body, headers: { "Idempotency-Key": idempotencyKey() } }));
     },
+    // Shown once any read on its way is stopped, as a table's change is. Where a deleted shape was in the list is kept,
+    // so a refused Delete puts it back in the same layer and keyboard order.
+    onMutate: async ({ id, body }) => {
+      await qc.cancelQueries({ queryKey: decorKey });
+      const index = qc.getQueryData<Decor[]>(decorKey)?.findIndex((d) => d.id === id) ?? -1;
+      qc.setQueryData<Decor[]>(decorKey, (prev) => (body.archived ? prev?.filter((d) => d.id !== id) : prev?.map((d) => (d.id === id ? { ...d, ...body } : d))));
+      return { index };
+    },
     // A refused change goes back to the register's values and stays on show in the panel, as a table's does. A refused
     // Delete puts the shape back on the plan, selected (unless something else is now), so its panel can say why.
-    onError: (error, { id, body }) => {
+    onError: (error, { id, body }, context) => {
       const fields = Object.keys(body);
       const before = acceptedDecor.current.get(id);
-      if (before) qc.setQueryData<Decor[]>(decorKey, (prev) => (prev?.some((d) => d.id === id) ? prev.map((d) => (d.id === id ? { ...d, ...Object.fromEntries(fields.map((f) => [f, before[f as keyof Decor]])) } : d)) : body.archived && prev ? [...prev, before] : prev));
+      const restore = (prev: Decor[]) => (context && context.index >= 0 ? prev.toSpliced(context.index, 0, before!) : [...prev, before!]);
+      if (before) qc.setQueryData<Decor[]>(decorKey, (prev) => (prev?.some((d) => d.id === id) ? prev.map((d) => (d.id === id ? { ...d, ...Object.fromEntries(fields.map((f) => [f, before[f as keyof Decor]])) } : d)) : body.archived && prev ? restore(prev) : prev));
       if (body.archived) setSelected((s) => s ?? id);
       setRefusals((all) => ({ ...all, [id]: { error, fields: [...new Set([...(all[id]?.fields ?? []), ...fields])] } }));
     },
@@ -271,8 +278,6 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
     onSettled: () => (qc.isMutating({ mutationKey: ["floor-decor-patch"] }) === 1 ? qc.invalidateQueries({ queryKey: decorKey }) : undefined),
   });
   const changeDecor = (id: string, body: DecorPatch) => {
-    void qc.cancelQueries({ queryKey: decorKey });
-    qc.setQueryData<Decor[]>(decorKey, (prev) => (body.archived ? prev?.filter((d) => d.id !== id) : prev?.map((d) => (d.id === id ? { ...d, ...body } : d))));
     if (body.archived) setSelected((s) => (s === id ? null : s));
     patchDecor.mutate({ id, body });
   };
@@ -280,17 +285,23 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
   /** A decor rectangle from its tray: placed, selected and focused at once, as a table from the palette is. */
   const addDecor = (preset: Preset, at?: { x: number; y: number }) => {
     if (!outletId || !area || !preset.kind) return;
-    void qc.cancelQueries({ queryKey: decorKey });
+    const kind = preset.kind;
     const taken = [...areaTables, ...areaDecor];
     const { w, h } = preset;
     const { x, y } = !at ? freeCell(taken, w, h) : taken.some((t) => overlaps({ ...at, w, h }, t)) ? nearestFree(taken, at, w, h) : at;
-    const item: Decor = { id: crypto.randomUUID(), outlet_id: outletId, area_id: area.id, kind: preset.kind, label: null, x, y, w, h, archived: false };
+    const item: Decor = { id: crypto.randomUUID(), outlet_id: outletId, area_id: area.id, kind, label: null, x, y, w, h, archived: false };
     acceptedDecor.current.set(item.id, item);
-    qc.setQueryData<Decor[]>(decorKey, (prev) => [...(prev ?? []), item]);
+    const put = (prev: Decor[] | undefined) => (prev?.some((d) => d.id === item.id) ? prev : [...(prev ?? []), item]);
+    qc.setQueryData<Decor[]>(decorKey, put);
     setSelected(item.id);
     focusNew.current = item.id;
     setAddError(null);
-    const saved = req(api.POST("/v1/decor", { body: { id: item.id, outlet_id: outletId, area_id: area.id, kind: preset.kind, x, y, w, h }, headers: { "Idempotency-Key": idempotencyKey() } })).then(
+    // A read on its way, its answer perhaps already in, would take the shape off the plan again: it is stopped, and the
+    // shape put back if that answer landed, before the save is sent.
+    const saved = qc.cancelQueries({ queryKey: decorKey }).then(() => {
+      qc.setQueryData<Decor[]>(decorKey, put);
+      return req(api.POST("/v1/decor", { body: { id: item.id, outlet_id: outletId, area_id: area.id, kind, x, y, w, h }, headers: { "Idempotency-Key": idempotencyKey() } }));
+    }).then(
       () => true,
       (error: unknown) => {
         qc.setQueryData<Decor[]>(decorKey, (prev) => prev?.filter((d) => d.id !== item.id));

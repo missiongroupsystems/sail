@@ -1,14 +1,15 @@
-import { button, mount, press, settle, type } from "../../../../test/dom";
+import { button, mount, press, type } from "../../../../test/dom";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { LocaleProvider } from "@sail/ui";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, notifyManager } from "@tanstack/react-query";
 import { act } from "react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import type { Area, Decor, Outlet, Table } from "@/lib/api/types";
 import { merchantLocale } from "@/lib/locale";
 import { SessionProvider, type Session } from "@/lib/session-context";
 import { OP_MIN_ROLE } from "@/lib/op-roles";
+import { keys } from "@/lib/query";
 import { FloorView } from "./FloorView";
 
 /** The editor's decor against a stubbed register: its text panel, and what a refused save leaves on the plan. */
@@ -21,6 +22,26 @@ const area = { id: AREA, outlet_id: OUTLET, name: "Dining", sort: 0, legacy_id: 
 const table: Table = { id: "00000000-0000-4000-8000-000000000003", outlet_id: OUTLET, area_id: AREA, name: "T1", seats: 2, shape: "square", x: 0, y: 0, w: 2, h: 2, legacy_id: null, archived: false };
 const bar: Decor = { id: "00000000-0000-4000-8000-000000000004", outlet_id: OUTLET, area_id: AREA, kind: "bar", label: "Bar", x: 4, y: 0, w: 4, h: 1, archived: false };
 
+// The query client tells the page of a change in a microtask rather than a zero timer, so an act() that waits for the
+// register's answer sees it on the page, in order: no test waits a fixed time.
+notifyManager.setScheduler(queueMicrotask);
+
+/** Wait, inside act(), until `done` holds: checked each time the query client's reads or saves change, not on a timer. */
+const whenClient = (qc: QueryClient, done: () => boolean) =>
+  act(
+    () =>
+      new Promise<void>((resolve) => {
+        const off: (() => void)[] = [];
+        const check = () => {
+          if (!done()) return;
+          for (const f of off.splice(0)) f();
+          resolve();
+        };
+        off.push(qc.getQueryCache().subscribe(() => queueMicrotask(check)), qc.getMutationCache().subscribe(() => queueMicrotask(check)));
+        check();
+      }),
+  );
+
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /**
@@ -28,10 +49,17 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
  * says so (`refuse()`): until then the save is on its way, however slow or busy the machine, so what the plan shows
  * meanwhile can be checked without a race. `accept` turns the register back to saving them.
  */
-async function open(opts: { refuse?: boolean; role?: string; tables?: Table[] } = {}) {
+async function open(opts: { refuse?: boolean; role?: string; tables?: Table[]; holdFirstLoad?: boolean; decor?: Decor[] } = {}) {
+  // `holdFirstLoad` keeps the page's first read of the decor on its way until the test lets it land (releaseLoad());
+  // holdNextLoad() does the same for its next read.
+  let releaseLoad = () => {};
+  let loadHeld: Promise<void> | null = null;
+  const holdNextLoad = () => void (loadHeld = new Promise<void>((r) => (releaseLoad = r)));
+  if (opts.holdFirstLoad) holdNextLoad();
   const tables = opts.tables ?? [table];
   const sent: { method: string; path: string; body: Record<string, unknown> }[] = [];
-  const stored: Decor[] = [{ ...bar }];
+  const initialDecor = opts.decor ?? [bar];
+  const stored: Decor[] = initialDecor.map((d) => ({ ...d }));
   let refusing = opts.refuse ?? false;
   const waiting: (() => void)[] = [];
   let arrived = () => {};
@@ -57,7 +85,13 @@ async function open(opts: { refuse?: boolean; role?: string; tables?: Table[] } 
       Object.assign(row, body);
       return json(200, { data: row, events: [], warnings: [] });
     }
-    if (request.method === "GET" && path === "/v1/decor") return json(200, { data: stored.filter((d) => !d.archived) });
+    if (request.method === "GET" && path === "/v1/decor") {
+      const data = stored.filter((d) => !d.archived).map((d) => ({ ...d }));
+      const held = loadHeld;
+      loadHeld = null;
+      if (held) await held;
+      return json(200, { data });
+    }
     if (request.method === "GET" && path === "/v1/tables") return json(200, { data: tables });
     if (request.method === "GET" && path === "/v1/areas") return json(200, { data: [area] });
     if (request.method === "GET" && path === "/v1/channel-links") return json(200, { data: [{ id: "l-1", enabled: true, outlet_id: OUTLET }] });
@@ -71,44 +105,37 @@ async function open(opts: { refuse?: boolean; role?: string; tables?: Table[] } 
       <QueryClientProvider client={qc}>
         <SessionProvider value={session}>
           <LocaleProvider settings={merchantLocale(settings)}>
-            <FloorView outlets={[outlet]} scope={{ brandId: null, outletId: null }} initialOutletId={OUTLET} initialAreas={[area]} initialTables={tables} initialDecor={[bar]} />
+            <FloorView outlets={[outlet]} scope={{ brandId: null, outletId: null }} initialOutletId={OUTLET} initialAreas={[area]} initialTables={tables} initialDecor={initialDecor} />
           </LocaleProvider>
         </SessionProvider>
       </QueryClientProvider>
     </AppRouterContext.Provider>,
   );
-  await settle(20);
+  /** Every read and save the page started has been answered and taken in. */
+  const quiet = () => whenClient(qc, () => qc.isFetching() === 0 && qc.isMutating() === 0);
+  /** Every read has been answered and taken in (a save may still be on its way). */
+  const loaded = () => whenClient(qc, () => qc.isFetching() === 0);
+  // The page's first reads (the decor among them) have landed, unless the test holds the decor's.
+  if (!opts.holdFirstLoad) await quiet();
   const tile = (id: string) => document.querySelector<HTMLElement>(`[data-table-id="${id}"]`);
   const shapes = () => [...document.querySelectorAll<HTMLElement>("[data-table-id]")].filter((el) => el.dataset.tableId !== table.id);
   const patches = () => sent.filter((s) => s.method === "PATCH").map((s) => s.body);
   /** Wait for a decor save to reach the register (it is on its way, not answered), and the page to show it pending. */
-  const onItsWay = async () => {
-    await act(() => arrival);
-    // The query client tells the page a save is pending on its next turn (a zero timer queued before the request went):
-    // one turn after it, in order, not a guess at how long it takes.
-    await settle(0);
-  };
-  /** Refuse every decor save that has reached the register, and let the page take the answers in. */
+  const onItsWay = () => act(() => arrival);
+  /** Refuse every decor save that has reached the register, and let the page take the answers in (and read again). */
   const refuse = async () => {
     await onItsWay();
     arrival = new Promise<void>((r) => (arrived = r));
     for (const answer of waiting.splice(0)) answer();
-    await settle(20);
+    // A held read: up to the moment the page asks for it, which it does once it has taken the refusal in.
+    await (loadHeld ? whenClient(qc, () => qc.isFetching({ queryKey: keys.decor(OUTLET) }) > 0) : quiet());
   };
   const accept = () => void (refusing = false);
-  return { view, sent, patches, tile, shapes, onItsWay, refuse, accept };
+  return { view, qc, sent, patches, tile, shapes, onItsWay, refuse, accept, quiet, loaded, holdNextLoad, releaseLoad: () => releaseLoad() };
 }
 
-/** Let the page run until `done` holds: the answer is in when it is, not after a fixed time. */
-async function until(done: () => boolean, what: string) {
-  for (let i = 0; i < 500 && !done(); i++) await settle(10);
-  assert.ok(done(), what);
-}
-
-const selectBar = async (p: Awaited<ReturnType<typeof open>>) => {
-  await act(() => void p.tile(bar.id)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
-  await settle(20);
-};
+const key = (el: HTMLElement, k: string) => void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+const selectBar = (p: Awaited<ReturnType<typeof open>>) => act(async () => key(p.tile(bar.id)!, "Enter"));
 const textField = () => {
   const label = [...document.querySelectorAll("label")].find((l) => l.textContent?.trim() === "Text")!;
   return document.getElementById(label.htmlFor) as HTMLInputElement;
@@ -121,7 +148,7 @@ test("the text saves on Enter, trimmed", async () => {
   await selectBar(p);
   await type("Text", "  Pass  ");
   await submit();
-  await settle(20);
+  await p.quiet();
   assert.deepEqual(p.patches(), [{ label: "Pass" }]);
 });
 
@@ -131,7 +158,7 @@ test("the text saves on leaving the field", async () => {
   await type("Text", "Coffee");
   await act(async () => void textField().focus());
   await blur();
-  await settle(20);
+  await p.quiet();
   assert.deepEqual(p.patches(), [{ label: "Coffee" }]);
 });
 
@@ -140,35 +167,64 @@ test("an emptied text is saved as none (null)", async () => {
   await selectBar(p);
   await type("Text", "   ");
   await submit();
-  await settle(20);
+  await p.quiet();
   assert.deepEqual(p.patches(), [{ label: null }]);
 });
 
 test("24 characters save; 25 are refused in the field and never sent", async () => {
   const p = await open();
   await selectBar(p);
-  await type("Text", "x".repeat(25));
+  // The typing pause that saves the text is run on a mocked clock: past it at once, rather than waited out.
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    await type("Text", "x".repeat(25));
+    await act(async () => mock.timers.tick(1000));
+  } finally {
+    mock.timers.reset();
+  }
   await submit();
-  await settle(500);
+  await p.quiet();
   assert.deepEqual(p.patches(), []);
   assert.ok(document.body.textContent?.includes("Up to 24 characters"));
   await type("Text", "x".repeat(24));
   await submit();
-  await settle(20);
+  await p.quiet();
   assert.deepEqual(p.patches(), [{ label: "x".repeat(24) }]);
 });
 
 test("a move the register refuses puts the shape back where the register has it", async () => {
   const p = await open({ refuse: true });
   await selectBar(p);
-  await act(() => void p.tile(bar.id)!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })));
+  await act(async () => key(p.tile(bar.id)!, "ArrowDown"));
   // Shown at once where it was nudged to, and still there while the save is on its way.
   assert.equal(p.tile(bar.id)!.dataset.y, "1");
   await p.onItsWay();
   assert.equal(p.tile(bar.id)!.dataset.y, "1");
   await p.refuse();
   assert.deepEqual(p.patches(), [{ x: 4, y: 1, w: 4, h: 1 }]);
-  await until(() => p.tile(bar.id)!.dataset.y === "0", "back where the register has it");
+  assert.equal(p.tile(bar.id)!.dataset.y, "0", "back where the register has it");
+});
+
+test("a nudge made as the page's first read of the plan comes in keeps its place", async () => {
+  // The read is held, so the nudge can be made at the one moment that matters: its answer is in, and the query client
+  // is about to write it to the plan. A nudge right after the page opens can meet it there.
+  const p = await open({ holdFirstLoad: true, refuse: true });
+  await selectBar(p);
+  const load = p.qc.getQueryCache().find<Decor[]>({ queryKey: keys.decor(OUTLET) })!;
+  const write = load.setData.bind(load);
+  load.setData = (data, options) => {
+    if (!options?.manual) {
+      load.setData = write;
+      key(p.tile(bar.id)!, "ArrowDown");
+    }
+    return write(data, options);
+  };
+  p.releaseLoad();
+  await p.loaded();
+  await p.onItsWay();
+  assert.deepEqual(p.patches(), [{ x: 4, y: 1, w: 4, h: 1 }]);
+  assert.equal(p.tile(bar.id)!.dataset.y, "1", "the read that left before the nudge does not put the shape back");
+  await p.refuse();
 });
 
 test("a shape whose save is refused leaves the plan", async () => {
@@ -182,7 +238,7 @@ test("a shape whose save is refused leaves the plan", async () => {
   await p.onItsWay();
   assert.ok(p.tile(posted.body.id as string) !== null, "and while it is on its way");
   await p.refuse();
-  await until(() => p.tile(posted.body.id as string) === null, "gone once the register refused it");
+  assert.equal(p.tile(posted.body.id as string), null, "gone once the register refused it");
   assert.deepEqual(p.shapes().map((el) => el.dataset.tableId), [bar.id]);
   assert.ok(document.body.textContent?.includes("The register refused it"), document.body.textContent ?? "");
 });
@@ -197,7 +253,7 @@ test("a refused text stays in the field, marked not saved with the register's re
   await submit();
   await p.refuse();
   assert.deepEqual(p.patches(), [{ label: "Pass" }]);
-  await until(() => aside().querySelector('[role="alert"]') !== null, "the refusal is on show");
+  assert.ok(aside().querySelector('[role="alert"]') !== null, "the refusal is on show");
   // The plan has the register's text again; the field keeps what was typed, and says it did not save.
   assert.equal(p.tile(bar.id)!.getAttribute("aria-label"), "Bar, Bar");
   assert.equal(textField().value, "Pass");
@@ -205,7 +261,7 @@ test("a refused text stays in the field, marked not saved with the register's re
   // Typed back to the register's text: nothing is left unsaved, and nothing is sent.
   await type("Text", "Bar");
   await submit();
-  await settle(20);
+  await p.quiet();
   assert.equal(aside().querySelector('[role="alert"]'), null);
   assert.deepEqual(p.patches(), [{ label: "Pass" }]);
 });
@@ -219,7 +275,7 @@ test("Delete waits while a save of the shape is on its way, as Archive does for 
   await p.onItsWay();
   assert.ok(deleteButton().disabled || deleteButton().hasAttribute("data-disabled"), "disabled while the save is pending");
   await p.refuse();
-  await until(() => !deleteButton().disabled && !deleteButton().hasAttribute("data-disabled"), "enabled again once it has settled");
+  assert.ok(!deleteButton().disabled && !deleteButton().hasAttribute("data-disabled"), "enabled again once it has settled");
 });
 
 test("an area with decor and no tables still says it has no tables", async () => {
@@ -252,16 +308,39 @@ test("a refused Delete brings the shape back with the register's reason in its p
   await press(deleteButton());
   await press(button("Delete bar"));
   await p.refuse();
-  await until(() => p.tile(bar.id) !== null && alert().includes("The register refused it"), "the shape is back, its panel saying why");
+  assert.ok(p.tile(bar.id) !== null && alert().includes("The register refused it"), "the shape is back, its panel saying why");
   assert.deepEqual(p.patches(), [{ archived: true }]);
-  // Still there a while later: nothing it shows is the refused change, but the change did not save.
-  await settle(50);
+  // Still there once the plan has been read again: nothing it shows is the refused change, but the change did not save.
+  await p.quiet();
   assert.match(alert(), /The register refused it/);
   // A later save of the shape that goes through ends it.
   p.accept();
   await type("Text", "Pass");
   await submit();
-  await until(() => alert() === "", "gone once a save of the shape went through");
+  await p.quiet();
+  assert.equal(alert(), "", "gone once a save of the shape went through");
+});
+
+test("a refused Delete puts the shape back in its place among the others, and says why under the plan while another piece is selected", async () => {
+  // Three shapes, the bar in the middle: it comes back between the others, in the same layer and keyboard order.
+  const wall: Decor = { ...bar, id: "00000000-0000-4000-8000-000000000005", kind: "wall", label: null, x: 0, y: 4, w: 4, h: 1 };
+  const plant: Decor = { ...bar, id: "00000000-0000-4000-8000-000000000006", kind: "plant", label: null, x: 6, y: 4, w: 1, h: 1 };
+  const p = await open({ refuse: true, decor: [wall, bar, plant] });
+  await selectBar(p);
+  await press(deleteButton());
+  await press(button("Delete bar"));
+  // The table is selected while the Delete is on its way: the refusal is said under the plan, not in a panel.
+  await act(async () => key(p.tile(table.id)!, "Enter"));
+  // Checked before the plan is read again, which would put it back in order by itself.
+  p.holdNextLoad();
+  await p.refuse();
+  assert.deepEqual(p.shapes().map((el) => el.dataset.tableId), [wall.id, bar.id, plant.id]);
+  p.releaseLoad();
+  await p.quiet();
+  assert.deepEqual(p.shapes().map((el) => el.dataset.tableId), [wall.id, bar.id, plant.id]);
+  assert.equal(alert(), "");
+  const underPlan = [...document.querySelectorAll('[role="alert"]')].filter((el) => !aside().contains(el));
+  assert.ok(underPlan.some((el) => el.textContent?.includes("The register refused it")), "the refusal is said under the plan");
 });
 
 test("a refused resize puts the shape back with the register's reason in its panel, until a later save of it goes through", async () => {
@@ -281,11 +360,10 @@ test("a refused resize puts the shape back with the register's reason in its pan
   assert.equal(p.tile(bar.id)!.dataset.w ?? String(parseFloat(p.tile(bar.id)!.style.width) / cell), String(bar.w + 1), "shown at its new size at once");
   await p.refuse();
   assert.deepEqual(p.patches(), [{ x: 4, y: 0, w: 5, h: 1 }]);
-  await until(() => Math.round(parseFloat(p.tile(bar.id)!.style.width) / cell) === bar.w, "back at the size the register has");
-  await until(() => alert().includes("The register refused it"), "its panel says why");
-  await settle(50);
-  assert.match(alert(), /The register refused it/);
+  assert.equal(Math.round(parseFloat(p.tile(bar.id)!.style.width) / cell), bar.w, "back at the size the register has");
+  assert.match(alert(), /The register refused it/, "its panel says why");
   p.accept();
-  await act(() => void p.tile(bar.id)!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })));
-  await until(() => alert() === "", "gone once a save of the shape went through");
+  await act(async () => key(p.tile(bar.id)!, "ArrowDown"));
+  await p.quiet();
+  assert.equal(alert(), "", "gone once a save of the shape went through");
 });

@@ -225,9 +225,9 @@ test.describe("floor decor", () => {
     test.setTimeout(300_000);
     const { outletId } = devLocal();
     const a = await area("Decor plant");
-    // A table, and a pillar wholly under it: the pillar has no spot of its own to show its ring on.
-    await register("POST", "/v1/tables", { outlet_id: outletId, area_id: a.id, name: `PL${String(Date.now()).slice(-4)}`, seats: 4, shape: "square", x: 0, y: 0, w: 2, h: 2 });
-    const pillarId = (await register<{ data: { id: string } }>("POST", "/v1/decor", { outlet_id: outletId, area_id: a.id, kind: "pillar", x: 0, y: 0, w: 1, h: 1 })).data.id;
+    // A table, and a pillar wholly under its middle: the pillar has no spot of its own to show its ring on.
+    const tableId = (await register<{ data: { id: string } }>("POST", "/v1/tables", { outlet_id: outletId, area_id: a.id, name: `PL${String(Date.now()).slice(-4)}`, seats: 4, shape: "square", x: 0, y: 0, w: 3, h: 3 })).data.id;
+    const pillarId = (await register<{ data: { id: string } }>("POST", "/v1/decor", { outlet_id: outletId, area_id: a.id, kind: "pillar", x: 1, y: 1, w: 1, h: 1 })).data.id;
     /** Whether an element is drawn round: its corner radius at least half its shorter side. */
     const round = (l: Locator) => l.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) >= Math.min(el.clientWidth, el.clientHeight) / 2);
     try {
@@ -239,14 +239,31 @@ test.describe("floor decor", () => {
         await expect(plan).toBeVisible({ timeout: 5_000 });
       }).toPass({ timeout: 120_000 });
 
-      await test.step("the pillar under the table, reached by keyboard, comes up above it with its focus ring", async () => {
+      await test.step("the pillar under the table, reached by keyboard, shows its focus ring above it; a press there still takes the table", async () => {
         const pillar = plan.locator(`[data-table-id="${pillarId}"]`);
-        await plan.getByRole("button", { name: /^PL\d+,/ }).focus();
+        const table = plan.locator(`[data-table-id="${tableId}"]`);
+        await table.focus();
         await page.keyboard.press("Tab");
         await expect(pillar).toBeFocused();
-        const c = await centre(pillar);
-        expect(await page.evaluate(({ x, y, id }) => document.elementFromPoint(x, y)?.closest("[data-table-id]")?.getAttribute("data-table-id") === id, { ...c, id: pillarId })).toBe(true);
-        expect(await pillar.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
+        const ring = pillar.locator("[data-focus-ring]");
+        // The ring is drawn above the table, in the plan's own layers (the pillar takes none of its own), and takes no press.
+        await expect(ring).toBeVisible();
+        expect(await ring.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
+        expect(await pillar.evaluate((el) => getComputedStyle(el).zIndex)).toBe("auto");
+        expect(Number(await ring.evaluate((el) => getComputedStyle(el).zIndex))).toBeGreaterThan(Number(await table.evaluate((el) => getComputedStyle(el).zIndex)));
+        expect(await ring.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("none");
+        // A press at the table's middle, over the focused pillar, is the table's: it is selected and dragged one cell.
+        const c = await centre(table);
+        expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[data-table-id]")?.getAttribute("data-table-id"), c)).toBe(tableId);
+        const step = (await table.boundingBox())!.width / 3;
+        await page.mouse.move(c.x, c.y);
+        await page.mouse.down();
+        await page.mouse.move(c.x + step, c.y, { steps: 6 });
+        await page.mouse.up();
+        await expect(table).toHaveAttribute("aria-pressed", "true");
+        await expect(pillar).toHaveAttribute("aria-pressed", "false");
+        await expect.poll(async () => (await register<{ data: { x: number } }>("GET", `/v1/tables/${tableId}`)).data.x).toBe(1);
+        expect((await a.read()).find((d) => d.id === pillarId)).toMatchObject({ x: 1, y: 1 });
       });
 
       await test.step("Plant from the tray puts a round plant on the plan", async () => {

@@ -148,7 +148,7 @@ export type FloorSnapshot = {
   prior_day_closed?: { business_date: string; closed_at: string } | null;
   areas: { id: string; name: string; sort: number }[];
   tables: FloorTable[];
-  /** Plain rectangles (walls, the bar) drawn behind the tables; absent from a register before decor. */
+  /** Shapes (walls, the bar, plants) drawn behind the tables; absent from a register before decor. */
   decor?: FloorDecor[];
   open_orders: number;
   other_orders: { id: string; order_no: string; order_type: OrderType; status: OrderStatus; ready_by: string | null; customer_ref: { name?: string; mobile?: string } | null; total: number }[];

@@ -6,7 +6,7 @@ import { localSubject } from "../src/auth/identity.js";
 import { api, backOfficeSession, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /**
- * Floor decor: plain rectangles on an area's plan. Read and written as tables are (Admin writes, staff read), scoped to
+ * Floor decor: shapes (walls, the bar, plants) on an area's plan. Read and written as tables are (Admin writes, staff read), scoped to
  * the merchant and the outlets a person may see, and shown on the POS floor behind the tables while live.
  */
 
@@ -122,10 +122,13 @@ describe("floor decor", () => {
     }
     // A change is held to it with the stored size or place: x 97 with the stored w of 3 ends on 100; x 98 would not.
     expect((await call("PATCH", `/v1/decor/${made.id}`, { token: t, body: { x: 97 } })).status).toBe(200);
-    for (const body of [{ x: 98 }, { w: 4 }, { y: 100 }, { y: 99, h: 2 }]) {
-      const res = await call<{ code?: string }>("PATCH", `/v1/decor/${made.id}`, { token: t, body });
+    // The refusal of a far edge names the field the change sent: its size when it sent the size, so a wider w is not
+    // blamed on x. (y 100 is refused by the schema alone.)
+    for (const [body, field] of [[{ x: 98 }, "x"], [{ w: 4 }, "w"], [{ y: 100 }, null], [{ y: 99, h: 2 }, "h"]] as const) {
+      const res = await call<{ code?: string; details?: { field?: string } }>("PATCH", `/v1/decor/${made.id}`, { token: t, body });
       expect(res.status, JSON.stringify(body)).toBe(400);
       expect(res.body.code).toBe("validation");
+      if (field) expect(res.body.details?.field, JSON.stringify(body)).toBe(field);
     }
     const [bounded] = await db.sql<{ x: number; y: number; w: number; h: number }[]>`select x, y, w, h from floor_decor where id = ${made.id}`;
     expect(bounded).toEqual({ x: 97, y: 0, w: 3, h: 1 });

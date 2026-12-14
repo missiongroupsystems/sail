@@ -248,13 +248,17 @@ test("a role that may only read cycles on release, not on press", async () => {
   assert.equal(log.selected.at(-1), twin.id);
 });
 
-test("a shape reached by keyboard comes up above the tables, the selected one included, so its focus ring shows", async () => {
+test("a shape reached by keyboard has its ring drawn above the tables, the selected one included, while the shape stays behind them", async () => {
   const log = fresh();
   await mount(<Plan log={log} tables={[big]} decor={[pillar]} canEdit canEditDecor first={big.id} />);
-  // The test DOM applies no :focus-visible, so read the layer the shape takes then against the tables' own.
+  // The test DOM applies no :focus-visible, so read the layers from the classes: the ring's, shown only then, against the
+  // tables' own. The shape takes none, so a press on a table over it reaches the table (the browser test presses there).
   const layer = (el: HTMLElement, prefix = "") => Math.max(0, ...el.className.split(/\s+/).flatMap((c) => (c.startsWith(`${prefix}z-[`) && !c.slice(prefix.length).includes(":") ? [Number(c.slice(prefix.length + 3, -1))] : [])));
-  const focused = layer(tile(pillar.id), "focus-visible:");
-  assert.ok(focused > layer(tile(big.id)), `focused shape at ${focused}, the selected table at ${layer(tile(big.id))}`);
-  assert.equal(layer(tile(pillar.id)), 0, "not raised while it does not have the focus");
+  const ring = tile(pillar.id).querySelector<HTMLElement>("[data-focus-ring]")!;
+  assert.ok(layer(ring) > layer(tile(big.id)), `ring at ${layer(ring)}, the selected table at ${layer(tile(big.id))}`);
+  assert.ok(ring.classList.contains("hidden") && ring.classList.contains("group-focus-visible:block"), "shown only while the shape has the keyboard focus");
+  assert.ok(ring.classList.contains("pointer-events-none"), "the ring takes no press");
+  assert.equal(layer(tile(pillar.id)), 0, "the shape is not raised");
+  assert.equal(layer(tile(pillar.id), "focus-visible:"), 0, "nor while it has the focus");
   assert.equal(layer(tile(big.id), "focus-visible:"), 0, "a table keeps its own layer when focused");
 });

@@ -5,11 +5,11 @@
 --    commits, which holds back writes to them; a wait for either gives up after 2 seconds instead of queueing requests
 --    behind it, and the set can be run again in a quieter minute. SET LOCAL lasts only until the set's transaction ends.
 --    IF NOT EXISTS, as in migrations 0061 and 0063, so an operator can build that index beforehand under the same name.
--- 2. A rectangle's area is in its own outlet, and its outlet is of its own merchant (as migration 0051 does for every
+-- 2. A shape's area is in its own outlet, and its outlet is of its own merchant (as migration 0051 does for every
 --    reference), so an id of another outlet or merchant fails as an unknown id does. Its kind is one of five, its place and size
 --    are within the API's bounds (x + w and y + h at most 100 cells, w and h at least 1: the POS grows its grid to every
 --    shape's far edge, so one stray far away would make every station's floor thousands of cells wide), and its text, when it has one, is short.
--- 3. Row-level security as for tables (migrations 0003 and 0017): staff see and write only the rectangles of their own
+-- 3. Row-level security as for tables (migrations 0003 and 0017): staff see and write only the shapes of their own
 --    merchant and the outlets they may see. Agents only read them (0017: no agent writes to configuration tables). The
 --    guest role gets no grant: the guest app draws no floor plan.
 SET LOCAL lock_timeout = '2s';--> statement-breakpoint

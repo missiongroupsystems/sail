@@ -14802,9 +14802,13 @@ export interface operations {
                     kind: "wall" | "bar" | "counter" | "pillar" | "plant";
                     /** @description Short text drawn in its middle; null for none. */
                     label?: string | null;
+                    /** @description Left edge in cells; x + w is at most 100. */
                     x?: number;
+                    /** @description Top edge in cells; y + h is at most 100. */
                     y?: number;
+                    /** @description Width in cells; x + w is at most 100. */
                     w?: number;
+                    /** @description Height in cells; y + h is at most 100. */
                     h?: number;
                 };
             };
@@ -15098,9 +15102,13 @@ export interface operations {
                 "application/json": {
                     /** @description Short text drawn in its middle; null for none. */
                     label?: string | null;
+                    /** @description Left edge in cells; x + w is at most 100. */
                     x?: number;
+                    /** @description Top edge in cells; y + h is at most 100. */
                     y?: number;
+                    /** @description Width in cells; x + w is at most 100. */
                     w?: number;
+                    /** @description Height in cells; y + h is at most 100. */
                     h?: number;
                     archived?: boolean;
                 };

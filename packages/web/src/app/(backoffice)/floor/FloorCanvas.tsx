@@ -414,19 +414,23 @@ function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSele
         }
       }}
       className={cx(
-        "absolute flex items-center justify-center border p-1 text-center outline-none",
+        "group absolute flex items-center justify-center border p-1 text-center outline-none",
         isDecor(t) ? cx("border-transparent bg-rule-strong text-ink-2", t.kind === "plant" ? "rounded-full" : "rounded-[6px]") : t.shape === "round" ? "rounded-full" : "rounded-[12px]",
         isDecor(t) || selected || drag ? null : "z-[1]",
         isDecor(t) ? null : t.archived ? "border-dashed border-rule-dashed bg-surface-2/60 text-ink-3" : "border-dashed border-ink-3/60 bg-surface text-ink hover:border-ink-2",
         selected && "z-[5] border-solid border-ink outline-solid outline-2 outline-offset-2 outline-ink",
         drag && "z-10 cursor-grabbing",
         !t.archived && !drag && canEdit && "cursor-grab",
-        "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
-        // A shape reached by keyboard comes up above the tables while it has the focus, so its ring shows even under one.
-        isDecor(t) && "focus-visible:z-[6]",
+        // A shape's ring is drawn by its own element above the tables (below), so it shows even under one.
+        !isDecor(t) && "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
       )}
       style={{ left: base.left, top: base.top, width: shown.width, height: shown.height, transform: travel.dx || travel.dy ? `translate(${travel.dx}px, ${travel.dy}px)` : undefined }}
     >
+      {isDecor(t) ? (
+        // Only the ring comes up while the shape has the keyboard focus, not the shape: a press on a table over it still
+        // reaches the table.
+        <span aria-hidden data-focus-ring className={cx("pointer-events-none absolute -inset-px z-[6] hidden outline-solid outline-2 outline-offset-2 outline-focus group-focus-visible:block", t.kind === "plant" ? "rounded-full" : "rounded-[6px]")} />
+      ) : null}
       {isDecor(t) ? (
         t.label ? <span className="max-w-full truncate text-[12px] leading-none font-medium">{t.label}</span> : null
       ) : (

@@ -35,8 +35,8 @@ export type CrudConfig<TTable extends PgTable, TApi extends z.ZodTypeAny, TCreat
   toApi: (row: TTable["$inferSelect"]) => z.infer<TApi>;
   fromCreate: (body: z.infer<TCreate>, principal: Principal) => TTable["$inferInsert"];
   fromPatch: (body: z.infer<TPatch>) => Partial<TTable["$inferInsert"]>;
-  /** Checks a change against the stored row before it is written (the row as it would be after the patch); may refuse. */
-  checkUpdate?: (merged: TTable["$inferSelect"]) => void | Promise<void>;
+  /** Checks a change against the stored row before it is written (the row as it would be after the patch, and the patch); may refuse. */
+  checkUpdate?: (merged: TTable["$inferSelect"], changed: Record<string, unknown>) => void | Promise<void>;
   /** Runs before a new row is written, once its outlet is known to be the caller's: may refuse, or fill in values. */
   prepareCreate?: (values: Record<string, unknown>, p: Principal) => Promise<void>;
   /** Roles: reads default to server, writes default to admin (config.edit). */
@@ -193,7 +193,7 @@ export function defineCrud<TTable extends PgTable, TApi extends z.ZodTypeAny, TC
       if (!live && set["sort"] !== undefined) set["sort"] = (stored as Record<string, unknown>)["sort"];
       else if (live && (typeof set["sort"] === "number" || !was)) set["sort"] = await place(p.merchantId, id, typeof set["sort"] === "number" ? set["sort"] : Number.MAX_SAFE_INTEGER);
     }
-    if (stored && cfg.checkUpdate) await cfg.checkUpdate({ ...(stored as TTable["$inferSelect"]), ...set } as TTable["$inferSelect"]);
+    if (stored && cfg.checkUpdate) await cfg.checkUpdate({ ...(stored as TTable["$inferSelect"]), ...set } as TTable["$inferSelect"], set);
     const [row] = await db()
       .update(cfg.table as PgTable)
       .set(set as never)
