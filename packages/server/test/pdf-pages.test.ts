@@ -158,6 +158,59 @@ describe("long documents run to more pages", () => {
     expect(Math.min(...rest.map((r) => r.y))).toBeGreaterThanOrEqual(lines[0]!.y + 24);
   });
 
+  const iced = (n: number) => Array.from({ length: n }, (_, i) => ({ quantity: 1, name: `Iced tea ${i + 1}`, unit_price: 100, amount: 100, modifiers: [] }));
+  const footerOf = (n: number) => Array.from({ length: n }, (_, i) => `Footer line ${i + 1}`);
+  /** The footer as drawn: the small grey lines at the text's left edge on the last page, from the first one below the totals. */
+  async function withFooter(items: number, footer: string[]) {
+    const doc = invoiceDocument("Harbour Quay Pte. Ltd.");
+    doc.lines = iced(items);
+    doc.footer_lines = footer;
+    const runs = await pdfTextRuns(await renderInvoicePdf(doc));
+    const pages = Math.max(...runs.map((r) => r.page)) + 1;
+    const lines = runs.filter((r) => r.page === pages - 1 && r.size === 9 && r.x === 48 && r.y < 144);
+    return { runs, pages, lines };
+  }
+  it.each([1, 60])("a long footer on a %i-item invoice is cut at 8 lines, with the page count of an 8-line footer", async (items) => {
+    const eight = await withFooter(items, footerOf(8));
+    expect(eight.lines.map((r) => r.text)).toEqual(footerOf(8));
+    for (const footer of [footerOf(9), footerOf(62), footerOf(200), [Array.from({ length: 8000 }, (_, i) => "abcdefghij"[i % 10]).join("")]]) {
+      const { runs, pages, lines } = await withFooter(items, footer);
+      expect(pages, `${footer.length} lines`).toBe(eight.pages);
+      expect(lines).toHaveLength(8);
+      expect(lines.at(-1)!.text.endsWith("\u2026")).toBe(true);
+      expect(widthAt9(lines.at(-1)!.text)).toBeLessThanOrEqual(547 - 48);
+      if (footer.length > 1) expect(lines.map((r) => r.text)).toEqual([...footerOf(7), "Footer line 8\u2026"]);
+      expectClearOfFoot(runs, 84, lines.map((r) => r.text));
+      const rest = runs.filter((r) => r.page === pages - 1 && !lines.includes(r) && !r.text.includes("Page"));
+      expect(Math.min(...rest.map((r) => r.y))).toBeGreaterThanOrEqual(lines[0]!.y + 24);
+    }
+  });
+
+  it("the footer's room is kept on the last page only: rows on the pages before it run to the bottom margin", async () => {
+    const eight = await withFooter(60, footerOf(8));
+    const forty = await withFooter(60, footerOf(40));
+    expect(forty.pages).toBe(eight.pages);
+    expect(eight.pages).toBeGreaterThan(1);
+    const first = eight.runs.filter((r) => r.page === 0 && r.text.startsWith("Iced tea"));
+    // Below where the footer's room starts on the last page (144), and above the margin.
+    expect(Math.min(...first.map((r) => r.y))).toBeLessThan(eight.lines[0]!.y + 24);
+    expect(Math.min(...first.map((r) => r.y))).toBeGreaterThanOrEqual(84);
+  });
+
+  it("a row of several lines that fits on a page is moved to the next page whole, never split", async () => {
+    const row = { quantity: 1, name: "Slow-braised beef short rib with charred spring onions, pickled shallots, a smoked bone-marrow jus and a long list of garnishes", unit_price: 100, amount: 100, modifiers: Array.from({ length: 4 }, (_, i) => ({ name: `Side ${i + 1}`, price: 0 })) };
+    let moved = 0;
+    for (let before = 40; before <= 52; before++) {
+      const doc = invoiceDocument("Harbour Quay Pte. Ltd.");
+      doc.lines = [...iced(before), row];
+      const runs = await pdfTextRuns(await renderInvoicePdf(doc));
+      const pagesOfRow = new Set(runs.filter((r) => r.y >= 84 && r.page >= runs.find((x) => x.text === `Iced tea ${before}`)!.page && (r.text.startsWith("+ Side") || (r.x === 90 && !r.text.startsWith("Iced tea") && r.text !== "Item"))).map((r) => r.page));
+      expect(pagesOfRow.size, `${before} rows before`).toBe(1);
+      if ([...pagesOfRow][0]! > runs.find((x) => x.text === `Iced tea ${before}`)!.page) moved++;
+    }
+    expect(moved).toBeGreaterThan(0);
+  });
+
   it("a credit note's pages carry its own number", async () => {
     const doc = invoiceDocument("Harbour Quay Pte. Ltd.");
     doc.lines = Array.from({ length: 60 }, (_, i) => ({ quantity: 1, name: `Iced tea ${i + 1}`, unit_price: 100, amount: 100, modifiers: [] }));

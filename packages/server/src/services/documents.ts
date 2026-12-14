@@ -235,11 +235,22 @@ async function drawInvoice(doc: InvoiceDocument, kind: "TAX INVOICE" | "CREDIT N
   };
   columns();
   // The footer's lines, each wrapped to the text width, end at 24 (36 on numbered pages, whose number stands at 24 on a
-  // line of its own); up to four start at 60 as they always have, more start higher.
+  // line of its own); up to four start at 60 as they always have, more start higher. At most FOOTER_LINES are drawn, the
+  // last ending in "…" when there are more.
   const footer = (doc.footer_lines ?? []).flatMap((l) => wrapToWidth(safe(l), (s) => width(s, 9), 547 - 48));
+  if (footer.length > FOOTER_LINES) {
+    footer.length = FOOTER_LINES;
+    let last = footer[FOOTER_LINES - 1]!.trimEnd();
+    while (last && width(`${last}\u2026`, 9) > 547 - 48) last = [...last].slice(0, -1).join("").trimEnd();
+    footer[FOOTER_LINES - 1] = `${last}\u2026`;
+  }
   const footTop = Math.max(60, (numbered ? 36 : 24) + 12 * (footer.length - 1));
-  // No text stands below this baseline, clear of the footer: a row, or the totals block, that would not fit starts a new page.
-  const BOTTOM = footTop + 24;
+  // No text stands below this baseline: a row, or the totals block, that would not fit starts a new page. Rows run to the
+  // bottom margin, clear of the page's number; the totals block, the last thing on the last page, stands clear of the footer.
+  let BOTTOM = 84;
+  const footBottom = Math.max(BOTTOM, footTop + 24);
+  // A fresh page holds the item columns' header and a line under it, so a page break never needs another one.
+  if (790 - 20 < footBottom) throw new Error(`invoice footer leaves no room on a page (bottom ${footBottom})`);
   function newPage() {
     page = pdf.addPage([595.28, 841.89]);
     y = 790;
@@ -315,6 +326,7 @@ async function drawInvoice(doc: InvoiceDocument, kind: "TAX INVOICE" | "CREDIT N
       if (l.modifiers.length && cjkGap) y -= 4;
     }, columns);
   }
+  BOTTOM = footBottom;
   keepTogether(() => {
     y -= 4;
     rule();
@@ -390,6 +402,9 @@ export function numberPages(pdf: PDFDocument, fonts: PdfFonts, color: Color, lab
     drawPdfText(page, fonts, s, { x: 547 - pdfTextWidth(fonts, s, 9), y: 24, size: 9, font: fonts.font, color });
   }
 }
+
+/** The most lines an invoice's footer takes, wrapped: a longer footer is cut there, so every page keeps room for rows. */
+const FOOTER_LINES = 8;
 
 /** Marks a line never starts with (closing marks, the prolonged sound mark, small kana), and opening brackets it never ends with. */
 const NO_START = /^[\u301c\u309b\u309c\uff67-\uff70\uff9e\uff9f\u3001\u3002\u3005\u3009\u300b\u300d\u300f\u3011\u3015\u3017\u3019\u301f\u309d\u309e\u30fb\u30fc\u30fd\u30fe\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087\u308e\u3095\u3096\u30a1\u30a3\u30a5\u30a7\u30a9\u30c3\u30e3\u30e5\u30e7\u30ee\u30f5\u30f6\u31f0-\u31ff\uff01\uff09\uff0c\uff0e\uff1a\uff1b\uff1f\uff3d\uff5d\uff63]/;
