@@ -68,9 +68,10 @@ const UNICODE_SKEW: [version: number, cps: number[]][] = [
 ];
 
 /**
- * Upper-case letters newer than the test database's ICU (ICU 60 knows Unicode 10.0), by the Unicode version that added
- * them: the ICU fold keeps them as written, as it does the letters above. The database's own Unicode has each, so the
- * ICU sweep allows the ones newer than `icu_unicode_version()` and no others.
+ * Upper-case letters newer than the test database's ICU (its `icu_unicode_version()` reports 13.0; the sweep reads the
+ * live value), by the Unicode version that added them: the ICU fold keeps them as written, as it does the letters
+ * above. The database's own Unicode has each, so the ICU sweep allows the ones newer than `icu_unicode_version()` and
+ * no others.
  */
 const NEWER_THAN_ICU: [version: number, cps: number[]][] = [
   [11.0, [...range(0x1c90, 0x1cba), ...range(0x1cbd, 0x1cbf), 0xa7b8, ...range(0x16e40, 0x16e5f)]], // Georgian Mtavruli, U with stroke, Medefaidrin
