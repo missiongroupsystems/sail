@@ -89,7 +89,7 @@ for (const viewport of [{ width: 1180, height: 820 }, { width: 1920, height: 108
           expect(await settled(board)).toBeGreaterThan(0);
           await before(page).click();
           await expect(before(page)).toHaveCount(0);
-          expect(await settled(board)).toBe(0);
+          await expect.poll(() => scrollLeft(board)).toBe(0);
         });
 
         await test.step("a swipe across and back does the same", async () => {
@@ -99,7 +99,9 @@ for (const viewport of [{ width: 1180, height: 820 }, { width: 1920, height: 108
           await expect(before(page)).toBeVisible();
           await page.mouse.wheel(-2000, 0);
           await expect(before(page)).toHaveCount(0);
-          expect(await settled(board)).toBe(0);
+          // When the swipe back interrupts the swipe across, WebKit rests briefly
+          // a few px short before its final snap to 0, so wait for 0 itself.
+          await expect.poll(() => scrollLeft(board)).toBe(0);
         });
 
         if (viewport.width > 1600) {
