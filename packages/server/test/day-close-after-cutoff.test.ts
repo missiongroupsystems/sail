@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../src/modules.js";
 import { buildApp } from "../src/app.js";
 import { statePin } from "../src/services/agents.js";
+import { previousDate } from "../src/services/business-day.js";
 import { api, freshDb, pinBusinessDay, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 // The approval's pin check, so a test can act between it and the replay (it passes through to the real one otherwise).
@@ -385,6 +386,61 @@ describe("the day the POS offers to close", () => {
     expect(own.status, JSON.stringify(own.body)).toBe(201);
     at(cut + 10 * 60_000);
     expect(await floor(till)).toMatchObject({ day_to_close: own.body.data.business_date, prior_day_closed: null });
+  });
+
+  it("today counts open shifts only: a drawer of today opened and counted with nothing sold leaves it untraded", async () => {
+    // Fails if a closed shift of today counts: the night's close stops showing and a close with no date closes today.
+    const b = await bar("Today drawer bar");
+    pinBusinessDay();
+    const cut = lastCutoff();
+    at(cut + 60 * 60_000);
+    const night = previousDate((await floor(b)).business_date);
+    expect((await closeDay(b, { business_date: night })).status).toBe(200);
+    const counted = await openShift(b);
+    await closeShift(b, counted.id, 10_000);
+    expect(await floor(b)).toMatchObject({ day_to_close: counted.business_date, prior_day_closed: { business_date: night } });
+    const refused = await closeDay(b);
+    expect(refused.status, JSON.stringify(refused.body)).toBe(422);
+    expect(refused.body.details?.invariant).toBe("no_trading");
+    // An open one does.
+    await openShift(b);
+    expect(await floor(b)).toMatchObject({ day_to_close: counted.business_date, prior_day_closed: null });
+    expect((await closeDay(b)).body.details?.invariant).toBe("open_shifts");
+    expect(await closes(b)).toEqual([night]);
+  });
+
+  it("a shift opened before the night's window is not read for the night", async () => {
+    // Fails if the night's probe is not bounded by opened_at. A shift is dated on the day it opens in (or the next, after
+    // an early close), so one opened before the day before the night cannot be the night's; dated on it here by hand.
+    const b = await bar("Old drawer bar");
+    pinBusinessDay();
+    const cut = lastCutoff();
+    at(cut - 60 * 60_000);
+    const drawer = await openShift(b);
+    await closeShift(b, drawer.id, 10_000);
+    at(cut + 10 * 60_000);
+    await db.sql`update shifts set opened_at = ${new Date(cut - 3 * DAY).toISOString()} where id = ${drawer.id}`;
+    expect((await floor(b)).day_to_close > drawer.business_date).toBe(true);
+    await db.sql`update shifts set opened_at = ${new Date(cut - 2 * DAY).toISOString()} where id = ${drawer.id}`;
+    expect(await floor(b)).toMatchObject({ day_to_close: drawer.business_date });
+  });
+
+  it("a drawer of the night opened before the night began, after the day before closed early, still makes it the night to close", async () => {
+    // Fails if the night's window starts at the night's own start: this shift is dated the night but opened before it.
+    const b = await bar("Early night drawer bar");
+    pinBusinessDay();
+    const cut = lastCutoff();
+    at(cut - DAY - 8 * 60 * 60_000); // the day before the night, 20:00
+    const before = (await floor(b)).business_date;
+    expect((await closeDay(b, { business_date: before })).status).toBe(200);
+    at(cut - DAY - 7 * 60 * 60_000); // 21:00, after the early close: dated the night
+    const drawer = await openShift(b);
+    await db.sql`update shifts set opened_at = ${new Date(cut - DAY - 7 * 60 * 60_000).toISOString()} where id = ${drawer.id}`; // the database's clock is not pinned
+    const night = drawer.business_date;
+    expect(night > before).toBe(true);
+    await closeShift(b, drawer.id, 10_000);
+    at(cut + 10 * 60_000);
+    expect(await floor(b)).toMatchObject({ day_to_close: night, prior_day_closed: null });
   });
 
   it("a night with only a drawer counted after the cutoff is offered and closed by its date; the new day stays open", async () => {
