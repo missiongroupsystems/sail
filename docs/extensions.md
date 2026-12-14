@@ -433,7 +433,7 @@ takes to stop).
 
 ```ts
 // tsup.config.ts
-import { readFileSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
 import { defineConfig } from "tsup";
 
 // Sail's dependencies stay external (those of @sail/shared are among them).
@@ -445,8 +445,16 @@ export default defineConfig({
   platform: "node",
   noExternal: ["@sail/server", "@sail/shared"],
   external: Object.keys(sail.dependencies).filter((d) => !d.startsWith("@sail/")),
+  // The PDFs' CJK font and its licence, read from next to the bundle.
+  onSuccess: async () => {
+    for (const f of ["pdf-cjk-font.ttf.br", "pdf-cjk-font.LICENSE"]) copyFileSync(`node_modules/@sail/server/src/lib/${f}`, `dist/${f}`);
+  },
 });
 ```
+
+The PDFs draw Chinese, Japanese and Korean text in a font the server reads from `pdf-cjk-font.ttf.br` next to the
+bundle (Sail's `packages/server/src/lib/pdf-cjk-font.ttf.br`, about 4 MB) when a document needs it; the `onSuccess`
+step above copies it, with its licence. Without it the `app` role refuses to start, naming the file it looked for.
 
 tsup leaves out only the dependencies of the extension's own `package.json`, so without `external` it inlines Sail's,
 and the bundle fails with `Dynamic require of "os" is not supported`. Install `@sail/server`'s dependencies in the image,

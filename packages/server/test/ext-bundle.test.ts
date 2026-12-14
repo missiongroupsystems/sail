@@ -2,7 +2,7 @@
 // every Sail module lands in one file. This builds that file from a fixture entry and runs it with node.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -90,6 +90,19 @@ describe("a bundled downstream start file", () => {
     } finally {
       child.kill("SIGTERM");
       await exited;
+    }
+  }, 60_000);
+
+  it("has the PDFs' CJK font next to it, and without it the app role refuses to start, naming the file", async () => {
+    expect(existsSync(join(out, "pdf-cjk-font.ttf.br")) && existsSync(join(out, "pdf-cjk-font.LICENSE"))).toBe(true);
+    renameSync(join(out, "pdf-cjk-font.ttf.br"), join(out, "font.moved"));
+    try {
+      const env = { NODE_ENV: "test", LOG_LEVEL: "warn", PORT: String(await freePort()), DATABASE_URL: db.url, LISTEN_DATABASE_URL: db.url, ALLOW_POOLER_LISTEN: "1", ...TEST_SECRETS };
+      const started = await run("server.js", env);
+      expect(started.code).not.toBe(0);
+      expect(started.output).toContain(`PDF font missing: ${join(out, "pdf-cjk-font.ttf.br")}`);
+    } finally {
+      renameSync(join(out, "font.moved"), join(out, "pdf-cjk-font.ttf.br"));
     }
   }, 60_000);
 
