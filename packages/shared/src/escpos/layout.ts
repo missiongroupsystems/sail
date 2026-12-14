@@ -127,11 +127,26 @@ export function wrapWidths(text: string, firstWidth: number, restWidth: number):
             currentWidth = ww;
             word = "";
           } else {
-            // Hard-break a word that cannot fit on a line of its own.
-            let head = fit(word, avail);
-            if (head.length === 0) head = String.fromCodePoint(word.codePointAt(0)!); // a wide char in a 1-column gap
-            lines.push(head);
-            word = word.slice(head.length);
+            // Hard-break a word that cannot fit on a line of its own: line-wide pieces cut in one pass over the
+            // word (measuring and slicing what is left once per piece would be quadratic in the word's length).
+            let rest = ww;
+            let pos = 0;
+            while (rest > widthFor()) {
+              const lineWidth = widthFor();
+              let end = pos;
+              let w = 0;
+              do {
+                const cp = word.codePointAt(end)!;
+                const cw = isWideChar(cp) ? 2 : 1;
+                if (w + cw > lineWidth && end > pos) break; // a wide char in a 1-column gap still takes a line
+                w += cw;
+                end += cp > 0xffff ? 2 : 1;
+              } while (end < word.length);
+              lines.push(word.slice(pos, end));
+              rest -= w;
+              pos = end;
+            }
+            word = word.slice(pos);
           }
         } else if (currentWidth + 1 + ww <= avail) {
           current += " " + word;

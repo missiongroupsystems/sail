@@ -14,6 +14,7 @@ import {
   documentToText,
   encodeSingleByte,
   endsWithBytes,
+  fit,
   formatDateTime,
   formatTime,
   glyph5x7,
@@ -35,6 +36,7 @@ import {
   rule,
   startsWithBytes,
   wrap,
+  wrapWidths,
   BillDocumentSchema,
   KitchenTicketSchema,
   PrintJobPayloadSchema,
@@ -767,6 +769,34 @@ describe("layout", () => {
       "   * A VERY LONG NOTE THAT NEEDS",
       "     TO WRAP ON NARROW PAPER",
     ]);
+  });
+
+  it("hard-breaks an unbroken word in one pass: a 1,000,000-character footer line lays out in under 2 s, as the old cut did", () => {
+    // The hard break as it was: measure, cut and slice what is left for every piece (quadratic in the word's length).
+    const oldWrap = (word: string, first: number, rest: number): string[] => {
+      const lines: string[] = [];
+      let current = "";
+      while (word.length > 0) {
+        const avail = Math.max(1, lines.length === 0 ? first : rest);
+        if (current.length === 0 && displayWidth(word) > avail) {
+          let head = fit(word, avail);
+          if (head.length === 0) head = String.fromCodePoint(word.codePointAt(0)!);
+          lines.push(head);
+          word = word.slice(head.length);
+        } else [current, word] = [word, ""];
+      }
+      return [...lines, current];
+    };
+    const unit = "Thanks叻沙😀a"; // ASCII, two-column CJK and a surrogate pair, so pieces end on either width
+    const five = unit.repeat(Math.ceil(5000 / unit.length)).slice(0, 5000);
+    for (const [first, rest] of [[48, 48], [32, 29], [1, 1], [3, 2]] as const) expect(wrapWidths(five, first, rest)).toEqual(oldWrap(five, first, rest));
+    const million = unit.repeat(1_000_000 / unit.length);
+    const started = performance.now();
+    const doc = buildBillDocument({ ...receiptExclusive, footer_lines: [million] }, 48);
+    expect(performance.now() - started).toBeLessThan(2000);
+    const pieces = doc.flatMap((c) => (c.kind === "text" && c.align === "center" && /[叻沙😀]/u.test(c.text) ? [c.text] : []));
+    expect(pieces.join("")).toBe(million);
+    expect(pieces.every((p) => displayWidth(p) <= 48)).toBe(true);
   });
 
   it("documentToText applies alignment by padding and skips feeds", () => {
