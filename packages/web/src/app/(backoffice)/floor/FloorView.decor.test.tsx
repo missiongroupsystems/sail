@@ -1,4 +1,4 @@
-import { button, mount, press, type } from "../../../../test/dom";
+import { button, deadline, mount, press, type } from "../../../../test/dom";
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { LocaleProvider } from "@sail/ui";
@@ -26,10 +26,11 @@ const bar: Decor = { id: "00000000-0000-4000-8000-000000000004", outlet_id: OUTL
 // register's answer sees it on the page, in order: no test waits a fixed time.
 notifyManager.setScheduler(queueMicrotask);
 
-/** Wait, inside act(), until `done` holds: checked each time the query client's reads or saves change, not on a timer. */
-const whenClient = (qc: QueryClient, done: () => boolean) =>
-  act(
-    () =>
+/** Wait, inside act(), until `done` holds: checked each time the query client's reads or saves change, not on a timer, and failing after 10 s. */
+const whenClient = (qc: QueryClient, what: string, done: () => boolean) =>
+  act(() =>
+    deadline(
+      what,
       new Promise<void>((resolve) => {
         const off: (() => void)[] = [];
         const check = () => {
@@ -40,6 +41,7 @@ const whenClient = (qc: QueryClient, done: () => boolean) =>
         off.push(qc.getQueryCache().subscribe(() => queueMicrotask(check)), qc.getMutationCache().subscribe(() => queueMicrotask(check)));
         check();
       }),
+    ),
   );
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -112,23 +114,23 @@ async function open(opts: { refuse?: boolean; role?: string; tables?: Table[]; h
     </AppRouterContext.Provider>,
   );
   /** Every read and save the page started has been answered and taken in. */
-  const quiet = () => whenClient(qc, () => qc.isFetching() === 0 && qc.isMutating() === 0);
+  const quiet = () => whenClient(qc, "every read and save to be answered", () => qc.isFetching() === 0 && qc.isMutating() === 0);
   /** Every read has been answered and taken in (a save may still be on its way). */
-  const loaded = () => whenClient(qc, () => qc.isFetching() === 0);
+  const loaded = () => whenClient(qc, "every read to be answered", () => qc.isFetching() === 0);
   // The page's first reads (the decor among them) have landed, unless the test holds the decor's.
   if (!opts.holdFirstLoad) await quiet();
   const tile = (id: string) => document.querySelector<HTMLElement>(`[data-table-id="${id}"]`);
   const shapes = () => [...document.querySelectorAll<HTMLElement>("[data-table-id]")].filter((el) => el.dataset.tableId !== table.id);
   const patches = () => sent.filter((s) => s.method === "PATCH").map((s) => s.body);
   /** Wait for a decor save to reach the register (it is on its way, not answered), and the page to show it pending. */
-  const onItsWay = () => act(() => arrival);
+  const onItsWay = () => act(() => deadline("a decor save to reach the register", arrival));
   /** Refuse every decor save that has reached the register, and let the page take the answers in (and read again). */
   const refuse = async () => {
     await onItsWay();
     arrival = new Promise<void>((r) => (arrived = r));
     for (const answer of waiting.splice(0)) answer();
     // A held read: up to the moment the page asks for it, which it does once it has taken the refusal in.
-    await (loadHeld ? whenClient(qc, () => qc.isFetching({ queryKey: keys.decor(OUTLET) }) > 0) : quiet());
+    await (loadHeld ? whenClient(qc, "the decor to be read again", () => qc.isFetching({ queryKey: keys.decor(OUTLET) }) > 0) : quiet());
   };
   const accept = () => void (refusing = false);
   return { view, qc, sent, patches, tile, shapes, onItsWay, refuse, accept, quiet, loaded, holdNextLoad, releaseLoad: () => releaseLoad() };

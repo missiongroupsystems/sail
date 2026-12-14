@@ -43,6 +43,13 @@ export async function mount(ui: Node) {
   return { container, rerender: (next: Node) => act(async () => root.render(next)), unmount };
 }
 
+/** `wait`, failing after `ms` with a message naming `what` it waited for: a broken page fails its test fast rather than hanging the run. */
+export function deadline<T>(what: string, wait: Promise<T>, ms = 10_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`Gave up after ${ms / 1000} s waiting for ${what}`)), ms)));
+  return Promise.race([wait, late]).finally(() => clearTimeout(timer));
+}
+
 /** Let pending effects, timers and promises settle. */
 export const settle = (ms = 0) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 
