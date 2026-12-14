@@ -120,6 +120,12 @@ describe("floor decor", () => {
       expect(res.status, JSON.stringify(body)).toBe(400);
       expect(res.body.code).toBe("validation");
     }
+    // A create sends place and size together, so its refusal names the size, as a change that sent the size does.
+    for (const [body, field] of [[{ x: 50, w: 60 }, "w"], [{ y: 50, h: 60 }, "h"]] as const) {
+      const res = await add(t, { outlet_id: A.outletId, area_id: area1, kind: "wall", ...body });
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect(res.body.details?.field, JSON.stringify(body)).toBe(field);
+    }
     // A change is held to it with the stored size or place: x 97 with the stored w of 3 ends on 100; x 98 would not.
     expect((await call("PATCH", `/v1/decor/${made.id}`, { token: t, body: { x: 97 } })).status).toBe(200);
     // The refusal of a far edge names the field the change sent: its size when it sent the size, so a wider w is not

@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { and, asc, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
-import { AllergyFlagsSchema, AmountSchema, canMergeInto, sameAllergens, sortAllergens, CourseNoSchema, MAX_COURSES, toE164, type MergeLine, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { AllergyFlagsSchema, AmountSchema, foldQuery, canMergeInto, sameAllergens, sortAllergens, CourseNoSchema, MAX_COURSES, toE164, type MergeLine, ORDER_STATUSES, OrderTypeSchema, PERMISSIONS, PricingRuleSchema, isFreezable, localParts, operation, price, registerOperations, roleAtLeast, validateManualApplication, type OrderType, type OperationSpec, type Role } from "@sail/shared";
 import { db, markDryRun, settleInvariants, tx } from "../db/client.js";
 import { areas, channelLinks, checks, customerGroupMembers, customers, events, floorDecor, guestRounds, kitchenTickets, orderLines, orderManualApplications, orders, outlets, stations, tables, voidReasons } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -8,6 +8,7 @@ import type { AppContext, AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutationResponse, z, untrusted } from "../lib/openapi.js";
 import { appendEvent, type AppendedEvent } from "../lib/events.js";
 import { recordAudit } from "../lib/audit.js";
+import { foldedLike } from "../lib/search.js";
 import { outletVisible, principalRole, type Principal } from "../auth/principal.js";
 import { compileMenu } from "../services/menu.js";
 import { buildLines, resolveModifiers, type BuiltLine, type LineInput } from "../services/lines.js";
@@ -49,7 +50,7 @@ registerOperations({
   "lines.void": op({ op: "lines.void", summary: "Remove or void a line", description: "Before sending: Server+, no reason needed, and the daily cap is released. After sending: a reason is required (400 `validation` without one), Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment. Not on an item of a guest's QR order waiting for staff (409 `state_conflict`, `details.waiting_round`): reject the QR order to remove its items, or accept it first. Removing the last unsent (pending or held) line settles an order that waited only for it: paid in full, a dine-in or takeaway order completes (`order.completed`), as sending its last item would; else, once every display ticket it sent is bumped, it turns ready (`order.status_changed`), as the last bump would.", tier: "T1", overrideAllowed: true, reasonRequired: true, reasonRequiredWhen: "to void a sent line", emits: ["line.voided", "order.repriced", "print_job.created", "order.completed", "order.status_changed"] }),
   "adjustments.apply_manual": op({ op: "adjustments.apply_manual", summary: "Apply a manual pricing rule", description: "Applies a manual discount or waiver (for example staff meal, % off item, service-charge waiver) with its entered value and lines. The rule's own minimum role, override and reason settings apply. Automatic rules never need applying. `line_ids` naming an item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`).", tier: "T2", overrideAllowed: true, emits: ["adjustment.applied", "order.repriced"] }),
   "adjustments.remove": op({ op: "adjustments.remove", summary: "Remove a manual pricing rule from an order", description: "Blocked when the adjustment is frozen by a payment.", tier: "T2", emits: ["adjustment.removed", "order.repriced"] }),
-  "floor.snapshot": op({ op: "floor.snapshot", summary: "Floor plan snapshot", description: "Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the areas' decor shapes (walls, the bar, plants: a plant is round, the others rectangles), drawn behind the tables; the business date new orders are dated on, `day_closed` once the clock's business day was closed early; `day_to_close`, the business day a close with no date closes (the day just before the clock's while it is not closed and was traded, else the clock's); and `prior_day_closed`, the close of that day before while the clock's day has no trading yet and is not closed. Traded: a payment, a refund, an order not cancelled with nothing sent, or a shift still open; a drawer opened and closed with nothing else is not trading.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
+  "floor.snapshot": op({ op: "floor.snapshot", summary: "Floor plan snapshot", description: "Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the areas' decor shapes (walls, the bar, plants: a plant is round, the others rectangles), drawn behind the tables; the business date new orders are dated on, `day_closed` once the clock's business day was closed early; `day_to_close`, the business day a close with no date closes (the day just before the clock's while it is not closed and was traded, else the clock's); and `prior_day_closed`, the close of that day before while the clock's day has no trading yet and is not closed. Traded: a payment, a refund, an order not cancelled with nothing sent, or a shift: for the day before the clock's any shift of it, open or closed, so a night with only a drawer opened and counted is offered; for the clock's day only a shift still open.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
 });
 
 /* ---- Schemas ----------------------------------------------------------- */
@@ -310,7 +311,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       method: "get",
       path: "/v1/outlets/{id}/orders",
       tags: ["orders"],
-      request: { params: z.object({ id: z.uuid() }), query: z.object({ status: z.string().optional(), order_type: OrderTypeSchema.optional(), business_date: z.string().optional(), business_date_from: z.iso.date().optional(), business_date_to: z.iso.date().optional(), table_id: z.uuid().optional(), open_only: z.enum(["true", "false"]).optional(), q: z.string().optional(), limit: z.coerce.number().int().min(1).max(500).default(200) }) },
+      request: { params: z.object({ id: z.uuid() }), query: z.object({ status: z.string().optional(), order_type: OrderTypeSchema.optional(), business_date: z.string().optional(), business_date_from: z.iso.date().optional(), business_date_to: z.iso.date().optional(), table_id: z.uuid().optional(), open_only: z.enum(["true", "false"]).optional(), q: z.string().optional().describe("Any part of the order number or the customer's name or mobile. Accents and case are ignored."), limit: z.coerce.number().int().min(1).max(500).default(200) }) },
       responses: { 200: jsonResponse(listResponse(SnapshotSchema)), ...errorResponses },
     },
     async (c) => {
@@ -328,7 +329,9 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       if (q.business_date_from) conds.push(gte(orders.businessDate, q.business_date_from));
       if (q.business_date_to) conds.push(lte(orders.businessDate, q.business_date_to));
       if (q.table_id) conds.push(eq(orders.tableId, q.table_id));
-      if (q.q) conds.push(sql`(${orders.orderNo} ilike ${"%" + q.q + "%"} or ${orders.customerRef}::text ilike ${"%" + q.q + "%"})`);
+      const typed = foldQuery(q.q ?? "");
+      // The values the order shows (customer_ref is { name?, mobile? }), not its keys.
+      if (typed) conds.push(or(foldedLike(orders.orderNo, typed), foldedLike(sql`${orders.customerRef}->>'name'`, typed), foldedLike(sql`${orders.customerRef}->>'mobile'`, typed))!);
       const rows = await db()
         .select({ id: orders.id })
         .from(orders)

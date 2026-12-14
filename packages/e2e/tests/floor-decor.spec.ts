@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { devLocal, expect, pairAndSignIn, register, SG_ADMIN, signInBackOffice, test } from "./fixtures";
 
 /**
- * Floor decor: plain rectangles (a wall, the bar) on an area's plan. In the back office they are added from their own
+ * Floor decor: plain shapes (a wall, the bar) on an area's plan. In the back office they are added from their own
  * tray, then moved, resized, given a short text and deleted like a table; on the POS floor they are drawn behind the
  * tables and do nothing when tapped. Each test works in an area of its own, so the demo outlet's plan stays as it was.
  * An area can be neither archived nor deleted, so each test keeps one area under a fixed name across runs (found again,

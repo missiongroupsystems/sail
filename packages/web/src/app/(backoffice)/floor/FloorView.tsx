@@ -194,8 +194,6 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
   const addTable = (preset: Preset, at?: { x: number; y: number }) => {
     if (!outletId || !area) return;
     const key = keys.tables(outletId);
-    // A read on its way would put the plan back as it was before this table.
-    void qc.cancelQueries({ queryKey: key });
     const all = qc.getQueryData<Table[]>(key) ?? [];
     const here = all.filter((t) => t.area_id === area.id && (showArchived || !t.archived));
     const { w, h } = preset;
@@ -203,12 +201,18 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
     const table: Table = { id: crypto.randomUUID(), outlet_id: outletId, area_id: area.id, name: nextName(all.map((t) => t.name), here.length), seats: preset.seats, shape: preset.shape, x, y, w, h, legacy_id: null, archived: false };
     fresh.current.set(table.id, table);
     accepted.current.set(table.id, table);
-    qc.setQueryData<Table[]>(key, (prev) => [...(prev ?? []), table]);
+    const put = (prev: Table[] | undefined) => (prev?.some((t) => t.id === table.id) ? prev : [...(prev ?? []), table]);
+    qc.setQueryData<Table[]>(key, put);
     setSelected(table.id);
     focusNew.current = table.id;
     setAddError(null);
     const body = { id: table.id, outlet_id: outletId, area_id: area.id, name: table.name, seats: preset.seats, shape: preset.shape, x, y, w, h };
-    const saved = req(api.POST("/v1/tables", { body, headers: { "Idempotency-Key": idempotencyKey() } })).then(
+    // A read on its way, its answer perhaps already in, would put the plan back as it was before this table: it is
+    // stopped, and the table put back if that answer landed, before the save is sent.
+    const saved = qc.cancelQueries({ queryKey: key }).then(() => {
+      qc.setQueryData<Table[]>(key, put);
+      return req(api.POST("/v1/tables", { body, headers: { "Idempotency-Key": idempotencyKey() } }));
+    }).then(
       (r) => {
         accepted.current.set(r.data.id, r.data);
         return true;

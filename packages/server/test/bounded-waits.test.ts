@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../src/modules.js";
 import { buildApp } from "../src/app.js";
 import { asSystem, tx, withOwnTransaction, withTransaction } from "../src/db/client.js";
+import { logger } from "../src/logger.js";
 import { databaseSnapshot } from "../src/middleware/slow-requests.js";
 import { businessDayToClose } from "../src/services/business-day.js";
 import type { TransactionSql } from "postgres";
@@ -137,14 +138,19 @@ describe("bounded waits", () => {
     }
   });
 
-  it("a lock timeout in the floor's day-to-close probe answers 503 for a brand-scoped manager", async () => {
+  it("a lock timeout in the floor's day-to-close probe answers 503 for a brand-scoped manager, with no unhandled error", async () => {
+    // Fails if the reset of the brands runs unguarded: its 25P02 reaches the app's error handler (logged as an unhandled
+    // error). The answer is a 503 either way, as postgres.js rejects the transaction with its first error.
     await db.sql`update staff set brand_ids = ${db.sql.array([m.brandId])}::uuid[] where id = ${m.manager.id}`;
     const release = await hold((t) => t`lock table refunds in access exclusive mode`);
+    const error = vi.spyOn(logger, "error");
     try {
       const r = await within(5_000, call<{ code: string }>("GET", `/v1/outlets/${m.outletId}/floor`, { token: m.manager.token }));
       expect(r.status, JSON.stringify(r.body)).toBe(503);
       expect(r.body.code).toBe("overloaded");
+      expect(error).not.toHaveBeenCalled();
     } finally {
+      error.mockRestore();
       await release();
       await db.sql`update staff set brand_ids = '{}' where id = ${m.manager.id}`;
     }

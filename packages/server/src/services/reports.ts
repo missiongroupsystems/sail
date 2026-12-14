@@ -4,7 +4,8 @@ import { tx } from "../db/client.js";
 import { toCsv } from "./csv.js";
 import { businessDayInputs } from "./business-day.js";
 import { shiftDate } from "../lib/time.js";
-import { embedPdfFonts, pdfMoney, pdfText, savePdf } from "../lib/pdf-text.js";
+import { numberPages, wrapToWidth } from "./documents.js";
+import { drawPdfText, embedPdfFonts, pdfMoney, pdfText, pdfTextWidth, savePdf } from "../lib/pdf-text.js";
 import type { ZReport } from "./shifts.js";
 import { taxInPrices } from "../lib/tax-in-prices.js";
 import { taxDue } from "./tax-due.js";
@@ -219,29 +220,46 @@ export async function dailySummaryPdf(input: { outletName: string; businessDate:
   const formatCents = pdfMoney(input.money);
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Daily summary · ${input.outletName} · ${input.businessDate}`);
-  const page = pdf.addPage([595.28, 841.89]);
-  const { font, bold } = await embedPdfFonts(pdf);
-  const safe = pdfText;
+  let page = pdf.addPage([595.28, 841.89]);
+  const fonts = await embedPdfFonts(pdf, input);
+  const { font, bold } = fonts;
+  const safe = (s: string) => pdfText(s, fonts);
   let y = 790;
-  const text = (s: string, x: number, size = 10, f = font) => page.drawText(safe(s), { x, y, size, font: f, color: rgb(0.11, 0.11, 0.12) });
-  const right = (s: string, xRight: number, size = 10, f = font) => page.drawText(safe(s), { x: xRight - f.widthOfTextAtSize(safe(s), size), y, size, font: f, color: rgb(0.11, 0.11, 0.12) });
+  const text = (s: string, x: number, size = 10, f = font) => drawPdfText(page, fonts, safe(s), { x, y, size, font: f, color: rgb(0.11, 0.11, 0.12) });
+  const right = (s: string, xRight: number, size = 10, f = font) => drawPdfText(page, fonts, safe(s), { x: xRight - pdfTextWidth(fonts, safe(s), size, f), y, size, font: f, color: rgb(0.11, 0.11, 0.12) });
+  // A row that would stand below the page's bottom margin starts a new page; a section's title keeps its first row.
+  const fit = (below: number) => {
+    if (y - below >= 60) return;
+    page = pdf.addPage([595.28, 841.89]);
+    y = 790;
+  };
   const row = (label: string, value: string, f = font) => {
+    fit(0);
     text(label, 60, 10, f);
     right(value, 535, 10, f);
     y -= 14;
   };
   const section = (title: string) => {
+    fit(26);
     y -= 10;
     text(title, 48, 12, bold);
     y -= 16;
   };
-  text(input.outletName, 48, 16, bold);
-  right(`Daily summary · ${input.businessDate}`, 547, 11, font);
+  // The outlet's name wraps a clear gap before the title; each line it takes after the first moves the rest down.
+  const title = `Daily summary · ${input.businessDate}`;
+  const [first, ...more] = wrapToWidth(safe(input.outletName), (s) => pdfTextWidth(fonts, s, 16, bold), 547 - pdfTextWidth(fonts, safe(title), 11) - 24 - 48);
+  text(first!, 48, 16, bold);
+  right(title, 547, 11, font);
+  for (const line of more) {
+    y -= 20;
+    text(line, 48, 16, bold);
+  }
   y -= 24;
   // The same rows as the Z-report screen (packages/ui report-blocks), so each total follows from the rows above it.
   const z = input.z;
   const taxes = [...z.sales.taxes].sort((a, b) => a.bps - b.bps || a.name.localeCompare(b.name));
   const indent = (label: string, value: string) => {
+    fit(0);
     text(label, 72, 10, font);
     right(value, 535, 10, font);
     y -= 14;
@@ -292,5 +310,6 @@ export async function dailySummaryPdf(input: { outletName: string; businessDate:
   row(`${input.z.voids.count} void${input.z.voids.count === 1 ? "" : "s"}, ${input.z.voids.quantity} item(s)`, formatCents(input.z.voids.value));
   section("By order type");
   for (const t of input.summary.by_order_type) row(`${t.order_type} (${t.orders})`, formatCents(t.net));
+  numberPages(pdf, fonts, rgb(0.37, 0.35, 0.33), safe(title));
   return savePdf(pdf);
 }

@@ -2201,7 +2201,7 @@ export interface paths {
         };
         /**
          * Floor plan snapshot
-         * @description Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the areas' decor shapes (walls, the bar, plants: a plant is round, the others rectangles), drawn behind the tables; the business date new orders are dated on, `day_closed` once the clock's business day was closed early; `day_to_close`, the business day a close with no date closes (the day just before the clock's while it is not closed and was traded, else the clock's); and `prior_day_closed`, the close of that day before while the clock's day has no trading yet and is not closed. Traded: a payment, a refund, an order not cancelled with nothing sent, or a shift still open; a drawer opened and closed with nothing else is not trading.
+         * @description Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the areas' decor shapes (walls, the bar, plants: a plant is round, the others rectangles), drawn behind the tables; the business date new orders are dated on, `day_closed` once the clock's business day was closed early; `day_to_close`, the business day a close with no date closes (the day just before the clock's while it is not closed and was traded, else the clock's); and `prior_day_closed`, the close of that day before while the clock's day has no trading yet and is not closed. Traded: a payment, a refund, an order not cancelled with nothing sent, or a shift: for the day before the clock's any shift of it, open or closed, so a night with only a drawer opened and counted is offered; for the clock's day only a shift still open.
          */
         get: operations["floor.snapshot"];
         put?: never;
@@ -2879,7 +2879,7 @@ export interface paths {
         put?: never;
         /**
          * Close a business day
-         * @description Snapshots the Z-report once every shift and order of the day is closed. Manager+. T3: it cannot be undone and closes the day for the whole outlet. `business_date` names the day. Without it the day just before the clock's is closed when it is not closed and was traded (a payment, refund, an order not cancelled with nothing sent, or a shift still open; a drawer opened and closed with nothing else is not trading), else the clock's day (the floor's `day_to_close`), so a close just after the cutoff closes the night just traded; a day with no trading is then refused (422 `no_trading`): send its business_date to close an empty day on purpose.
+         * @description Snapshots the Z-report once every shift and order of the day is closed. Manager+. T3: it cannot be undone and closes the day for the whole outlet. `business_date` names the day. Without it the day just before the clock's is closed when it is not closed and was traded (a payment, refund, an order not cancelled with nothing sent, or any shift of it, open or closed, so a night with only a drawer opened and counted is closed too), else the clock's day (the floor's `day_to_close`), so a close just after the cutoff closes the night just traded; a day with no trading is then refused (422 `no_trading`; on the clock's day a shift is trading only while it is open): send its business_date to close an empty day on purpose.
          */
         post: operations["business_days.close"];
         delete?: never;
@@ -9282,6 +9282,7 @@ export interface operations {
     "products.list": {
         parameters: {
             query?: {
+                /** @description Any part of the name or SKU. Accents and case are ignored: "cafe" finds "Café". */
                 q?: string;
                 brand_id?: string;
                 category_id?: string;
@@ -10332,6 +10333,7 @@ export interface operations {
     "modifier_groups.list": {
         parameters: {
             query?: {
+                /** @description Any part of the name. Accents and case are ignored. */
                 q?: string;
                 include_archived?: "true" | "false";
                 limit?: number;
@@ -17790,6 +17792,7 @@ export interface operations {
         parameters: {
             query?: {
                 mobile?: string;
+                /** @description Any part of the name, or 3 or more digits of the mobile. Accents and case are ignored in the name. */
                 q?: string;
                 group_id?: string;
                 include_archived?: "true" | "false";
@@ -22969,6 +22972,7 @@ export interface operations {
                 business_date_to?: string;
                 table_id?: string;
                 open_only?: "true" | "false";
+                /** @description Any part of the order number or the customer's name or mobile. Accents and case are ignored. */
                 q?: string;
                 limit?: number;
             };
