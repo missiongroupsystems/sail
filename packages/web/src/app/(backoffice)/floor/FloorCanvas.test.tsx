@@ -1,6 +1,6 @@
-import { mount, settle } from "../../../../test/dom";
+import { mount } from "../../../../test/dom";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { act, useState, type MutableRefObject } from "react";
 import type { Table } from "@/lib/api/types";
 import { FloorCanvas, type Incoming, type PlanHandle } from "./FloorCanvas";
@@ -44,19 +44,25 @@ test("flung far and let go before the window grows, the table is saved on the ce
   await mount(<Plan saved={saved} incoming={null} handle={{ current: null }} />);
   assert.equal(plan().dataset.view, "0,0,10,6");
   const tile = document.querySelector<HTMLElement>("[data-table-id]")!;
-  // Held by its middle (cell 1,1), then in one move to where column 18 is drawn now, and let go at once (well inside 120 ms).
-  await pointer("pointerdown", tile, 120 + 56, 16 + 56);
-  await pointer("pointermove", plan(), 120 + 19 * 56, 16 + 56);
-  const shown = ghost();
-  assert.ok(shown, "the outline shows where it lands");
-  const cell = at(shown);
-  const view = plan().dataset.view;
-  await pointer("pointerup", plan(), 120 + 19 * 56, 16 + 56);
-  assert.equal(saved.length, 1);
-  assert.deepEqual({ x: saved[0]!.x, y: saved[0]!.y }, cell, "what is saved is what the outline showed");
-  await settle(500);
-  assert.deepEqual(at(document.querySelector<HTMLElement>("[data-table-id]")!), cell, "the table stays on that cell");
-  assert.equal(plan().dataset.view, view, "the plan does not move under it");
+  // The plan's timers (its window growing, a drag's end) run on a mocked clock: run out at once, rather than waited out.
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    // Held by its middle (cell 1,1), then in one move to where column 18 is drawn now, and let go at once (well inside 120 ms).
+    await pointer("pointerdown", tile, 120 + 56, 16 + 56);
+    await pointer("pointermove", plan(), 120 + 19 * 56, 16 + 56);
+    const shown = ghost();
+    assert.ok(shown, "the outline shows where it lands");
+    const cell = at(shown);
+    const view = plan().dataset.view;
+    await pointer("pointerup", plan(), 120 + 19 * 56, 16 + 56);
+    assert.equal(saved.length, 1);
+    assert.deepEqual({ x: saved[0]!.x, y: saved[0]!.y }, cell, "what is saved is what the outline showed");
+    await act(async () => mock.timers.tick(1000));
+    assert.deepEqual(at(document.querySelector<HTMLElement>("[data-table-id]")!), cell, "the table stays on that cell");
+    assert.equal(plan().dataset.view, view, "the plan does not move under it");
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test("a preset held far past the window lands where its outline shows, never on a table", async () => {
