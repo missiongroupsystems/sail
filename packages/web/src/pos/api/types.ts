@@ -135,6 +135,7 @@ export type FloorTable = {
   order: { id: string; order_no: string; status: OrderStatus; pax: number | null; opened_at: string; elapsed_seconds: number; total: number; version: number; pending_rounds: number } | null;
   requests_waiting: number;
 };
+export type FloorDecor = { id: string; area_id: string; kind: "wall" | "bar" | "counter" | "pillar" | "plant"; label: string | null; x: number; y: number; w: number; h: number };
 export type FloorSnapshot = {
   outlet_id: string;
   as_of: string;
@@ -147,6 +148,8 @@ export type FloorSnapshot = {
   prior_day_closed?: { business_date: string; closed_at: string } | null;
   areas: { id: string; name: string; sort: number }[];
   tables: FloorTable[];
+  /** Shapes (walls, the bar, plants) drawn behind the tables; absent from a register before decor. */
+  decor?: FloorDecor[];
   open_orders: number;
   other_orders: { id: string; order_no: string; order_type: OrderType; status: OrderStatus; ready_by: string | null; customer_ref: { name?: string; mobile?: string } | null; total: number }[];
 };

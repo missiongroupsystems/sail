@@ -78,6 +78,8 @@ export type Area = Res<"get", "/v1/areas">["data"][number];
 export type Table = Res<"get", "/v1/tables">["data"][number];
 export type TableCreate = Body<"/v1/tables", "post">;
 export type TablePatch = Body<"/v1/tables/{id}", "patch">;
+export type Decor = Res<"get", "/v1/decor">["data"][number];
+export type DecorPatch = Body<"/v1/decor/{id}", "patch">;
 
 export type TenderType = Res<"get", "/v1/tender-types">["data"][number];
 export type TenderTypeCreate = Body<"/v1/tender-types", "post">;

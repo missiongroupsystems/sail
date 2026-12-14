@@ -3,8 +3,14 @@
 import { Icon, cx } from "@sail/ui";
 import { Users } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import type { Table } from "@/lib/api/types";
+import type { Decor, Table } from "@/lib/api/types";
 import { PAD, cellSize, clampTable, clampTravel, growToward, holds, inset, joinViews, liveSize, nearestFree, planNeeds, planView, sameView, snapMove, snapResize, tableRect, type Box, type Preset, type View } from "./plan";
+
+/** What the plan places: a table, or a decor rectangle (a wall, the bar) that is moved and resized the same way. */
+export type Piece = Table | Decor;
+export const isDecor = (p: Piece): p is Decor => "kind" in p;
+/** How a decor rectangle is named, by its kind. */
+export const DECOR_NAMES: Record<Decor["kind"], string> = { wall: "Wall", bar: "Bar", counter: "Counter", pillar: "Pillar", plant: "Plant" };
 
 /** How long a table takes to ease into its cell after a drop or a nudge. */
 const SETTLE_MS = 150;
@@ -22,6 +28,13 @@ const EDGE = 32;
  * the table under the pointer) and where the pointer is now; `landing` once it is let go, until the plan holds the cell.
  */
 type Drag = { id: string; kind: "move" | "resize"; origin: Box; from: { x: number; y: number }; startX: number; startY: number; clientX: number; clientY: number; landing?: Box };
+/**
+ * How far (px) a press may travel, at its farthest, and still be a press in place, not a drag: a fingertip or a pen drifts
+ * more than a mouse. Once past it, the press is a drag for good, even back where it started.
+ */
+const PRESS_SLOP = { mouse: 4, other: 10 };
+/** A primary press in progress: where it started, how far it may travel, and the piece a press in place selects. */
+type Press = { pointerId: number; startX: number; startY: number; slop: number; cycle?: string };
 /** A drag with its travel in cells. */
 type Live = Drag & { dx: number; dy: number };
 /** A ready-made table on its way from the palette: where the pointer is now. */
@@ -52,7 +65,9 @@ function edgeStep(at: number, lo: number, hi: number) {
  * it while the drag lasts, and the page or frame scrolls when the pointer is held at its edge. Saved values stay whole
  * grid units.
  */
-export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChange, incoming, handle, empty }: { label: string; tables: Table[]; selected: string | null; canEdit: boolean; onSelect: (id: string | null) => void; onChange: (id: string, box: Box) => void; incoming: Incoming | null; handle: MutableRefObject<PlanHandle | null>; empty: ReactNode }) {
+export function FloorCanvas({ label, tables: tableRows, decor = [], selected, canEdit, canEditDecor = canEdit, onSelect, onChange, incoming, handle, empty }: { label: string; tables: Table[]; decor?: Decor[]; selected: string | null; canEdit: boolean; canEditDecor?: boolean; onSelect: (id: string | null) => void; onChange: (id: string, box: Box) => void; incoming: Incoming | null; handle: MutableRefObject<PlanHandle | null>; empty: ReactNode }) {
+  // Tables first, so the keyboard reaches them before decor; the tables' own layer (z-[1]) keeps decor drawn behind them.
+  const tables: Piece[] = decor.length ? [...tableRows, ...decor] : tableRows;
   const frameRef = useRef<HTMLDivElement>(null);
   const planRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -82,6 +97,7 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
   const [drag, setDrag] = useState<Drag | Live | null>(null);
   // The pointer that holds the drag. Every other pointer (a second finger on a tablet) is ignored until it ends.
   const holder = useRef<number | null>(null);
+  const press = useRef<Press | null>(null);
   // While a table is dragged, resized or brought in from the palette, the window grows ahead of it (`reach`). Once it
   // is down (a preset: once it is on the plan), the window is the layout and its margin again, in the same render as
   // the table's own settle, so the two ease together.
@@ -139,12 +155,26 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
   /** A point on screen in grid units, as the plan is drawn now. */
   const toGrid = (clientX: number, clientY: number) => gridAt(view, clientX, clientY);
 
-  const start = (e: ReactPointerEvent, t: Table, kind: Drag["kind"]) => {
+  const mayEdit = (t: Piece) => (isDecor(t) ? canEditDecor : canEdit);
+  const start = (e: ReactPointerEvent, t: Piece, kind: Drag["kind"]) => {
     e.stopPropagation();
     if (holder.current !== null) return;
+    // A shape wholly under another piece has no spot of its own to press. A primary press let go in place on the selected
+    // piece, where a shape lies under it, selects the next piece down at that point (top first: tables, then decor, the
+    // last drawn first), round to the top again; the one selected is drawn above everything. A press that travels drags it.
+    // Decided on release, for a role that may only read too; another button only selects the piece.
+    if (e.button !== 0) return onSelect(t.id);
+    let cycle: string | undefined;
+    if (kind === "move" && t.id === selected) {
+      const at = toGrid(e.clientX, e.clientY);
+      const stack = tables.filter((p) => at.x >= p.x && at.x < p.x + p.w && at.y >= p.y && at.y < p.y + p.h).reverse();
+      const top = [...stack.filter((p) => !isDecor(p)), ...stack.filter(isDecor)];
+      if (top.length > 1 && top.some(isDecor)) cycle = top[(top.findIndex((p) => p.id === t.id) + 1) % top.length]!.id;
+    }
+    press.current = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, slop: e.pointerType === "mouse" ? PRESS_SLOP.mouse : PRESS_SLOP.other, cycle };
     // A tap always opens the table's details, for a role that may only read them too (L1); only a drag needs the right.
+    if (t.archived || !mayEdit(t)) return onSelect(t.id);
     onSelect(t.id);
-    if (t.archived || !canEdit || e.button !== 0) return;
     e.preventDefault();
     try {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -155,10 +185,26 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
     setDrag({ id: t.id, kind, origin: { x: t.x, y: t.y, w: t.w, h: t.h }, from: toGrid(e.clientX, e.clientY), startX: e.clientX, startY: e.clientY, clientX: e.clientX, clientY: e.clientY });
   };
   const live = (d: Drag) => liveIn(view, d);
+  /** Whether the press went past its slop at this point; if so it is a drag for good. */
+  const travel = (e: ReactPointerEvent) => {
+    const p = press.current;
+    if (p?.pointerId === e.pointerId && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > p.slop) p.cycle = undefined;
+    return p?.pointerId === e.pointerId ? p : null;
+  };
   const move = (e: ReactPointerEvent) => {
+    travel(e);
     if (drag && !drag.landing && e.pointerId === holder.current) setDrag({ ...drag, clientX: e.clientX, clientY: e.clientY });
   };
   const end = (e: ReactPointerEvent) => {
+    const p = travel(e);
+    if (p) press.current = null;
+    if (p?.cycle && e.button === 0) {
+      if (e.pointerId === holder.current) {
+        holder.current = null;
+        setDrag(null);
+      }
+      return onSelect(p.cycle);
+    }
     if (e.pointerId !== holder.current) return;
     holder.current = null;
     if (!drag || drag.landing) return;
@@ -175,6 +221,7 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
   };
   // A drag the browser takes away (the touch becomes a gesture, the capture is lost) puts the table back where it was.
   const cancel = (e: ReactPointerEvent) => {
+    if (press.current?.pointerId === e.pointerId) press.current = null;
     if (e.pointerId !== holder.current) return;
     holder.current = null;
     setDrag(null);
@@ -287,9 +334,9 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
           }}
         />
         <div className="absolute" style={{ left, top: PAD, width: gridW, height: gridH }}>
-          {ghost ? <span aria-hidden data-ghost data-x={ghost.x} data-y={ghost.y} className={cx("pointer-events-none absolute border border-dashed border-ink-3/50", (drag ? tables.find((t) => t.id === drag.id)?.shape : incoming?.preset.shape) === "round" ? "rounded-full" : "rounded-[12px]")} style={tableRect(ghost, view, cell)} /> : null}
+          {ghost ? <span aria-hidden data-ghost data-x={ghost.x} data-y={ghost.y} className={cx("pointer-events-none absolute border border-dashed border-ink-3/50", (drag ? (tables.find((t) => t.id === drag.id) as Table | undefined)?.shape : incoming?.preset.shape) === "round" ? "rounded-full" : "rounded-[12px]")} style={tableRect(ghost, view, cell)} /> : null}
           {tables.map((t) => (
-            <Tile key={t.id} t={t} view={view} viewKey={viewKey} cell={cell} drag={drag?.id === t.id ? (now ?? { dx: 0, dy: 0, ...drag }) : null} selected={t.id === selected} canEdit={canEdit} onStart={start} onSelect={onSelect} onNudge={(box) => onChange(t.id, box)} />
+            <Tile key={t.id} t={t} view={view} viewKey={viewKey} cell={cell} drag={drag?.id === t.id ? (now ?? { dx: 0, dy: 0, ...drag }) : null} selected={t.id === selected} canEdit={mayEdit(t)} onStart={start} onSelect={onSelect} onNudge={(box) => onChange(t.id, box)} />
           ))}
         </div>
         {/* The ready-made table being dragged in, held by its middle, at the plan's scale. */}
@@ -302,13 +349,15 @@ export function FloorCanvas({ label, tables, selected, canEdit, onSelect, onChan
         ) : null}
         {tables.length === 0 && !incoming ? <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6">{empty}</div> : null}
       </div>
+      {/* Decor and no tables: the same words, under the plan, clear of the shapes. */}
+      {tableRows.length === 0 && decor.length > 0 && !incoming ? <div className="flex justify-center px-6 pt-3 pb-1">{empty}</div> : null}
     </div>
   );
 }
 
 type Rect = { left: number; top: number; width: number; height: number };
 
-function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSelect, onNudge }: { t: Table; view: View; viewKey: string; cell: number; drag: Live | null; selected: boolean; canEdit: boolean; onStart: (e: ReactPointerEvent, t: Table, kind: Drag["kind"]) => void; onSelect: (id: string) => void; onNudge: (box: Box) => void }) {
+function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSelect, onNudge }: { t: Piece; view: View; viewKey: string; cell: number; drag: Live | null; selected: boolean; canEdit: boolean; onStart: (e: ReactPointerEvent, t: Piece, kind: Drag["kind"]) => void; onSelect: (id: string) => void; onNudge: (box: Box) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const base = tableRect(drag ? drag.origin : t, view, cell);
   // While dragged, the table follows the pointer (kept inside the drawing); while resized, its corner does.
@@ -349,7 +398,7 @@ function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSele
       data-y={drag?.landing?.y ?? t.y}
       data-w={drag?.landing?.w ?? t.w}
       data-h={drag?.landing?.h ?? t.h}
-      aria-label={`${t.name}, ${t.seats} ${t.seats === 1 ? "seat" : "seats"}, ${t.shape}${t.archived ? ", archived" : ""}`}
+      aria-label={isDecor(t) ? [DECOR_NAMES[t.kind], t.label].filter(Boolean).join(", ") : `${t.name}, ${t.seats} ${t.seats === 1 ? "seat" : "seats"}, ${t.shape}${t.archived ? ", archived" : ""}`}
       aria-pressed={selected}
       onPointerDown={(e) => onStart(e, t, "move")}
       onKeyDown={(e) => {
@@ -365,16 +414,26 @@ function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSele
         }
       }}
       className={cx(
-        "absolute flex items-center justify-center border p-1 text-center outline-none",
-        t.shape === "round" ? "rounded-full" : "rounded-[12px]",
-        t.archived ? "border-dashed border-rule-dashed bg-surface-2/60 text-ink-3" : "border-dashed border-ink-3/60 bg-surface text-ink hover:border-ink-2",
-        selected && "border-solid border-ink outline-solid outline-2 outline-offset-2 outline-ink",
+        "group absolute flex items-center justify-center border p-1 text-center outline-none",
+        isDecor(t) ? cx("border-transparent bg-rule-strong text-ink-2", t.kind === "plant" ? "rounded-full" : "rounded-[6px]") : t.shape === "round" ? "rounded-full" : "rounded-[12px]",
+        isDecor(t) || selected || drag ? null : "z-[1]",
+        isDecor(t) ? null : t.archived ? "border-dashed border-rule-dashed bg-surface-2/60 text-ink-3" : "border-dashed border-ink-3/60 bg-surface text-ink hover:border-ink-2",
+        selected && "z-[5] border-solid border-ink outline-solid outline-2 outline-offset-2 outline-ink",
         drag && "z-10 cursor-grabbing",
         !t.archived && !drag && canEdit && "cursor-grab",
-        "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+        // A shape's ring is drawn by its own element above the tables (below), so it shows even under one.
+        !isDecor(t) && "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
       )}
       style={{ left: base.left, top: base.top, width: shown.width, height: shown.height, transform: travel.dx || travel.dy ? `translate(${travel.dx}px, ${travel.dy}px)` : undefined }}
     >
+      {isDecor(t) ? (
+        // Only the ring comes up while the shape has the keyboard focus, not the shape: a press on a table over it still
+        // reaches the table.
+        <span aria-hidden data-focus-ring className={cx("pointer-events-none absolute -inset-px z-[6] hidden outline-solid outline-2 outline-offset-2 outline-focus group-focus-visible:block", t.kind === "plant" ? "rounded-full" : "rounded-[6px]")} />
+      ) : null}
+      {isDecor(t) ? (
+        t.label ? <span className="max-w-full truncate text-[12px] leading-none font-medium">{t.label}</span> : null
+      ) : (
       <span className="flex min-w-0 flex-col items-center gap-1 overflow-hidden leading-none">
         <span className="max-w-full truncate font-heading font-semibold" style={{ fontSize: nameSize }}>
           {t.name}
@@ -386,6 +445,7 @@ function Tile({ t, view, viewKey, cell, drag, selected, canEdit, onStart, onSele
           </span>
         ) : null}
       </span>
+      )}
       {selected && !t.archived && canEdit ? (
         <span role="presentation" aria-hidden data-resize onPointerDown={(e) => onStart(e, t, "resize")} className="absolute right-0 bottom-0 size-4 translate-x-1/3 translate-y-1/3 cursor-nwse-resize rounded-full border-2 border-surface bg-ink" />
       ) : null}
@@ -401,11 +461,13 @@ const DRAW_H = 3 * TRAY_CELL + 4;
 
 /** A preset drawn to scale, in ink on the plan's own surface: what tells one ready-made table from another. */
 export function PresetShape({ preset }: { preset: Preset }) {
-  const w = preset.w * TRAY_CELL;
-  const h = preset.h * TRAY_CELL;
+  // A one-cell piece (a pillar) is drawn at twice the scale, so it reads as a square, not a dot.
+  const scale = preset.w === 1 && preset.h === 1 ? 2 * TRAY_CELL : TRAY_CELL;
+  const w = preset.w * scale;
+  const h = preset.h * scale;
   const x = (DRAW_W - w) / 2;
   const y = (DRAW_H - h) / 2;
-  const line = { fill: "var(--surface)", stroke: "currentColor", strokeWidth: 1.5 };
+  const line = preset.kind ? { fill: "var(--line-strong)", stroke: "none" } : { fill: "var(--surface)", stroke: "currentColor", strokeWidth: 1.5 };
   return (
     <svg aria-hidden width={DRAW_W} height={DRAW_H} viewBox={`0 0 ${DRAW_W} ${DRAW_H}`} className="shrink-0 overflow-visible text-ink">
       {preset.shape === "round" ? <ellipse cx={DRAW_W / 2} cy={DRAW_H / 2} rx={w / 2 - 0.75} ry={h / 2 - 0.75} {...line} /> : <rect x={x + 0.75} y={y + 0.75} width={w - 1.5} height={h - 1.5} rx={3} {...line} />}
@@ -420,7 +482,7 @@ const seatsLabel = (n: number) => `${n} ${n === 1 ? "seat" : "seats"}`;
  * Enter or Space) to put it on the first free place. Each shows its shape to scale and its seats; the arrow keys move
  * between them and Escape closes the tray. How to use it is said to assistive technology only.
  */
-export function TablePalette({ id, presets, handle, onIncoming, onAdd, onClose }: { id?: string; presets: readonly Preset[]; handle: MutableRefObject<PlanHandle | null>; onIncoming: (i: Incoming | null) => void; onAdd: (preset: Preset, at?: { x: number; y: number }) => void; onClose: () => void }) {
+export function TablePalette({ id, label = "Tables to add", presets, handle, onIncoming, onAdd, onClose }: { id?: string; label?: string; presets: readonly Preset[]; handle: MutableRefObject<PlanHandle | null>; onIncoming: (i: Incoming | null) => void; onAdd: (preset: Preset, at?: { x: number; y: number }) => void; onClose: () => void }) {
   // One pointer at a time: a second finger on another preset leaves the first one's drag alone.
   const held = useRef<{ preset: Preset; pointer: number; x: number; y: number; moved: boolean } | null>(null);
   // A drag ends in a click on the item as well; that click must not add a second table.
@@ -447,7 +509,7 @@ export function TablePalette({ id, presets, handle, onIncoming, onAdd, onClose }
     <div
       id={id}
       role="toolbar"
-      aria-label="Tables to add"
+      aria-label={label}
       aria-describedby={hintId}
       className="flex animate-fade-in gap-1 overflow-x-auto rounded-panel bg-surface-2 p-1.5"
       onKeyDown={(e) => {
@@ -475,7 +537,7 @@ export function TablePalette({ id, presets, handle, onIncoming, onAdd, onClose }
           }}
           type="button"
           tabIndex={i === active ? 0 : -1}
-          aria-label={`${p.label}, ${seatsLabel(p.seats)}`}
+          aria-label={p.kind ? p.label : `${p.label}, ${seatsLabel(p.seats)}`}
           data-preset={p.id}
           className={cx(
             "press flex min-w-[76px] shrink-0 cursor-grab touch-none flex-col items-center gap-2 rounded-[10px] px-3 pt-3 pb-2 outline-none select-none hover:bg-surface-3 active:bg-surface-3 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus",
@@ -518,7 +580,7 @@ export function TablePalette({ id, presets, handle, onIncoming, onAdd, onClose }
           }}
         >
           <PresetShape preset={p} />
-          <span className="text-[12px] leading-4 text-ink-2 tabular">{seatsLabel(p.seats)}</span>
+          <span className="text-[12px] leading-4 text-ink-2 tabular">{p.kind ? p.label : seatsLabel(p.seats)}</span>
         </button>
       ))}
     </div>

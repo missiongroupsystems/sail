@@ -1768,6 +1768,111 @@
       }
     },
     {
+      "name": "decor_get",
+      "op": "decor.get",
+      "method": "GET",
+      "path": "/v1/decor/{id}",
+      "tier": "T0",
+      "min_role": "server",
+      "toolsets": [
+        "pos.read",
+        "config.author"
+      ],
+      "emits": [],
+      "untrusted": [
+        "added_by",
+        "cancel_reason",
+        "customer_name",
+        "customer_ref",
+        "delivery_address",
+        "delivery_notes",
+        "destination",
+        "device_label",
+        "guest_name",
+        "note",
+        "notes",
+        "opened_by",
+        "reason",
+        "reference",
+        "reject_reason",
+        "shift_name",
+        "text",
+        "variance_reason",
+        "void_reason"
+      ],
+      "description": "Get a decor item\n\nGet a decor item\n\nRisk tier T0. Needs role server or above.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "decor_list",
+      "op": "decor.list",
+      "method": "GET",
+      "path": "/v1/decor",
+      "tier": "T0",
+      "min_role": "server",
+      "toolsets": [
+        "pos.read",
+        "config.author"
+      ],
+      "emits": [],
+      "untrusted": [
+        "added_by",
+        "cancel_reason",
+        "customer_name",
+        "customer_ref",
+        "delivery_address",
+        "delivery_notes",
+        "destination",
+        "device_label",
+        "guest_name",
+        "note",
+        "notes",
+        "opened_by",
+        "reason",
+        "reference",
+        "reject_reason",
+        "shift_name",
+        "text",
+        "variance_reason",
+        "void_reason"
+      ],
+      "description": "List decor items\n\nList decor items\n\nRisk tier T0. Needs role server or above.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "include_archived": {
+            "type": "string",
+            "enum": [
+              "true",
+              "false"
+            ]
+          },
+          "outlet_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "area_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "display_destinations_get",
       "op": "display_destinations.get",
       "method": "GET",
@@ -2050,7 +2155,7 @@
         "variance_reason",
         "void_reason"
       ],
-      "description": "Floor plan snapshot\n\nAreas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the business date new orders are dated on, `day_closed` once the clock's business day was closed early; `day_to_close`, the business day a close with no date closes (the day just before the clock's while it is not closed and was traded, else the clock's); and `prior_day_closed`, the close of that day before while the clock's day has no trading yet and is not closed. Traded: a payment, a refund, an order not cancelled with nothing sent, or a shift: for the day before the clock's any shift of it, open or closed, so a night with only a drawer opened and counted is offered; for the clock's day only a shift still open.\n\nRisk tier T0. Needs role server or above.",
+      "description": "Floor plan snapshot\n\nAreas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the areas' decor shapes (walls, the bar, plants: a plant is round, the others rectangles), drawn behind the tables; the business date new orders are dated on, `day_closed` once the clock's business day was closed early; `day_to_close`, the business day a close with no date closes (the day just before the clock's while it is not closed and was traded, else the clock's); and `prior_day_closed`, the close of that day before while the clock's day has no trading yet and is not closed. Traded: a payment, a refund, an order not cancelled with nothing sent, or a shift: for the day before the clock's any shift of it, open or closed, so a night with only a drawer opened and counted is offered; for the clock's day only a shift still open.\n\nRisk tier T0. Needs role server or above.",
       "inputSchema": {
         "type": "object",
         "properties": {

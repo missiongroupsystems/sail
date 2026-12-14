@@ -3,16 +3,10 @@
  * and where a dragged table lands. Grid units are what the API stores; nothing here changes their meaning.
  */
 
-/** The grid a table can be placed on, in grid units (the POS lays the same plan across the same 24 columns). */
-export const COLS = 24;
-export const ROWS = 14;
+import { COLS, MARGIN, ROWS, overlaps, planNeeds, type Box, type View } from "@/lib/floor-grid";
 
-export type Box = { x: number; y: number; w: number; h: number };
-/** The part of the grid on show, in grid units: from column x0 and row y0, cols wide and rows tall. */
-export type View = { x0: number; y0: number; cols: number; rows: number };
+export { COLS, MARGIN, ROWS, overlaps, planNeeds, type Box, type View };
 
-/** Empty cells shown around the tables on every side the grid allows. */
-export const MARGIN = 2;
 /** The smallest window on the grid, so a plan of one table, or none, still has room to drop a table. */
 export const MIN_VIEW = { cols: 10, rows: 6 };
 /** A cell is drawn between these sizes (px): small enough for a whole plan, big enough to grab a table. */
@@ -32,8 +26,6 @@ export function clampTable(t: Box): Box {
   const h = Math.max(1, Math.min(ROWS, t.h));
   return { x: Math.max(0, Math.min(COLS - w, t.x)), y: Math.max(0, Math.min(ROWS - h, t.y)), w, h };
 }
-
-export const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /**
  * Where a new table of w × h goes: the first place on the grid that touches no table already there. It looks along
@@ -66,19 +58,6 @@ export function planView(tables: Box[]): View {
   const [x0, cols] = span(Math.min(...tables.map((t) => t.x)), Math.max(...tables.map((t) => t.x + t.w)), COLS, MIN_VIEW.cols);
   const [y0, rows] = span(Math.min(...tables.map((t) => t.y)), Math.max(...tables.map((t) => t.y + t.h)), ROWS, MIN_VIEW.rows);
   return { x0, y0, cols, rows };
-}
-
-/**
- * What the tables need on show: their bounding box with MARGIN empty cells round it (inside the grid), with no minimum.
- * A window that already holds this does not need to grow.
- */
-export function planNeeds(tables: Box[], view: View): View {
-  if (tables.length === 0) return view;
-  const x0 = Math.max(0, Math.min(...tables.map((t) => t.x)) - MARGIN);
-  const y0 = Math.max(0, Math.min(...tables.map((t) => t.y)) - MARGIN);
-  const x1 = Math.max(...tables.map((t) => t.x + t.w));
-  const y1 = Math.max(...tables.map((t) => t.y + t.h));
-  return { x0, y0, cols: Math.min(Math.max(COLS, x1), x1 + MARGIN) - x0, rows: Math.min(Math.max(ROWS, y1), y1 + MARGIN) - y0 };
 }
 
 export const sameView = (a: View, b: View) => a.x0 === b.x0 && a.y0 === b.y0 && a.cols === b.cols && a.rows === b.rows;
@@ -179,8 +158,8 @@ export function growToward(view: View, target: View): View {
 }
 
 export type Shape = "rect" | "square" | "round";
-/** A ready-made table: what the palette offers to drag onto the plan. Only shapes the register already stores. */
-export type Preset = { id: string; label: string; shape: Shape; seats: number; w: number; h: number };
+/** A ready-made table: what the palette offers to drag onto the plan. Only shapes the register already stores. A preset with a `kind` is a decor rectangle (seats 0). */
+export type Preset = { id: string; label: string; shape: Shape; seats: number; w: number; h: number; kind?: "wall" | "bar" | "counter" | "pillar" | "plant" };
 export const PRESETS: readonly Preset[] = [
   { id: "square-2", label: "Square for 2", shape: "square", seats: 2, w: 2, h: 2 },
   { id: "square-4", label: "Square for 4", shape: "square", seats: 4, w: 3, h: 3 },
@@ -188,6 +167,15 @@ export const PRESETS: readonly Preset[] = [
   { id: "long-6", label: "Long for 6", shape: "rect", seats: 6, w: 5, h: 3 },
   { id: "long-8", label: "Long for 8", shape: "rect", seats: 8, w: 6, h: 3 },
   { id: "bar-1", label: "Bar seat", shape: "round", seats: 1, w: 2, h: 2 },
+];
+
+/** Decor rectangles to add: drawn behind the tables, in one quiet colour; each kind only sets the size it starts at. */
+export const DECOR_PRESETS: readonly Preset[] = [
+  { id: "wall", label: "Wall", kind: "wall", shape: "rect", seats: 0, w: 6, h: 1 },
+  { id: "bar", label: "Bar", kind: "bar", shape: "rect", seats: 0, w: 6, h: 2 },
+  { id: "counter", label: "Counter", kind: "counter", shape: "rect", seats: 0, w: 4, h: 1 },
+  { id: "pillar", label: "Pillar", kind: "pillar", shape: "rect", seats: 0, w: 1, h: 1 },
+  { id: "plant", label: "Plant", kind: "plant", shape: "round", seats: 0, w: 1, h: 1 },
 ];
 
 /** The next T number no table of the outlet has, so two areas do not both get a T1. */

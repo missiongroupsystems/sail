@@ -4,7 +4,7 @@ import { AccessLevelSchema, ChannelTypeSchema, registerOperations } from "@sail/
 import { db, tx } from "../db/client.js";
 import { withEveryOutlet } from "../db/every-outlet.js";
 import { paymentProvider } from "../payments/provider.js";
-import { areas, channelLinks, outlets, posLayouts, tables, tenderTypes, voidReasons, type LayoutPage, type LayoutTile } from "../db/schema/index.js";
+import { areas, channelLinks, floorDecor, outlets, posLayouts, tables, tenderTypes, voidReasons, type LayoutPage, type LayoutTile } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import type { AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, listResponse, mutationResponse, z } from "../lib/openapi.js";
@@ -90,6 +90,41 @@ export function floorRoutes(app: OpenAPIHono<AppEnv>) {
     fromPatch: (b) => compact({ areaId: b.area_id, name: b.name, seats: b.seats, shape: b.shape, x: b.x, y: b.y, w: b.w, h: b.h, legacyId: b.legacy_id }),
     listQuery: z.object({ area_id: z.uuid().optional() }),
     listWhere: (q) => (q.area_id ? [eq(tables.areaId, q.area_id as string)] : []),
+  });
+
+  // Shapes drawn behind the tables (a wall, the bar, a plant): outlet scoped, read and written as tables are.
+  const DecorSchema = z.object({ id: z.string(), outlet_id: z.string(), area_id: z.string(), kind: z.enum(floorDecor.kind.enumValues), label: z.string().nullable(), x: z.number().int(), y: z.number().int(), w: z.number().int(), h: z.number().int(), archived: z.boolean() });
+  const decorLabel = z.string().trim().min(1).max(24).nullable().optional().describe("Short text drawn in its middle; null for none.");
+  // A shape lies within the first 100 by 100 cells (x + w and y + h at most 100), as the migration's check holds too: the
+  // POS grows its grid to every shape's far edge, so one stray far away (by API or import) would make every station's floor
+  // thousands of cells wide, and its tables tiny or a long scroll away. The editor's grid is far smaller than this.
+  const DECOR_REACH = 100;
+  const decorBox = { x: z.number().int().min(0).max(DECOR_REACH - 1).optional().describe(`Left edge in cells; x + w is at most ${DECOR_REACH}.`), y: z.number().int().min(0).max(DECOR_REACH - 1).optional().describe(`Top edge in cells; y + h is at most ${DECOR_REACH}.`), w: z.number().int().min(1).max(DECOR_REACH).optional().describe(`Width in cells; x + w is at most ${DECOR_REACH}.`), h: z.number().int().min(1).max(DECOR_REACH).optional().describe(`Height in cells; y + h is at most ${DECOR_REACH}.`) };
+  // The field named is the one the change sent: its size when it sent the size, else its place.
+  const decorWithin = (b: { x?: unknown; y?: unknown; w?: unknown; h?: unknown }, changed?: Record<string, unknown>) => {
+    for (const [at, size] of [["x", "w"], ["y", "h"]] as const)
+      if ((b[at] as number) + (b[size] as number) > DECOR_REACH) throw AppError.validation(`A shape must end within ${DECOR_REACH} cells: ${at} + ${size} is at most ${DECOR_REACH}`, { details: { field: changed?.[size] !== undefined ? size : at } });
+  };
+  defineCrud(app, {
+    group: "decor",
+    path: "/v1/decor",
+    tag: "floor",
+    noun: "decor item",
+    table: floorDecor,
+    columns: { id: floorDecor.id, merchantId: floorDecor.merchantId, outletId: floorDecor.outletId, archivedAt: floorDecor.archivedAt },
+    api: DecorSchema,
+    create: z.object({ id: z.uuid().optional(), outlet_id: z.uuid(), area_id: z.uuid(), kind: z.enum(floorDecor.kind.enumValues), label: decorLabel, ...decorBox }),
+    patch: z.object({ label: decorLabel, ...decorBox }),
+    aggregateKind: "decor",
+    toApi: (r) => ({ id: r.id, outlet_id: r.outletId, area_id: r.areaId, kind: r.kind, label: r.label, x: r.x, y: r.y, w: r.w, h: r.h, archived: r.archivedAt != null }),
+    fromCreate: (b) => ({ id: b.id, merchantId: "", outletId: b.outlet_id, areaId: b.area_id, kind: b.kind, label: b.label ?? null, x: b.x ?? 0, y: b.y ?? 0, w: b.w ?? 2, h: b.h ?? 1 }),
+    fromPatch: (b) => compact({ label: b.label, x: b.x, y: b.y, w: b.w, h: b.h }),
+    // A create sends place and size together, so a far edge is named by its size (w or h), as a change that sent it is.
+    prepareCreate: async (values) => decorWithin(values, values),
+    checkUpdate: (r, changed) => decorWithin(r, changed),
+    createAudit: (r) => ({ kind: r.kind, area_id: r.area_id, label: r.label }),
+    listQuery: z.object({ area_id: z.uuid().optional() }),
+    listWhere: (q) => (q.area_id ? [eq(floorDecor.areaId, q.area_id as string)] : []),
   });
 
   const TenderSchema = z.object({ id: z.string(), name: z.string(), is_cash: z.boolean(), opens_drawer: z.boolean(), is_terminal: z.boolean(), requires_approval: z.boolean(), requires_reference: z.boolean(), provider: z.string().nullable(), terminal_id: z.string().nullable(), sort: z.number().int(), legacy_id: z.string().nullable(), archived: z.boolean() });

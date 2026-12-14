@@ -19,7 +19,7 @@ export const AUDIT_ACTIONS = [
   "pricing_rules.create_version", "pricing_rules.archive", "tax_classes.create", "tax_classes.update", "tax_rates.set", "tax_rates.delete",
   "customers.upsert", "customer_groups.create", "customer_groups.update", "customer_groups.set_members",
   // Floor, payment methods and channels
-  "areas.create", "areas.update", "tables.create", "tables.update", "tables.rotate_qr_token", "tables.rotate_all_qr_tokens", "tables.qr_sheet",
+  "areas.create", "areas.update", "tables.create", "tables.update", "tables.rotate_qr_token", "tables.rotate_all_qr_tokens", "tables.qr_sheet", "decor.create", "decor.update",
   "tender_types.create", "tender_types.update", "void_reasons.create", "void_reasons.update", "channel_links.create", "channel_links.update", "payment_providers.configure",
   // Orders and money
   "orders.open", "orders.cancel", "orders.reopen", "orders.move_table", "orders.change_type", "lines.void", "lines.void_fired", "lines.add_open_price",

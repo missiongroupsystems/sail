@@ -33,6 +33,7 @@ beforeAll(async () => {
   const table = randomUUID();
   await must("POST", "/v1/areas", { id: area, outlet_id: w.m.outletId, name: "Main" });
   await must("POST", "/v1/tables", { id: table, outlet_id: w.m.outletId, area_id: area, name: "1" });
+  await must("POST", "/v1/decor", { outlet_id: w.m.outletId, area_id: area, kind: "wall" });
   await must("POST", "/v1/categories", { name: "Food" });
   await must("POST", "/v1/customer-groups", { name: "Regulars" });
   await must("PUT", "/v1/customers", { name: "A customer", mobile: "00004567" });
@@ -82,7 +83,7 @@ async function idsOfA(): Promise<Record<string, string>> {
     if (!r) throw new Error("merchant A is missing a row for a route family");
     return r.id;
   };
-  const tables: Record<string, string> = { "agent-identities": "agent_identities", areas: "areas", "availability-rules": "availability_rules", brands: "brands", categories: "report_categories", "channel-links": "channel_links", checks: "checks", "customer-groups": "customer_groups", customers: "customers", "display-destinations": "display_destinations", "kitchen-tickets": "kitchen_tickets", imports: "import_jobs", "invoice-cancellations": "invoice_cancellations", layouts: "pos_layouts", menus: "menus", "modifier-groups": "modifier_groups", orders: "orders", outlets: "outlets", "payment-intents": "payment_intents", payments: "payments", "print-jobs": "print_jobs", printers: "printers", products: "products", proposals: "proposals", refunds: "refunds", relays: "print_relays", rounds: "guest_rounds", "service-requests": "service_requests", shifts: "shifts", staff: "staff", stations: "stations", tables: "tables", "tax-classes": "tax_classes", "tender-types": "tender_types", "void-reasons": "void_reasons" };
+  const tables: Record<string, string> = { "agent-identities": "agent_identities", areas: "areas", decor: "floor_decor", "availability-rules": "availability_rules", brands: "brands", categories: "report_categories", "channel-links": "channel_links", checks: "checks", "customer-groups": "customer_groups", customers: "customers", "display-destinations": "display_destinations", "kitchen-tickets": "kitchen_tickets", imports: "import_jobs", "invoice-cancellations": "invoice_cancellations", layouts: "pos_layouts", menus: "menus", "modifier-groups": "modifier_groups", orders: "orders", outlets: "outlets", "payment-intents": "payment_intents", payments: "payments", "print-jobs": "print_jobs", printers: "printers", products: "products", proposals: "proposals", refunds: "refunds", relays: "print_relays", rounds: "guest_rounds", "service-requests": "service_requests", shifts: "shifts", staff: "staff", stations: "stations", tables: "tables", "tax-classes": "tax_classes", "tender-types": "tender_types", "void-reasons": "void_reasons" };
   const out: Record<string, string> = {};
   for (const [family, table] of Object.entries(tables)) out[family] = await one(db.sql.unsafe(`select id::text as id from ${table} where merchant_id = $1 order by id limit 1`, [m]) as unknown as Promise<{ id: string }[]>);
   // An invoiced bill and a refund with a credit note, so their documents exist.

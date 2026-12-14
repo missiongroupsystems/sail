@@ -58,6 +58,7 @@ export const keys = {
   channelLinks: ["channel-links"] as const,
   areas: (outletId: string) => ["areas", outletId] as const,
   tables: (outletId: string) => ["tables", outletId] as const,
+  decor: (outletId: string) => ["decor", outletId] as const,
   tenderTypes: ["tender-types"] as const,
   voidReasons: ["void-reasons"] as const,
   customers: (filters: Record<string, string | undefined>) => ["customers", filters] as const,

@@ -343,6 +343,32 @@ export const tables = pgTable(
   (t) => [index("tables_outlet_idx").on(t.outletId), uniqueIndex("tables_legacy_uq").on(t.merchantId, t.legacyId)],
 );
 
+/** A plain shape on an area's floor plan (a wall, the bar, a plant), drawn behind the tables. Not a table: nothing is ordered at it. */
+export const floorDecor = pgTable(
+  "floor_decor",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    merchantId: uuid("merchant_id").notNull(),
+    outletId: uuid("outlet_id")
+      .notNull()
+      .references(() => outlets.id, { onDelete: "cascade" }),
+    areaId: uuid("area_id")
+      .notNull()
+      .references(() => areas.id, { onDelete: "cascade" }),
+    /** What it stands for; a plant is drawn round, every other kind as a rectangle. */
+    kind: text("kind", { enum: ["wall", "bar", "counter", "pillar", "plant"] }).notNull(),
+    /** Optional short text drawn in its middle. */
+    label: text("label"),
+    /** Position and size in grid units, as a table's. */
+    x: integer("x").notNull().default(0),
+    y: integer("y").notNull().default(0),
+    w: integer("w").notNull().default(2),
+    h: integer("h").notNull().default(1),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+  },
+  (t) => [index("floor_decor_outlet_idx").on(t.outletId)],
+);
+
 export const tenderTypes = pgTable(
   "tender_types",
   {

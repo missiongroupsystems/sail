@@ -54,7 +54,7 @@ const AUDIT_ACTION: Record<string, string> = {
   "agent_identities.create": "Added an assistant", "agent_identities.update": "Changed an assistant", "agent_identities.rotate_credential": "Renewed an assistant's key",
   "proposals.approve": "Approved a proposal", "proposals.reject": "Turned down a proposal", "rounds.accept": "Accepted a QR order", "rounds.reject": "Rejected a QR order",
   "printers.create": "Added a printer", "printers.update": "Changed a printer", "relays.create": "Added a print relay", "relays.update": "Changed a print relay",
-  "areas.create": "Added an area", "areas.update": "Changed an area", "tables.create": "Added a table", "tables.update": "Changed a table",
+  "areas.create": "Added an area", "areas.update": "Changed an area", "tables.create": "Added a table", "tables.update": "Changed a table", "decor.create": "Added floor decor", "decor.update": "Changed floor decor",
   "tender_types.create": "Added a payment method", "tender_types.update": "Changed a payment method", "void_reasons.create": "Added a void reason", "void_reasons.update": "Changed a void reason",
   "auth.sign_in_locked": "Locked sign-in after failed tries", "auth.accept_link": "Used an invite or reset link", "setup.create": "Set up the business", "merchant.bootstrap": "Created the business",
   "event_consumers.enable": "Turned on an event consumer", "event_consumers.disable": "Turned off an event consumer", "event_consumers.pause": "Paused an event consumer", "event_consumers.resume": "Resumed an event consumer", "event_consumers.replay": "Replayed an event consumer's events",
