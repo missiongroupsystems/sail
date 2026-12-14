@@ -57,46 +57,6 @@ async function settled(board: Locator): Promise<number> {
   }
   return last;
 }
-/** TEMP probe: the board's geometry, logged for CI. */
-async function probe(board: Locator, label: string): Promise<void> {
-  const g = await board.evaluate((el) => {
-    const box = el.getBoundingClientRect();
-    const snaps = el.querySelector<HTMLElement>("[data-lefts]");
-    const lefts = new Set<number>();
-    for (const c of Array.from(el.querySelectorAll<HTMLElement>("[data-ticket]"))) lefts.add(c.getBoundingClientRect().left);
-    return {
-      dpr: devicePixelRatio,
-      scrollLeft: el.scrollLeft,
-      clientWidth: el.clientWidth,
-      scrollWidth: el.scrollWidth,
-      boxLeft: box.left,
-      cols: [...lefts].sort((a, b) => a - b).map((l) => +(l - box.left).toFixed(4)),
-      marks: snaps?.dataset.lefts ?? null,
-      markRects: snaps ? Array.from(snaps.children).map((m) => +(m.getBoundingClientRect().left - box.left + el.scrollLeft).toFixed(4)) : [],
-    };
-  });
-  console.log(`PROBE ${label} ${JSON.stringify(g)}`);
-}
-/** TEMP: record the board's exact scrollLeft on every frame and scroll event, without touching the test's timing. */
-const record = (board: Locator) =>
-  board.evaluate((el) => {
-    const t0 = performance.now();
-    const log: (string | number)[][] = [];
-    (window as unknown as { __rec: typeof log }).__rec = log;
-    let last = NaN;
-    const tick = () => {
-      if (el.scrollLeft !== last) log.push([Math.round(performance.now() - t0), "f", (last = el.scrollLeft)]);
-      if (log.length < 2000) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-    el.addEventListener("scroll", () => log.push([Math.round(performance.now() - t0), "s", el.scrollLeft]), { passive: true });
-    el.addEventListener("scrollend", () => log.push([Math.round(performance.now() - t0), "end", el.scrollLeft]));
-    el.addEventListener("wheel", (e) => log.push([Math.round(performance.now() - t0), "w", (e as WheelEvent).deltaX]), { passive: true });
-  });
-const recorded = async (page: Page, label: string) => {
-  const t = await page.evaluate(() => Math.round(performance.now()));
-  console.log(`REC ${label} now=${t} ${JSON.stringify(await page.evaluate(() => (window as unknown as { __rec: unknown }).__rec))}`);
-};
 const before = (page: Page) => page.locator("header").getByRole("button", { name: /^\d+ before$/ });
 const more = (page: Page) => page.locator("header").getByRole("button", { name: /^\d+ more$/ });
 
@@ -104,9 +64,7 @@ for (const viewport of [{ width: 1180, height: 820 }, { width: 1920, height: 108
   test.describe(`a board of more than one screen at ${viewport.width}×${viewport.height}`, () => {
     test.use({ viewport });
 
-    // TEMP: repeated 15 times in WebKit at 1180 to sample the swipe back.
-    for (const rep of Array.from({ length: 15 }, (_, i) => i)) test(`starts at its left edge with nothing before it, and paging or a swipe back returns there (T9-1)${rep ? ` #${rep}` : ""}`, async ({ page, browserName }) => {
-      test.skip(rep > 0 && (browserName !== "webkit" || viewport.width > 1600), "TEMP repeat: WebKit at 1180 only");
+    test("starts at its left edge with nothing before it, and paging or a swipe back returns there (T9-1)", async ({ page }) => {
       test.setTimeout(600_000);
       // Enough for two screens of tickets on a wall screen too.
       const sent = await sendTickets(viewport.width > 1600 ? 30 : 16);
@@ -116,7 +74,6 @@ for (const viewport of [{ width: 1180, height: 820 }, { width: 1920, height: 108
         await expect(tickets.getByRole("button", { name: new RegExp(`^Bump ${sent.at(-1)!.orderNo},`) })).toBeAttached();
         const board = scroller(page);
         await expect(more(page)).toBeVisible();
-        await probe(board, "start");
 
         await test.step("the board sits at 0, the oldest column whole, and says nothing is before it", async () => {
           expect(await settled(board), "scrollLeft once the board overflows").toBe(0);
@@ -132,23 +89,19 @@ for (const viewport of [{ width: 1180, height: 820 }, { width: 1920, height: 108
           expect(await settled(board)).toBeGreaterThan(0);
           await before(page).click();
           await expect(before(page)).toHaveCount(0);
-          expect(await settled(board)).toBe(0);
+          await expect.poll(() => scrollLeft(board)).toBe(0);
         });
 
         await test.step("a swipe across and back does the same", async () => {
           const box = (await board.boundingBox())!;
-          await record(board);
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
           await page.mouse.wheel(600, 0);
           await expect(before(page)).toBeVisible();
           await page.mouse.wheel(-2000, 0);
           await expect(before(page)).toHaveCount(0);
-          const at = await settled(board);
-          await recorded(page, `settled=${at}`);
-          await page.waitForTimeout(1500);
-          await probe(board, "later");
-          await recorded(page, "later");
-          expect(at).toBe(0);
+          // When the swipe back interrupts the swipe across, WebKit rests briefly
+          // a few px short before its final snap to 0, so wait for 0 itself.
+          await expect.poll(() => scrollLeft(board)).toBe(0);
         });
 
         if (viewport.width > 1600) {
