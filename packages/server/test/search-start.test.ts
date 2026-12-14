@@ -4,6 +4,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import "../src/modules.js";
 import { buildApp } from "../src/app.js";
+import { config, setConfigForTests } from "../src/config.js";
+import { setPoolForTests } from "../src/db/client.js";
 import { logger } from "../src/logger.js";
 import { probeSearchFold, setSearchFoldForTests } from "../src/lib/search.js";
 import * as pub from "../src/public.js";
@@ -96,5 +98,36 @@ describe("the fold the start-up probe picks is logged once", () => {
     expect(await probeSearchFold(stub(builtin, icu))).toBe(fold);
     expect(warn).not.toHaveBeenCalled();
     expect(info).toHaveBeenCalledWith({ fold }, "search fold");
+  });
+});
+
+describe("with the database unreachable at start", () => {
+  const unreachable = async (fn: () => Promise<void>) => {
+    const saved = config();
+    setConfigForTests({ ...saved, DATABASE_URL: "postgres://postgres@127.0.0.1:1/sail", LISTEN_DATABASE_URL: "postgres://postgres@127.0.0.1:1/sail" });
+    setPoolForTests(null);
+    setSearchFoldForTests(null);
+    vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      await fn();
+    } finally {
+      setConfigForTests(saved);
+      setPoolForTests(null);
+    }
+  };
+
+  it.each(["worker", "consumers"])("the %s role starts, as it does not serve search", async (name) => {
+    await unreachable(async () => {
+      process.env.SAIL_ROLE = name;
+      const started = await pub.startServer();
+      await started.stop();
+    });
+  });
+
+  it.each(["app", "mcp"])("the %s role stops start-up, as its search needs the fold", async (name) => {
+    await unreachable(async () => {
+      process.env.SAIL_ROLE = name;
+      await expect(pub.startServer()).rejects.toThrow(/ECONNREFUSED/);
+    });
   });
 });

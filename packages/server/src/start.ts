@@ -32,7 +32,8 @@ export async function startServer({ modules = [] }: StartOptions = {}): Promise<
   process.env.SAIL_ROLE = role;
   const cfg = config();
   await loadModules(modules);
-  await probeSearchFold(pool6543());
+  // Only the roles that serve search need the fold; the worker and consumers start without the database, as their tasks retry.
+  if (role === "app" || role === "mcp") await probeSearchFold(pool6543());
 
   let started: Started;
   if (role === "app") {
