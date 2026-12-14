@@ -18,7 +18,7 @@ const product = (id: string, over: Partial<CompiledProduct> = {}) => ({ id, name
 const session = { table: { id: "t-1", name: "4" }, outlet: { id: "o-1", name: "Quay" }, hold_orders: false, service_requests: [] } as unknown as GuestSession;
 const menuOf = (...products: CompiledProduct[]) =>
   ({
-    brand: { id: "b-1", name: "Juniper Kitchen", accent_color: null, display_font: null, logo_url: null },
+    brand: { id: "b-1", name: "Juniper Kitchen", accent_color: null, background_color: null, display_font: null, logo_url: null },
     outlet: { id: "o-1", name: "Quay", phone: null },
     menu: { id: "m-1", name: "All day", sections: [{ id: "s-1", name: "Mains", parent_id: null, sort: 0, available_now: true, items: products.map((p, i) => ({ product_id: p.id, sort: i })) }] },
     products: Object.fromEntries(products.map((p) => [p.id, p])),

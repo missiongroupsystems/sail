@@ -523,8 +523,15 @@
     {
       "idx": 74,
       "version": "7",
-      "when": 1797175024892,
-      "tag": "0074_floor_decor",
+      "when": 1797189360338,
+      "tag": "0074_guest_background_color",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1797219027714,
+      "tag": "0075_floor_decor",
       "breakpoints": true
     }
   ]

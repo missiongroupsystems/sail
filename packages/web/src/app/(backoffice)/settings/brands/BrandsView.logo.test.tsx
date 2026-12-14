@@ -1,4 +1,4 @@
-import { button, mount, press, settle, stubRegister, type } from "../../../../../test/dom";
+import { button, buttons, mount, press, settle, stubRegister, type } from "../../../../../test/dom";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { act } from "react";
@@ -128,5 +128,152 @@ test("the accent colour's empty field reads Default, never a product's name", as
   await press(button("Add brand"));
   const accent = [...dialog().querySelectorAll<HTMLInputElement>("input")].find((i) => i.getAttribute("placeholder") !== null && i.className.includes("font-mono"));
   assert.equal(accent?.getAttribute("placeholder"), "Default");
+  await view.unmount();
+});
+
+test("the background colour is saved as typed, in capitals, and clearing the text puts the default back, as the accent's does", async () => {
+  const { view, sent } = await open();
+  await press(row("Juniper Kitchen"));
+  const resets = () => [...dialog().querySelectorAll("button")].filter((b) => b.textContent === "Reset");
+  assert.equal(resets().length, 0, "no Reset beside either colour");
+  await type("Background colour", "#f6f1e7", dialog());
+  assert.equal(resets().length, 0);
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  assert.equal((sent.filter((s) => s.method === "PATCH").at(-1)!.body as { background_color: unknown }).background_color, "#F6F1E7");
+
+  await press(row("Juniper Kitchen"));
+  await type("Background colour", "", dialog());
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  assert.equal((sent.filter((s) => s.method === "PATCH").at(-1)!.body as { background_color: unknown }).background_color, null);
+  await view.unmount();
+});
+
+test("both colours read Default when empty, the background first, and the accent's note sits under the accent", async () => {
+  const { view } = await open();
+  await press(row("Juniper Kitchen"));
+  const field = (label: string) => [...dialog().querySelectorAll("input")].find((i) => i.labels?.[0]?.textContent === label)!;
+  assert.equal(field("Background colour").getAttribute("placeholder"), "Default");
+  assert.equal(field("Accent colour").getAttribute("placeholder"), "Default");
+  await type("Accent colour", "#B4235E", dialog());
+  const order = [field("Background colour"), field("Accent colour"), dialog().querySelector("[data-accent-preview]")!];
+  for (let i = 1; i < order.length; i++) assert.ok(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING, "background, accent, then the accent's note");
+  await view.unmount();
+});
+
+test("the accent's note judges it against the chosen background and says when the guest app replaces it", async () => {
+  const { view } = await open();
+  await press(row("Juniper Kitchen"));
+  await type("Accent colour", "#1B2A4A", dialog());
+  // On the default white page the dark accent stands out: kept, and drawn on white.
+  assert.doesNotMatch(dialog().textContent ?? "", /Lost on this background/);
+  assert.equal(dialog().querySelector<HTMLElement>("[data-accent-preview]")!.style.background.toLowerCase(), "#1b2a4a");
+  // On a navy page it is lost: said, and the preview is the ink's fill the guest app draws instead.
+  await type("Background colour", "#14213D", dialog());
+  assert.match(dialog().textContent ?? "", /Lost on this background \(1\.\d:1\)\. The guest app uses the text colour instead\./);
+  assert.equal(dialog().querySelector<HTMLElement>("[data-accent-preview]")!.style.background.toLowerCase(), "#e9ece9");
+  await view.unmount();
+});
+
+test("a background the guest page cannot keep its text hierarchy on is refused under the field, and nothing is sent", async () => {
+  const { view, sent } = await open();
+  await press(row("Juniper Kitchen"));
+  await type("Background colour", "#777777", dialog());
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  assert.match(dialog().textContent ?? "", /Pick a lighter or darker colour so text stays readable\./);
+  assert.equal(sent.filter((s) => s.method === "PATCH").length, 0);
+  await view.unmount();
+});
+
+test("a background colour that is not a 6-digit hex is refused under the field, and nothing is sent", async () => {
+  const { view, sent } = await open();
+  await press(row("Juniper Kitchen"));
+  await type("Background colour", "#fff", dialog());
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  assert.match(dialog().textContent ?? "", /Use a 6-digit hex colour, like #F6F1E7/);
+  assert.equal(sent.filter((s) => s.method === "PATCH").length, 0);
+  await view.unmount();
+});
+
+test("a brand on a background the rule now refuses is renamed as is: its background is checked only once it is changed", async () => {
+  const kept = { ...brand("b-4", "Grey House", null), background_color: "#777777" } as Brand;
+  const { view, sent } = await open([kept]);
+  await press(row("Grey House"));
+  await type("Name", "Grey House Cafe", dialog());
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  const patch = sent.filter((s) => s.method === "PATCH").at(-1);
+  assert.ok(patch, "the sheet saved");
+  assert.deepEqual(patch.body, { name: "Grey House Cafe", accent_color: null, background_color: "#777777" });
+  // Changed to another refused colour, it is checked.
+  await press(row("Grey House"));
+  await type("Background colour", "#2E8B57", dialog());
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  assert.match(dialog().textContent ?? "", /Pick a lighter or darker colour so text stays readable\./);
+  assert.equal(sent.filter((s) => s.method === "PATCH").length, 1);
+  await view.unmount();
+});
+
+test("an accent that fails its button text but is lost on the background does not block the save: the guest app does not use it", async () => {
+  const { view, sent } = await open();
+  await press(row("Juniper Kitchen"));
+  await type("Accent colour", "#777777", dialog());
+  assert.ok(button("Fix the accent to save", dialog()).hasAttribute("disabled") || button("Fix the accent to save", dialog()).getAttribute("aria-disabled") === "true", "on the white page it blocks");
+  await type("Background colour", "#4A4A4A", dialog());
+  assert.match(dialog().textContent ?? "", /Lost on this background/);
+  assert.doesNotMatch(dialog().textContent ?? "", /Below 4\.5:1/);
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  assert.deepEqual(sent.filter((s) => s.method === "PATCH").at(-1)?.body, { name: "Juniper Kitchen", accent_color: "#777777", background_color: "#4A4A4A" });
+  await view.unmount();
+});
+
+test("a background the register refuses says so once, under the field, not again at the foot of the form", async () => {
+  const MESSAGE = "Pick a lighter or darker colour so text stays readable.";
+  const { view } = await open();
+  const answer = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(String(input), init);
+    if (request.method === "PATCH") return new Response(JSON.stringify({ code: "validation", message: MESSAGE, details: { field: "background_color" } }), { status: 400, headers: { "content-type": "application/json" } });
+    return answer(input, init);
+  }) as typeof fetch;
+  await press(row("Juniper Kitchen"));
+  await type("Background colour", "#F6F1E7", dialog());
+  await press(button("Save changes", dialog()));
+  await settle(50);
+  assert.equal((dialog().textContent ?? "").split(MESSAGE).length - 1, 1);
+  const field = [...dialog().querySelectorAll("input")].find((i) => i.labels?.[0]?.textContent === "Background colour")!;
+  assert.equal(field.getAttribute("aria-invalid"), "true");
+  await view.unmount();
+});
+
+test("the list and the sheet judge the accent by the one rule: on the page the guest app draws it on", async () => {
+  // #777777 fails 4.5:1 with white or ink text; on #4A4A4A it is lost (2.0:1), so the guest app draws the ink instead.
+  const lostOnPage = { ...brand("b-4", "Ash House", null), accent_color: "#777777", background_color: "#4A4A4A" } as Brand;
+  const onWhite = { ...brand("b-5", "Grey Cafe", null), accent_color: "#777777", background_color: null } as Brand;
+  const { view } = await open([lostOnPage, onWhite]);
+  const flagged = (name: string) => /below 4\.5:1/.test(row(name).textContent ?? "");
+  for (const [name, blocked] of [["Ash House", false], ["Grey Cafe", true]] as const) {
+    assert.equal(flagged(name), blocked, `${name} in the list`);
+    await press(row(name));
+    assert.equal(buttons(dialog()).includes("Fix the accent to save"), blocked, `${name} in the sheet`);
+    await press(button("Cancel", dialog()));
+    await settle(50);
+  }
+  await view.unmount();
+});
+
+test("the accent's preview is a quiet swatch: a hairline edge, no ring around it", async () => {
+  const { view } = await open();
+  await press(row("Juniper Kitchen"));
+  await type("Accent colour", "#B4235E", dialog());
+  const preview = dialog().querySelector<HTMLElement>("[data-accent-preview]")!;
+  assert.ok(preview.classList.contains("hairline"));
+  assert.doesNotMatch(preview.className, /ring|shadow/);
+  assert.doesNotMatch(preview.parentElement!.className, /rounded-full|hairline|ring|shadow/, "no ring of the page colour around it");
   await view.unmount();
 });

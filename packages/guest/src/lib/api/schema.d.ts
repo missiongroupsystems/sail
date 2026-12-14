@@ -363,7 +363,7 @@ export interface paths {
         head?: never;
         /**
          * Update a brand
-         * @description Renames a brand or changes its accent colour or logo; archive by setting archived (refused while the brand has outlets that are not archived).
+         * @description Renames a brand or changes its accent or background colour or logo; archive by setting archived (refused while the brand has outlets that are not archived).
          */
         patch: operations["brands.update"];
         trace?: never;
@@ -6339,6 +6339,8 @@ export interface operations {
                             id: string;
                             name: string;
                             accent_color: string | null;
+                            /** @description The guest app's page background (hex); null for the default white. */
+                            background_color: string | null;
                             display_font: string | null;
                             /** @description The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one. */
                             logo_url: string | null;
@@ -6469,6 +6471,8 @@ export interface operations {
                     id?: string;
                     name: string;
                     accent_color?: string | null;
+                    /** @description The guest app's page background (#rrggbb); null for the default white. Stored upper-cased. Refused when the guest page could not keep its text hierarchy on it (mid tones and many saturated colours); on update only when it differs from the stored one. */
+                    background_color?: string | null;
                     display_font?: string | null;
                     /** @description The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it. */
                     logo_url?: string | null;
@@ -6488,6 +6492,8 @@ export interface operations {
                             id: string;
                             name: string;
                             accent_color: string | null;
+                            /** @description The guest app's page background (hex); null for the default white. */
+                            background_color: string | null;
                             display_font: string | null;
                             /** @description The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one. */
                             logo_url: string | null;
@@ -6625,6 +6631,8 @@ export interface operations {
                 "application/json": {
                     name?: string;
                     accent_color?: string | null;
+                    /** @description The guest app's page background (#rrggbb); null for the default white. Stored upper-cased. Refused when the guest page could not keep its text hierarchy on it (mid tones and many saturated colours); on update only when it differs from the stored one. */
+                    background_color?: string | null;
                     display_font?: string | null;
                     /** @description The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it. */
                     logo_url?: string | null;
@@ -6645,6 +6653,8 @@ export interface operations {
                             id: string;
                             name: string;
                             accent_color: string | null;
+                            /** @description The guest app's page background (hex); null for the default white. */
+                            background_color: string | null;
                             display_font: string | null;
                             /** @description The brand's logo: a data URL or an https address. An agent is given the https address only, never a data URL's bytes; has_logo says whether there is one. */
                             logo_url: string | null;
