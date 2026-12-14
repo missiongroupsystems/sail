@@ -116,7 +116,7 @@ MIGRATE_DATABASE_URL=postgres://user:password@host:5432/sail pnpm db:migrate
 
 It checks how many migrations are applied, migrates, and checks again; it refuses to run if the database is ahead of the code. Migrations only move forward. In a built image, `node dist/migrate.js` does the same. Run migrations before starting a new API version, and keep each release's migrations compatible with the version still running (add columns and tables; drop them a release later).
 
-The database must be UTF8 (`createdb --encoding=UTF8`); every role stops at start-up with a message if it is not. Search leaves out accents and case in SQL, and folds case the best way the database offers, picked at start-up and logged as `search fold`:
+The database must be UTF8 (`createdb --encoding=UTF8`); the API and the MCP adapter stop at start-up with a message if it is not (the worker and consumers do not search, so they do not check). Search leaves out accents and case in SQL, and folds case the best way the database offers, picked at start-up and logged as `search fold`:
 
 | Postgres | Fold | Search matches the POS and guest app |
 | --- | --- | --- |
@@ -124,18 +124,18 @@ The database must be UTF8 (`createdb --encoding=UTF8`); every role stops at star
 | 13 to 16, built with ICU (most packages are) | `icu`: the `und-x-icu` collation | For every letter the server's ICU version knows |
 | 13 to 16, without ICU | `table`: a table of letters from U+0041 to U+04FF | Not for upper-case letters beyond the table (below), and much slower on names that are not plain ASCII |
 
-On the `table` fallback the register logs a warning at start-up, once: search is on the slow fallback because the database has neither the built-in Unicode collation nor ICU; the fix is Postgres 17 or newer, or a Postgres built with ICU. The fallback does not fold upper-case letters outside U+0041 to U+04FF, among them Armenian, Georgian, full-width Latin, Cyrillic Supplement, Cherokee, Glagolitic, Coptic, Latin Extended Additional, C and D (such as "Ỻ" or "Ɑ"), Roman numerals, circled letters, Deseret, Osage and Adlam: a name written with them in capitals is found by the POS and the guest app but not by the register's search. The `icu` fold folds the letters the server's ICU version knows (ICU 60 knows Unicode 10.0, so it keeps letters added since, such as Georgian Mtavruli, as written).
+On the `table` fallback each API and MCP adapter process logs a warning once, when it starts: search is on the slow fallback because the database has neither the built-in Unicode collation nor ICU; the fix is Postgres 17 or newer, or a Postgres built with ICU. The fallback does not fold upper-case letters outside U+0041 to U+04FF, among them Armenian, Georgian, full-width Latin, Cyrillic Supplement, Cherokee, Glagolitic, Coptic, Latin Extended Additional, C and D (such as "Ỻ" or "Ɑ"), Cyrillic Extended-B, Roman numerals, circled letters, Deseret, Osage, Vithkuqi, Old Hungarian, Warang Citi, Medefaidrin and Adlam: a name written with them in capitals is found by the POS and the guest app but not by the register's search. The `icu` fold folds the letters the server's ICU version knows (ICU 60 knows Unicode 10.0, so it keeps letters added since, such as Georgian Mtavruli, as written).
 
 A folded search reads every row it searches, as a plain `ilike '%…%'` does, and costs more for each row it reads. Measured per 1M rows scanned, on one core of Postgres 17, against a plain `ilike` on the same rows:
 
 | Names | `builtin` | `icu` | `table` |
 | --- | --- | --- | --- |
-| All plain ASCII | about 1.3× | about 2.4× | about 1× |
-| One in six with accents | about 4× | about 5× | about 12× |
-| All with accents (Latin) | about 15× | about 17× | 60× to 120× |
-| Chinese, Japanese, Korean or Thai | about 7× | about 9× | not measured |
+| All plain ASCII | 1.2× | 2.1× | 1.0× |
+| One in six with accents | 4.4× | 5.4× | 20.5× |
+| All with accents (Latin) | 15× | 17.8× | 97× |
+| Chinese, Japanese or Korean | 8.9× | 10.9× | 67× |
 
-A plain `ilike` over 1M names takes 130 to 250 ms, so a search over 1M names that all have accents takes about 4 seconds on the collation paths and up to 16 on the fallback. The cost is per row scanned: it matters only for very large searches with no other filter (a merchant's menu or customer list is far smaller, and an order search reads one outlet's orders, within a date range when one is given).
+A plain `ilike` of one name column over 1M rows takes about 0.14 s, so the same search over 1M names that all have accents takes about 2.1 to 2.5 s on the collation paths and about 14 s on the fallback. The cost is per row scanned: it matters only for very large searches with no other filter (a merchant's menu or customer list is far smaller, and an order search reads one outlet's orders, within a date range when one is given).
 
 ### Indexes on large tables
 
