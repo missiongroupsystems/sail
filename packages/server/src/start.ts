@@ -39,6 +39,7 @@ export async function startServer({ modules = [] }: StartOptions = {}): Promise<
   if (role === "app") {
     const { assertIdentityConfigured } = await import("./auth/identity.js");
     assertIdentityConfigured();
+    (await import("./lib/pdf-text.js")).assertCjkFontFile();
     const { buildApp } = await import("./app.js");
     const app = buildApp();
     await startListener();
