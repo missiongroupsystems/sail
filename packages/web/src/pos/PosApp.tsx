@@ -11,6 +11,7 @@ import { forgetOwnVersions } from "./hooks/useOrderActions";
 import { LockScreen } from "./screens/LockScreen";
 import { PairingScreen } from "./screens/PairingScreen";
 import { useNavStore } from "./state/nav";
+import { leaveEditor } from "./state/ui";
 import { useSessionStore } from "./state/session";
 import { useStationStore } from "./state/station";
 
@@ -77,7 +78,7 @@ function useStayOnPos() {
     hold();
     const onPop = () => {
       hold();
-      useNavStore.getState().back();
+      leaveEditor(() => useNavStore.getState().back());
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);

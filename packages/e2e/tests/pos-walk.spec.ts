@@ -135,6 +135,12 @@ test("1: a count of bills chosen on Even and then By item at once: the bills sta
 
 type LayoutPage = { id: string; name: string; tiles: unknown[] };
 
+/** A layout's pages replaced from the version it has now: the register takes pages only with the version they replace. */
+async function setPages(layoutId: string, pages: unknown[]) {
+  const { version } = (await register<{ data: { version: number } }>("GET", `/v1/layouts/${layoutId}`)).data;
+  await register("PATCH", `/v1/layouts/${layoutId}`, { pages, expected_version: version });
+}
+
 /** Two pages whose names start with the same words, added to the demo POS layout for the test and taken off after it. */
 async function withLongSections(ids: Record<string, string>, run: (names: string[]) => Promise<void>) {
   const layouts = await register<{ data: { id: string; brand_id: string }[] }>("GET", "/v1/layouts");
@@ -147,11 +153,11 @@ async function withLongSections(ids: Record<string, string>, run: (names: string
     { id: "walk-wok", name: names[1]!, tiles: [tile("walk-w1", "Mee Goreng", "Mee Goreng")] },
     { id: "walk-long", name: names[2]!, tiles: [tile("walk-l1", "Laksa", "Laksa")] },
   ];
-  await register("PATCH", `/v1/layouts/${layout.id}`, { pages: [...before, ...added] });
+  await setPages(layout.id, [...before, ...added]);
   try {
     await run(names);
   } finally {
-    await register("PATCH", `/v1/layouts/${layout.id}`, { pages: before });
+    await setPages(layout.id, before);
   }
 }
 
@@ -230,11 +236,11 @@ async function withKuehBox(run: () => Promise<void>) {
   const layout = layouts.data.find((l) => l.brand_id === devLocal().brandId)!;
   const pages = (await register<{ data: { pages: { id: string; name: string; tiles: unknown[] }[] } }>("GET", `/v1/layouts/${layout.id}`)).data.pages;
   const tile = { id: "walk-box", kind: "product", label: "Kueh box of four", product_id: box.data.id, color: "olive", access_level: "everyone" };
-  await register("PATCH", `/v1/layouts/${layout.id}`, { pages: pages.map((pg) => (pg.id === "sides" ? { ...pg, tiles: [...pg.tiles, tile] } : pg)) });
+  await setPages(layout.id, pages.map((pg) => (pg.id === "sides" ? { ...pg, tiles: [...pg.tiles, tile] } : pg)));
   try {
     await run();
   } finally {
-    await register("PATCH", `/v1/layouts/${layout.id}`, { pages });
+    await setPages(layout.id, pages);
     await register("PATCH", `/v1/menus/${menu.id}`, { sections });
     await register("PATCH", `/v1/products/${box.data.id}`, { archived: true });
   }

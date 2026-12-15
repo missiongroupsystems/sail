@@ -140,6 +140,23 @@ export async function getLayout(api: PosApi, layoutId: string): Promise<Layout> 
   return (await req(api.GET("/v1/layouts/{id}", { params: { path: { id: layoutId } } }))).data as unknown as Layout;
 }
 
+/** The station's edited buttons: the first save makes the station its own layout, later ones replace its pages from the version the edit began on. */
+export async function saveLayout(api: PosApi, input: { layout: Layout; stationId: string }, opts: MutationOpts = {}): Promise<Layout> {
+  const { layout } = input;
+  const pages = layout.pages as never;
+  if (layout.version === 0) {
+    const res = await req(api.POST("/v1/layouts", { body: { brand_id: layout.brand_id, pages, station_id: input.stationId, ...(opts.overrideId ? { override_id: opts.overrideId } : {}) }, headers: headers(opts) }));
+    return res.data as unknown as Layout;
+  }
+  const res = await req(api.PATCH("/v1/layouts/{id}", { params: { path: { id: layout.id } }, body: { pages, expected_version: layout.version, ...(opts.overrideId ? { override_id: opts.overrideId } : {}) }, headers: headers(opts) }));
+  return res.data as unknown as Layout;
+}
+
+/** The product's own price, from the button editor (`products.set_pos_price`, a Manager or above): every menu and outlet that sells it. */
+export async function setProductPrice(api: PosApi, productId: string, price: number): Promise<void> {
+  await req(api.PATCH("/v1/products/{id}/pos-price", { params: { path: { id: productId } }, body: { price }, headers: headers() }));
+}
+
 export async function getFloor(api: PosApi, outletId: string): Promise<FloorSnapshot> {
   return (await req(api.GET("/v1/outlets/{id}/floor", { params: { path: { id: outletId } } }))).data as unknown as FloorSnapshot;
 }

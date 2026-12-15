@@ -148,6 +148,24 @@ test.describe("outlet switch", () => {
     if (g) await twin("PATCH", `/v1/brands/${g.brandId}`, { archived: true }).catch(() => null);
     await twin("PUT", "/v1/me/scope", before ?? { brand_id: null, outlet_id: null }).catch(() => null);
   });
+  // A failed test prints what the page showed, in the run's own log: the address, the scope as the browser holds it and
+  // as the cookie and the register remember it, the outlet row's tabs (or none), and the page's headings.
+  test.afterEach(async ({ page }, info) => {
+    if (info.status === info.expectedStatus || page.isClosed()) return;
+    const outletRow = page.getByRole("navigation", { name: "Outlets" });
+    const shown = {
+      url: page.url(),
+      group: g && { brandId: g.brandId, outlets: g.outlets },
+      picker: await page.getByRole("button", { name: /^Scope: / }).first().getAttribute("aria-label", { timeout: 1000 }).catch(() => null),
+      scopeCookie: decodeURIComponent((await page.context().cookies(WEB)).find((c) => c.name === "sail_scope")?.value ?? ""),
+      registerScope: await lastScope().catch((e) => String(e)),
+      outletRows: await outletRow.count(),
+      outletTabs: await outletRow.getByRole("button").evaluateAll((bs) => bs.map((b) => `${b.textContent?.trim()}${b.getAttribute("aria-current") === "true" ? " (current)" : ""}`)),
+      headings: await page.getByRole("heading").allTextContents(),
+    };
+    console.log(`What the page showed when "${info.title}" failed:\n${JSON.stringify(shown, null, 1)}`);
+    await info.attach("page-when-failed.json", { body: JSON.stringify(shown, null, 1), contentType: "application/json" });
+  });
 
   /** Signed in on Today with North in scope, its figures shown and its requests done. */
   async function openOnNorth(page: Page, path = "/today") {
