@@ -316,6 +316,7 @@ describe("A5, A6: no proposal or idempotency record holds a secret", () => {
       channel_link_id: "an id",
       error_code: "why an import job stopped, one of a fixed list",
       "pricing_rules.validate code": "a validation issue code",
+      postal_code: "a postal code of an address",
       "staff.access link": "the state of the open link, never its token",
       "staff.revoke_access link": "the state of the open link, never its token",
       "receipts.read token": "a path parameter, compared with the stored hash",

@@ -78,7 +78,9 @@ export default defineConfig({
     { name: "webkit", use: { ...devices["Desktop Safari"], timezoneId, locale }, testMatch: /(ux-panel|role-controls|kds-board|printing-reports-changes|menu-pages|pos-register|pos-own-writes|pos-button-edit|backoffice-admin|guest-app-fixes|requests-pairing)\.spec\.ts$/ },
   ],
   webServer: [
-    { command: `node scripts/with-log.mjs api pnpm --filter @sail/server dev:local`, env: { TZ, LOG_LEVEL: "debug", SLOW_REQUEST_LOG_MS: "5000", PORT: new URL(api).port, GUEST_APP_URL: guest, WEB_APP_URL: web }, url: `${api}/health`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
+    // Address lookup off, and no OneMap account: address-lookup.spec.ts alone turns it on, against a stand-in OneMap inside
+    // the API process (SAIL_DEV_ONEMAP_STUB, packages/server/scripts/onemap-stub.ts), so no spec can reach onemap.gov.sg.
+    { command: `node scripts/with-log.mjs api pnpm --filter @sail/server dev:local`, env: { TZ, LOG_LEVEL: "debug", SLOW_REQUEST_LOG_MS: "5000", PORT: new URL(api).port, GUEST_APP_URL: guest, WEB_APP_URL: web, SAIL_DEV_ONEMAP_STUB: "1" }, url: `${api}/health`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
     { command: `node scripts/with-log.mjs web ${next("web", new URL(web).port)}`, env: { TZ, NEXT_PUBLIC_API_URL: api }, url: `${web}/login`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
     { command: `node scripts/with-log.mjs guest ${next("guest", new URL(guest).port)}`, env: { TZ, NEXT_PUBLIC_API_URL: api }, url: guest, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
     { command: `node scripts/with-log.mjs setup-api pnpm --filter @sail/server dev:local`, env: { TZ, LOG_LEVEL: "debug", SLOW_REQUEST_LOG_MS: "5000", PORT: new URL(setupApi).port, SAIL_DEV_EMPTY: "1", WEB_APP_URL: setupWeb }, url: `${setupApi}/health`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },

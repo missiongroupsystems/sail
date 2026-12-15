@@ -68,7 +68,7 @@ export type MerchantSettings = {
   kitchen_warn_minutes: number;
   kitchen_late_minutes: number;
 };
-export type Merchant = { id: string; name: string; settings: MerchantSettings };
+export type Merchant = { id: string; name: string; settings: MerchantSettings; /** The server suggests Singapore addresses (addresses.search). */ address_lookup: boolean };
 
 export type ChannelLink = { id: string; channel: "pos" | "scan_to_order"; outlet_id: string; brand_id: string; menu_id: string; enabled: boolean };
 

@@ -15,6 +15,7 @@ import { healthRoutes } from "./routes/health.js";
 import { authRoutes } from "./routes/auth.js";
 import { identityRoutes } from "./routes/identity.js";
 import { orgRoutes } from "./routes/org.js";
+import { addressRoutes } from "./routes/addresses.js";
 import { staffRoutes } from "./routes/staff.js";
 import { eventRoutes } from "./routes/events.js";
 
@@ -94,6 +95,7 @@ export function buildApp() {
   authRoutes(app);
   identityRoutes(app);
   orgRoutes(app);
+  addressRoutes(app);
   staffRoutes(app);
   eventRoutes(app);
   for (const mod of extraRoutes) mod(app);

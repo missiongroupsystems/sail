@@ -14,6 +14,7 @@ import { recordAudit } from "../lib/audit.js";
 import { brandScopeFor, outletScopeFor, outletVisible, type Principal } from "../auth/principal.js";
 import { logoFor } from "../lib/agent-logo.js";
 import { assertCanShorten, validCourseNames } from "../services/courses.js";
+import { addressLookup } from "../services/addresses.js";
 import { isCashRoundingIncrement, isValidLocale, isValidTimeZone, validDenominations } from "../lib/locale.js";
 
 /* ---- Schemas ----------------------------------------------------------- */
@@ -49,7 +50,13 @@ export const MerchantSettingsSchema = z.object({
   /** Course names in serving order, at most 6; course 1 is the first. Empty = courses off: no order, menu or ticket shows a course. */
   course_names: z.array(z.string().max(30)).max(MAX_COURSES),
 });
-export const MerchantSchema = z.object({ id: z.string(), name: z.string(), settings: MerchantSettingsSchema });
+export const MerchantSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  settings: MerchantSettingsSchema,
+  /** The server suggests Singapore addresses (addresses.search), so an address field can offer them as someone types. */
+  address_lookup: z.boolean(),
+});
 /** What a guest surface (the ordering app, a digital receipt) needs to format amounts, dates and times. */
 export const LocaleSettingsSchema = MerchantSettingsSchema.pick({ currency: true, currency_exponent: true, locale: true, timezone: true });
 export async function localeSettingsFor(merchantId: string): Promise<z.infer<typeof LocaleSettingsSchema>> {
@@ -304,7 +311,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     const [m] = await db().select().from(merchants).where(eq(merchants.id, p.merchantId)).limit(1);
     const [s] = await db().select().from(merchantSettings).where(eq(merchantSettings.merchantId, p.merchantId)).limit(1);
     if (!m || !s) throw AppError.notFound("merchant");
-    return c.json({ data: { id: m.id, name: m.name, settings: toSettings(s) } }, 200);
+    return c.json({ data: { id: m.id, name: m.name, settings: toSettings(s), address_lookup: addressLookup().enabled } }, 200);
   });
 
   defineOp(
@@ -406,7 +413,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
           })
         : [];
       await recordAudit(p, { action: "merchants.update_settings", targetKind: "merchant", targetId: p.merchantId, details: patch });
-      return c.json({ data: { id: m.id, name: m.name, settings: toSettings(s) }, events: [ev, ...menuEvents, ...outletEvents], warnings: [] }, 200);
+      return c.json({ data: { id: m.id, name: m.name, settings: toSettings(s), address_lookup: addressLookup().enabled }, events: [ev, ...menuEvents, ...outletEvents], warnings: [] }, 200);
     },
   );
 
