@@ -22,8 +22,9 @@ export function scheduledTheme(serviceFrom: string | null | undefined, timeZone:
   return t >= from || t < SERVICE_UNTIL ? "service" : "day";
 }
 
-export function effectiveTheme(mode: ThemeMode, serviceFrom: string | null | undefined, timeZone: string): "day" | "service" {
-  return mode === "auto" ? scheduledTheme(serviceFrom, timeZone) : mode;
+/** Day unless the station chose Service, or chose Auto (the schedule above). */
+export function effectiveTheme(mode: ThemeMode, serviceFrom: string | null | undefined, timeZone: string, now = new Date()): "day" | "service" {
+  return mode === "auto" ? scheduledTheme(serviceFrom, timeZone, now) : mode;
 }
 
 function apply(theme: "day" | "service") {
@@ -32,7 +33,7 @@ function apply(theme: "day" | "service") {
   else delete root.dataset.theme;
 }
 
-/** Keeps `data-theme` on the root in step with the schedule and the manual toggle; re-checks every minute. */
+/** Keeps `data-theme` on the root in step with the station's choice; on Auto, re-checks the schedule every minute. */
 export function useThemeScheduler(serviceFrom: string | null | undefined) {
   const mode = useThemeStore((s) => s.mode);
   const { timeZone } = useLocale();
