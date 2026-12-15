@@ -91,8 +91,23 @@ test("photos on: the count, price, colour dot, needs-a-choice mark, '3 left', so
   assert.match(button(html, "Wine"), />Manager</);
 });
 
-test("a button's photo: the product's own address on the register, else null for the placeholder", () => {
+test("a button's photo: the small copy's address on the register when the photo has one", () => {
+  const small = product("soup", "Soup", { image: { url: "/v1/products/soup/image/abc123", width: 800, height: 600, small_url: "/v1/products/soup/image/def456" } });
+  assert.equal(tilePhoto(small), "http://localhost:8080/v1/products/soup/image/def456");
+  const pos = { station: { id: "s" }, staff: { role: "cashier" }, menu: { ...menu, products: { ...products, soup: small } }, layout: layout(true), offline: false } as unknown as PosContextValue;
+  const html = renderToStaticMarkup(
+    <LocaleProvider settings={{ currency: "USD", currencyExponent: 2, locale: "en-US", timeZone: "UTC" }}>
+      <PosProvider value={pos}>
+        <Catalogue order={order} actions={{} as never} activeSeat={null} />
+      </PosProvider>
+    </LocaleProvider>,
+  );
+  assert.match(button(html, "Soup"), /<img[^>]*src="http:\/\/localhost:8080\/v1\/products\/soup\/image\/def456"/);
+});
+
+test("a button's photo without a small copy (saved before small copies, or by a client that sent none): the photo itself, else null for the placeholder", () => {
   assert.equal(tilePhoto(products.soup), "http://localhost:8080/v1/products/soup/image/abc123");
+  assert.equal(tilePhoto(product("soup", "Soup", { image: { url: "/v1/products/soup/image/abc123", width: 800, height: 600, small_url: null } })), "http://localhost:8080/v1/products/soup/image/abc123");
   assert.equal(tilePhoto(products.bread), null);
   assert.equal(tilePhoto(undefined), null);
 });

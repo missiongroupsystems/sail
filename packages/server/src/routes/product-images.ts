@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import type { MiddlewareHandler } from "hono";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { imageUrl as urlFor } from "../services/product-images.js";
-import { imageDimensions, PRODUCT_IMAGE_MAX_BYTES, PRODUCT_IMAGE_MAX_SIDE, PRODUCT_IMAGE_SIZE_PROBLEM, PRODUCT_IMAGE_TYPE_PROBLEM, registerOperations, sniffImageType, type OperationSpec } from "@sail/shared";
+import { imageDimensions, PRODUCT_IMAGE_MAX_BYTES, PRODUCT_IMAGE_MAX_SIDE, PRODUCT_IMAGE_SIZE_PROBLEM, PRODUCT_IMAGE_SMALL_LONG_SIDE, PRODUCT_IMAGE_SMALL_MAX_BYTES, PRODUCT_IMAGE_TYPE_PROBLEM, registerOperations, sniffImageType, type OperationSpec } from "@sail/shared";
 import { db, withTransaction } from "../db/client.js";
 import { config } from "../config.js";
 import { AdmissionGate } from "../lib/gate.js";
@@ -21,13 +21,18 @@ registerOperations({
     op: "products.set_image",
     summary: "Set a product's photo",
     description:
-      "Adds or replaces the product's one photo. The body is the image itself: a JPEG or WebP of at most 400 KB and 4096 pixels a side, cropped and shrunk by the client beforehand. The type is read from the bytes, not from Content-Type: anything else is refused with 400 `validation` (`details.reason` `type`), a larger body or declared length with 413 (`details.reason` `size`), and one sent without a Content-Length with 411. The product's `image` then names it by an address that changes with the photo. The event and the audit entry say the photo was added or replaced, never its bytes. Sending the photo it already has changes nothing.",
+      "Adds or replaces the product's one photo. The body is the image itself: a JPEG or WebP of at most 400 KB and 4096 pixels a side, cropped and shrunk by the client beforehand. The type is read from the bytes, not from Content-Type: anything else is refused with 400 `validation` (`details.reason` `type`), a larger body or declared length with 413 (`details.reason` `size`), and one sent without a Content-Length with 411. The product's `image` then names it by an address that changes with the photo. A new photo drops the old one's small copy (`image.small_url` null) until products.set_image_small sends one. The event and the audit entry say the photo was added or replaced, never its bytes. Sending the photo it already has changes nothing.",
+  }),
+  "products.set_image_small": spec({
+    op: "products.set_image_small",
+    summary: "Set the small copy of a product's photo",
+    description: `Adds or replaces the small copy of the product's current photo, which the POS buttons show (\`image.small_url\`); the guest app and the back office keep the photo itself. The body is the image: a JPEG or WebP of at most ${PRODUCT_IMAGE_SMALL_MAX_BYTES / 1024} KB and ${PRODUCT_IMAGE_SMALL_LONG_SIDE} pixels a side, read from the bytes as products.set_image reads them (400 \`validation\` with \`details.reason\` \`type\` or \`dimensions\`, 413 \`size\`, 411 without a Content-Length). \`photo\` names the photo it was made from by its hash (the last part of \`image.url\`): a product with no photo, or another one since, is 409 \`state_conflict\`. Replacing or removing the photo replaces or removes its small copy. Served at the same public address as the photo, by its own hash. The \`product.updated\` event names the copy's address, never its bytes, so stations read the menu again.`,
   }),
   "products.remove_image": spec({ op: "products.remove_image", summary: "Remove a product's photo", description: "Removes the product's photo; the guest menu and the back office show the product without one. A product with no photo is left as it is. The event and the audit entry say the photo was removed." }),
   "products.image": spec({
     op: "products.image",
     summary: "A product's photo",
-    description: "Public, by the address a product's or menu item's `image.url` gives: the photo's bytes as JPEG or WebP. The address holds the photo's content hash, so it is cached for good; one for a photo since replaced or removed is 404. An `If-None-Match` naming the photo is answered 304 without it. Reads are not limited per address; when too many wait at once the answer is 503 `overloaded` with a Retry-After.",
+    description: "Public, by the address a product's or menu item's `image.url` (or `image.small_url`, its small copy) gives: the photo's bytes as JPEG or WebP. The address holds the photo's content hash, so it is cached for good; one for a photo since replaced or removed is 404. An `If-None-Match` naming the photo is answered 304 without it. Reads are not limited per address; when too many wait at once the answer is 503 `overloaded` with a Retry-After.",
     tier: "T0",
     minRole: null,
     principals: [],
@@ -36,9 +41,16 @@ registerOperations({
 });
 
 /** A product's photo as clients read it: where to fetch it and its size, so a page can hold its place before it loads. */
-export const ProductImageSchema = z.object({ url: z.string(), width: z.number().int(), height: z.number().int() });
+export const ProductImageSchema = z.object({
+  url: z.string(),
+  width: z.number().int(),
+  height: z.number().int(),
+  small_url: z.string().nullable().describe("The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown."),
+});
 
 const tooLarge = () => new AppError("validation", PRODUCT_IMAGE_SIZE_PROBLEM, { status: 413, remedy: "Choose the photo again: the editor makes it small enough.", details: { field: "image", reason: "size", max_bytes: PRODUCT_IMAGE_MAX_BYTES } });
+
+const smallTooLarge = () => new AppError("validation", `Use a small copy of ${PRODUCT_IMAGE_SMALL_MAX_BYTES / 1024} KB or less`, { status: 413, details: { field: "image", reason: "size", max_bytes: PRODUCT_IMAGE_SMALL_MAX_BYTES } });
 
 /**
  * The size cap, before any of the body is read: the PUT must declare its length (411 without one) and a length past the
@@ -47,10 +59,11 @@ const tooLarge = () => new AppError("validation", PRODUCT_IMAGE_SIZE_PROBLEM, { 
  * its declared length (at most the cap) arrives, so a slow upload can hold one for as long as the request is allowed.
  */
 export const imageBodyLimit: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.req.method !== "PUT" || !/^\/v1\/products\/[^/]+\/image$/.test(c.req.path)) return next();
+  const m = c.req.method === "PUT" ? /^\/v1\/products\/[^/]+\/image(\/small)?$/.exec(c.req.path) : null;
+  if (!m) return next();
   const header = c.req.header("content-length");
   if (header === undefined || !/^\d+$/.test(header)) throw new AppError("validation", "Send the photo with its length", { status: 411, remedy: "Send a Content-Length header with the photo.", details: { field: "image", reason: "length" } });
-  if (Number(header) > PRODUCT_IMAGE_MAX_BYTES) throw tooLarge();
+  if (Number(header) > (m[1] ? PRODUCT_IMAGE_SMALL_MAX_BYTES : PRODUCT_IMAGE_MAX_BYTES)) throw m[1] ? smallTooLarge() : tooLarge();
   return next();
 };
 
@@ -109,10 +122,11 @@ export function productImageRoutes(app: OpenAPIHono<AppEnv>) {
       if (!type || !size) throw AppError.validation(PRODUCT_IMAGE_TYPE_PROBLEM, { remedy: "Choose a photo: the editor saves it as WebP or JPEG.", details: { field: "image", reason: "type" } });
       if (size.width > PRODUCT_IMAGE_MAX_SIDE || size.height > PRODUCT_IMAGE_MAX_SIDE) throw AppError.validation(`Use a photo of at most ${PRODUCT_IMAGE_MAX_SIDE} pixels a side`, { details: { field: "image", reason: "dimensions" } });
       const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
-      const [was] = await db().select({ hash: productImages.hash }).from(productImages).where(eq(productImages.productId, id)).limit(1);
-      const image = { url: urlFor(id, hash), width: size.width, height: size.height };
-      if (was?.hash === hash) return c.json({ data: { product_id: id, image, photo: "unchanged" as const }, events: [], warnings: [] }, 200);
-      const values = { contentType: type, hash, width: size.width, height: size.height, byteSize: bytes.length, bytes, updatedAt: new Date() };
+      const [was] = await db().select({ hash: productImages.hash, smallHash: productImages.smallHash }).from(productImages).where(eq(productImages.productId, id)).limit(1);
+      const image = { url: urlFor(id, hash), width: size.width, height: size.height, small_url: null };
+      if (was?.hash === hash) return c.json({ data: { product_id: id, image: { ...image, small_url: was.smallHash ? urlFor(id, was.smallHash) : null }, photo: "unchanged" as const }, events: [], warnings: [] }, 200);
+      // A new photo's small copy is not the old one's: it is cleared, and sent again for the new photo.
+      const values = { contentType: type, hash, width: size.width, height: size.height, byteSize: bytes.length, bytes, smallContentType: null, smallHash: null, smallWidth: null, smallHeight: null, smallByteSize: null, smallBytes: null, updatedAt: new Date() };
       await db()
         .insert(productImages)
         .values({ productId: id, merchantId: p.merchantId, ...values })
@@ -123,6 +137,46 @@ export function productImageRoutes(app: OpenAPIHono<AppEnv>) {
       const data = { product_id: id, image, photo };
       const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "product.updated", aggregate: { kind: "product", id }, operationId: "products.set_image", payload: data, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
       await recordAudit(p, { action: "products.update", targetKind: "product", targetId: id, details: { name: product.name, photo, photo_bytes: bytes.length } });
+      return c.json({ data, events: [ev], warnings: [] }, 200);
+    },
+  );
+
+  defineOp(
+    app,
+    {
+      op: "products.set_image_small",
+      method: "put",
+      path: "/v1/products/{id}/image/small",
+      tags: ["catalogue"],
+      request: { params: z.object({ id: z.uuid() }), query: z.object({ photo: z.string().optional().describe("Required: the hash of the photo the copy was made from (the last part of `image.url`). Checked after the product, so another merchant's product is 404 whatever is sent.") }), body: { required: true, content: { "image/jpeg": binary, "image/webp": binary } } },
+      responses: { 200: jsonResponse(mutationResponse(z.object({ product_id: z.string(), image: ProductImageSchema }))), ...errorResponses },
+    },
+    async (c) => {
+      const p = c.get("principal");
+      const { id } = c.req.valid("param");
+      const { photo } = c.req.valid("query");
+      // Another merchant's product is not found, whatever is sent.
+      await lockProduct(p.merchantId, id);
+      if (!photo || !/^[0-9a-f]{16}$/.test(photo)) throw AppError.validation("Name the photo this copy was made from", { remedy: "Send `photo`, the last part of the product's `image.url`.", details: { field: "photo", reason: "required" } });
+      const bytes = Buffer.from(await c.req.arrayBuffer());
+      if (bytes.length > PRODUCT_IMAGE_SMALL_MAX_BYTES) throw smallTooLarge();
+      if (bytes.length > Number(c.req.header("content-length"))) throw new AppError("validation", "The photo is longer than its declared length", { status: 413, details: { field: "image", reason: "length" } });
+      const type = sniffImageType(bytes);
+      const size = imageDimensions(bytes);
+      if (!type || !size) throw AppError.validation(PRODUCT_IMAGE_TYPE_PROBLEM, { details: { field: "image", reason: "type" } });
+      if (size.width > PRODUCT_IMAGE_SMALL_LONG_SIDE || size.height > PRODUCT_IMAGE_SMALL_LONG_SIDE) throw AppError.validation(`Use a small copy of at most ${PRODUCT_IMAGE_SMALL_LONG_SIDE} pixels a side`, { details: { field: "image", reason: "dimensions" } });
+      const [row] = await db().select({ hash: productImages.hash, width: productImages.width, height: productImages.height }).from(productImages).where(eq(productImages.productId, id)).limit(1);
+      // Made from a photo the product no longer has (replaced or removed since): not kept.
+      if (row?.hash !== photo) throw new AppError("state_conflict", "The photo has changed since this copy was made", { remedy: "Save the photo again.", details: { field: "photo" } });
+      const smallHash = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+      await db()
+        .update(productImages)
+        .set({ smallContentType: type, smallHash, smallWidth: size.width, smallHeight: size.height, smallByteSize: bytes.length, smallBytes: bytes })
+        .where(and(eq(productImages.productId, id), eq(productImages.hash, photo)));
+      // The compiled menu (and every list cached by it) carries the new address, and the event has stations read it again.
+      await db().update(products).set({ updatedAt: new Date() }).where(eq(products.id, id));
+      const data = { product_id: id, image: { url: urlFor(id, row.hash), width: row.width, height: row.height, small_url: urlFor(id, smallHash) } };
+      const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "product.updated", aggregate: { kind: "product", id }, operationId: "products.set_image_small", payload: data, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
       return c.json({ data, events: [ev], warnings: [] }, 200);
     },
   );
@@ -170,7 +224,13 @@ export function productImageRoutes(app: OpenAPIHono<AppEnv>) {
       let row: { contentType: string; bytes: Buffer } | undefined;
       try {
         row = await withTransaction(async () => {
-          const [r] = await db().select({ contentType: productImages.contentType, bytes: productImages.bytes }).from(productImages).where(and(eq(productImages.productId, id), eq(productImages.hash, hash))).limit(1);
+          // The photo or its small copy, by its own hash; only the bytes asked for are read.
+          const small = sql`${productImages.smallHash} = ${hash}`;
+          const [r] = await db()
+            .select({ contentType: sql<string>`case when ${small} then ${productImages.smallContentType} else ${productImages.contentType} end`, bytes: sql<Buffer>`case when ${small} then ${productImages.smallBytes} else ${productImages.bytes} end` })
+            .from(productImages)
+            .where(and(eq(productImages.productId, id), or(eq(productImages.hash, hash), eq(productImages.smallHash, hash))))
+            .limit(1);
           return r;
         });
       } finally {

@@ -198,8 +198,12 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
       const res = product && !dirty && photoChanged ? { data: product, warnings: [] } : product ? await req(api.PATCH("/v1/products/{id}", { params: { path: { id: product.id } }, body })) : await req(api.POST("/v1/products", { body }));
       try {
         if (photo?.kind === "new") {
-          const blob = photo.saved.blob;
-          await req(api.PUT("/v1/products/{id}/image", { params: { path: { id: res.data.id } }, body: blob as unknown as string, bodySerializer: (b: unknown) => b as Blob, headers: { "content-type": blob.type } }));
+          const { blob, small } = photo.saved;
+          const put = await req(api.PUT("/v1/products/{id}/image", { params: { path: { id: res.data.id } }, body: blob as unknown as string, bodySerializer: (b: unknown) => b as Blob, headers: { "content-type": blob.type } }));
+          // Its small copy for the POS buttons, named to the photo just saved. Without it (refused, or none made) the
+          // buttons show the photo itself, so it does not hold up the save.
+          const hash = put.data.image?.url.split("/").pop();
+          if (small && hash) await api.PUT("/v1/products/{id}/image/small", { params: { path: { id: res.data.id }, query: { photo: hash } }, body: small.blob as unknown as string, bodySerializer: (b: unknown) => b as Blob, headers: { "content-type": small.blob.type } }).catch(() => undefined);
         } else if (photo === null && product?.image) {
           await req(api.DELETE("/v1/products/{id}/image", { params: { path: { id: res.data.id } }, body: {} }));
         }

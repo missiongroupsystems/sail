@@ -23,27 +23,37 @@ async function stationLayout(): Promise<Layout> {
   return (await register<{ data: Layout }>("GET", `/v1/layouts/${id}`)).data;
 }
 
-/** An 800 by 600 JPEG of one colour. */
-const solid = async (page: Page, colour: string) =>
+/** A JPEG of one colour, 800 by 600 (a photo) or 320 by 240 (its small copy). */
+const solid = async (page: Page, colour: string, [width, height] = [800, 600]) =>
   Buffer.from(
     (
-      await page.evaluate((c) => {
-        const canvas = document.createElement("canvas");
-        canvas.width = 800;
-        canvas.height = 600;
-        const g = canvas.getContext("2d")!;
-        g.fillStyle = c;
-        g.fillRect(0, 0, 800, 600);
-        return canvas.toDataURL("image/jpeg", 0.9);
-      }, colour)
+      await page.evaluate(
+        ([c, w, h]) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const g = canvas.getContext("2d")!;
+          g.fillStyle = c;
+          g.fillRect(0, 0, w, h);
+          return canvas.toDataURL("image/jpeg", 0.9);
+        },
+        [colour, width, height] as const,
+      )
     ).split(",")[1]!,
     "base64",
   );
 
-async function putPhoto(productId: string, bytes: Buffer) {
+type Image = { url: string; small_url: string | null };
+/** The photo, then (unless left out, as an API client may) its small copy named to it, as the back office sends them. */
+async function putPhoto(productId: string, bytes: Buffer, small?: Buffer): Promise<Image> {
   const token = await signInToken(API, SG_ADMIN, devLocal().admin_password);
-  const res = await fetch(`${API}/v1/products/${productId}/image`, { method: "PUT", headers: { "content-type": "image/jpeg", "idempotency-key": crypto.randomUUID(), authorization: `Bearer ${token}` }, body: new Uint8Array(bytes) });
-  if (!res.ok) throw new Error(`photo for ${productId} → ${res.status} ${await res.text()}`);
+  const send = async (path: string, body: Buffer) => {
+    const res = await fetch(`${API}${path}`, { method: "PUT", headers: { "content-type": "image/jpeg", "idempotency-key": crypto.randomUUID(), authorization: `Bearer ${token}` }, body: new Uint8Array(body) });
+    if (!res.ok) throw new Error(`${path} → ${res.status} ${await res.text()}`);
+    return ((await res.json()) as { data: { image: Image } }).data.image;
+  };
+  const image = await send(`/v1/products/${productId}/image`, bytes);
+  return small ? send(`/v1/products/${productId}/image/small?photo=${image.url.split("/").at(-1)}`, small) : image;
 }
 
 const path = (name: string) => (process.env.E2E_SHOTS_DIR ? `${process.env.E2E_SHOTS_DIR}/${name}.png` : test.info().outputPath(`${name}.png`));
@@ -54,6 +64,18 @@ const setTheme = async (page: Page, theme: "day" | "service") => {
 };
 const grid = (page: Page) => page.getByRole("list", { name: "Mains", exact: true });
 const tileIn = (page: Page, name: RegExp) => grid(page).getByRole("button", { name });
+/** What could change a tile's pixels besides its markup: where it is, its state attributes, focus, theme and fonts. */
+type TileState = Awaited<ReturnType<typeof tileState>>;
+const tileState = (page: Page) =>
+  tileIn(page, /^Nasi Lemak/).evaluate((b) => ({
+    box: b.getBoundingClientRect().toJSON() as DOMRect,
+    html: b.outerHTML,
+    active: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? null,
+    theme: document.documentElement.dataset.theme ?? "day",
+    fonts: document.fonts.status,
+    scroll: [window.scrollX, window.scrollY],
+    animations: document.getAnimations().map((a) => `${(a as CSSTransition).transitionProperty ?? (a as CSSAnimation).animationName ?? "?"} on ${((a.effect as KeyframeEffect | null)?.target as Element | null)?.getAttribute("aria-label") ?? ((a.effect as KeyframeEffect | null)?.target as Element | null)?.tagName}`),
+  }));
 const photosSwitch = (page: Page) => page.locator("label").filter({ hasText: /^Show photos$/ });
 
 async function openEditor(page: Page) {
@@ -84,17 +106,24 @@ test("POS: a manager turns photos on for the station's buttons, one tap still ad
   // Mee Goreng's photo cannot be fetched (the register is busy, or the device offline): its button falls back.
   watch.allow({ status: 503, url: new RegExp(`/v1/products/${mee!.id}/image/`), why: "the photo this test makes unreachable on purpose" });
   await page.route(new RegExp(`/v1/products/${mee!.id}/image/`), (r) => r.fulfill({ status: 503, body: "" }));
+  const images = new Map<string, Image>();
+  const photoRequests: string[] = [];
+  page.on("request", (r) => void (/\/v1\/products\/[^/]+\/image\//.test(r.url()) && photoRequests.push(new URL(r.url()).pathname)));
   try {
     await test.step("set up: three photos and one that will not load, a long sold-out name", async () => {
       await page.goto("about:blank");
       const colours = ["#c8743a", "#5b7f4a", "#9a3b33", "#d9c27a", "#6b4a32"];
-      for (const [i, p] of withPhotos.entries()) await putPhoto(p.id, await solid(page, colours[i]!));
+      // Hokkien Mee's photo has no small copy (saved before there were small copies): its button loads the photo itself.
+      for (const [i, p] of withPhotos.entries()) images.set(p.id, await putPhoto(p.id, await solid(page, colours[i]!), p === hokkien ? undefined : await solid(page, colours[i]!, [320, 240])));
+      expect(images.get(laksa!.id)!.small_url).toMatch(/\/image\/[0-9a-f]{16}$/);
+      expect(images.get(hokkien!.id)!.small_url).toBeNull();
       await register("POST", "/v1/stock/sold-out", { outlet_id: devLocal().outletId, product_id: ckt!.id, until: "indefinite" });
       const pages = original.pages.map((pg) => ({ ...pg, tiles: pg.tiles.map((t) => (t.product_id === ckt!.id ? { ...t, label: LONG } : t)) }));
       await register("PATCH", `/v1/layouts/${original.id}`, { pages, expected_version: original.version });
     });
 
     let before: Buffer;
+    let beforeState: TileState;
     await test.step("off by default: the order screen is text and colour, as today", async () => {
       expect((await stationLayout()).show_photos).toBe(false);
       await pairAndSignIn(page, MANAGER_PIN);
@@ -103,6 +132,7 @@ test("POS: a manager turns photos on for the station's buttons, one tap still ad
       await expect(grid(page).locator("img, [data-photo-placeholder]")).toHaveCount(0);
       await shot(page, path("photos-1-off-day"));
       before = await tileIn(page, /^Nasi Lemak/).screenshot();
+      beforeState = await tileState(page);
     });
 
     await test.step("in edit mode the switch shows photos at once, and Cancel drops it", async () => {
@@ -131,6 +161,12 @@ test("POS: a manager turns photos on for the station's buttons, one tap still ad
 
     await test.step("the order screen shows photos, placeholders, and every tile one height", async () => {
       for (const name of [/^Laksa/, /^Hokkien Mee/, /^Chicken Rice/]) await expect(tileIn(page, name).locator("img")).toHaveCount(1);
+      // A button loads the photo's small copy; one with none (Hokkien Mee) loads the photo itself.
+      const laksaImage = images.get(laksa!.id)!;
+      await expect(tileIn(page, /^Laksa/).locator("img")).toHaveAttribute("src", new RegExp(`${laksaImage.small_url}$`));
+      await expect(tileIn(page, /^Hokkien Mee/).locator("img")).toHaveAttribute("src", new RegExp(`${images.get(hokkien!.id)!.url}$`));
+      await expect.poll(() => photoRequests).toContain(laksaImage.small_url);
+      expect(photoRequests).not.toContain(laksaImage.url);
       // No photo, and a photo that cannot be loaded (tried twice), both show the quiet placeholder.
       await expect(tileIn(page, /^Nasi Lemak/).locator("[data-photo-placeholder]")).toHaveCount(1);
       await expect(tileIn(page, /^Mee Goreng/).locator("[data-photo-placeholder]")).toHaveCount(1, { timeout: 10_000 });
@@ -178,7 +214,15 @@ test("POS: a manager turns photos on for the station's buttons, one tap still ad
       await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
       expect((await stationLayout()).show_photos).toBe(false);
       await expect(grid(page).locator("img, [data-photo-placeholder]")).toHaveCount(0);
-      expect((await tileIn(page, /^Nasi Lemak/).screenshot()).equals(before!)).toBe(true);
+      const after = await tileIn(page, /^Nasi Lemak/).screenshot();
+      if (!after.equals(before!)) {
+        // CI has failed here where no local run has: the two pictures and what the page said at each go to the log.
+        const afterState = await tileState(page);
+        await test.info().attach("tile before", { body: before!, contentType: "image/png" });
+        await test.info().attach("tile after", { body: after, contentType: "image/png" });
+        console.log(`PHOTOS-OFF-DIFF ${JSON.stringify({ before: beforeState!, after: afterState, beforePng: before!.toString("base64"), afterPng: after.toString("base64") })}`);
+      }
+      expect(after.equals(before!)).toBe(true);
     });
   } finally {
     const now = await stationLayout();

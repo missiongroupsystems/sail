@@ -1010,7 +1010,7 @@ export interface paths {
         get?: never;
         /**
          * Set a product's photo
-         * @description Adds or replaces the product's one photo. The body is the image itself: a JPEG or WebP of at most 400 KB and 4096 pixels a side, cropped and shrunk by the client beforehand. The type is read from the bytes, not from Content-Type: anything else is refused with 400 `validation` (`details.reason` `type`), a larger body or declared length with 413 (`details.reason` `size`), and one sent without a Content-Length with 411. The product's `image` then names it by an address that changes with the photo. The event and the audit entry say the photo was added or replaced, never its bytes. Sending the photo it already has changes nothing.
+         * @description Adds or replaces the product's one photo. The body is the image itself: a JPEG or WebP of at most 400 KB and 4096 pixels a side, cropped and shrunk by the client beforehand. The type is read from the bytes, not from Content-Type: anything else is refused with 400 `validation` (`details.reason` `type`), a larger body or declared length with 413 (`details.reason` `size`), and one sent without a Content-Length with 411. The product's `image` then names it by an address that changes with the photo. A new photo drops the old one's small copy (`image.small_url` null) until products.set_image_small sends one. The event and the audit entry say the photo was added or replaced, never its bytes. Sending the photo it already has changes nothing.
          */
         put: operations["products.set_image"];
         post?: never;
@@ -1019,6 +1019,26 @@ export interface paths {
          * @description Removes the product's photo; the guest menu and the back office show the product without one. A product with no photo is left as it is. The event and the audit entry say the photo was removed.
          */
         delete: operations["products.remove_image"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/products/{id}/image/small": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the small copy of a product's photo
+         * @description Adds or replaces the small copy of the product's current photo, which the POS buttons show (`image.small_url`); the guest app and the back office keep the photo itself. The body is the image: a JPEG or WebP of at most 60 KB and 320 pixels a side, read from the bytes as products.set_image reads them (400 `validation` with `details.reason` `type` or `dimensions`, 413 `size`, 411 without a Content-Length). `photo` names the photo it was made from by its hash (the last part of `image.url`): a product with no photo, or another one since, is 409 `state_conflict`. Replacing or removing the photo replaces or removes its small copy. Served at the same public address as the photo, by its own hash. The `product.updated` event names the copy's address, never its bytes, so stations read the menu again.
+         */
+        put: operations["products.set_image_small"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1033,7 +1053,7 @@ export interface paths {
         };
         /**
          * A product's photo
-         * @description Public, by the address a product's or menu item's `image.url` gives: the photo's bytes as JPEG or WebP. The address holds the photo's content hash, so it is cached for good; one for a photo since replaced or removed is 404. An `If-None-Match` naming the photo is answered 304 without it. Reads are not limited per address; when too many wait at once the answer is 503 `overloaded` with a Retry-After.
+         * @description Public, by the address a product's or menu item's `image.url` (or `image.small_url`, its small copy) gives: the photo's bytes as JPEG or WebP. The address holds the photo's content hash, so it is cached for good; one for a photo since replaced or removed is 404. An `If-None-Match` naming the photo is answered 304 without it. Reads are not limited per address; when too many wait at once the answer is 503 `overloaded` with a Retry-After.
          */
         get: operations["products.image"];
         put?: never;
@@ -9515,6 +9535,8 @@ export interface operations {
                                 url: string;
                                 width: number;
                                 height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
                             } | null;
                             legacy_id: string | null;
                             archived: boolean;
@@ -9708,6 +9730,8 @@ export interface operations {
                                 url: string;
                                 width: number;
                                 height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
                             } | null;
                             legacy_id: string | null;
                             archived: boolean;
@@ -9874,6 +9898,8 @@ export interface operations {
                                 url: string;
                                 width: number;
                                 height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
                             } | null;
                             legacy_id: string | null;
                             archived: boolean;
@@ -10066,6 +10092,8 @@ export interface operations {
                                 url: string;
                                 width: number;
                                 height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
                             } | null;
                             legacy_id: string | null;
                             archived: boolean;
@@ -10239,6 +10267,8 @@ export interface operations {
                                 url: string;
                                 width: number;
                                 height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
                             } | null;
                             legacy_id: string | null;
                             archived: boolean;
@@ -13418,6 +13448,8 @@ export interface operations {
                                 url: string;
                                 width: number;
                                 height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
                             } | null;
                             /** @enum {string} */
                             photo: "added" | "replaced" | "removed" | "unchanged";
@@ -13568,9 +13600,162 @@ export interface operations {
                                 url: string;
                                 width: number;
                                 height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
                             } | null;
                             /** @enum {string} */
                             photo: "added" | "replaced" | "removed" | "unchanged";
+                        };
+                        events: {
+                            id: string;
+                            seq: number;
+                            type: string;
+                            occurredAt: string;
+                            businessDate: string;
+                        }[];
+                        warnings: string[];
+                    };
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Conflict (state, version or idempotency) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Invariant violation or unavailable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "products.set_image_small": {
+        parameters: {
+            query?: {
+                /** @description Required: the hash of the photo the copy was made from (the last part of `image.url`). Checked after the product, so another merchant's product is 404 whatever is sent. */
+                photo?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            product_id: string;
+                            image: {
+                                url: string;
+                                width: number;
+                                height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
+                            };
                         };
                         events: {
                             id: string;

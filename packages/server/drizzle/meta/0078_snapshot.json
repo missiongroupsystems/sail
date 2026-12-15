@@ -3268,6 +3268,42 @@
           "primaryKey": false,
           "notNull": true
         },
+        "small_content_type": {
+          "name": "small_content_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "small_hash": {
+          "name": "small_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "small_width": {
+          "name": "small_width",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "small_height": {
+          "name": "small_height",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "small_byte_size": {
+          "name": "small_byte_size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "small_bytes": {
+          "name": "small_bytes",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",

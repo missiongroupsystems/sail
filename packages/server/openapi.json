@@ -15864,12 +15864,20 @@
                               },
                               "height": {
                                 "type": "integer"
+                              },
+                              "small_url": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown."
                               }
                             },
                             "required": [
                               "url",
                               "width",
-                              "height"
+                              "height",
+                              "small_url"
                             ]
                           },
                           "legacy_id": {
@@ -16525,12 +16533,20 @@
                             },
                             "height": {
                               "type": "integer"
+                            },
+                            "small_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown."
                             }
                           },
                           "required": [
                             "url",
                             "width",
-                            "height"
+                            "height",
+                            "small_url"
                           ]
                         },
                         "legacy_id": {
@@ -17069,12 +17085,20 @@
                             },
                             "height": {
                               "type": "integer"
+                            },
+                            "small_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown."
                             }
                           },
                           "required": [
                             "url",
                             "width",
-                            "height"
+                            "height",
+                            "small_url"
                           ]
                         },
                         "legacy_id": {
@@ -17724,12 +17748,20 @@
                             },
                             "height": {
                               "type": "integer"
+                            },
+                            "small_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown."
                             }
                           },
                           "required": [
                             "url",
                             "width",
-                            "height"
+                            "height",
+                            "small_url"
                           ]
                         },
                         "legacy_id": {
@@ -18287,12 +18319,20 @@
                             },
                             "height": {
                               "type": "integer"
+                            },
+                            "small_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown."
                             }
                           },
                           "required": [
                             "url",
                             "width",
-                            "height"
+                            "height",
+                            "small_url"
                           ]
                         },
                         "legacy_id": {
@@ -27566,7 +27606,7 @@
           "catalogue"
         ],
         "operationId": "products.set_image",
-        "description": "Adds or replaces the product's one photo. The body is the image itself: a JPEG or WebP of at most 400 KB and 4096 pixels a side, cropped and shrunk by the client beforehand. The type is read from the bytes, not from Content-Type: anything else is refused with 400 `validation` (`details.reason` `type`), a larger body or declared length with 413 (`details.reason` `size`), and one sent without a Content-Length with 411. The product's `image` then names it by an address that changes with the photo. The event and the audit entry say the photo was added or replaced, never its bytes. Sending the photo it already has changes nothing.",
+        "description": "Adds or replaces the product's one photo. The body is the image itself: a JPEG or WebP of at most 400 KB and 4096 pixels a side, cropped and shrunk by the client beforehand. The type is read from the bytes, not from Content-Type: anything else is refused with 400 `validation` (`details.reason` `type`), a larger body or declared length with 413 (`details.reason` `size`), and one sent without a Content-Length with 411. The product's `image` then names it by an address that changes with the photo. A new photo drops the old one's small copy (`image.small_url` null) until products.set_image_small sends one. The event and the audit entry say the photo was added or replaced, never its bytes. Sending the photo it already has changes nothing.",
         "summary": "Set a product's photo",
         "x-sail": {
           "op": "products.set_image",
@@ -27642,12 +27682,20 @@
                             },
                             "height": {
                               "type": "integer"
+                            },
+                            "small_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown."
                             }
                           },
                           "required": [
                             "url",
                             "width",
-                            "height"
+                            "height",
+                            "small_url"
                           ]
                         },
                         "photo": {
@@ -28061,12 +28109,20 @@
                             },
                             "height": {
                               "type": "integer"
+                            },
+                            "small_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown."
                             }
                           },
                           "required": [
                             "url",
                             "width",
-                            "height"
+                            "height",
+                            "small_url"
                           ]
                         },
                         "photo": {
@@ -28404,13 +28460,443 @@
         }
       }
     },
+    "/v1/products/{id}/image/small": {
+      "put": {
+        "tags": [
+          "catalogue"
+        ],
+        "operationId": "products.set_image_small",
+        "description": "Adds or replaces the small copy of the product's current photo, which the POS buttons show (`image.small_url`); the guest app and the back office keep the photo itself. The body is the image: a JPEG or WebP of at most 60 KB and 320 pixels a side, read from the bytes as products.set_image reads them (400 `validation` with `details.reason` `type` or `dimensions`, 413 `size`, 411 without a Content-Length). `photo` names the photo it was made from by its hash (the last part of `image.url`): a product with no photo, or another one since, is 409 `state_conflict`. Replacing or removing the photo replaces or removes its small copy. Served at the same public address as the photo, by its own hash. The `product.updated` event names the copy's address, never its bytes, so stations read the menu again.",
+        "summary": "Set the small copy of a product's photo",
+        "x-sail": {
+          "op": "products.set_image_small",
+          "tier": "T3",
+          "min_role": "admin",
+          "override_allowed": false,
+          "reason_required": false,
+          "dry_run": false,
+          "principals": [
+            "staff"
+          ],
+          "emits": [
+            "product.updated"
+          ],
+          "mcp": {
+            "expose": false,
+            "toolsets": []
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Required: the hash of the photo the copy was made from (the last part of `image.url`). Checked after the product, so another merchant's product is 404 whatever is sent."
+            },
+            "required": false,
+            "description": "Required: the hash of the photo the copy was made from (the last part of `image.url`). Checked after the product, so another merchant's product is 404 whatever is sent.",
+            "name": "photo",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "product_id": {
+                          "type": "string"
+                        },
+                        "image": {
+                          "type": "object",
+                          "properties": {
+                            "url": {
+                              "type": "string"
+                            },
+                            "width": {
+                              "type": "integer"
+                            },
+                            "height": {
+                              "type": "integer"
+                            },
+                            "small_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown."
+                            }
+                          },
+                          "required": [
+                            "url",
+                            "width",
+                            "height",
+                            "small_url"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "product_id",
+                        "image"
+                      ]
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "seq": {
+                            "type": "integer"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "occurredAt": {
+                            "type": "string"
+                          },
+                          "businessDate": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "seq",
+                          "type",
+                          "occurredAt",
+                          "businessDate"
+                        ]
+                      }
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "events",
+                    "warnings"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "validation",
+                        "not_found",
+                        "unauthenticated",
+                        "version_conflict",
+                        "idempotency_conflict",
+                        "permission_denied",
+                        "requires_confirmation",
+                        "invariant_violation",
+                        "state_conflict",
+                        "unavailable",
+                        "rate_limited",
+                        "budget_exceeded",
+                        "overloaded",
+                        "internal"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "remedy": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "validation",
+                        "not_found",
+                        "unauthenticated",
+                        "version_conflict",
+                        "idempotency_conflict",
+                        "permission_denied",
+                        "requires_confirmation",
+                        "invariant_violation",
+                        "state_conflict",
+                        "unavailable",
+                        "rate_limited",
+                        "budget_exceeded",
+                        "overloaded",
+                        "internal"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "remedy": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "validation",
+                        "not_found",
+                        "unauthenticated",
+                        "version_conflict",
+                        "idempotency_conflict",
+                        "permission_denied",
+                        "requires_confirmation",
+                        "invariant_violation",
+                        "state_conflict",
+                        "unavailable",
+                        "rate_limited",
+                        "budget_exceeded",
+                        "overloaded",
+                        "internal"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "remedy": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "validation",
+                        "not_found",
+                        "unauthenticated",
+                        "version_conflict",
+                        "idempotency_conflict",
+                        "permission_denied",
+                        "requires_confirmation",
+                        "invariant_violation",
+                        "state_conflict",
+                        "unavailable",
+                        "rate_limited",
+                        "budget_exceeded",
+                        "overloaded",
+                        "internal"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "remedy": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (state, version or idempotency)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "validation",
+                        "not_found",
+                        "unauthenticated",
+                        "version_conflict",
+                        "idempotency_conflict",
+                        "permission_denied",
+                        "requires_confirmation",
+                        "invariant_violation",
+                        "state_conflict",
+                        "unavailable",
+                        "rate_limited",
+                        "budget_exceeded",
+                        "overloaded",
+                        "internal"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "remedy": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invariant violation or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "validation",
+                        "not_found",
+                        "unauthenticated",
+                        "version_conflict",
+                        "idempotency_conflict",
+                        "permission_denied",
+                        "requires_confirmation",
+                        "invariant_violation",
+                        "state_conflict",
+                        "unavailable",
+                        "rate_limited",
+                        "budget_exceeded",
+                        "overloaded",
+                        "internal"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "remedy": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/products/{id}/image/{hash}": {
       "get": {
         "tags": [
           "catalogue"
         ],
         "operationId": "products.image",
-        "description": "Public, by the address a product's or menu item's `image.url` gives: the photo's bytes as JPEG or WebP. The address holds the photo's content hash, so it is cached for good; one for a photo since replaced or removed is 404. An `If-None-Match` naming the photo is answered 304 without it. Reads are not limited per address; when too many wait at once the answer is 503 `overloaded` with a Retry-After.",
+        "description": "Public, by the address a product's or menu item's `image.url` (or `image.small_url`, its small copy) gives: the photo's bytes as JPEG or WebP. The address holds the photo's content hash, so it is cached for good; one for a photo since replaced or removed is 404. An `If-None-Match` naming the photo is answered 304 without it. Reads are not limited per address; when too many wait at once the answer is 503 `overloaded` with a Retry-After.",
         "summary": "A product's photo",
         "x-sail": {
           "op": "products.image",

@@ -101,3 +101,25 @@ test("under the cap: the quality comes down before the picture gets smaller", ()
   assert.ok(tries.slice(0, 3).every((t) => t.longSide === 1600));
   assert.ok(tries.at(-1)!.longSide < 1600);
 });
+
+test("a saved photo carries its small copy for the POS buttons: the same crop, at most 320 pixels a side and 60 KB", async () => {
+  const { savePhoto } = await import("./photo-file");
+  // A stand-in canvas: its encoded size grows with its area, so the photo shrinks to fit 400 KB and the copy fits 60 KB.
+  const drawn: Size[] = [];
+  const canvas = () => {
+    const c = { width: 0, height: 0, getContext: () => ({ fillRect() {}, drawImage() {}, set fillStyle(_: string) {}, set imageSmoothingEnabled(_: boolean) {}, set imageSmoothingQuality(_: string) {} }), toBlob: (done: (b: Blob) => void, type: string) => (drawn.push({ width: c.width, height: c.height }), done(new Blob([new Uint8Array(Math.round(c.width * c.height * 0.5))], { type }))) };
+    return c;
+  };
+  const was = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = { createElement: canvas };
+  try {
+    const saved = await savePhoto({ source: {} as CanvasImageSource, url: "blob:x", size: landscape }, { x: 0, y: 0, width: 4000, height: 3000 });
+    assert.ok(saved.blob.size <= 400 * 1024 && saved.width <= 1600);
+    assert.ok(saved.small, "a small copy");
+    assert.deepEqual({ width: saved.small.width, height: saved.small.height }, { width: 320, height: 240 });
+    assert.ok(saved.small.blob.size <= 60 * 1024);
+    assert.equal(saved.small.blob.type, "image/webp");
+  } finally {
+    (globalThis as { document?: unknown }).document = was;
+  }
+});

@@ -15,7 +15,7 @@ const printer = (id: string, name: string, over: Record<string, unknown> = {}) =
 const usual = [printer("p-kitchen", "Kitchen", { include_tags: ["kitchen"] }), printer("p-bar", "Bar", { include_tags: ["bar"] }), printer("p-pass", "Pass", { is_default_kitchen: true }), printer("p-till", "Till", { role: "receipt" })];
 const soup = { id: "p-soup", brand_id: null, kind: "product", name: "Soup", kitchen_name: null, sku: "S-1", description: null, price: 500, prices_by_order_type: {}, category_id: null, tags: ["kitchen"], has_deposit: false, tax_class_id: null, open_price: false, modifier_group_ids: [], default_course_no: null, legacy_id: null, archived: false, updated_at: "2026-11-01T00:00:00.000Z" } as unknown as Product;
 
-async function open(state: ProductSheetState, { printers = usual as unknown[], outlets = [] as unknown[], role = "admin" } = {}) {
+async function open(state: ProductSheetState, { printers = usual as unknown[], outlets = [] as unknown[], role = "admin", small = undefined as { blob: Blob; width: number; height: number } | undefined } = {}) {
   const closed: number[] = [];
   // While set, the register refuses the photo (the product itself is saved), as too large. `warnings` go with a saved product.
   const photo = { fails: false, warnings: [] as string[] };
@@ -24,6 +24,7 @@ async function open(state: ProductSheetState, { printers = usual as unknown[], o
     if (method === "POST" && path === "/v1/products") return { data: { ...soup, ...(body as object), id: "p-new", image: null }, events: [], warnings: photo.warnings };
     if (method === "PATCH" && path.startsWith("/v1/products/")) return { data: { ...(state?.mode === "edit" ? state.product : soup), ...(body as object) }, events: [], warnings: photo.warnings };
     if (method === "PUT" && /^\/v1\/products\/[^/]+\/image$/.test(path)) return { data: { product_id: path.split("/")[3], image: { url: `${path}/0123456789abcdef`, width: 1600, height: 1200 }, photo: "added" }, events: [], warnings: [] };
+    if (method === "PUT" && /^\/v1\/products\/[^/]+\/image\/small\?/.test(path)) return { data: { product_id: path.split("/")[3], image: { url: `/v1/products/${path.split("/")[3]}/image/0123456789abcdef`, width: 1600, height: 1200, small_url: "x" } }, events: [], warnings: [] };
     if (method === "DELETE" && /^\/v1\/products\/[^/]+\/image$/.test(path)) return { data: { product_id: soup.id, image: null, photo: "removed" }, events: [], warnings: [] };
     if (path === "/v1/merchant") return { data: { settings: { ...settings, course_names: [] } } };
     if (path.startsWith("/v1/printers")) return { data: printers, next_cursor: null };
@@ -42,7 +43,7 @@ async function open(state: ProductSheetState, { printers = usual as unknown[], o
             onClose={() => closed.push(1)}
             categories={[] as Category[]}
             brands={[]}
-            photoIO={{ open: async () => ({ source: {} as CanvasImageSource, url: "blob:opened", size: { width: 4000, height: 3000 } }), save: async () => ({ blob: new Blob(["webp"], { type: "image/webp" }), width: 1600, height: 1200 }) }}
+            photoIO={{ open: async () => ({ source: {} as CanvasImageSource, url: "blob:opened", size: { width: 4000, height: 3000 } }), save: async () => ({ blob: new Blob(["webp"], { type: "image/webp" }), width: 1600, height: 1200, ...(small ? { small } : {}) }) }}
           />
         </LocaleProvider>
       </SessionProvider>
@@ -248,6 +249,28 @@ test("a new product saved whose photo is then refused: the sheet stays on it, sa
   await settle(80);
   assert.deepEqual(writes(s), ["POST /v1/products", "PUT /v1/products/p-new/image", "PUT /v1/products/p-new/image"], "no second product, and the saved product is not sent again");
   assert.equal(s.closed.length, 1);
+});
+
+test("a new photo is sent with its small copy for the POS buttons, named to the photo just saved; the guest app and back office keep the photo", async () => {
+  const small = { blob: new Blob(["small-webp"], { type: "image/webp" }), width: 320, height: 240 };
+  // Products of their own: the client shares the answer of the same request sent within a second.
+  const s = await open({ mode: "edit", product: { ...soup, id: "p-small" } }, { small });
+  await choosePhoto();
+  await press(button("Save changes", sheet()));
+  await settle(80);
+  assert.deepEqual(writes(s), ["PUT /v1/products/p-small/image", "PUT /v1/products/p-small/image/small?photo=0123456789abcdef"]);
+  const sent = s.sent.filter((r) => r.method === "PUT");
+  assert.equal(sent[0]!.body, "webp", "the photo itself first");
+  assert.equal(sent[1]!.body, "small-webp", "then the small copy, as the editor made it");
+  assert.equal(s.closed.length, 1);
+});
+
+test("a photo saved without a small copy (none could be made) sends the photo alone", async () => {
+  const s = await open({ mode: "edit", product: { ...soup, id: "p-alone" } });
+  await choosePhoto();
+  await press(button("Save changes", sheet()));
+  await settle(80);
+  assert.deepEqual(writes(s), ["PUT /v1/products/p-alone/image"]);
 });
 
 test("a saved product whose photo is refused keeps the save's warnings and says why the photo was refused", async () => {

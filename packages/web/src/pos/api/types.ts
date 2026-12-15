@@ -97,7 +97,8 @@ export type CompiledProduct = {
   sold_out_until: string | null;
   cap_remaining: number | null;
   /** The product's photo: where to fetch it and its size in pixels. Null when it has none. */
-  image?: { url: string; width: number; height: number } | null;
+  /** `small_url`: the photo's small copy, which the POS buttons show; null or absent (a photo saved before small copies, or by a client that sent none) and they show the photo itself. */
+  image?: { url: string; width: number; height: number; small_url?: string | null } | null;
 };
 
 export type CompiledOption = { product_id: string; name: string; price: number; child_group_id: string | null; is_default: boolean; sort: number };

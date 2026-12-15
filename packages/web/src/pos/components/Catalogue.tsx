@@ -137,10 +137,11 @@ export function Catalogue({ order, actions, activeSeat, waitingLineIds }: Catalo
 }
 
 /**
- * A button's photo with photos on: the product's, straight from the register (a public address that changes with the
- * photo, so the device keeps it), or null for the quiet placeholder.
+ * A button's photo with photos on: the product's small copy, straight from the register (a public address that changes
+ * with the photo, so the device keeps it), or the photo itself when it has no small copy (one saved before there were
+ * small copies, or by a client that sent none), or null for the quiet placeholder.
  */
-export const tilePhoto = (product: CompiledProduct | undefined): string | null => (product?.image ? `${POS_API_URL}${product.image.url}` : null);
+export const tilePhoto = (product: CompiledProduct | undefined): string | null => (product?.image ? `${POS_API_URL}${product.image.small_url ?? product.image.url}` : null);
 
 type AddInput = { product: CompiledProduct; quantity: number; modifiers: ReturnType<typeof toModifiers>; notes: string | null; allergyFlags: string[] };
 
