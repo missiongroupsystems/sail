@@ -10,7 +10,7 @@ import { ROLE_LABEL } from "../lib/format";
 import { useNavStore } from "../state/nav";
 import { useSessionStore } from "../state/session";
 import { useStationStore } from "../state/station";
-import { useConnectionStore, useThemeStore, useUiStore } from "../state/ui";
+import { leaveEditor, useConnectionStore, useThemeStore, useUiStore } from "../state/ui";
 
 /** Name in the top bar, role in its menu: Switch user, Edit buttons (on an order), theme, Sign out. */
 export function UserMenu() {
@@ -50,9 +50,9 @@ export function UserMenu() {
     switch (key) {
       case "switch":
         // The promise about the order is made only when one is open on screen; the next person comes back to it.
-        return void end(["order", "bill", "pay"].includes(useNavStore.getState().screen.kind) ? "Switch user: the order stays open for you." : null, false);
+        return leaveEditor(() => void end(["order", "bill", "pay"].includes(useNavStore.getState().screen.kind) ? "Switch user: the order stays open for you." : null, false));
       case "signout":
-        return void end(null, true);
+        return leaveEditor(() => void end(null, true));
       case "edit-buttons":
         return void editButtons();
       case "theme-auto":

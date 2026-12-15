@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { TestDb } from "./helpers.js";
 import { bootWorld, orderHelpers, type Call, type World } from "./world.js";
+import { MAX_LAYOUT_PAGES, MAX_LAYOUT_TILES, MAX_TILES_PER_PAGE } from "../src/routes/floor.js";
 
 /**
  * Managers edit a station's menu buttons on the POS (colour, label, order, duplicates) through layouts.create and
@@ -200,6 +201,51 @@ describe("whose buttons a Manager may edit", () => {
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
   });
 
+  it("below Admin a new button for a product already on the layout takes the strictest level stored for it", async () => {
+    let cur = await current(layout1);
+    const at = (id: string, productId: string, label: string, level: string) => ({ ...tile(id, productId, label), access_level: level });
+    const byAdmin = await update(w.pins.admin, layout1, { pages: pages([at("a", w.ids.laksa, "Laksa", "admin"), at("a2", w.ids.laksa, "Laksa", "manager"), tile("b", w.ids.kopi, "Kopi")]), expected_version: cur.version });
+    expect(byAdmin.status, JSON.stringify(byAdmin.body)).toBe(200);
+    cur = byAdmin.body.data;
+    // Deleting the Admin-only button and adding one for the same product does not lower who may use it.
+    for (const level of ["everyone", "manager"]) {
+      const r = await update(w.pins.manager, layout1, { pages: pages([at("a-new", w.ids.laksa, "Laksa", level), at("a2", w.ids.laksa, "Laksa", "manager"), tile("b", w.ids.kopi, "Kopi")]), expected_version: cur.version });
+      expect(r.status, level).toBe(403);
+    }
+    // A copy in another section keeps the level.
+    const kept = [at("a", w.ids.laksa, "Laksa", "admin"), at("a2", w.ids.laksa, "Laksa", "manager"), tile("b", w.ids.kopi, "Kopi")];
+    const copy = (level: string) => [...pages(kept), { id: "more", name: "More", tiles: [at("a3", w.ids.laksa, "Laksa", level)] }];
+    expect((await update(w.pins.manager, layout1, { pages: copy("manager"), expected_version: cur.version })).status).toBe(403);
+    const ok = await update(w.pins.manager, layout1, { pages: copy("admin"), expected_version: cur.version });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    // Put back as the next test expects it.
+    expect((await update(w.pins.admin, layout1, { pages: pages([tile("a", w.ids.laksa, "Laksa"), tile("b", w.ids.kopi, "Kopi")]), expected_version: ok.body.data.version })).status).toBe(200);
+  });
+
+  it("below Admin a layout is bounded: pages, buttons per page and buttons in all", async () => {
+    const cur = await current(layout1);
+    const many = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => tile(`${prefix}${i}`, w.ids.kopi, "Kopi"));
+    const page = (id: string, n: number) => ({ id, name: id, tiles: many(n, `${id}-`) });
+    const save = (token: string, ps: unknown[]) => update(token, layout1, { pages: ps, expected_version: cur.version });
+    const tooManyPages = Array.from({ length: MAX_LAYOUT_PAGES + 1 }, (_, i) => page(`p${i}`, 1));
+    const tooManyOnPage = [page("p", MAX_TILES_PER_PAGE + 1)];
+    const tooManyInAll = Array.from({ length: Math.ceil((MAX_LAYOUT_TILES + 1) / MAX_TILES_PER_PAGE) }, (_, i) => page(`p${i}`, MAX_TILES_PER_PAGE));
+    for (const ps of [tooManyPages, tooManyOnPage, tooManyInAll]) {
+      const r = await save(w.pins.manager, ps);
+      expect(r.status).toBe(400);
+      expect(r.body.code).toBe("validation");
+    }
+    // A folder's buttons count too.
+    const folder = { id: "f", kind: "folder", label: "Drinks", color: "teal", access_level: "everyone", tiles: many(MAX_TILES_PER_PAGE, "c") };
+    expect((await save(w.pins.manager, [{ id: "p", name: "p", tiles: [folder] }])).status).toBe(400);
+    expect((await current(layout1)).version).toBe(cur.version);
+    // At the limits, and an Admin past them: saved.
+    expect((await save(w.pins.manager, [page("p", MAX_TILES_PER_PAGE)])).status).toBe(200);
+    const r = await update(w.pins.admin, layout1, { pages: tooManyPages, expected_version: cur.version + 1 });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect((await update(w.pins.admin, layout1, { pages: pages([tile("a", w.ids.laksa, "Laksa"), tile("b", w.ids.kopi, "Kopi")]), expected_version: cur.version + 2 })).status).toBe(200);
+  });
+
   it("a layout more than one station shows is an Admin's to edit", async () => {
     expect((await call("PATCH", `/v1/stations/${w.ids.station2}`, { token: w.pins.admin, body: { layout_id: layout1 } })).status).toBe(200);
     const cur = await current(layout1);
@@ -222,6 +268,24 @@ describe("a Manager changes a price from the POS button editor", () => {
     expect(r.body.data.price).toBe(before + 20);
     const audit = await db.sql<{ actor_id: string; details: Record<string, unknown> }[]>`select actor_id::text, details from audit_log where action = 'products.set_pos_price' and target_id = ${w.ids.kopi}`;
     expect(audit).toEqual([{ actor_id: w.m.manager.id, details: { old_price: before, new_price: before + 20, station_id: w.ids.station } }]);
+  });
+
+  it("each audit row's old price is the price that change replaced, sequential or racing", async () => {
+    const start = await priceOf(w.ids.kopi);
+    const audits = async () => (await db.sql<{ details: { old_price: number; new_price: number } }[]>`select details from audit_log where action = 'products.set_pos_price' and target_id = ${w.ids.kopi} order by occurred_at`).map((r) => r.details);
+    const seen = (await audits()).length;
+    expect((await reprice(w.pins.manager, w.ids.kopi, { price: start + 1 })).status).toBe(200);
+    expect((await reprice(w.pins.manager, w.ids.kopi, { price: start + 2 })).status).toBe(200);
+    expect((await audits()).slice(seen)).toEqual([{ old_price: start, new_price: start + 1 }, { old_price: start + 1, new_price: start + 2 }].map((d) => expect.objectContaining(d)));
+    // Two at once: one replaced the price before, the other the first one's price, never both the same.
+    const both = await Promise.all([reprice(w.pins.manager, w.ids.kopi, { price: start + 3 }), reprice(w.pins.manager, w.ids.kopi, { price: start + 4 })]);
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    const raced = (await audits()).slice(seen + 2);
+    expect(raced).toHaveLength(2);
+    const [first, second] = raced[0]!.old_price === start + 2 ? [raced[0]!, raced[1]!] : [raced[1]!, raced[0]!];
+    expect(first.old_price).toBe(start + 2);
+    expect(second.old_price).toBe(first.new_price);
+    expect(await priceOf(w.ids.kopi)).toBe(second.new_price);
   });
 
   it("the price only, of a product on this station's menu, from a PIN session", async () => {

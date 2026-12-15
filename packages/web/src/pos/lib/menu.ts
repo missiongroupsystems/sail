@@ -55,8 +55,17 @@ export function layoutFromMenu(menu: CompiledMenu): Layout {
   const top = menu.menu.sections.filter((s) => !s.parent_id);
   const children = (id: string) => menu.menu.sections.filter((s) => s.parent_id === id);
   // One button per section a product is in, each with an id of its own: editing one never edits the other.
-  const tilesFor = (sectionId: string, items: { product_id: string }[]): ProductTile[] =>
-    items.filter((i) => menu.products[i.product_id]).map((i) => ({ id: `p:${sectionId}:${i.product_id}`, kind: "product" as const, label: menu.products[i.product_id]!.name, color: "stone", access_level: "everyone" as const, product_id: i.product_id }));
+  // A product listed twice in one section: the second is `p:<section>:<product>:2`.
+  const tilesFor = (sectionId: string, items: { product_id: string }[]): ProductTile[] => {
+    const n = new Map<string, number>();
+    return items
+      .filter((i) => menu.products[i.product_id])
+      .map((i) => {
+        const k = (n.get(i.product_id) ?? 0) + 1;
+        n.set(i.product_id, k);
+        return { id: `p:${sectionId}:${i.product_id}${k > 1 ? `:${k}` : ""}`, kind: "product" as const, label: menu.products[i.product_id]!.name, color: "stone", access_level: "everyone" as const, product_id: i.product_id };
+      });
+  };
   return {
     id: `menu:${menu.menu.id}`,
     brand_id: menu.brand.id,

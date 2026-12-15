@@ -4,10 +4,10 @@ import { devLocal, expect, keyIn, pairAndSignIn, register, shot, test } from "./
 /**
  * Managers edit the menu buttons on the POS order screen: a Cashier enters edit mode with a Manager's PIN, colours a
  * section and one button, renames it, duplicates it onto another section, drags a button to the front and saves. The
- * bill and the search keep the product's own name. A save over someone else's is refused and said. A Manager reprices
- * from a button with the warning that it is the product's price everywhere. A station with no buttons of its own makes
- * them with its first save; offline there is no edit mode, and a lock ends it. On a touchscreen a swipe scrolls and a
- * press-and-hold carries a button.
+ * bill and the search keep the product's own name. A save over someone else's is refused and said. A Manager changes
+ * the product's base price from a button, told it is not the button's alone. A top tab with unsaved edits asks first.
+ * A station with no buttons of its own makes them with its first save; offline there is no edit mode, and a lock ends
+ * it. On a touchscreen a swipe scrolls, a press-and-hold carries a button, and a hold let go without moving opens it.
  * Each step is photographed in the Day and the Service theme (E2E_SHOTS_DIR, else the test's output folder).
  */
 const CASHIER_PIN = "333333";
@@ -58,6 +58,7 @@ test("POS: a manager colours, renames, duplicates and reorders the buttons, and 
       await expect(page.getByRole("dialog", { name: "Manager approval" })).toContainText("Edit the menu buttons");
       await keyIn(page, "PIN keys", MANAGER_PIN);
       await expect(page.getByText("Menu buttons", { exact: true })).toBeVisible();
+      await expect(page.getByText(/^Tap a button to edit it\. (Hold and drag|Drag) to move it\.$/)).toBeVisible();
       await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
       await shots(page, "1-edit-mode");
     });
@@ -155,7 +156,7 @@ test("POS: a manager colours, renames, duplicates and reorders the buttons, and 
       await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
     });
 
-    await test.step("a Manager changes the product's price from its button, told it is the price everywhere", async () => {
+    await test.step("a Manager changes the product's base price from its button, told it is not the button's alone", async () => {
       await page.getByRole("button", { name: /Open user menu/ }).click();
       await page.getByRole("menuitem", { name: "Switch user" }).click();
       await keyIn(page, "PIN keys", MANAGER_PIN);
@@ -163,13 +164,20 @@ test("POS: a manager colours, renames, duplicates and reorders the buttons, and 
       await page.getByRole("button", { name: /Open user menu/ }).click();
       await page.getByRole("menuitem", { name: "Edit buttons" }).click();
       await tileIn(page, /^Laksa bowl/).click();
+      await shots(page, "5a-tile-sheet-manager");
       await page.getByRole("dialog").getByRole("button", { name: "Change price" }).click();
       const sheet = page.getByRole("dialog", { name: "Price of Laksa" });
-      await expect(sheet).toContainText("Changes the price of Laksa everywhere it is sold, not just on this button.");
+      await expect(sheet).toContainText("Changes the base price of Laksa, not just this button. A price set for one order type stays.");
+      // Unchanged, there is nothing to confirm; changed, the button names the old price and the new.
+      await expect(sheet.getByRole("button", { name: /^Change .+ to .+$/ })).toBeDisabled();
       await page.getByRole("group", { name: "Amount keys" }).getByRole("button", { name: "Delete last digit" }).click();
+      const confirm = sheet.getByRole("button", { name: /^Change .+ to .+$/ });
+      await expect(confirm).toBeEnabled();
+      const [was, now] = (await confirm.textContent())!.replace(/^Change /, "").split(" to ");
+      expect(was).not.toBe(now);
       await shots(page, "5-reprice-confirm");
-      await sheet.getByRole("button", { name: /^Change to/ }).click();
-      await expect(page.getByText(/^Laksa is now .* everywhere it is sold$/)).toBeVisible();
+      await confirm.click();
+      await expect(page.getByText(`Laksa is now ${now}`, { exact: true })).toBeVisible();
       expect((await register<{ data: Product }>("GET", `/v1/products/${laksa.id}`)).data.price).toBe(Math.floor(laksa.price / 10));
       await page.getByRole("dialog", { name: "Laksa bowl" }).getByRole("button", { name: "Done" }).click();
       await page.getByRole("button", { name: "Cancel" }).click();
@@ -197,6 +205,27 @@ test("POS: a manager colours, renames, duplicates and reorders the buttons, and 
       await page.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }).click();
       await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
       await expect(tileIn(page, /^Laksa bowl/)).toBeVisible();
+    });
+
+    await test.step("a top tab with an unsaved rename asks the same Discard changes? first", async () => {
+      const before = await stationLayout();
+      await page.getByRole("button", { name: /Open user menu/ }).click();
+      await page.getByRole("menuitem", { name: "Edit buttons" }).click();
+      await tileIn(page, /^Laksa bowl/).click();
+      await page.getByRole("dialog").getByRole("textbox", { name: "Label" }).fill("Soup");
+      await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+      const floorTab = page.getByRole("navigation", { name: "Destinations" }).getByText("Floor", { exact: true });
+      await floorTab.click();
+      const ask = page.getByRole("alertdialog", { name: "Discard changes?" });
+      await expect(ask).toBeVisible();
+      await ask.getByRole("button", { name: "Keep editing" }).click();
+      await expect(page.getByText("Menu buttons", { exact: true })).toBeVisible();
+      await expect(tileIn(page, /^Soup/)).toBeVisible();
+      await floorTab.click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }).click();
+      await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Takeaway order", exact: true })).toBeVisible();
+      expect((await stationLayout()).version).toBe(before.version);
     });
   } finally {
     // Other specs use the demo buttons and price as they were.
@@ -301,6 +330,19 @@ test("POS: on a touchscreen a quick swipe carries nothing, and press-and-hold ca
   await glide(from, to);
   await touch("touchEnd");
   await expect(first(page)).toHaveText(lastName);
+
+  // Held for 400 ms and let go where it was lifted: a tap, the button stays put and its sheet opens.
+  const second = grid(page).getByRole("button").nth(1);
+  const secondName = (await second.textContent())!;
+  from = await centre(second);
+  await touch("touchStart", from.x, from.y);
+  await page.waitForTimeout(400);
+  await touch("touchEnd");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  const label = await page.getByRole("dialog").getByRole("textbox", { name: "Label" }).inputValue();
+  expect(label.length > 0 && secondName.startsWith(label)).toBe(true);
+  await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+  await expect(grid(page).getByRole("button").nth(1)).toHaveText(secondName);
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }).click();
   await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);

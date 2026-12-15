@@ -1,6 +1,6 @@
 "use client";
 
-import { AmountPad, Button, fieldLabel, FolderTile, InlineError, Menu, MenuItem, MenuTrigger, SectionRail, Sheet, TextField, Tile, TILE_COLOURS, tileBand, useLocale } from "@sail/ui";
+import { AmountPad, Button, fieldLabel, FolderTile, InlineError, Menu, MenuItem, MenuTrigger, SectionRail, Sheet, Skeleton, TextField, Tile, TILE_COLOURS, tileBand, useLocale } from "@sail/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Label, Radio, RadioGroup } from "react-aria-components";
@@ -8,10 +8,10 @@ import { useConfirm } from "@/components/backoffice/Confirm";
 import { useGuardedClose } from "@/components/backoffice/use-guarded-close";
 import { ApiError, idempotencyKey, toApiError } from "@/lib/api";
 import { getLayout, listStations, saveLayout, setProductPrice } from "../api/register";
-import type { FolderTile as FolderTileData, Layout, LayoutPage, LayoutTile, OrderSnapshot } from "../api/types";
+import type { CompiledProduct, FolderTile as FolderTileData, Layout, LayoutPage, LayoutTile, OrderSnapshot, OrderType } from "../api/types";
 import { posKeys, useLayout } from "../hooks/queries";
 import { useApi } from "../hooks/useApi";
-import { canRemove, canReprice, colourPage, duplicateTile, editAccess, editorDraft, findTile, LABEL_MAX, moveTo, reloadStationButtons, removeTile, resetTile, shownTiles, updateTile } from "../lib/button-edit";
+import { afterReload, canRemove, canReprice, colourPage, duplicateTile, editAccess, editHint, editorDraft, findTile, LABEL_MAX, moveTo, ownPriceNote, pressMoved, pressStart, releasedAsTap, reloadStationButtons, removeTile, resetTile, shownTiles, updateTile, type PressTrack } from "../lib/button-edit";
 import { layoutFromMenu, priceFor } from "../lib/menu";
 import { useStationStore } from "../state/station";
 import { useUiStore } from "../state/ui";
@@ -51,9 +51,11 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
     setBase(draft);
     setPages(draft.pages);
   };
-  // The buttons arrive after edit mode opened (a cold cache).
+  // The buttons arrive after edit mode opened (a cold cache), or after Load theirs found none yet: a fresh base ends stale.
   useEffect(() => {
-    if (!base && stored) seed(stored);
+    if (base || !stored) return;
+    seed(stored);
+    setStale(false);
   }, [base, stored]); // eslint-disable-line react-hooks/exhaustive-deps -- seeded once, from the stored buttons
 
   const page = pages.find((p) => p.id === pageId) ?? pages[0] ?? null;
@@ -64,6 +66,15 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
   // Cancel with edits not saved asks once before it drops them.
   const confirm = useConfirm();
   const cancel = useGuardedClose(confirm, changed, () => setEditing(null));
+  // ... and so does every other way out the user starts: a top tab, back, Switch user, Sign out.
+  const ask = confirm.ask;
+  useEffect(() => {
+    if (!changed) return;
+    useUiStore.getState().setLeaveGuard((proceed) => ask({ title: "Discard changes?", body: "What you changed here is not saved.", confirmLabel: "Discard changes", cancelLabel: "Keep editing", onConfirm: proceed }));
+    return () => useUiStore.getState().setLeaveGuard(null);
+  }, [changed, ask]);
+
+  const [hint] = useState(() => editHint(typeof window !== "undefined" && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches));
 
   const save = async () => {
     if (!base) return;
@@ -107,9 +118,14 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
       if (now.layout) qc.setQueryData(posKeys.layout(now.layout.id), now.layout);
       const cur = useStationStore.getState().station;
       if (cur && cur.layout_id !== now.layoutId) useStationStore.getState().updateStation({ ...cur, layout_id: now.layoutId });
-      const fresh = now.layout ?? (menu ? layoutFromMenu(menu) : null);
-      if (fresh) seed(fresh);
-      setStale(false);
+      // No layout and the menu not loaded yet: nothing to start from, so it stays stale (Save off) until there is.
+      const next = afterReload(now, menu);
+      if (next.base) seed(next.base);
+      else {
+        setBase(null);
+        setPages([]);
+      }
+      setStale(next.stale);
     } catch (e) {
       setError(toApiError(e));
     }
@@ -119,6 +135,7 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
     <Frame
       sub={{
         title: "Menu buttons",
+        note: hint,
         actions: (
           <div className="flex items-center gap-2">
             <Button variant="quiet" size="lg" isDisabled={saving} onPress={cancel}>
@@ -162,17 +179,25 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
             ) : null}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto pb-2">
-            <TileGrid
-              tiles={shown}
-              label={folder?.label ?? page?.name ?? "Buttons"}
-              onMove={(id, targetId) => setPages((p) => moveTo(p, id, targetId))}
-              renderTile={(t, onPress) => {
-                if (t.kind === "folder") return <FolderTile label={t.label} colour={t.color} count={t.tiles.length} onPress={onPress} />;
-                const product = menu?.products[t.product_id];
-                return <Tile label={t.label} colour={t.color} priceCents={product && !product.open_price ? priceFor(product, order.order_type) : null} soldOut={product?.sold_out} onPress={onPress} />;
-              }}
-              onOpen={setOpen}
-            />
+            {!base ? (
+              <div className="grid grid-cols-4 gap-4">
+                {Array.from({ length: 8 }, (_, i) => (
+                  <Skeleton key={i} className="h-24 w-[136px]" />
+                ))}
+              </div>
+            ) : (
+              <TileGrid
+                tiles={shown}
+                label={folder?.label ?? page?.name ?? "Buttons"}
+                onMove={(id, targetId) => setPages((p) => moveTo(p, id, targetId))}
+                renderTile={(t, onPress) => {
+                  if (t.kind === "folder") return <FolderTile label={t.label} colour={t.color} count={t.tiles.length} onPress={onPress} />;
+                  const product = menu?.products[t.product_id];
+                  return <Tile label={t.label} colour={t.color} priceCents={product && !product.open_price ? priceFor(product, order.order_type) : null} soldOut={product?.sold_out} onPress={onPress} />;
+                }}
+                onOpen={setOpen}
+              />
+            )}
           </div>
         </div>
       </div>
@@ -183,6 +208,7 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
         pages={pages}
         siblings={shown}
         canPrice={canReprice(staff.role)}
+        orderType={order.order_type}
         onChange={setPages}
         onOpenFolder={(id) => {
           setOpen(null);
@@ -193,8 +219,8 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
       <Sheet labelledClose isOpen={colouring} onOpenChange={setColouring} title={`Colour ${page?.name ?? ""}`} footer={<Button variant="primary" size="lg" onPress={() => setColouring(false)} className="min-w-[160px]">Done</Button>}>
         <Swatches
           label={`Colour for every button in ${page?.name ?? ""}`}
-          value={page && page.tiles.every((t) => t.color === page.tiles[0]?.color) ? (page.tiles[0]?.color ?? null) : null}
-          onChange={(c) => page && setPages((p) => colourPage(p, page.id, c))}
+          value={shown.length && shown.every((t) => t.color === shown[0]!.color) ? shown[0]!.color : null}
+          onChange={(c) => page && setPages((p) => colourPage(p, page.id, c, menu))}
         />
       </Sheet>
     </Frame>
@@ -209,12 +235,12 @@ const EDGE_PX = 56;
 /**
  * The buttons in a grid that a finger reorders: press and hold a button (a mouse: press and move) to carry it, the
  * others make room as it passes over them, and it lands where it is let go; near the top or bottom edge the grid
- * scrolls. A swipe scrolls the grid, and a tap opens the button. Move earlier and later in its sheet do the same.
+ * scrolls. A swipe scrolls the grid, and a tap opens the button, as does a hold let go without moving. Move earlier and later in its sheet do the same.
  */
 function TileGrid({ tiles, label, onMove, onOpen, renderTile }: { tiles: LayoutTile[]; label: string; onMove: (id: string, targetId: string) => void; onOpen: (id: string) => void; renderTile: (t: LayoutTile, onPress: () => void) => React.ReactNode }) {
   const gridRef = useRef<HTMLDivElement>(null);
   const els = useRef(new Map<string, HTMLDivElement>());
-  type Press = { id: string; pointerId: number; el: HTMLDivElement; x0: number; y0: number; x: number; y: number; grabX: number; grabY: number; armed: boolean; timer: number | null };
+  type Press = { id: string; pointerId: number; el: HTMLDivElement; track: PressTrack; x: number; y: number; grabX: number; grabY: number; armed: boolean; timer: number | null };
   const press = useRef<Press | null>(null);
   const justDragged = useRef(false);
   const scrollDir = useRef(0);
@@ -288,7 +314,7 @@ function TileGrid({ tiles, label, onMove, onOpen, renderTile }: { tiles: LayoutT
   const down = (e: ReactPointerEvent<HTMLDivElement>, id: string) => {
     if (e.button !== 0) return;
     const r = e.currentTarget.getBoundingClientRect();
-    const p: Press = { id, pointerId: e.pointerId, el: e.currentTarget, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, grabX: e.clientX - r.left, grabY: e.clientY - r.top, armed: false, timer: null };
+    const p: Press = { id, pointerId: e.pointerId, el: e.currentTarget, track: pressStart(e.clientX, e.clientY), x: e.clientX, y: e.clientY, grabX: e.clientX - r.left, grabY: e.clientY - r.top, armed: false, timer: null };
     press.current = p;
     if (e.pointerType !== "mouse") p.timer = window.setTimeout(() => press.current === p && pickUp(p), HOLD_MS);
   };
@@ -297,10 +323,11 @@ function TileGrid({ tiles, label, onMove, onOpen, renderTile }: { tiles: LayoutT
     if (!p || p.pointerId !== e.pointerId) return;
     p.x = e.clientX;
     p.y = e.clientY;
+    p.track = pressMoved(p.track, p.x, p.y);
     if (!p.armed) {
-      if (Math.hypot(p.x - p.x0, p.y - p.y0) < 8) return;
+      if (!p.track.far) return;
       // A finger that moves before the hold is a swipe: the grid scrolls, nothing is carried.
-      if (e.pointerType !== "mouse") return void end();
+      if (e.pointerType !== "mouse") return void end(false);
       pickUp(p);
     }
     setDrag({ id: p.id, x: p.x, y: p.y });
@@ -308,7 +335,8 @@ function TileGrid({ tiles, label, onMove, onOpen, renderTile }: { tiles: LayoutT
     scrollDir.current = box ? (p.y < box.top + EDGE_PX ? -1 : p.y > box.bottom - EDGE_PX ? 1 : 0) : 0;
     over(p);
   };
-  const end = () => {
+  // Let go (`released`), or the press was taken over (a swipe, the system). A held button let go where it was lifted is a tap.
+  const end = (released: boolean) => {
     const p = press.current;
     if (p?.timer) window.clearTimeout(p.timer);
     if (p?.armed) {
@@ -316,6 +344,7 @@ function TileGrid({ tiles, label, onMove, onOpen, renderTile }: { tiles: LayoutT
       if (el) el.style.transform = "";
       justDragged.current = true;
       setTimeout(() => (justDragged.current = false), 0);
+      if (released && releasedAsTap(p.track)) onOpen(p.id);
     }
     press.current = null;
     scrollDir.current = 0;
@@ -336,8 +365,8 @@ function TileGrid({ tiles, label, onMove, onOpen, renderTile }: { tiles: LayoutT
           // In the capture phase: the button inside stops its own pointer events from reaching here.
           onPointerDownCapture={(e) => down(e, t.id)}
           onPointerMoveCapture={move}
-          onPointerUpCapture={end}
-          onPointerCancelCapture={end}
+          onPointerUpCapture={() => end(true)}
+          onPointerCancelCapture={() => end(false)}
           onContextMenu={(e) => e.preventDefault()}
           className={drag?.id === t.id ? "relative z-10 cursor-grabbing rounded-tile shadow-sheet select-none [-webkit-touch-callout:none]" : "select-none [-webkit-touch-callout:none]"}
         >
@@ -350,10 +379,12 @@ function TileGrid({ tiles, label, onMove, onOpen, renderTile }: { tiles: LayoutT
   );
 }
 
+/** A sheet as tall as what is in it, at the top right, so a short one leaves no empty space above its footer. */
+const FIT_CONTENT = "sm:h-auto! sm:max-h-[calc(100%-16px)] sm:self-start";
+
 /** One button: its label, colour, place and duplicates; its product's price for a role that may change it. */
-function ButtonSheet({ tile, pages, siblings, canPrice, onChange, onOpenFolder, onClose }: { tile: LayoutTile | null; pages: LayoutPage[]; siblings: LayoutTile[]; canPrice: boolean; onChange: (pages: LayoutPage[]) => void; onOpenFolder: (id: string) => void; onClose: () => void }) {
+function ButtonSheet({ tile, pages, siblings, canPrice, orderType, onChange, onOpenFolder, onClose }: { tile: LayoutTile | null; pages: LayoutPage[]; siblings: LayoutTile[]; canPrice: boolean; orderType: OrderType; onChange: (pages: LayoutPage[]) => void; onOpenFolder: (id: string) => void; onClose: () => void }) {
   const { menu } = usePos();
-  const { money } = useLocale();
   const [label, setLabel] = useState("");
   const [pricing, setPricing] = useState(false);
   useEffect(() => {
@@ -375,23 +406,12 @@ function ButtonSheet({ tile, pages, siblings, canPrice, onChange, onOpenFolder, 
         isDismissable={!emptyLabel}
         onOpenChange={(o) => (!o && !emptyLabel ? onClose() : undefined)}
         title={tile?.label ?? ""}
+        className={FIT_CONTENT}
         footer={
           <>
             {tile?.kind === "folder" ? (
               <Button variant="secondary" size="lg" onPress={() => onOpenFolder(tile.id)}>
                 Open folder
-              </Button>
-            ) : null}
-            {product ? (
-              <Button
-                variant="quiet"
-                size="lg"
-                onPress={() => {
-                  setLabel(product.name.slice(0, LABEL_MAX));
-                  apply(resetTile(pages, tile!.id, product.name));
-                }}
-              >
-                Reset
               </Button>
             ) : null}
             <div className="flex-1" />
@@ -413,17 +433,6 @@ function ButtonSheet({ tile, pages, siblings, canPrice, onChange, onOpenFolder, 
               }}
             />
             <Swatches label="Colour" showLabel value={tile.color} onChange={(c) => apply(updateTile(pages, tile.id, { color: c }))} />
-            {product && canPrice && !product.open_price ? (
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex flex-col">
-                  <span className={fieldLabel}>Price</span>
-                  <span className="text-line text-ink tabular">{money(product.price)}</span>
-                </div>
-                <Button variant="secondary" size="md" onPress={() => setPricing(true)}>
-                  Change price
-                </Button>
-              </div>
-            ) : null}
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" size="md" isDisabled={!pos || pos.index === 0} onPress={() => pos && apply(moveTo(pages, tile.id, siblings[pos.index - 1]!.id))}>
                 Move earlier
@@ -445,6 +454,23 @@ function ButtonSheet({ tile, pages, siblings, canPrice, onChange, onOpenFolder, 
                   </Menu>
                 </MenuTrigger>
               ) : null}
+              {product && canPrice && !product.open_price ? (
+                <Button variant="secondary" size="md" onPress={() => setPricing(true)}>
+                  Change price
+                </Button>
+              ) : null}
+              {product ? (
+                <Button
+                  variant="secondary"
+                  size="md"
+                  onPress={() => {
+                    setLabel(product.name.slice(0, LABEL_MAX));
+                    apply(resetTile(pages, tile.id, product.name));
+                  }}
+                >
+                  Reset
+                </Button>
+              ) : null}
               {canRemove(pages, tile.id) ? (
                 <Button
                   variant="quiet"
@@ -462,13 +488,16 @@ function ButtonSheet({ tile, pages, siblings, canPrice, onChange, onOpenFolder, 
           </div>
         ) : null}
       </Sheet>
-      {product && pricing ? <PriceSheet product={product} onClose={() => setPricing(false)} /> : null}
+      {product && pricing ? <PriceSheet product={product} orderType={orderType} onClose={() => setPricing(false)} /> : null}
     </>
   );
 }
 
-/** The product's price, through the register's own product change: it says plainly that it is not this button's alone. */
-function PriceSheet({ product, onClose }: { product: { id: string; name: string; price: number }; onClose: () => void }) {
+/**
+ * The product's base price, through the register's own change: said plainly above the keypad that it is not this
+ * button's alone, and that a price the order type has of its own stays. The confirm names the old price and the new.
+ */
+function PriceSheet({ product, orderType, onClose }: { product: CompiledProduct; orderType: OrderType; onClose: () => void }) {
   const api = useApi();
   const qc = useQueryClient();
   const { money } = useLocale();
@@ -476,13 +505,14 @@ function PriceSheet({ product, onClose }: { product: { id: string; name: string;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const cents = Number(digits || "0");
+  const note = ownPriceNote(product, orderType, money);
   const confirm = async () => {
     setBusy(true);
     setError(null);
     try {
       await setProductPrice(api, product.id, cents);
       await qc.invalidateQueries({ queryKey: ["pos", "menu"] });
-      useUiStore.getState().notify({ text: `${product.name} is now ${money(cents)} everywhere it is sold`, tone: "success" }, 5000);
+      useUiStore.getState().notify({ text: `${product.name} is now ${money(cents)}`, tone: "success" }, 5000);
       onClose();
     } catch (e) {
       setError(toApiError(e));
@@ -497,15 +527,18 @@ function PriceSheet({ product, onClose }: { product: { id: string; name: string;
       isDismissable={!busy}
       onOpenChange={(o) => (!o ? onClose() : undefined)}
       title={`Price of ${product.name}`}
-      description={`Changes the price of ${product.name} everywhere it is sold, not just on this button.`}
       footer={
         <Button variant="primary" size="lg" isDisabled={cents <= 0 || cents === product.price} isPending={busy} onPress={() => void confirm()} className="min-w-[260px]">
-          Change to {money(cents)}
+          Change {money(product.price)} to {money(cents)}
         </Button>
       }
     >
       <div className="flex flex-col items-center gap-4 pt-2">
         <InlineError error={error} className="w-full" />
+        <div className="w-full text-body text-ink">
+          <p>Changes the base price of {product.name}, not just this button. A price set for one order type stays.</p>
+          {note ? <p className="mt-1">{note}</p> : null}
+        </div>
         <AmountPad digits={digits} onChange={setDigits} mode="cents" hint={`Now ${money(product.price)}`} />
       </div>
     </Sheet>

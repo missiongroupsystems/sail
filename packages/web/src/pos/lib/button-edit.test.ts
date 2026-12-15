@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CompiledMenu, CompiledProduct, Layout, LayoutPage, ProductTile } from "../api/types";
-import { canRemove, canReprice, colourPage, duplicateTile, editAccess, editorDraft, moveTile, moveTo, positionOf, reloadStationButtons, removeTile, resetTile, shownTiles, updateTile } from "./button-edit";
+import { afterReload, editHint, ownPriceNote, canRemove, canReprice, colourPage, DRAG_PX, duplicateTile, editAccess, editorDraft, moveTile, moveTo, positionOf, pressMoved, pressStart, releasedAsTap, reloadStationButtons, removeTile, resetTile, shownTiles, updateTile } from "./button-edit";
 import { layoutFromMenu, reconcileLayout, searchMenu, tileIndex } from "./menu";
 
 const product = (id: string, name: string, more: Partial<CompiledProduct> = {}) => ({ id, name, sku: null, kitchen_name: null, sold_out: false, ...more }) as CompiledProduct;
@@ -185,4 +185,89 @@ test("after a refused first save, the station's buttons are reloaded from the re
   assert.equal(r.layout?.version, 1);
   assert.deepEqual(read, ["l1"]);
   assert.deepEqual(await reloadStationButtons({ ...io, stations: async () => [{ id: "s1", layout_id: null }] }, "s1"), { layoutId: null, layout: null });
+});
+
+test("after a refused save with no layout and no menu yet, the edit stays stale until a fresh base exists", () => {
+  const none = { layoutId: null, layout: null };
+  assert.deepEqual(afterReload(none, undefined), { base: null, stale: true });
+  const menu = menuOf(products, sections);
+  assert.deepEqual(afterReload(none, menu), { base: layoutFromMenu(menu), stale: false });
+  const theirs = { ...edited(), id: "l1", version: 7 };
+  assert.deepEqual(afterReload({ layoutId: "l1", layout: theirs }, undefined), { base: theirs, stale: false });
+});
+
+test("a press that never went past the drag distance is a tap, even after a hold lifted the button", () => {
+  let g = pressStart(100, 100);
+  g = pressMoved(g, 104, 103);
+  assert.equal(releasedAsTap(g), true);
+  g = pressMoved(g, 100 + DRAG_PX, 100);
+  assert.equal(releasedAsTap(g), false);
+  // Back where it started: it was carried, so it is still a move.
+  g = pressMoved(g, 100, 100);
+  assert.equal(releasedAsTap(g), false);
+});
+
+const at = (id: string, productId: string, label: string, color = "stone", level: ProductTile["access_level"] = "everyone"): ProductTile => ({ id, kind: "product", product_id: productId, label, color, access_level: level });
+const allIds = (l: Layout) => l.pages.flatMap((p) => p.tiles.flatMap((t) => [t.id, ...(t.kind === "folder" ? t.tiles.map((x) => x.id) : [])]));
+
+test("old ids are made unique on load: the first keeps its id, a later one takes the per-section form, nothing else changes", () => {
+  const menu = menuOf(products, sections);
+  const legacy: Layout = {
+    id: "saved",
+    brand_id: "b",
+    name: "Bar",
+    version: 2,
+    pages: [
+      { id: "mains", name: "Mains", tiles: [at("p:laksa", "laksa", "Big", "rose", "manager"), at("p:mee", "mee", "Mee"), at("p:laksa", "laksa", "Small", "teal", "cashier")] },
+      { id: "drinks", name: "Drinks", tiles: [at("p:laksa", "laksa", "Laksa"), { id: "hot", kind: "folder", label: "Hot", color: "stone", access_level: "everyone", tiles: [at("p:kopi", "kopi", "Kopi"), at("p:teh", "teh", "Teh"), at("p:kopi", "kopi", "Kopi 2", "sky")] }] },
+    ],
+  };
+  const draft = editorDraft(legacy, menu);
+  assert.deepEqual(allIds(draft), ["p:laksa", "p:mee", "p:mains:laksa", "p:drinks:laksa", "hot", "p:kopi", "p:teh", "p:hot:kopi"]);
+  assert.equal(new Set(allIds(draft)).size, allIds(draft).length);
+  const strip = (l: Layout) => l.pages.flatMap((p) => p.tiles.flatMap((t) => [t, ...(t.kind === "folder" ? t.tiles : [])])).map(({ label, color, access_level }) => [label, color, access_level]);
+  assert.deepEqual(strip(draft), strip(legacy));
+  // The same every time, and already unique ids are left alone.
+  assert.deepEqual(editorDraft(legacy, menu), draft);
+  assert.deepEqual(editorDraft(draft, menu), draft);
+});
+
+test("a product listed twice in one section: two buttons with ids of their own, from the menu or from old ids", () => {
+  const menu = menuOf(products, [{ id: "mains", name: "Mains", items: ["laksa", "mee", "laksa"] }]);
+  assert.deepEqual(allIds(layoutFromMenu(menu)), ["p:mains:laksa", "p:mains:mee", "p:mains:laksa:2"]);
+  const legacy: Layout = { id: "saved", brand_id: "b", name: "Bar", version: 1, pages: [{ id: "mains", name: "Mains", tiles: [at("p:laksa", "laksa", "Laksa"), at("p:mee", "mee", "Mee"), at("p:laksa", "laksa", "Laksa"), at("p:laksa", "laksa", "Laksa")] }] };
+  assert.deepEqual(allIds(editorDraft(legacy, menu)), ["p:laksa", "p:mee", "p:mains:laksa", "p:mains:laksa:2"]);
+});
+
+test("Colour a section leaves hidden buttons as they were; a folder whose buttons are all hidden is hidden too", () => {
+  const menu = menuOf(products, [{ id: "mains", name: "Mains", items: ["laksa", "kopi"] }]);
+  const pages: LayoutPage[] = [
+    {
+      id: "mains",
+      name: "Mains",
+      tiles: [
+        at("a", "laksa", "Laksa"),
+        at("b", "gone", "Gone"),
+        { id: "f1", kind: "folder", label: "Old", color: "stone", access_level: "everyone", tiles: [at("c", "gone", "Gone")] },
+        { id: "f2", kind: "folder", label: "Drinks", color: "stone", access_level: "everyone", tiles: [at("d", "kopi", "Kopi"), at("e", "gone", "Gone")] },
+      ],
+    },
+  ];
+  assert.deepEqual(shownTiles(pages[0]!.tiles, menu).map((t) => t.id), ["a", "f2"]);
+  const colours = (ps: LayoutPage[]) => ps[0]!.tiles.flatMap((t) => [`${t.id}:${t.color}`, ...(t.kind === "folder" ? t.tiles.map((x) => `${x.id}:${x.color}`) : [])]);
+  assert.deepEqual(colours(colourPage(pages, "mains", "brick", menu)), ["a:brick", "b:stone", "f1:stone", "c:stone", "f2:brick", "d:brick", "e:stone"]);
+});
+
+test("the price sheet says when the order type has a price of its own that the change leaves alone", () => {
+  const money = (c: number) => `$${(c / 100).toFixed(2)}`;
+  const p = product("laksa", "Laksa", { price: 1600, prices_by_order_type: { takeaway: 1500 } } as Partial<CompiledProduct>);
+  assert.equal(ownPriceNote(p, "takeaway", money), "Takeaway has its own price, $15.00, and keeps it.");
+  assert.equal(ownPriceNote(p, "dine_in", money), null);
+  // The same as the base price: nothing to say.
+  assert.equal(ownPriceNote({ ...p, prices_by_order_type: { takeaway: 1600 } }, "takeaway", money), null);
+});
+
+test("the edit-mode hint: hold and drag by touch, drag with a mouse", () => {
+  assert.equal(editHint(false), "Tap a button to edit it. Hold and drag to move it.");
+  assert.equal(editHint(true), "Tap a button to edit it. Drag to move it.");
 });

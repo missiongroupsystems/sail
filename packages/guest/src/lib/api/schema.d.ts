@@ -687,7 +687,7 @@ export interface paths {
         head?: never;
         /**
          * Change a product's price from the POS
-         * @description The POS button editor's price change: a Manager or above, signed in on a station with a PIN, sets the base `price` of a product on that station's POS menu, and nothing else (any other field is refused with 400). It changes the price everywhere the product is sold, as products.update does. Refused with 403 from the back office, for a product not on the station's menu, and below Manager: a Manager's approval to edit the buttons (`layouts.edit`) does not cover it. Audited with the old and the new price.
+         * @description The POS button editor's price change: a Manager or above, signed in on a station with a PIN, sets the base `price` of a product on that station's POS menu, and nothing else (any other field is refused with 400). It changes the product's base price, as products.update does; a price set for one order type (`prices_by_order_type`) stays as it is. Refused with 403 from the back office, for a product not on the station's menu, and below Manager: a Manager's approval to edit the buttons (`layouts.edit`) does not cover it. Audited with the old and the new price.
          */
         patch: operations["products.set_pos_price"];
         trace?: never;
@@ -1327,7 +1327,7 @@ export interface paths {
         put?: never;
         /**
          * Create a POS layout
-         * @description Creates a layout for a brand. With `station_id`, the station shows it from now on: refused with 409 `version_conflict` when the station already has a layout. An Admin creates any layout; a Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) only the first layout of the station they are signed in at, with its pages only: below Admin `name`, `id` and `legacy_id` are refused (the layout takes the station's name) and every button is for everyone, or keeps the access level its product's button already has. `name` is required unless `station_id` is sent.
+         * @description Creates a layout for a brand. With `station_id`, the station shows it from now on: refused with 409 `version_conflict` when the station already has a layout. An Admin creates any layout; a Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) only the first layout of the station they are signed in at, with its pages only: below Admin `name`, `id` and `legacy_id` are refused (the layout takes the station's name) and every button is for everyone; the same bounds as layouts.update apply. `name` is required unless `station_id` is sent.
          */
         post: operations["layouts.create"];
         delete?: never;
@@ -1355,7 +1355,7 @@ export interface paths {
         head?: never;
         /**
          * Update a POS layout
-         * @description Replaces the pages and tiles (the POS button editor saves through this) or renames/archives the layout. `expected_version`, the version the edit started from, is required with `pages` (400 without it) for every role: a layout saved since refuses the edit with 409 `version_conflict`. A Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) may replace the pages of the layout their own station shows and of no other, and only while no other station shows it too (403: an Admin assigns layouts); a session with no station (the back office) is refused below Admin. Below Admin a button keeps its stored access level and a new one is for everyone (or keeps its product's stored level); renaming and archiving stay with an Admin. A button's label is 1 to 40 characters once trimmed.
+         * @description Replaces the pages and tiles (the POS button editor saves through this) or renames/archives the layout. `expected_version`, the version the edit started from, is required with `pages` (400 without it) for every role: a layout saved since refuses the edit with 409 `version_conflict`. A Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) may replace the pages of the layout their own station shows and of no other, and only while no other station shows it too (403: an Admin assigns layouts); a session with no station (the back office) is refused below Admin. Below Admin a button keeps its stored access level, a new button for a product the layout already has takes the strictest level stored for that product's buttons, and any other new one is for everyone; renaming and archiving stay with an Admin. Below Admin a layout has at most 20 pages, 120 buttons a page and 600 in all, a folder's buttons included (400 past them). A button's label is 1 to 40 characters once trimmed.
          */
         patch: operations["layouts.update"];
         trace?: never;

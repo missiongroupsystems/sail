@@ -98,6 +98,9 @@ type UiState = {
   /** The menu buttons are being edited on this order's screen; `overrideId` is the Manager's approval a lower role was given. */
   editingButtons: EditingButtons | null;
   setEditingButtons: (editing: EditingButtons | null) => void;
+  /** Set by the button editor while it has unsaved edits: asks "Discard changes?" and calls `proceed` only on Discard. */
+  leaveGuard: ((proceed: () => void) => void) | null;
+  setLeaveGuard: (guard: ((proceed: () => void) => void) | null) => void;
   /** A card payment is on the terminal for the guest: the station neither idles out nor locks after the order meanwhile. */
   terminalWaiting: boolean;
   setTerminalWaiting: (waiting: boolean) => void;
@@ -124,6 +127,8 @@ export const useUiStore = create<UiState>()((set, get) => ({
   override: null,
   editingButtons: null,
   setEditingButtons: (editingButtons) => set({ editingButtons }),
+  leaveGuard: null,
+  setLeaveGuard: (leaveGuard) => set({ leaveGuard }),
   terminalWaiting: false,
   setTerminalWaiting: (terminalWaiting) => set({ terminalWaiting }),
   showUndo: (label, undo, opts) => set({ undo: { id: ++seq, label, undo, screen: opts?.screen } }),
@@ -151,7 +156,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   },
   clearForLock: () => {
     const cur = get().override;
-    set({ undo: null, notices: [], override: null, editingButtons: null });
+    set({ undo: null, notices: [], override: null, editingButtons: null, leaveGuard: null });
     cur?.resolve(null);
   },
 }));
@@ -163,5 +168,14 @@ export const useUiStore = create<UiState>()((set, get) => ({
 export function endEditModeUnlessOpen(orderOnScreen: string | null, open: boolean) {
   const cur = useUiStore.getState().editingButtons;
   if (cur && (!open || cur.orderId !== orderOnScreen)) useUiStore.getState().setEditingButtons(null);
+}
+/**
+ * A way out of the button editor the user starts (a top tab, back, Switch user, Sign out): with unsaved edits it asks
+ * once, as Cancel does, and goes on only when they are discarded. A lock and an order closing underneath do not ask.
+ */
+export function leaveEditor(proceed: () => void) {
+  const guard = useUiStore.getState().leaveGuard;
+  if (guard) guard(proceed);
+  else proceed();
 }
 useNavStore.subscribe((s) => endEditModeUnlessOpen(s.screen.kind === "order" ? s.screen.orderId : null, true));

@@ -1,8 +1,9 @@
 import { roleAtLeast, type Role } from "@sail/shared";
 import { TILE_COLOURS, type TileColour } from "@sail/ui";
 import { OP_MIN_ROLE } from "@/lib/op-roles";
-import type { CompiledMenu, Layout, LayoutPage, LayoutTile, ProductTile } from "../api/types";
-import { onMenuIds, reconcileLayout } from "./menu";
+import type { CompiledMenu, CompiledProduct, FolderTile, Layout, LayoutPage, LayoutTile, OrderType, ProductTile } from "../api/types";
+import { ORDER_TYPE_LABEL } from "./format";
+import { layoutFromMenu, onMenuIds, reconcileLayout } from "./menu";
 
 /** Editing the menu buttons on the POS: pure changes to a draft of the station's pages, saved in one go. */
 
@@ -22,18 +23,57 @@ const DEFAULT_COLOUR = "stone";
 
 /**
  * What the editor edits and saves: the stored buttons, a button whose product is off the menu for now (archived,
- * seasonal, another station's menu) kept as it is, and a button added for a product on the menu that has none.
+ * seasonal, another station's menu) kept as it is, and a button added for a product on the menu that has none. Ids are
+ * made unique (see uniqueTileIds), and the next save stores them so.
  */
 export function editorDraft(stored: Layout, menu: CompiledMenu | undefined): Layout {
-  return menu ? reconcileLayout(stored, menu, { keepOffMenu: true }) : stored;
+  return uniqueTileIds(menu ? reconcileLayout(stored, menu, { keepOffMenu: true }) : stored);
 }
+
+/**
+ * Buttons saved before each had an id of its own (`p:<product>`) can share one. The first keeps it; a later one takes
+ * the per-section form `p:<page or folder>:<product>` (with `:2`, `:3` for more in the same place). Nothing else changes.
+ */
+export function uniqueTileIds(layout: Layout): Layout {
+  const seen = new Set<string>();
+  const own = <T extends LayoutTile>(t: T, placeId: string): T => {
+    if (!seen.has(t.id) || t.kind !== "product") return seen.add(t.id), t;
+    const stem = `p:${placeId}:${t.product_id}`;
+    let id = stem;
+    for (let n = 2; seen.has(id); n++) id = `${stem}:${n}`;
+    seen.add(id);
+    return { ...t, id };
+  };
+  const pages = layout.pages.map((p) => ({ ...p, tiles: p.tiles.map((t) => own(t, p.id)).map((t) => (t.kind === "folder" ? { ...t, tiles: t.tiles.map((x) => own(x, t.id)) } : t)) }));
+  return { ...layout, pages };
+}
+
+/** A button is shown while its product is on the menu; a folder while one of its buttons is (or it has none). */
+const shownBy = (menu: CompiledMenu | undefined) => {
+  const on = menu ? onMenuIds(menu) : null;
+  const product = (t: ProductTile) => !on || on.has(t.product_id);
+  return { product, folder: (t: FolderTile) => t.tiles.length === 0 || t.tiles.some(product) };
+};
 
 /** The buttons the editor shows: those whose product is on the menu now, a folder with its own shown. */
 export function shownTiles(tiles: LayoutTile[], menu: CompiledMenu | undefined): LayoutTile[] {
   if (!menu) return tiles;
-  const on = onMenuIds(menu);
-  return tiles.flatMap((t): LayoutTile[] => (t.kind === "folder" ? [{ ...t, tiles: t.tiles.filter((x) => on.has(x.product_id)) }] : on.has(t.product_id) ? [t] : []));
+  const shown = shownBy(menu);
+  return tiles.flatMap((t): LayoutTile[] => (t.kind === "folder" ? (shown.folder(t) ? [{ ...t, tiles: t.tiles.filter(shown.product) }] : []) : shown.product(t) ? [t] : []));
 }
+
+/** After a refused save: the buttons to start again from, or none yet (no layout, no menu) and the edit stays stale. */
+export function afterReload(now: { layoutId: string | null; layout: Layout | null }, menu: CompiledMenu | undefined): { base: Layout | null; stale: boolean } {
+  const base = now.layout ?? (menu ? layoutFromMenu(menu) : null);
+  return { base, stale: base == null };
+}
+
+/** A press that goes this far from where it started moves a button; one that never does is a tap, even after a hold. */
+export const DRAG_PX = 8;
+export type PressTrack = { x0: number; y0: number; far: boolean };
+export const pressStart = (x: number, y: number): PressTrack => ({ x0: x, y0: y, far: false });
+export const pressMoved = (g: PressTrack, x: number, y: number): PressTrack => (g.far || Math.hypot(x - g.x0, y - g.y0) < DRAG_PX ? g : { ...g, far: true });
+export const releasedAsTap = (g: PressTrack) => !g.far;
 
 export const isTileColour = (c: string): c is TileColour => (TILE_COLOURS as readonly string[]).includes(c);
 
@@ -56,10 +96,14 @@ export function updateTile(pages: LayoutPage[], id: string, patch: { label?: str
   return mapTiles(pages, (t) => (t.id === id ? { ...t, ...(label ? { label } : {}), ...(patch.color ? { color: patch.color } : {}) } : t));
 }
 
-/** Every button of a page, its folders and what is in them, in one colour. */
-export function colourPage(pages: LayoutPage[], pageId: string, color: string): LayoutPage[] {
+/** Every button of a page shown now, its folders and what is in them, in one colour; a hidden one stays as it is. */
+export function colourPage(pages: LayoutPage[], pageId: string, color: string, menu?: CompiledMenu): LayoutPage[] {
   if (!isTileColour(color)) return pages;
-  return pages.map((p) => (p.id === pageId ? mapTiles([p], (t) => ({ ...t, color }))[0]! : p));
+  const shown = shownBy(menu);
+  const paint = <T extends LayoutTile>(t: T): T => ({ ...t, color });
+  return pages.map((p) =>
+    p.id !== pageId ? p : { ...p, tiles: p.tiles.map((t) => (t.kind === "folder" ? (shown.folder(t) ? { ...paint(t), tiles: t.tiles.map((x) => (shown.product(x) ? paint(x) : x)) } : t) : shown.product(t) ? paint(t) : t)) },
+  );
 }
 
 /** The list a button sits in (a page's, or a folder's) moved to `to`, clamped to the list. */
@@ -134,4 +178,18 @@ export function canRemove(pages: LayoutPage[], id: string): boolean {
 export function removeTile(pages: LayoutPage[], id: string): LayoutPage[] {
   if (!canRemove(pages, id)) return pages;
   return pages.map((p) => ({ ...p, tiles: p.tiles.filter((t) => t.id !== id).map((t) => (t.kind === "folder" ? { ...t, tiles: t.tiles.filter((x) => x.id !== id) } : t)) }));
+}
+
+/** The one line under the editor's title: how to edit and move a button, by touch or with a mouse. */
+export function editHint(mouse: boolean): string {
+  return `Tap a button to edit it. ${mouse ? "Drag" : "Hold and drag"} to move it.`;
+}
+
+/**
+ * A price change sets the base price only: a price the order type has of its own stays. Said in one line when it
+ * differs from the base, so the button not changing on this order is no surprise.
+ */
+export function ownPriceNote(product: Pick<CompiledProduct, "price" | "prices_by_order_type">, orderType: OrderType, money: (cents: number) => string): string | null {
+  const own = product.prices_by_order_type[orderType];
+  return own == null || own === product.price ? null : `${ORDER_TYPE_LABEL[orderType]} has its own price, ${money(own)}, and keeps it.`;
 }
