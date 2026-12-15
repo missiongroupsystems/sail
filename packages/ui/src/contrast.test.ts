@@ -66,7 +66,7 @@ const PAIRS: Pair[] = [
   { fg: "--on-primary", bg: "--status-alert", bar: 4.5, where: "destructive button" },
   { fg: "--on-primary", bg: "--status-paid", bar: 4.5, where: "text on a paid fill" },
   { fg: "--on-primary", bg: "--primary", bar: 4.5, where: "primary button" },
-  { fg: "--on-accent", bg: "--accent", bar: 4.5, where: "text on the green" },
+  { fg: "--on-accent", bg: "--accent", bar: 4.5, where: "text on the accent" },
   { fg: "--accent", bg: "--surface", bar: 4.5, where: "a link" },
   { fg: "--status-seated", bg: "--surface", bar: 4.5, where: "Seated" },
   { fg: "--status-sent", bg: "--surface", bar: 4.5, where: "Sent" },
@@ -116,7 +116,12 @@ describe("token contrast", () => {
   });
 
   it("Service: every neutral is achromatic (r = g = b), so no tint creeps into the blacks and greys", () => {
-    const NEUTRALS = ["--bg", "--surface", "--surface-2", "--surface-3", "--line", "--line-subtle", "--line-strong", "--line-dashed", "--line-input", "--ink", "--ink-2", "--ink-3", "--ink-disabled", "--primary", "--on-primary", "--toast", "--on-toast", "--accent", "--on-accent", "--focus", "--control-off"];
+    // Not neutrals, so allowed a hue: the status colours and their tints, tile colours, the brand and assistant
+    // tokens, and the shadows (stacks of values, not one colour). Any other colour token added to the Service block
+    // is held achromatic.
+    const ALLOWED_HUE = [/^--status-/, /^--tile-/, /^--brand-/, /^--agent/, /^--shadow-/];
+    const NEUTRALS = Object.keys(block('[data-theme="service"]')).filter((t) => !ALLOWED_HUE.some((re) => re.test(t)));
+    expect(NEUTRALS).toEqual(expect.arrayContaining(["--bg", "--surface", "--ink", "--primary", "--control-off"]));
     for (const t of NEUTRALS) {
       const { r, g, b } = parse(SERVICE[t] ?? "", SERVICE);
       expect([g, b], `${t} ${SERVICE[t]}`).toEqual([r, r]);

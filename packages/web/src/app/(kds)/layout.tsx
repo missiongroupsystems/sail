@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { StationThemeScript } from "@/pos/lib/StationThemeScript";
 import { PRODUCT_NAME } from "@/lib/brand";
 
 /** The `(kds)` route group: the kitchen display, a full-screen page for a wall monitor or a landscape tablet. */
@@ -18,5 +19,10 @@ export const viewport: Viewport = {
 };
 
 export default function KdsLayout({ children }: { children: ReactNode }) {
-  return <div className="pos-touch h-dvh w-full overflow-hidden bg-bg text-ink">{children}</div>;
+  return (
+    <div className="pos-touch h-dvh w-full overflow-hidden bg-bg text-ink">
+      <StationThemeScript />
+      {children}
+    </div>
+  );
 }
