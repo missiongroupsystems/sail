@@ -88,6 +88,55 @@ async function openEditor(page: Page) {
   await expect(page.getByText("Menu buttons", { exact: true })).toBeVisible();
 }
 
+/**
+ * A tile's picture once nothing can still change it, in the same state each time: the last input a finger's tap on the
+ * current section (the tap that adds an item is a touch, and the browser may draw after a touch differently from after
+ * the mouse), focus and the pointer away, fonts in, no animation running, and two shots in a row the same.
+ */
+async function steadyShot(page: Page, name: RegExp): Promise<Buffer> {
+  await page.getByRole("navigation", { name: "Menu sections" }).getByRole("button", { name: "Mains", exact: true }).tap();
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
+  await page.mouse.move(0, 0);
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+  const take = () => tileIn(page, name).screenshot({ animations: "disabled", caret: "hide" });
+  let last = await take();
+  for (let i = 0; i < 10; i++) {
+    const next = await take();
+    if (next.equals(last)) return next;
+    last = next;
+  }
+  throw new Error("The tile's picture still changed after 10 shots");
+}
+
+/** Where two pictures of one size differ, decoded to pixels: how many differ and the box around them. */
+const pixelDiff = (page: Page, a: Buffer, b: Buffer) =>
+  page.evaluate(
+    async ([x, y]) => {
+      const pixels = async (b64: string) => {
+        const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: "image/png" }));
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const g = canvas.getContext("2d")!;
+        g.drawImage(bitmap, 0, 0);
+        return g.getImageData(0, 0, bitmap.width, bitmap.height);
+      };
+      const [p, q] = [await pixels(x), await pixels(y)];
+      if (p.width !== q.width || p.height !== q.height) return { size: [p.width, p.height, q.width, q.height] };
+      let n = 0;
+      const box = { left: Infinity, top: Infinity, right: -1, bottom: -1 };
+      for (let i = 0; i < p.data.length; i += 4) {
+        if (p.data[i] === q.data[i] && p.data[i + 1] === q.data[i + 1] && p.data[i + 2] === q.data[i + 2] && p.data[i + 3] === q.data[i + 3]) continue;
+        n++;
+        const [px, py] = [(i / 4) % p.width, Math.floor(i / 4 / p.width)];
+        Object.assign(box, { left: Math.min(box.left, px), top: Math.min(box.top, py), right: Math.max(box.right, px), bottom: Math.max(box.bottom, py) });
+      }
+      return { size: [p.width, p.height], differing: n, box: n ? box : null };
+    },
+    [a.toString("base64"), b.toString("base64")] as const,
+  );
+
 /** Every photo in the grid has arrived (or fallen back), so a shot shows what a person sees. */
 const settled = (scope: Locator) =>
   expect.poll(() => scope.locator("img").evaluateAll((imgs) => imgs.every((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 0)), { timeout: 15_000 }).toBe(true);
@@ -131,7 +180,7 @@ test("POS: a manager turns photos on for the station's buttons, one tap still ad
       await expect(tileIn(page, /^Laksa/)).toBeVisible();
       await expect(grid(page).locator("img, [data-photo-placeholder]")).toHaveCount(0);
       await shot(page, path("photos-1-off-day"));
-      before = await tileIn(page, /^Nasi Lemak/).screenshot();
+      before = await steadyShot(page, /^Nasi Lemak/);
       beforeState = await tileState(page);
     });
 
@@ -214,15 +263,17 @@ test("POS: a manager turns photos on for the station's buttons, one tap still ad
       await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
       expect((await stationLayout()).show_photos).toBe(false);
       await expect(grid(page).locator("img, [data-photo-placeholder]")).toHaveCount(0);
-      const after = await tileIn(page, /^Nasi Lemak/).screenshot();
+      const after = await steadyShot(page, /^Nasi Lemak/);
+      let diff = "";
       if (!after.equals(before!)) {
-        // CI has failed here where no local run has: the two pictures and what the page said at each go to the log.
+        // CI has failed here where no local run has: the two pictures, where they differ, and what the page said at each go to the log.
         const afterState = await tileState(page);
+        diff = JSON.stringify(await pixelDiff(page, before!, after));
         await test.info().attach("tile before", { body: before!, contentType: "image/png" });
         await test.info().attach("tile after", { body: after, contentType: "image/png" });
-        console.log(`PHOTOS-OFF-DIFF ${JSON.stringify({ before: beforeState!, after: afterState, beforePng: before!.toString("base64"), afterPng: after.toString("base64") })}`);
+        console.log(`PHOTOS-OFF-DIFF ${JSON.stringify({ diff, before: beforeState!, after: afterState, beforePng: before!.toString("base64"), afterPng: after.toString("base64") })}`);
       }
-      expect(after.equals(before!)).toBe(true);
+      expect(after.equals(before!), `the tile differs from before photos were on: ${diff}`).toBe(true);
     });
   } finally {
     const now = await stationLayout();

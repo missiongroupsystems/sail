@@ -1034,7 +1034,7 @@ export interface paths {
         get?: never;
         /**
          * Set the small copy of a product's photo
-         * @description Adds or replaces the small copy of the product's current photo, which the POS buttons show (`image.small_url`); the guest app and the back office keep the photo itself. The body is the image: a JPEG or WebP of at most 60 KB and 320 pixels a side, read from the bytes as products.set_image reads them (400 `validation` with `details.reason` `type` or `dimensions`, 413 `size`, 411 without a Content-Length). `photo` names the photo it was made from by its hash (the last part of `image.url`): a product with no photo, or another one since, is 409 `state_conflict`. Replacing or removing the photo replaces or removes its small copy. Served at the same public address as the photo, by its own hash. The `product.updated` event names the copy's address, never its bytes, so stations read the menu again.
+         * @description Adds or replaces the small copy of the product's current photo, which the POS buttons show (`image.small_url`); the guest app and the back office keep the photo itself. The body is the image: a JPEG or WebP of at most 60 KB and 320 pixels a side, read from the bytes as products.set_image reads them (400 `validation` with `details.reason` `type` or `dimensions`, 413 `size`, 411 without a Content-Length). `photo` names the photo it was made from by its hash (the last part of `image.url`): a product with no photo, or another one since, is 409 `state_conflict`. Replacing or removing the photo replaces or removes its small copy. Served at the same public address as the photo, by its own hash. The `product.updated` event names the copy's address, never its bytes, so stations read the menu again; the audit entry says the copy was added or replaced. Sending the copy it already has changes nothing (`small` `unchanged`, no event).
          */
         put: operations["products.set_image_small"];
         post?: never;
@@ -13756,6 +13756,8 @@ export interface operations {
                                 /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
                                 small_url: string | null;
                             };
+                            /** @enum {string} */
+                            small: "added" | "replaced" | "unchanged";
                         };
                         events: {
                             id: string;

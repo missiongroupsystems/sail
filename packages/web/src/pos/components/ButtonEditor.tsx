@@ -322,6 +322,20 @@ function TileGrid({ tiles, label, onMove, onOpen, renderTile }: { tiles: LayoutT
     return () => grid.removeEventListener("touchmove", hold);
   }, []);
 
+  // A press ends however the finger goes. The button lets go of a finger's pointer, so a swipe's moves and its cancel can
+  // land outside it, and a press left open would lift the button once the hold time had passed.
+  useEffect(() => {
+    const gone = (e: PointerEvent) => {
+      if (press.current?.pointerId === e.pointerId) end(false);
+    };
+    window.addEventListener("pointercancel", gone);
+    window.addEventListener("pointerup", gone);
+    return () => {
+      window.removeEventListener("pointercancel", gone);
+      window.removeEventListener("pointerup", gone);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- end reads the press through refs, and onOpen only when released
+
   // Near an edge, the carried button scrolls the grid, a little each frame.
   const carrying = drag != null;
   useEffect(() => {

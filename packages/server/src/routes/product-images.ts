@@ -26,7 +26,7 @@ registerOperations({
   "products.set_image_small": spec({
     op: "products.set_image_small",
     summary: "Set the small copy of a product's photo",
-    description: `Adds or replaces the small copy of the product's current photo, which the POS buttons show (\`image.small_url\`); the guest app and the back office keep the photo itself. The body is the image: a JPEG or WebP of at most ${PRODUCT_IMAGE_SMALL_MAX_BYTES / 1024} KB and ${PRODUCT_IMAGE_SMALL_LONG_SIDE} pixels a side, read from the bytes as products.set_image reads them (400 \`validation\` with \`details.reason\` \`type\` or \`dimensions\`, 413 \`size\`, 411 without a Content-Length). \`photo\` names the photo it was made from by its hash (the last part of \`image.url\`): a product with no photo, or another one since, is 409 \`state_conflict\`. Replacing or removing the photo replaces or removes its small copy. Served at the same public address as the photo, by its own hash. The \`product.updated\` event names the copy's address, never its bytes, so stations read the menu again.`,
+    description: `Adds or replaces the small copy of the product's current photo, which the POS buttons show (\`image.small_url\`); the guest app and the back office keep the photo itself. The body is the image: a JPEG or WebP of at most ${PRODUCT_IMAGE_SMALL_MAX_BYTES / 1024} KB and ${PRODUCT_IMAGE_SMALL_LONG_SIDE} pixels a side, read from the bytes as products.set_image reads them (400 \`validation\` with \`details.reason\` \`type\` or \`dimensions\`, 413 \`size\`, 411 without a Content-Length). \`photo\` names the photo it was made from by its hash (the last part of \`image.url\`): a product with no photo, or another one since, is 409 \`state_conflict\`. Replacing or removing the photo replaces or removes its small copy. Served at the same public address as the photo, by its own hash. The \`product.updated\` event names the copy's address, never its bytes, so stations read the menu again; the audit entry says the copy was added or replaced. Sending the copy it already has changes nothing (\`small\` \`unchanged\`, no event).`,
   }),
   "products.remove_image": spec({ op: "products.remove_image", summary: "Remove a product's photo", description: "Removes the product's photo; the guest menu and the back office show the product without one. A product with no photo is left as it is. The event and the audit entry say the photo was removed." }),
   "products.image": spec({
@@ -149,14 +149,14 @@ export function productImageRoutes(app: OpenAPIHono<AppEnv>) {
       path: "/v1/products/{id}/image/small",
       tags: ["catalogue"],
       request: { params: z.object({ id: z.uuid() }), query: z.object({ photo: z.string().optional().describe("Required: the hash of the photo the copy was made from (the last part of `image.url`). Checked after the product, so another merchant's product is 404 whatever is sent.") }), body: { required: true, content: { "image/jpeg": binary, "image/webp": binary } } },
-      responses: { 200: jsonResponse(mutationResponse(z.object({ product_id: z.string(), image: ProductImageSchema }))), ...errorResponses },
+      responses: { 200: jsonResponse(mutationResponse(z.object({ product_id: z.string(), image: ProductImageSchema, small: z.enum(["added", "replaced", "unchanged"]) }))), ...errorResponses },
     },
     async (c) => {
       const p = c.get("principal");
       const { id } = c.req.valid("param");
       const { photo } = c.req.valid("query");
       // Another merchant's product is not found, whatever is sent.
-      await lockProduct(p.merchantId, id);
+      const product = await lockProduct(p.merchantId, id);
       if (!photo || !/^[0-9a-f]{16}$/.test(photo)) throw AppError.validation("Name the photo this copy was made from", { remedy: "Send `photo`, the last part of the product's `image.url`.", details: { field: "photo", reason: "required" } });
       const bytes = Buffer.from(await c.req.arrayBuffer());
       if (bytes.length > PRODUCT_IMAGE_SMALL_MAX_BYTES) throw smallTooLarge();
@@ -165,18 +165,23 @@ export function productImageRoutes(app: OpenAPIHono<AppEnv>) {
       const size = imageDimensions(bytes);
       if (!type || !size) throw AppError.validation(PRODUCT_IMAGE_TYPE_PROBLEM, { details: { field: "image", reason: "type" } });
       if (size.width > PRODUCT_IMAGE_SMALL_LONG_SIDE || size.height > PRODUCT_IMAGE_SMALL_LONG_SIDE) throw AppError.validation(`Use a small copy of at most ${PRODUCT_IMAGE_SMALL_LONG_SIDE} pixels a side`, { details: { field: "image", reason: "dimensions" } });
-      const [row] = await db().select({ hash: productImages.hash, width: productImages.width, height: productImages.height }).from(productImages).where(eq(productImages.productId, id)).limit(1);
+      const [row] = await db().select({ hash: productImages.hash, width: productImages.width, height: productImages.height, smallHash: productImages.smallHash }).from(productImages).where(eq(productImages.productId, id)).limit(1);
       // Made from a photo the product no longer has (replaced or removed since): not kept.
       if (row?.hash !== photo) throw new AppError("state_conflict", "The photo has changed since this copy was made", { remedy: "Save the photo again.", details: { field: "photo" } });
       const smallHash = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+      const image = { url: urlFor(id, row.hash), width: row.width, height: row.height, small_url: urlFor(id, smallHash) };
+      // The copy it already has: nothing changes, so no station reads the menu again.
+      if (row.smallHash === smallHash) return c.json({ data: { product_id: id, image, small: "unchanged" as const }, events: [], warnings: [] }, 200);
       await db()
         .update(productImages)
         .set({ smallContentType: type, smallHash, smallWidth: size.width, smallHeight: size.height, smallByteSize: bytes.length, smallBytes: bytes })
         .where(and(eq(productImages.productId, id), eq(productImages.hash, photo)));
       // The compiled menu (and every list cached by it) carries the new address, and the event has stations read it again.
       await db().update(products).set({ updatedAt: new Date() }).where(eq(products.id, id));
-      const data = { product_id: id, image: { url: urlFor(id, row.hash), width: row.width, height: row.height, small_url: urlFor(id, smallHash) } };
+      const small = row.smallHash ? ("replaced" as const) : ("added" as const);
+      const data = { product_id: id, image, small };
       const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "product.updated", aggregate: { kind: "product", id }, operationId: "products.set_image_small", payload: data, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
+      await recordAudit(p, { action: "products.update", targetKind: "product", targetId: id, details: { name: product.name, small, small_bytes: bytes.length } });
       return c.json({ data, events: [ev], warnings: [] }, 200);
     },
   );

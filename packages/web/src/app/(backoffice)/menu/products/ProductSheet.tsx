@@ -124,6 +124,25 @@ function toBody(v: Values, courseTouched: boolean): Omit<ProductCreate, "id"> {
   };
 }
 
+/**
+ * The small copy of a photo just saved, tried twice (each with its own key, so the second is really sent). One still not
+ * kept (refused, or no answer) leaves the buttons on the photo itself: the person is not told, as the photo is saved,
+ * but a developer sees why in the console.
+ */
+async function sendSmallCopy(productId: string, photo: string, blob: Blob) {
+  let why: unknown;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const { error, response } = await api.PUT("/v1/products/{id}/image/small", { params: { path: { id: productId }, query: { photo } }, body: blob as unknown as string, bodySerializer: (b: unknown) => b as Blob, headers: { "content-type": blob.type, "idempotency-key": crypto.randomUUID() } });
+      if (!error) return;
+      why = `${response.status} ${JSON.stringify(error)}`;
+    } catch (e) {
+      why = e instanceof ApiError ? `${e.status} ${e.message}` : e;
+    }
+  }
+  console.warn(`The small copy of product ${productId}'s photo was not saved: its POS buttons show the photo itself.`, why);
+}
+
 export function ProductSheet({ state, onClose, categories, brands, photoIO }: { state: ProductSheetState; onClose: () => void; categories: Category[]; brands: Brand[]; photoIO?: Pick<PhotoFieldProps, "open" | "save"> }) {
   const confirm = useConfirm();
   const qc = useQueryClient();
@@ -203,7 +222,7 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
           // Its small copy for the POS buttons, named to the photo just saved. Without it (refused, or none made) the
           // buttons show the photo itself, so it does not hold up the save.
           const hash = put.data.image?.url.split("/").pop();
-          if (small && hash) await api.PUT("/v1/products/{id}/image/small", { params: { path: { id: res.data.id }, query: { photo: hash } }, body: small.blob as unknown as string, bodySerializer: (b: unknown) => b as Blob, headers: { "content-type": small.blob.type } }).catch(() => undefined);
+          if (small && hash) await sendSmallCopy(res.data.id, hash, small.blob);
         } else if (photo === null && product?.image) {
           await req(api.DELETE("/v1/products/{id}/image", { params: { path: { id: res.data.id } }, body: {} }));
         }

@@ -1,6 +1,6 @@
 import { button, mount, press, settle, stubRegister } from "../../../../../test/dom";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { LocaleProvider } from "@sail/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Category, Product } from "@/lib/api/types";
@@ -18,12 +18,14 @@ const soup = { id: "p-soup", brand_id: null, kind: "product", name: "Soup", kitc
 async function open(state: ProductSheetState, { printers = usual as unknown[], outlets = [] as unknown[], role = "admin", small = undefined as { blob: Blob; width: number; height: number } | undefined } = {}) {
   const closed: number[] = [];
   // While set, the register refuses the photo (the product itself is saved), as too large. `warnings` go with a saved product.
-  const photo = { fails: false, warnings: [] as string[] };
+  // `smallFails`: how many small copies in a row the register refuses (a 409: the photo changed meanwhile).
+  const photo = { fails: false, warnings: [] as string[], smallFails: 0 };
   const sent = stubRegister((method, path, body) => {
     if (/^\/v1\/products\/[^/]+\/image$/.test(path) && photo.fails) return Response.json({ code: "validation", message: "Use a photo of 400 KB or less", details: { field: "image", reason: "size" } }, { status: 413 });
     if (method === "POST" && path === "/v1/products") return { data: { ...soup, ...(body as object), id: "p-new", image: null }, events: [], warnings: photo.warnings };
     if (method === "PATCH" && path.startsWith("/v1/products/")) return { data: { ...(state?.mode === "edit" ? state.product : soup), ...(body as object) }, events: [], warnings: photo.warnings };
     if (method === "PUT" && /^\/v1\/products\/[^/]+\/image$/.test(path)) return { data: { product_id: path.split("/")[3], image: { url: `${path}/0123456789abcdef`, width: 1600, height: 1200 }, photo: "added" }, events: [], warnings: [] };
+    if (method === "PUT" && /^\/v1\/products\/[^/]+\/image\/small\?/.test(path) && photo.smallFails-- > 0) return Response.json({ code: "state_conflict", message: "The photo has changed since this copy was made" }, { status: 409 });
     if (method === "PUT" && /^\/v1\/products\/[^/]+\/image\/small\?/.test(path)) return { data: { product_id: path.split("/")[3], image: { url: `/v1/products/${path.split("/")[3]}/image/0123456789abcdef`, width: 1600, height: 1200, small_url: "x" } }, events: [], warnings: [] };
     if (method === "DELETE" && /^\/v1\/products\/[^/]+\/image$/.test(path)) return { data: { product_id: soup.id, image: null, photo: "removed" }, events: [], warnings: [] };
     if (path === "/v1/merchant") return { data: { settings: { ...settings, course_names: [] } } };
@@ -263,6 +265,29 @@ test("a new photo is sent with its small copy for the POS buttons, named to the 
   assert.equal(sent[0]!.body, "webp", "the photo itself first");
   assert.equal(sent[1]!.body, "small-webp", "then the small copy, as the editor made it");
   assert.equal(s.closed.length, 1);
+});
+
+test("a small copy refused once is sent again; refused twice, the photo is still saved without a word, and the console says why", async () => {
+  const small = { blob: new Blob(["small-webp"], { type: "image/webp" }), width: 320, height: 240 };
+  const warn = mock.method(console, "warn", () => {});
+  try {
+    for (const [fails, warned] of [[1, 0], [2, 1]] as const) {
+      warn.mock.resetCalls();
+      const id = `p-retry-${fails}`;
+      const s = await open({ mode: "edit", product: { ...soup, id } }, { small });
+      s.photo.smallFails = fails;
+      await choosePhoto();
+      await press(button("Save changes", sheet()));
+      await settle(80);
+      assert.deepEqual(writes(s), [`PUT /v1/products/${id}/image`, `PUT /v1/products/${id}/image/small?photo=0123456789abcdef`, `PUT /v1/products/${id}/image/small?photo=0123456789abcdef`]);
+      assert.equal(s.closed.length, 1, "the photo is saved, so the sheet closes as usual");
+      assert.equal(warn.mock.callCount(), warned);
+      if (warned) assert.match(String(warn.mock.calls[0]!.arguments.join(" ")), new RegExp(`${id}.*409`));
+      await s.view.unmount();
+    }
+  } finally {
+    warn.mock.restore();
+  }
 });
 
 test("a photo saved without a small copy (none could be made) sends the photo alone", async () => {
