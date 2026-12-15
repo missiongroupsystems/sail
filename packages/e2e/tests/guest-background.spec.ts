@@ -143,7 +143,7 @@ test("a brand's background colour is set in the back office and the guest app is
           const barColours = await colours(bar);
           expect(contrast(barColours.background, pageBg), `order bar ${barColours.background} on ${pageBg}`).toBeGreaterThanOrEqual(3);
           expect(contrast(barColours.color, barColours.background), `order bar label ${barColours.color} on ${barColours.background}`).toBeGreaterThanOrEqual(4.5);
-          if (name === "after-dark-accent") expect(barColours.background).toBe(rgb("#E9ECE9"));
+          if (name === "after-dark-accent") expect(barColours.background).toBe(rgb("#EDEDED"));
           if (name === "after-light-accent") expect(barColours.background).toBe(rgb(ACCENT));
           await still(phone);
           if (shoot) await snap(phone, `guest-menu-bar-${name}.png`);

@@ -71,7 +71,7 @@ export function brandAccentStyle(accent: string | null | undefined): Record<stri
 /** The text-bearing tokens of Day and Service (ui styles.css), which a brand's background is read against. */
 export const THEME_TEXT = {
   day: { "--accent": "#173527", "--ink": "#0d0d0d", "--ink-2": "#5d5d5d", "--ink-3": "#6a6a6a", "--status-seated": "#2b6cb0", "--status-sent": "#8f6410", "--status-bill": "#9c3f78", "--status-paid": "#2a7448", "--status-alert": "#c2362b", "--agent": "#5b50c8", "--ink-disabled": "#b4b4b4" },
-  service: { "--accent": "#7fc79a", "--ink": "#e9ece9", "--ink-2": "#b4bab5", "--ink-3": "#9aa19c", "--status-seated": "#86b0cf", "--status-sent": "#d6a85a", "--status-bill": "#e27ad8", "--status-paid": "#6fc88c", "--status-alert": "#f27a6c", "--agent": "#a99cff", "--ink-disabled": "#858c87" },
+  service: { "--accent": "#ededed", "--ink": "#ededed", "--ink-2": "#b5b5b5", "--ink-3": "#9c9c9c", "--status-seated": "#86b0cf", "--status-sent": "#d6a85a", "--status-bill": "#e27ad8", "--status-paid": "#6fc88c", "--status-alert": "#f27a6c", "--agent": "#a99cff", "--ink-disabled": "#878787" },
 } as const;
 
 /**
