@@ -12,7 +12,7 @@ import { SessionProvider, type Session } from "@/lib/session-context";
 import { ScopeStateProvider } from "@/components/ScopeState";
 import { ProductsView } from "./ProductsView";
 
-/** A row's photo in the products list: a photo that does not load leaves the row as one without a photo. */
+/** A row's photo in the products list: a row without one, or whose photo does not load, shows the quiet placeholder. */
 
 const settings = { currency: "SGD", currency_exponent: 2, locale: "en-GB", timezone: "UTC" };
 const product = (id: string, name: string, archived: boolean) => ({ id, name, brand_id: null, sku: null, price: 500, archived, tags: [], prices_by_order_type: {}, category_id: null, kind: "product" }) as unknown as Product;
@@ -43,7 +43,22 @@ async function render() {
 const row = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="row"]')].find((r) => r.textContent?.includes(name))!;
 const nameCell = (name: string) => [...row(name).querySelectorAll<HTMLElement>('[role="rowheader"], [role="gridcell"], td, th')].find((c) => c.textContent?.includes(name))!;
 
-test("a photo that does not load is asked for once more after a moment; failing again (replaced since the list was read), its row is one without a photo", async () => {
+test("in a list with photos, the row without one shows a decorative placeholder in the photo's square", async () => {
+  stubRegister((_method, path) => {
+    if (path === "/prefs") return {};
+    if (path.startsWith("/v1/products")) return page(rows);
+    return undefined;
+  });
+  await render();
+  assert.equal(row("Plain rice").querySelector("img"), null);
+  const placeholder = row("Plain rice").querySelector<HTMLElement>("[data-photo-placeholder]")!;
+  assert.ok(placeholder, "a placeholder, not an empty gap");
+  assert.equal(placeholder.getAttribute("aria-hidden"), "true");
+  assert.match(placeholder.className, /size-9 rounded-\[8px\]/);
+  assert.match(row("Laksa").querySelector("img")!.className, /size-9 rounded-\[8px\]/);
+});
+
+test("a photo that does not load is asked for once more after a moment; failing again (replaced since the list was read), its row shows the same placeholder as a row without a photo", async () => {
   stubRegister((_method, path) => {
     if (path === "/prefs") return {};
     if (path.startsWith("/v1/products")) return page(rows);

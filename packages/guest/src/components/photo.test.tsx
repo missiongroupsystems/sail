@@ -72,6 +72,7 @@ describe("a dish's photo on the guest menu", () => {
     const withPhoto = row(html, "Dish p-1");
     expect(withPhoto).toMatch(new RegExp(`<img src="${API_URL}${IMAGE.url}" alt="" width="64" height="64" loading="lazy" decoding="async"`));
     expect(row(html, "Dish p-2"), "a dish with none has no image and no empty slot").not.toContain("<img");
+    expect(row(html, "Dish p-2"), "nor a placeholder: the guest row holds no slot for a dish without a photo").not.toContain("data-photo-placeholder");
   });
 
   it("leaves a row without one exactly as it was", () => {
@@ -90,27 +91,24 @@ describe("a dish's photo on the guest menu", () => {
     expect(img.compareDocumentPosition(dialog.querySelector("h2, [slot=title], h1, h3")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("a row whose photo does not load, asked for twice (replaced since the menu was read), is the row of a dish without one", () => {
+  it("a row whose photo does not load, asked for twice (replaced since the menu was read), keeps its square as the quiet placeholder", () => {
     vi.useFakeTimers();
-    const rows = (p: CompiledProduct) => {
-      const root = createRoot(document.body.appendChild(document.createElement("div")));
-      unmount = () => root.unmount();
-      act(() =>
-        root.render(
-          <LocaleProvider settings={settings}>
-            <MenuView session={session} menu={menuOf(p)} canOrder basketItems={[]} orderView={null} onOpenItem={() => {}} onReview={() => {}} onCallStaff={() => {}} onStatus={() => {}} onOurTable={() => {}} />
-          </LocaleProvider>,
-        ),
-      );
-      return document.querySelector<HTMLElement>('button[aria-label^="Dish p-1,"]')!;
-    };
-    // Generated ids aside (each render makes its own).
-    const html = (el: HTMLElement) => el.outerHTML.replace(/"[^"]*(react-aria|«|:r)[^"]*"/g, '"id"');
-    const plain = html(rows(product("p-1")));
-    act(() => unmount?.());
-    rows(product("p-1", { image: IMAGE }));
-    failTwice(() => document.querySelector<HTMLElement>('button[aria-label^="Dish p-1,"]')!);
-    expect(html(document.querySelector<HTMLElement>('button[aria-label^="Dish p-1,"]')!)).toBe(plain);
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    unmount = () => root.unmount();
+    act(() =>
+      root.render(
+        <LocaleProvider settings={settings}>
+          <MenuView session={session} menu={menuOf(product("p-1", { image: IMAGE }))} canOrder basketItems={[]} orderView={null} onOpenItem={() => {}} onReview={() => {}} onCallStaff={() => {}} onStatus={() => {}} onOurTable={() => {}} />
+        </LocaleProvider>,
+      ),
+    );
+    const button = () => document.querySelector<HTMLElement>('button[aria-label^="Dish p-1,"]')!;
+    failTwice(button);
+    expect(button().querySelector("img")).toBeNull();
+    const placeholder = button().querySelector<HTMLElement>("[data-photo-placeholder]")!;
+    expect(placeholder.getAttribute("aria-hidden")).toBe("true");
+    expect(placeholder.className).toContain("size-16");
+    expect(placeholder.className).toContain("rounded-[12px]");
   });
 
   it("a sheet whose photo does not load, asked for twice, is the sheet of a dish without one", () => {

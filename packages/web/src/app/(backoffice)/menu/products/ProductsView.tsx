@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, Button, DataTable, EmptyState, InlineError, Money, Pill, Select, Switch, TextField, usePhotoLoad, type DataTableColumn } from "@sail/ui";
+import { Badge, Button, DataTable, EmptyState, InlineError, Money, Pill, Select, Switch, TextField, ProductPhoto, type DataTableColumn } from "@sail/ui";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -105,7 +105,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const total = pages.data?.pages[0]?.total ?? 0;
   const catLabel = useMemo(() => categoryLabels(categories), [categories]);
   const brandOf = useMemo(() => new Map(brands.map((b) => [b.id, b])), [brands]);
-  // Once any row has a photo, every row keeps the thumbnail's room, so the names stay in one line.
+  // Once any row has a photo, every row keeps the thumbnail's room (a placeholder where it has none), so the names stay in one line.
   const withPhotos = rows.some((p) => p.image);
 
   // Products already archived are left out of an archive: they are counted and sent only when live.
@@ -147,7 +147,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
       // A pill marks the exception only: a Component among products, an archived row when archived ones are shown.
       render: (p) => (
         <span className="flex items-center gap-3">
-          {withPhotos ? <Thumb url={p.image?.url ?? null} /> : null}
+          {withPhotos ? <ProductPhoto src={p.image ? photoSrc(p.image.url) : null} size={36} className="size-9 rounded-[8px]" /> : null}
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0 font-medium text-ink [overflow-wrap:anywhere]">{p.name}</span>
             {p.kind === "component" ? (
@@ -317,11 +317,4 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
       {confirm.dialog}
     </>
   );
-}
-
-/** A row's photo in the list; a row without one, or whose photo does not load when tried twice (replaced since the list was read), keeps the space empty. */
-function Thumb({ url }: { url: string | null }) {
-  const load = usePhotoLoad(url);
-  if (!url || load.failed) return <span aria-hidden className="size-9 shrink-0" />;
-  return <img key={load.key} src={photoSrc(url)} alt="" width={36} height={36} loading="lazy" decoding="async" onError={load.onError} className="size-9 shrink-0 rounded-[8px] bg-surface-2 object-cover" />;
 }
