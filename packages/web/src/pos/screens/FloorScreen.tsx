@@ -210,11 +210,14 @@ export function FloorScreen() {
           id: `ready:${o.id}`,
           at: o.ready_by ? new Date(o.ready_by).getTime() : 1,
           title: `${o.order_no} · Ready${o.customer_ref?.name ? ` · ${o.customer_ref.name}` : ""}`,
-          detail: o.ready_by ? `Ready by ${clock(o.ready_by)}` : "Pickup ready",
-          actions: [
-            { id: "collected", label: "Collected", variant: "primary", onPress: () => void collect(o), isDisabled: offline || busy !== null, isPending: busy === o.id },
-            { id: "view", label: "View", onPress: () => openOrderScreen(o.id, "orders") },
-          ],
+          // An empty order (every item voided, nothing paid) is cancelled from the order, never collected: the register refuses it.
+          detail: o.empty ? "Nothing left on it" : o.ready_by ? `Ready by ${clock(o.ready_by)}` : "Pickup ready",
+          actions: o.empty
+            ? [{ id: "view", label: "View", variant: "primary", onPress: () => openOrderScreen(o.id, "orders") }]
+            : [
+                { id: "collected", label: "Collected", variant: "primary", onPress: () => void collect(o), isDisabled: offline || busy !== null, isPending: busy === o.id },
+                { id: "view", label: "View", onPress: () => openOrderScreen(o.id, "orders") },
+              ],
         });
       }
     }

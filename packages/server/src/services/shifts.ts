@@ -15,6 +15,11 @@ import { taxDue } from "./tax-due.js";
  */
 export type ZReport = {
   scope: { outlet_id: string; station_id: string | null; business_date: string; shift_id: string | null };
+  /**
+   * `count`, `by_type` and `covers` are the completed orders that are checks (@sail/shared `countsAsCheck`: an empty order is
+   * not one). `open_count` is every order still open, empty ones too: each of them holds back the day's close until it is
+   * settled or cancelled.
+   */
   orders: { count: number; by_type: Record<string, number>; covers: number; open_count: number };
   /**
    * `gross` and `discounts` are the items at menu prices and their discounts, as charged (tax included in inclusive mode).
@@ -86,11 +91,12 @@ export async function zReport(scope: Scope, cashCounts: { float: number; counted
   const orderWhere = and(eq(orders.outletId, scope.outletId), eq(orders.businessDate, scope.businessDate), scope.stationId ? sql`coalesce((select p.station_id from payments p where p.order_id = ${orders.id} and p.status = 'recorded' order by p.created_at desc, p.id desc limit 1), ${orders.stationId}) = ${scope.stationId}` : sql`true`);
   const completed = and(orderWhere, eq(orders.status, "completed"));
   const [o] = await tx()<{ count: number; covers: number; gross: number; discounts: number; fees: number; fees_charged: number; tax: number; net: number; total: number }[]>`
-    select count(*)::int as count, coalesce(sum(pax),0)::bigint as covers, coalesce(sum(subtotal),0)::bigint as gross, coalesce(sum(discount_total),0)::bigint as discounts,
+    select (count(*) filter (where is_check))::int as count, coalesce(sum(pax) filter (where is_check),0)::bigint as covers, coalesce(sum(subtotal),0)::bigint as gross, coalesce(sum(discount_total),0)::bigint as discounts,
            coalesce(sum(fees_net),0)::bigint as fees, coalesce(sum(fee_total),0)::bigint as fees_charged, coalesce(sum(tax_total),0)::bigint as tax, coalesce(sum(net_sales),0)::bigint as net, coalesce(sum(total),0)::bigint as total
     from report_orders r
     where r.outlet_id = ${scope.outletId} and r.business_date = ${scope.businessDate} ${scope.stationId ? tx()`and coalesce((select p.station_id from payments p where p.order_id = r.order_id and p.status = 'recorded' order by p.created_at desc, p.id desc limit 1), r.station_id) = ${scope.stationId}` : tx()``}`;
-  const byType = await db().select({ t: orders.orderType, n: sql<number>`count(*)::int` }).from(orders).where(completed).groupBy(orders.orderType);
+  // The checks only, as `count` above: an empty order is no check (`is_check`, @sail/shared `countsAsCheck`).
+  const byType = await db().select({ t: orders.orderType, n: sql<number>`count(*)::int` }).from(orders).where(and(completed, sql`exists (select 1 from report_orders r where r.order_id = ${orders.id} and r.is_check)`)).groupBy(orders.orderType);
   const taxes = await tx()<TaxBreakdown[]>`
     select t->>'name' as name, (t->>'bps')::int as bps, coalesce(sum((t->>'taxable')::bigint),0)::bigint as taxable, coalesce(sum((t->>'amount')::bigint),0)::bigint as amount
     from orders o, jsonb_array_elements(o.taxes) t
