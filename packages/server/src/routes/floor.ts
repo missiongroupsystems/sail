@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
-import { ACCESS_LEVELS, AccessLevelSchema, ChannelTypeSchema, PERMISSIONS, registerOperations, roleAtLeast } from "@sail/shared";
+import { AccessLevelSchema, ChannelTypeSchema, layoutAccessViolation, PERMISSIONS, registerOperations, roleAtLeast } from "@sail/shared";
 import { db, tx } from "../db/client.js";
 import { withEveryOutlet } from "../db/every-outlet.js";
 import { paymentProvider } from "../payments/provider.js";
@@ -21,7 +21,7 @@ registerOperations({
   "layouts.list": { op: "layouts.list", summary: "List POS layouts", description: "Layouts per brand: pages > folders > tiles with colour and access level.", tier: "T0", minRole: null, overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff", "station", "agent"], emits: [], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "layouts.get": { op: "layouts.get", summary: "Get a POS layout", tier: "T0", minRole: null, overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff", "station", "agent"], emits: [], description: "Pages, folders and tiles for one layout. Stations cache it with the menu.", mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "layouts.create": { op: "layouts.create", summary: "Create a POS layout", description: "Creates a layout for a brand. With `station_id`, the station shows it from now on: refused with 409 `version_conflict` when the station already has a layout. An Admin creates any layout; a Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) only the first layout of the station they are signed in at, with its pages only: below Admin `name`, `id` and `legacy_id` are refused (the layout takes the station's name) and every button is for everyone; the same bounds as layouts.update apply. `name` is required unless `station_id` is sent.", tier: "T3", minRole: PERMISSIONS["layouts.edit"].minRole, overrideAllowed: PERMISSIONS["layouts.edit"].overrideAllowed, permission: "layouts.edit", reasonRequired: false, dryRun: false, principals: ["staff", "agent"], emits: ["layout.created", "station.updated"], mcp: { expose: false, toolsets: [] } },
-  "layouts.update": { op: "layouts.update", summary: "Update a POS layout", description: "Replaces the pages and tiles (the POS button editor saves through this) or renames/archives the layout. `expected_version`, the version the edit started from, is required with `pages` (400 without it) for every role: a layout saved since refuses the edit with 409 `version_conflict`. A Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) may replace the pages of the layout their own station shows and of no other, and only while no other station shows it too (403: an Admin assigns layouts); a session with no station (the back office) is refused below Admin. Below Admin a button keeps its stored access level, a new button for a product the layout already has takes the strictest level stored for that product's buttons, and any other new one is for everyone; renaming and archiving stay with an Admin. Below Admin a layout has at most 20 pages, 120 buttons a page and 600 in all, a folder's buttons included (400 past them). A button's label is 1 to 40 characters once trimmed.", tier: "T3", minRole: PERMISSIONS["layouts.edit"].minRole, overrideAllowed: PERMISSIONS["layouts.edit"].overrideAllowed, permission: "layouts.edit", reasonRequired: false, dryRun: false, principals: ["staff", "agent"], emits: ["layout.updated"], mcp: { expose: false, toolsets: [] } },
+  "layouts.update": { op: "layouts.update", summary: "Update a POS layout", description: "Replaces the pages and tiles (the POS button editor saves through this) or renames/archives the layout. `expected_version`, the version the edit started from, is required with `pages` (400 without it) for every role: a layout saved since refuses the edit with 409 `version_conflict`. A Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) may replace the pages of the layout their own station shows and of no other, and only while no other station shows it too (403: an Admin assigns layouts); a session with no station (the back office) is refused below Admin. Below Admin, who may use a button is set per product from the stored layout: a button with the same id and product keeps its stored access level; any other button takes one of the levels its product's stored buttons have (for everyone when the product has none); a product with a stored button above everyone keeps at least one button; a folder keeps its stored level, a new one is for everyone. The level controls what the POS shows and is not checked when an order line is added. Renaming and archiving stay with an Admin. Below Admin a layout has at most 20 pages, 120 buttons a page and 600 in all, a folder's buttons included (400 past them). A button's label is 1 to 40 characters once trimmed.", tier: "T3", minRole: PERMISSIONS["layouts.edit"].minRole, overrideAllowed: PERMISSIONS["layouts.edit"].overrideAllowed, permission: "layouts.edit", reasonRequired: false, dryRun: false, principals: ["staff", "agent"], emits: ["layout.updated"], mcp: { expose: false, toolsets: [] } },
 });
 
 /** A button's label fits on the button: 1 to 40 characters once trimmed. */
@@ -89,23 +89,10 @@ async function requireOwnStationLayout(p: Principal, layoutId: string, op: strin
 type AnyTile = { id: string; kind: string; product_id?: string; access_level: string; tiles?: AnyTile[] };
 const allTiles = (pages: LayoutPage[]): AnyTile[] => pages.flatMap((pg) => (pg.tiles as AnyTile[]).flatMap((t) => [t, ...(t.tiles ?? [])]));
 
-/** Who may use a button, from the least to the most strict. */
-const LEVEL_RANK: Record<string, number> = Object.fromEntries(ACCESS_LEVELS.map((l, i) => [l, i]));
-
-/**
- * Below Admin, who may use a button stays as stored. A new button for a product the layout already has takes the
- * strictest level stored for that product (so deleting a button and adding it again lowers nothing); a button for a
- * product with none stored, or a folder, is for everyone.
- */
+/** Below Admin, who may use a button is the stored layout's, per product (`layoutAccessViolation` in @sail/shared). */
 function requireAccessLevelsKept(stored: LayoutPage[], next: LayoutPage[]) {
-  // Old layouts can repeat an id: the first one is the button that keeps it, as the POS editor reads it.
-  const byId = new Map(allTiles(stored).reverse().map((t) => [t.id, t.access_level]));
-  const strictest = new Map<string, string>();
-  for (const t of allTiles(stored)) if (t.product_id && LEVEL_RANK[t.access_level]! > LEVEL_RANK[strictest.get(t.product_id) ?? "everyone"]!) strictest.set(t.product_id, t.access_level);
-  for (const t of allTiles(next)) {
-    const want = byId.get(t.id) ?? (t.product_id && strictest.get(t.product_id)) ?? "everyone";
-    if (t.access_level !== want) throw new AppError("permission_denied", "Only an Admin can change who may use a button", { remedy: "Ask an Admin to change the button's access level in the back office.", details: { required_role: "admin", override_allowed: false, tile_id: t.id } });
-  }
+  const broken = layoutAccessViolation(stored, next);
+  if (broken) throw new AppError("permission_denied", broken.tile_id ? "Only an Admin can change who may use a button" : "Only an Admin can take off the last button of a product only some may use", { remedy: "Ask an Admin to change the button's access level in the back office.", details: { required_role: "admin", override_allowed: false, ...broken } });
 }
 
 /** Below Admin, a layout is bounded; an Admin's is not. A folder's buttons count towards its page and the total. */

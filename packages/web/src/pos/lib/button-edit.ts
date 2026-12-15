@@ -193,3 +193,40 @@ export function ownPriceNote(product: Pick<CompiledProduct, "price" | "prices_by
   const own = product.prices_by_order_type[orderType];
   return own == null || own === product.price ? null : `${ORDER_TYPE_LABEL[orderType]} has its own price, ${money(own)}, and keeps it.`;
 }
+
+/**
+ * The price keypad opens on the current price: the first key replaces it (backspace clears it), so 1-6-0 on $16.00 is
+ * $1.60. After that, keys add and remove as on any keypad.
+ */
+export function priceKeyed(cur: { digits: string; touched: boolean }, next: string): { digits: string; touched: boolean } {
+  if (cur.touched) return { digits: next, touched: true };
+  if (next.length < cur.digits.length) return { digits: "", touched: true };
+  const typed = next.startsWith(cur.digits) ? next.slice(cur.digits.length) : next;
+  return { digits: typed.replace(/^0+(?=\d)/, ""), touched: true };
+}
+
+/**
+ * The editor's guard on a way out (a top tab, back, Switch user, Sign out). With a save in flight it does not ask: it
+ * waits, then goes on if the save went through and stays if it did not (only the last way out tapped is followed).
+ * Otherwise it asks, as Cancel does.
+ */
+export function guardLeave(saving: () => Promise<boolean> | null, ask: (proceed: () => void) => void): (proceed: () => void) => void {
+  let wanted: (() => void) | null = null;
+  return (proceed) => {
+    const inFlight = saving();
+    if (!inFlight) return ask(proceed);
+    wanted = proceed;
+    void inFlight.then((ok) => {
+      if (ok && wanted === proceed) proceed();
+    });
+  };
+}
+
+/**
+ * Why the editor has no buttons to show, or null while they are on their way (or there): the station's own layout not
+ * read, or, with none, the menu its buttons come from (or the channel that names it).
+ */
+export function editorLoadError(q: { ready: boolean; layoutId: string | null; layout: unknown; link: unknown; menu: unknown }): unknown {
+  if (q.ready) return null;
+  return (q.layoutId ? q.layout : (q.link ?? q.menu)) ?? null;
+}

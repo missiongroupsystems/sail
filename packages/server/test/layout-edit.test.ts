@@ -201,25 +201,27 @@ describe("whose buttons a Manager may edit", () => {
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
   });
 
-  it("below Admin a new button for a product already on the layout takes the strictest level stored for it", async () => {
-    let cur = await current(layout1);
+  it("below Admin the access level is the product's: no swap, re-point, remove-and-re-add or editor duplicate leaks or blocks", async () => {
     const at = (id: string, productId: string, label: string, level: string) => ({ ...tile(id, productId, label), access_level: level });
-    const byAdmin = await update(w.pins.admin, layout1, { pages: pages([at("a", w.ids.laksa, "Laksa", "admin"), at("a2", w.ids.laksa, "Laksa", "manager"), tile("b", w.ids.kopi, "Kopi")]), expected_version: cur.version });
-    expect(byAdmin.status, JSON.stringify(byAdmin.body)).toBe(200);
-    cur = byAdmin.body.data;
-    // Deleting the Admin-only button and adding one for the same product does not lower who may use it.
-    for (const level of ["everyone", "manager"]) {
-      const r = await update(w.pins.manager, layout1, { pages: pages([at("a-new", w.ids.laksa, "Laksa", level), at("a2", w.ids.laksa, "Laksa", "manager"), tile("b", w.ids.kopi, "Kopi")]), expected_version: cur.version });
-      expect(r.status, level).toBe(403);
-    }
-    // A copy in another section keeps the level.
-    const kept = [at("a", w.ids.laksa, "Laksa", "admin"), at("a2", w.ids.laksa, "Laksa", "manager"), tile("b", w.ids.kopi, "Kopi")];
-    const copy = (level: string) => [...pages(kept), { id: "more", name: "More", tiles: [at("a3", w.ids.laksa, "Laksa", level)] }];
-    expect((await update(w.pins.manager, layout1, { pages: copy("manager"), expected_version: cur.version })).status).toBe(403);
-    const ok = await update(w.pins.manager, layout1, { pages: copy("admin"), expected_version: cur.version });
-    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    const admin = async (ts: ReturnType<typeof tile>[]) => {
+      const r = await update(w.pins.admin, layout1, { pages: pages(ts), expected_version: (await current(layout1)).version });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body.data.version;
+    };
+    const manager = async (ts: ReturnType<typeof tile>[], version: number) => (await update(w.pins.manager, layout1, { pages: pages(ts), expected_version: version })).status;
+    let v = await admin([at("a", w.ids.laksa, "Laksa", "admin"), tile("b", w.ids.kopi, "Kopi")]);
+    // (1) An everyone button re-pointed at the Admin-only product.
+    expect(await manager([tile("b", w.ids.laksa, "Laksa")], v)).toBe(403);
+    // (2) Two buttons swap products and keep their levels.
+    expect(await manager([at("a", w.ids.kopi, "Kopi", "admin"), tile("b", w.ids.laksa, "Laksa")], v)).toBe(403);
+    // (3) Every Laksa button removed (to add one back at everyone in a second save): the first save is refused already.
+    expect(await manager([tile("b", w.ids.kopi, "Kopi")], v)).toBe(403);
+    expect(await manager([tile("a-new", w.ids.laksa, "Laksa"), tile("b", w.ids.kopi, "Kopi")], v)).toBe(403);
+    // (4) An Admin gave one product two levels: the editor's duplicate of the everyone one is accepted.
+    v = await admin([at("a", w.ids.laksa, "Laksa", "admin"), tile("a2", w.ids.laksa, "Laksa"), tile("b", w.ids.kopi, "Kopi")]);
+    expect(await manager([at("a", w.ids.laksa, "Laksa", "admin"), tile("a2", w.ids.laksa, "Laksa"), tile("a3", w.ids.laksa, "Laksa"), tile("b", w.ids.kopi, "Kopi")], v)).toBe(200);
     // Put back as the next test expects it.
-    expect((await update(w.pins.admin, layout1, { pages: pages([tile("a", w.ids.laksa, "Laksa"), tile("b", w.ids.kopi, "Kopi")]), expected_version: ok.body.data.version })).status).toBe(200);
+    await admin([tile("a", w.ids.laksa, "Laksa"), tile("b", w.ids.kopi, "Kopi")]);
   });
 
   it("below Admin a layout is bounded: pages, buttons per page and buttons in all", async () => {

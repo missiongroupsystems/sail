@@ -42,6 +42,15 @@ const tileIn = (page: Page, name: RegExp, section = "Mains") => grid(page, secti
 /** A colour swatch as a finger taps it: the round label around its radio. */
 const swatch = (scope: Page | Locator, name: string) => scope.locator("label").filter({ has: ("page" in scope ? scope.page() : scope).getByRole("radio", { name, exact: true }) });
 const first = (page: Page) => grid(page).getByRole("button").first();
+/** Edit buttons from the user menu, once the order just opened is loaded and offers it. */
+async function openEditor(page: Page) {
+  const edit = page.getByRole("menuitem", { name: /Edit buttons/ });
+  await expect(async () => {
+    if (!(await edit.isVisible())) await page.getByRole("button", { name: /Open user menu/ }).click();
+    await expect(edit).toBeEnabled({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await edit.click();
+}
 
 test("POS: a manager colours, renames, duplicates and reorders the buttons, and the bill keeps the product's name", async ({ page, watch }) => {
   watch.allow({ status: 409, url: /\/v1\/layouts\//, why: "the stale save this test makes on purpose" });
@@ -170,15 +179,17 @@ test("POS: a manager colours, renames, duplicates and reorders the buttons, and 
       await expect(sheet).toContainText("Changes the base price of Laksa, not just this button. A price set for one order type stays.");
       // Unchanged, there is nothing to confirm; changed, the button names the old price and the new.
       await expect(sheet.getByRole("button", { name: /^Change .+ to .+$/ })).toBeDisabled();
-      await page.getByRole("group", { name: "Amount keys" }).getByRole("button", { name: "Delete last digit" }).click();
+      // The first key replaces the price the keypad opened with: 1-6-0 is 1.60, the current price still said under it.
+      await keyIn(page, "Amount keys", "160");
       const confirm = sheet.getByRole("button", { name: /^Change .+ to .+$/ });
       await expect(confirm).toBeEnabled();
       const [was, now] = (await confirm.textContent())!.replace(/^Change /, "").split(" to ");
       expect(was).not.toBe(now);
+      await expect(sheet.getByText(`Now ${was}`)).toBeVisible();
       await shots(page, "5-reprice-confirm");
       await confirm.click();
       await expect(page.getByText(`Laksa is now ${now}`, { exact: true })).toBeVisible();
-      expect((await register<{ data: Product }>("GET", `/v1/products/${laksa.id}`)).data.price).toBe(Math.floor(laksa.price / 10));
+      expect((await register<{ data: Product }>("GET", `/v1/products/${laksa.id}`)).data.price).toBe(160);
       await page.getByRole("dialog", { name: "Laksa bowl" }).getByRole("button", { name: "Done" }).click();
       await page.getByRole("button", { name: "Cancel" }).click();
       await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
@@ -227,6 +238,28 @@ test("POS: a manager colours, renames, duplicates and reorders the buttons, and 
       await expect(page.getByRole("button", { name: "Takeaway order", exact: true })).toBeVisible();
       expect((await stationLayout()).version).toBe(before.version);
     });
+
+    await test.step("a top tab tapped while a save is on its way waits for it, then leaves, without asking", async () => {
+      const before = await stationLayout();
+      await page.getByRole("button", { name: "Takeaway order", exact: true }).click();
+      await openEditor(page);
+      await tileIn(page, /^Laksa bowl/).click();
+      await page.getByRole("dialog").getByRole("textbox", { name: "Label" }).fill("Soup");
+      await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+      let release = () => {};
+      const held = new Promise<void>((r) => (release = r));
+      await page.route(/\/v1\/layouts\//, async (route) => (route.request().method() === "PATCH" ? (await held, route.continue()) : route.continue()));
+      await page.getByRole("button", { name: "Save" }).click();
+      await page.getByRole("navigation", { name: "Destinations" }).getByText("Floor", { exact: true }).click();
+      await page.waitForTimeout(500);
+      await expect(page.getByRole("alertdialog")).toHaveCount(0);
+      await expect(page.getByText("Menu buttons", { exact: true })).toBeVisible();
+      release();
+      await expect(page.getByRole("button", { name: "Takeaway order", exact: true })).toBeVisible();
+      await expect(page.getByRole("alertdialog")).toHaveCount(0);
+      await page.unroute(/\/v1\/layouts\//);
+      expect((await stationLayout()).version).toBe(before.version + 1);
+    });
   } finally {
     // Other specs use the demo buttons and price as they were.
     const now = await stationLayout();
@@ -261,6 +294,28 @@ test("POS: a station with no buttons of its own makes them with its first save; 
       await page.keyboard.press("Escape");
       await page.context().setOffline(false);
       await expect(page.getByText(/^Connection lost · offline/)).toHaveCount(0, { timeout: 30_000 });
+    });
+
+    await test.step("a menu that cannot be read is said, with Retry, not placeholders for ever", async () => {
+      watch.allow({ status: 503, url: /\/v1\/channel-links\/[^/]+\/menu/, why: "the menu held back on purpose" });
+      await page.route(/\/v1\/channel-links\/[^/]+\/menu/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "The register is busy" }) }));
+      await page.reload();
+      const pin = page.getByRole("group", { name: "PIN keys" });
+      await expect(pin.or(page.getByRole("navigation", { name: "Destinations" })).first()).toBeVisible({ timeout: 60_000 });
+      if (await pin.count()) await keyIn(page, "PIN keys", MANAGER_PIN);
+      await page.getByRole("navigation", { name: "Destinations" }).getByText("Floor", { exact: true }).click();
+      await page.getByRole("button", { name: "Takeaway order", exact: true }).click();
+      await openEditor(page);
+      const retry = page.getByRole("button", { name: "Retry", exact: true });
+      await expect(retry).toBeVisible({ timeout: 30_000 });
+      await shots(page, "8-menu-not-read");
+      await page.unroute(/\/v1\/channel-links\/[^/]+\/menu/);
+      await retry.click();
+      await expect(tileIn(page, /^Laksa/, "Noodles")).toBeVisible();
+      await expect(retry).toHaveCount(0);
+      await shots(page, "9-editor-header");
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
     });
 
     await test.step("the first save gives the station its own buttons", async () => {

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CompiledMenu, CompiledProduct, Layout, LayoutPage, ProductTile } from "../api/types";
-import { afterReload, editHint, ownPriceNote, canRemove, canReprice, colourPage, DRAG_PX, duplicateTile, editAccess, editorDraft, moveTile, moveTo, positionOf, pressMoved, pressStart, releasedAsTap, reloadStationButtons, removeTile, resetTile, shownTiles, updateTile } from "./button-edit";
+import { afterReload, editHint, editorLoadError, guardLeave, priceKeyed, ownPriceNote, canRemove, canReprice, colourPage, DRAG_PX, duplicateTile, editAccess, editorDraft, moveTile, moveTo, positionOf, pressMoved, pressStart, releasedAsTap, reloadStationButtons, removeTile, resetTile, shownTiles, updateTile } from "./button-edit";
 import { layoutFromMenu, reconcileLayout, searchMenu, tileIndex } from "./menu";
+import { layoutAccessViolation } from "@sail/shared";
 
 const product = (id: string, name: string, more: Partial<CompiledProduct> = {}) => ({ id, name, sku: null, kitchen_name: null, sold_out: false, ...more }) as CompiledProduct;
 type Section = { id: string; name: string; parent_id?: string | null; items: string[] };
@@ -270,4 +271,81 @@ test("the price sheet says when the order type has a price of its own that the c
 test("the edit-mode hint: hold and drag by touch, drag with a mouse", () => {
   assert.equal(editHint(false), "Tap a button to edit it. Hold and drag to move it.");
   assert.equal(editHint(true), "Tap a button to edit it. Drag to move it.");
+});
+
+test("every change the editor offers is one the register accepts below Admin: no 403 for a Manager", () => {
+  const menu = menuOf([...products, product("wine", "Wine")], [...sections, { id: "bar", name: "Bar", items: ["wine"] }]);
+  // An Admin gave Laksa two levels, Kopi one above the default, and left an old shared id; Wine is new to the menu.
+  const stored: Layout = {
+    id: "saved",
+    brand_id: "b",
+    name: "Bar",
+    version: 4,
+    pages: [
+      { id: "mains", name: "Mains", tiles: [at("a", "laksa", "Laksa", "stone", "admin"), at("a2", "laksa", "Laksa"), at("p:mee", "mee", "Mee"), at("p:mee", "mee", "Mee", "sky", "cashier")] },
+      { id: "drinks", name: "Drinks", tiles: [{ id: "hot", kind: "folder", label: "Hot", color: "stone", access_level: "manager", tiles: [at("k", "kopi", "Kopi", "stone", "manager"), at("p:teh", "teh", "Teh")] }] },
+    ],
+  };
+  const draft = editorDraft(stored, menu);
+  const ok = (pages: LayoutPage[], what: string) => assert.equal(layoutAccessViolation(stored.pages, pages), null, what);
+  ok(draft.pages, "the draft as opened");
+  const every = allIds(draft).filter((id) => id !== "hot");
+  for (const id of every) {
+    for (const p of draft.pages) ok(duplicateTile(draft.pages, id, p.id, `dup-${id}`), `duplicate ${id} onto ${p.id}`);
+    ok(removeTile(draft.pages, id), `remove ${id}`);
+    ok(moveTile(updateTile(resetTile(draft.pages, id, "X"), id, { label: "Y", color: "teal" }), id, 0), `edit and move ${id}`);
+  }
+  ok(colourPage(draft.pages, "drinks", "rose", menu), "colour a section");
+  // Every button taken off one by one, as far as the editor lets it.
+  let pages = draft.pages;
+  for (const id of every) pages = removeTile(pages, id);
+  ok(pages, "remove all the editor allows");
+});
+
+test("the price keypad: the first key replaces the price it opened with; backspace on it clears it", () => {
+  // $16.00 shown, 1-6-0 typed: $1.60, not $16,001.60.
+  let d = { digits: "1600", touched: false };
+  for (const key of ["1", "6", "0"]) d = priceKeyed(d, (d.digits + key).replace(/^0+(?=\d)/, ""));
+  assert.deepEqual(d, { digits: "160", touched: true });
+  assert.deepEqual(priceKeyed({ digits: "1600", touched: false }, "16000"), { digits: "0", touched: true });
+  assert.deepEqual(priceKeyed({ digits: "1600", touched: false }, "160000"), { digits: "0", touched: true });
+  assert.deepEqual(priceKeyed({ digits: "1600", touched: false }, "160"), { digits: "", touched: true });
+  // Once typed, keys add and remove as on any keypad.
+  assert.deepEqual(priceKeyed({ digits: "16", touched: true }, "1"), { digits: "1", touched: true });
+  assert.deepEqual(priceKeyed({ digits: "16", touched: true }, "165"), { digits: "165", touched: true });
+});
+
+test("a way out while a save is in flight waits for it: leaves when it is saved, stays when it is not, never asks", async () => {
+  const run = async (saving: Promise<boolean> | null) => {
+    const seen: string[] = [];
+    guardLeave(() => saving, () => seen.push("asked"))(() => seen.push("left"));
+    await saving;
+    await Promise.resolve();
+    return seen;
+  };
+  assert.deepEqual(await run(Promise.resolve(true)), ["left"]);
+  assert.deepEqual(await run(Promise.resolve(false)), []);
+  assert.deepEqual(await run(null), ["asked"]);
+  // Two taps while it saves: only the last is followed.
+  const seen: string[] = [];
+  const saving = Promise.resolve(true);
+  const guard = guardLeave(() => saving, () => seen.push("asked"));
+  guard(() => seen.push("tables"));
+  guard(() => seen.push("orders"));
+  await saving;
+  await Promise.resolve();
+  assert.deepEqual(seen, ["orders"]);
+});
+
+test("buttons that cannot be read are said, with Retry, instead of placeholders for ever", () => {
+  const down = new Error("unreachable");
+  // No layout of its own: its buttons come from the menu, so a menu (or its channel) not read is the failure.
+  assert.equal(editorLoadError({ ready: false, layoutId: null, layout: null, link: null, menu: down }), down);
+  assert.equal(editorLoadError({ ready: false, layoutId: null, layout: null, link: down, menu: null }), down);
+  // Its own layout: that layout not read is.
+  assert.equal(editorLoadError({ ready: false, layoutId: "l", layout: down, link: null, menu: null }), down);
+  assert.equal(editorLoadError({ ready: false, layoutId: "l", layout: null, link: null, menu: down }), null);
+  // Still on its way, or already there: nothing to say.
+  assert.equal(editorLoadError({ ready: false, layoutId: null, layout: null, link: null, menu: null }), null);
+  assert.equal(editorLoadError({ ready: true, layoutId: null, layout: null, link: null, menu: down }), null);
 });

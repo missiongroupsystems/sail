@@ -9,9 +9,9 @@ import { useGuardedClose } from "@/components/backoffice/use-guarded-close";
 import { ApiError, idempotencyKey, toApiError } from "@/lib/api";
 import { getLayout, listStations, saveLayout, setProductPrice } from "../api/register";
 import type { CompiledProduct, FolderTile as FolderTileData, Layout, LayoutPage, LayoutTile, OrderSnapshot, OrderType } from "../api/types";
-import { posKeys, useLayout } from "../hooks/queries";
+import { posKeys, useChannelLink, useLayout, useMenu } from "../hooks/queries";
 import { useApi } from "../hooks/useApi";
-import { afterReload, canRemove, canReprice, colourPage, duplicateTile, editAccess, editHint, editorDraft, findTile, LABEL_MAX, moveTo, ownPriceNote, pressMoved, pressStart, releasedAsTap, reloadStationButtons, removeTile, resetTile, shownTiles, updateTile, type PressTrack } from "../lib/button-edit";
+import { afterReload, canRemove, canReprice, colourPage, duplicateTile, editAccess, editHint, editorDraft, editorLoadError, findTile, guardLeave, LABEL_MAX, moveTo, ownPriceNote, pressMoved, pressStart, priceKeyed, releasedAsTap, reloadStationButtons, removeTile, resetTile, shownTiles, updateTile, type PressTrack } from "../lib/button-edit";
 import { layoutFromMenu, priceFor } from "../lib/menu";
 import { useStationStore } from "../state/station";
 import { useUiStore } from "../state/ui";
@@ -32,7 +32,10 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
   const { menu, staff, station, offline } = usePos();
   // The buttons as stored, never the menu-matched ones the order screen shows: a save keeps a button whose product
   // is off the menu for now (archived, seasonal, another station's menu), hidden here until it is back.
-  const saved = useLayout(station.layout_id).data;
+  const layoutQ = useLayout(station.layout_id);
+  const saved = layoutQ.data;
+  const link = useChannelLink(station.outlet_id, station.brand_id);
+  const menuQ = useMenu(link.data?.id);
   const stored = saved ?? (!station.layout_id && menu ? layoutFromMenu(menu) : undefined);
   const editing = useUiStore((s) => s.editingButtons);
   const setEditing = useUiStore((s) => s.setEditingButtons);
@@ -45,6 +48,8 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [stale, setStale] = useState(false);
+  /** The save in flight, true once the buttons are saved. */
+  const inFlight = useRef<Promise<boolean> | null>(null);
 
   const seed = (l: Layout) => {
     const draft = editorDraft(l, menu);
@@ -70,14 +75,27 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
   const ask = confirm.ask;
   useEffect(() => {
     if (!changed) return;
-    useUiStore.getState().setLeaveGuard((proceed) => ask({ title: "Discard changes?", body: "What you changed here is not saved.", confirmLabel: "Discard changes", cancelLabel: "Keep editing", onConfirm: proceed }));
+    // While a save is in flight a way out waits for it instead of offering to drop what is being saved.
+    useUiStore.getState().setLeaveGuard(guardLeave(() => inFlight.current, (proceed) => ask({ title: "Discard changes?", body: "What you changed here is not saved.", confirmLabel: "Discard changes", cancelLabel: "Keep editing", onConfirm: proceed })));
     return () => useUiStore.getState().setLeaveGuard(null);
   }, [changed, ask]);
+
+  // The buttons could not be read: said, with Retry, instead of placeholders for ever.
+  const loadError = editorLoadError({ ready: base != null, layoutId: station.layout_id, layout: layoutQ.error, link: link.error, menu: menuQ.error });
+  const retryLoad = () => void (station.layout_id ? layoutQ.refetch() : link.error ? link.refetch() : menuQ.refetch());
 
   const [hint] = useState(() => editHint(typeof window !== "undefined" && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches));
 
   const save = async () => {
-    if (!base) return;
+    if (!base || inFlight.current) return;
+    const run = saveOnce();
+    inFlight.current = run;
+    await run;
+    inFlight.current = null;
+  };
+  /** True when the buttons were saved. */
+  const saveOnce = async (): Promise<boolean> => {
+    if (!base) return false;
     setSaving(true);
     setError(null);
     // Each attempt is its own request: a retry with a new approval is not a replay of the refused one.
@@ -90,7 +108,7 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
         // The approval runs out after two minutes: a lower role is asked for a Manager's PIN again, as for any approval.
         if (!(e instanceof ApiError && e.code === "permission_denied" && editAccess(staff.role) === "approval")) throw e;
         const grant = await useUiStore.getState().requestOverride({ subject: { action: "layouts.edit", target_kind: "station", target_id: station.id, args: {} }, title: "Save the menu buttons", quote: null, minRole: "manager" });
-        if (!grant) return;
+        if (!grant) return false;
         // The new approval is the one edit mode holds from now on.
         setEditing({ orderId: order.id, overrideId: grant.override_id });
         saved = await send(grant.override_id);
@@ -98,10 +116,12 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
       qc.setQueryData(posKeys.layout(saved.id), saved);
       if (station.layout_id !== saved.id) useStationStore.getState().updateStation({ ...station, layout_id: saved.id });
       setEditing(null);
+      return true;
     } catch (e) {
       const err = toApiError(e);
       setStale(err.code === "version_conflict");
       setError(err);
+      return false;
     } finally {
       setSaving(false);
     }
@@ -169,6 +189,13 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
                   </Button>
                 ) : null}
               </>
+            ) : loadError ? (
+              <>
+                <InlineError error={toApiError(loadError)} className="min-w-0 flex-1" />
+                <Button variant="secondary" size="md" onPress={retryLoad}>
+                  Retry
+                </Button>
+              </>
             ) : (
               <div className="flex-1" />
             )}
@@ -180,11 +207,13 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto pb-2">
             {!base ? (
-              <div className="grid grid-cols-4 gap-4">
-                {Array.from({ length: 8 }, (_, i) => (
-                  <Skeleton key={i} className="h-24 w-[136px]" />
-                ))}
-              </div>
+              loadError ? null : (
+                <div className="grid grid-cols-4 gap-4">
+                  {Array.from({ length: 8 }, (_, i) => (
+                    <Skeleton key={i} className="h-24 w-[136px]" />
+                  ))}
+                </div>
+              )
             ) : (
               <TileGrid
                 tiles={shown}
@@ -501,7 +530,8 @@ function PriceSheet({ product, orderType, onClose }: { product: CompiledProduct;
   const api = useApi();
   const qc = useQueryClient();
   const { money } = useLocale();
-  const [digits, setDigits] = useState(String(product.price));
+  const [pad, setPad] = useState({ digits: String(product.price), touched: false });
+  const digits = pad.digits;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const cents = Number(digits || "0");
@@ -527,6 +557,7 @@ function PriceSheet({ product, orderType, onClose }: { product: CompiledProduct;
       isDismissable={!busy}
       onOpenChange={(o) => (!o ? onClose() : undefined)}
       title={`Price of ${product.name}`}
+      className={FIT_CONTENT}
       footer={
         <Button variant="primary" size="lg" isDisabled={cents <= 0 || cents === product.price} isPending={busy} onPress={() => void confirm()} className="min-w-[260px]">
           Change {money(product.price)} to {money(cents)}
@@ -539,7 +570,7 @@ function PriceSheet({ product, orderType, onClose }: { product: CompiledProduct;
           <p>Changes the base price of {product.name}, not just this button. A price set for one order type stays.</p>
           {note ? <p className="mt-1">{note}</p> : null}
         </div>
-        <AmountPad digits={digits} onChange={setDigits} mode="cents" hint={`Now ${money(product.price)}`} />
+        <AmountPad digits={digits} onChange={(next) => setPad((cur) => priceKeyed(cur, next))} mode="cents" hint={`Now ${money(product.price)}`} />
       </div>
     </Sheet>
   );

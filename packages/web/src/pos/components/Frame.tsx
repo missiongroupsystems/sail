@@ -88,7 +88,8 @@ function StationName() {
 /** The second row of an inner screen: back, title and meta at left, actions at right. */
 function SubRow({ back, title, meta, note, actions }: SubHeader) {
   return (
-    <header className="flex min-h-14 shrink-0 items-center gap-3 px-4 pt-1">
+    // With a line under the title, the title keeps the place it has on the order screen and the line clears what is below.
+    <header className={"flex min-h-14 shrink-0 items-center gap-3 px-4 " + (note ? "pt-4 pb-3" : "pt-1")}>
       {back ? (
         <AriaButton onPress={back.onPress} className={BAR_BUTTON + " gap-1 pr-4 pl-2.5 text-[15px]"}>
           <Icon icon={ChevronLeft} size={20} />
