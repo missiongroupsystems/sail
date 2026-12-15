@@ -306,7 +306,8 @@ test("POS: a station with no buttons of its own makes them with its first save; 
       await page.getByRole("navigation", { name: "Destinations" }).getByText("Floor", { exact: true }).click();
       await page.getByRole("button", { name: "Takeaway order", exact: true }).click();
       await openEditor(page);
-      const retry = page.getByRole("button", { name: "Retry", exact: true });
+      // The editor's own Retry, next to its error line (another banner, such as printing, can offer one too).
+      const retry = page.getByText("The register is busy").locator("xpath=ancestor::*[following-sibling::button][1]/following-sibling::button[1]");
       await expect(retry).toBeVisible({ timeout: 30_000 });
       await shots(page, "8-menu-not-read");
       await page.unroute(/\/v1\/channel-links\/[^/]+\/menu/);
