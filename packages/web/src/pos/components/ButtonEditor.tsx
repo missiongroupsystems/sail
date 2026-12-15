@@ -1,6 +1,6 @@
 "use client";
 
-import { AmountPad, Button, fieldLabel, FolderTile, InlineError, Menu, MenuItem, MenuTrigger, SectionRail, Sheet, Skeleton, TextField, Tile, TILE_COLOURS, tileBand, useLocale } from "@sail/ui";
+import { AmountPad, Button, fieldLabel, FolderTile, InlineError, Menu, MenuItem, MenuTrigger, SectionRail, Sheet, Skeleton, Switch, TextField, Tile, TILE_COLOURS, tileBand, useLocale } from "@sail/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Label, Radio, RadioGroup } from "react-aria-components";
@@ -15,6 +15,7 @@ import { afterReload, canRemove, canReprice, colourPage, duplicateTile, editAcce
 import { layoutFromMenu, priceFor } from "../lib/menu";
 import { useStationStore } from "../state/station";
 import { useUiStore } from "../state/ui";
+import { tilePhoto } from "./Catalogue";
 import { Frame } from "./Frame";
 import { usePos } from "./PosContext";
 import { sentences } from "./OverrideSheet";
@@ -41,6 +42,8 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
   const setEditing = useUiStore((s) => s.setEditingButtons);
   const [base, setBase] = useState<Layout | null>(null);
   const [pages, setPages] = useState<LayoutPage[]>([]);
+  // The station's photos switch: the grid here follows it at once, the order screen once it is saved.
+  const [photos, setPhotos] = useState(false);
   const [pageId, setPageId] = useState<string | null>(null);
   const [folderId, setFolderId] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -55,6 +58,7 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
     const draft = editorDraft(l, menu);
     setBase(draft);
     setPages(draft.pages);
+    setPhotos(Boolean(draft.show_photos));
   };
   // The buttons arrive after edit mode opened (a cold cache), or after Load theirs found none yet: a fresh base ends stale.
   useEffect(() => {
@@ -67,7 +71,7 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
   const folder = folderId ? (page?.tiles.find((t): t is FolderTileData => t.kind === "folder" && t.id === folderId) ?? null) : null;
   const shown: LayoutTile[] = shownTiles(folder?.tiles ?? page?.tiles ?? [], menu);
   const tile = open ? findTile(pages, open) : null;
-  const changed = base != null && JSON.stringify(base.pages) !== JSON.stringify(pages);
+  const changed = base != null && (JSON.stringify(base.pages) !== JSON.stringify(pages) || photos !== Boolean(base.show_photos));
   // Cancel with edits not saved asks once before it drops them.
   const confirm = useConfirm();
   const cancel = useGuardedClose(confirm, changed, () => setEditing(null));
@@ -99,7 +103,7 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
     setSaving(true);
     setError(null);
     // Each attempt is its own request: a retry with a new approval is not a replay of the refused one.
-    const send = (overrideId: string | null) => saveLayout(api, { layout: { ...base, pages }, stationId: station.id }, { overrideId });
+    const send = (overrideId: string | null) => saveLayout(api, { layout: { ...base, pages, show_photos: photos }, stationId: station.id }, { overrideId });
     try {
       let saved: Layout;
       try {
@@ -144,6 +148,7 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
       else {
         setBase(null);
         setPages([]);
+        setPhotos(false);
       }
       setStale(next.stale);
     } catch (e) {
@@ -199,6 +204,11 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
             ) : (
               <div className="flex-1" />
             )}
+            {base ? (
+              <Switch isSelected={photos} onChange={setPhotos}>
+                Show photos
+              </Switch>
+            ) : null}
             {page && !folder ? (
               <Button variant="quiet" size="md" onPress={() => setColouring(true)}>
                 Colour {page.name}
@@ -220,9 +230,9 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
                 label={folder?.label ?? page?.name ?? "Buttons"}
                 onMove={(id, targetId) => setPages((p) => moveTo(p, id, targetId))}
                 renderTile={(t, onPress) => {
-                  if (t.kind === "folder") return <FolderTile label={t.label} colour={t.color} count={t.tiles.length} onPress={onPress} />;
+                  if (t.kind === "folder") return <FolderTile label={t.label} colour={t.color} count={t.tiles.length} tall={photos} onPress={onPress} />;
                   const product = menu?.products[t.product_id];
-                  return <Tile label={t.label} colour={t.color} priceCents={product && !product.open_price ? priceFor(product, order.order_type) : null} soldOut={product?.sold_out} onPress={onPress} />;
+                  return <Tile label={t.label} colour={t.color} priceCents={product && !product.open_price ? priceFor(product, order.order_type) : null} soldOut={product?.sold_out} photo={photos ? tilePhoto(product) : undefined} onPress={onPress} />;
                 }}
                 onOpen={setOpen}
               />
@@ -311,6 +321,20 @@ function TileGrid({ tiles, label, onMove, onOpen, renderTile }: { tiles: LayoutT
     grid.addEventListener("touchmove", hold, { passive: false });
     return () => grid.removeEventListener("touchmove", hold);
   }, []);
+
+  // A press ends however the finger goes. The button lets go of a finger's pointer, so a swipe's moves and its cancel can
+  // land outside it, and a press left open would lift the button once the hold time had passed.
+  useEffect(() => {
+    const gone = (e: PointerEvent) => {
+      if (press.current?.pointerId === e.pointerId) end(false);
+    };
+    window.addEventListener("pointercancel", gone);
+    window.addEventListener("pointerup", gone);
+    return () => {
+      window.removeEventListener("pointercancel", gone);
+      window.removeEventListener("pointerup", gone);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- end reads the press through refs, and onOpen only when released
 
   // Near an edge, the carried button scrolls the grid, a little each frame.
   const carrying = drag != null;

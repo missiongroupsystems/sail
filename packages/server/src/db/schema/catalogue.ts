@@ -93,6 +93,17 @@ export const productImages = pgTable(
     height: integer("height").notNull(),
     byteSize: integer("byte_size").notNull(),
     bytes: bytea("bytes").notNull(),
+    /**
+     * The photo's small copy for the POS buttons (products.set_image_small), or all null: a photo saved before there
+     * were small copies, or by a client that sent none. Served by the same public address with its own content hash;
+     * replacing the photo clears it, removing the photo removes it with the row.
+     */
+    smallContentType: text("small_content_type"),
+    smallHash: text("small_hash"),
+    smallWidth: integer("small_width"),
+    smallHeight: integer("small_height"),
+    smallByteSize: integer("small_byte_size"),
+    smallBytes: bytea("small_bytes"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("product_images_merchant_idx").on(t.merchantId)],
@@ -429,6 +440,8 @@ export const posLayouts = pgTable(
     name: text("name").notNull(),
     /** [{ id, name, tiles: [{ id, kind: 'product'|'folder', product_id?, label, color, access_level, tiles?: [...] }] }] */
     pages: jsonb("pages").$type<LayoutPage[]>().notNull().default([]),
+    /** The POS buttons show each product's photo (or its placeholder). Off by default: text and colour first. */
+    showPhotos: boolean("show_photos").notNull().default(false),
     version: integer("version").notNull().default(1),
     legacyId: text("legacy_id"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),

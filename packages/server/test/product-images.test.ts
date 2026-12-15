@@ -30,7 +30,7 @@ afterAll(async () => {
   await db.drop();
 });
 
-type Image = { url: string; width: number; height: number };
+type Image = { url: string; width: number; height: number; small_url: string | null };
 type Product = { id: string; name: string; image: Image | null; archived: boolean };
 type Changed = { data: { product_id: string; image: Image | null; photo: string }; events: unknown[]; code?: string; message?: string; details?: Record<string, unknown> };
 
@@ -327,7 +327,7 @@ describe("a product's photo", () => {
     expect(row?.n).toBe(0);
   });
 
-  it("product lists never carry the bytes; the guest and agent roles read the address but never the bytes", async () => {
+  it("product lists never carry the bytes; the guest and agent roles read the address (and the small copy's) but never the bytes", async () => {
     const p = await newProduct(A, "Otah");
     await put(A.admin.token, p.id, jpeg(1200, 900, 2000, 0x5a));
     const list = await app.request("/v1/products?limit=500", { headers: { authorization: `Bearer ${A.admin.token}` } });
@@ -341,10 +341,11 @@ describe("a product's photo", () => {
           await tx.unsafe(`set local role ${role}`);
           return tx.unsafe(q) as unknown as T;
         });
-      const rows = await as<{ hash: string; merchant_id: string }[]>("select hash, merchant_id from product_images");
+      const rows = await as<{ hash: string; merchant_id: string }[]>("select hash, small_hash, merchant_id from product_images");
       expect(rows.length).toBeGreaterThan(0);
       expect(rows.every((r) => r.merchant_id === A.merchantId), `${role} sees only its merchant's photos`).toBe(true);
       await expect(as("select bytes from product_images"), `${role} reads no bytes`).rejects.toMatchObject({ code: "42501" });
+      await expect(as("select small_bytes from product_images"), `${role} reads no small copy's bytes`).rejects.toMatchObject({ code: "42501" });
       await expect(as(`delete from product_images where product_id = '${p.id}'`), `${role} removes nothing`).rejects.toMatchObject({ code: "42501" });
     }
   });
@@ -393,5 +394,132 @@ describe("a product's photo", () => {
     const res = await app.request("/v1/exports/products.csv", { headers: { authorization: `Bearer ${A.admin.token}` } });
     const header = (await res.text()).replace(/^﻿/, "").split(/\r?\n/)[0]!;
     expect(header).not.toMatch(/image|photo/i);
+  });
+});
+
+/** The small copy's PUT, as the back office sends it: named to the photo it was made from by that photo's hash. */
+async function putSmall(token: string, productId: string, photo: string, bytes: Uint8Array, type = "image/jpeg", headers: Record<string, string> = {}) {
+  const res = await app.request(`/v1/products/${productId}/image/small?photo=${photo}`, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": type, "idempotency-key": randomUUID(), "content-length": String(bytes.length), ...headers }, body: bytes as BodyInit });
+  return { status: res.status, body: (await res.json()) as { data: { product_id: string; image: Image; small: string }; events: unknown[]; code?: string; details?: Record<string, unknown> } };
+}
+const hashOf = (url: string) => url.split("/").at(-1)!;
+
+describe("a product photo's small copy (the POS buttons)", () => {
+  it("is saved for the photo (here Bravo's: Alpha already has a POS menu link), named on the product and the compiled menu, and served to anyone with long cache headers", async () => {
+    const p = await newProduct(B, "Mee siam");
+    const set = await put(B.admin.token, p.id, jpeg(1600, 1200));
+    expect(set.body.data.image!.small_url).toBeNull();
+    const small = webp(320, 240);
+    const r = await putSmall(B.admin.token, p.id, hashOf(set.body.data.image!.url), small, "image/webp");
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.data.image).toMatchObject({ url: set.body.data.image!.url, width: 1600, height: 1200 });
+    expect(r.body.data.image.small_url).toMatch(new RegExp(`^/v1/products/${p.id}/image/[0-9a-f]{16}$`));
+    expect(r.body.data.image.small_url).not.toBe(set.body.data.image!.url);
+    expect((await read(B, p.id)).image).toEqual(r.body.data.image);
+    const menu = await call<{ data: { id: string } }>("POST", "/v1/menus", { token: B.admin.token, body: { brand_id: B.brandId, name: "Small copies", sections: [{ name: "Mains", items: [{ product_id: p.id }] }] } });
+    const link = await call<{ data: { id: string } }>("POST", "/v1/channel-links", { token: B.admin.token, body: { channel: "pos", outlet_id: B.outletId, brand_id: B.brandId, menu_id: menu.body.data.id } });
+    const compiled = await call<{ data: { products: Record<string, { image: Image | null }> } }>("GET", `/v1/channel-links/${link.body.data.id}/menu`, { token: B.admin.token });
+    expect(compiled.body.data.products[p.id]!.image).toEqual(r.body.data.image);
+    // No token: a station fetches it as it does the photo, cached for good by its own hash.
+    const res = await fetchPhoto(r.body.data.image.small_url!);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/webp");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(res.headers.get("etag")).toBe(`"${hashOf(r.body.data.image.small_url!)}"`);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(small);
+    // The photo itself is still served whole.
+    expect((await (await fetchPhoto(set.body.data.image!.url)).arrayBuffer()).byteLength).toBe(jpeg(1600, 1200).length);
+  });
+
+  it("is refused when larger than 320 pixels a side, past 60 KB, or not a JPEG or WebP, and nothing is kept", async () => {
+    const p = await newProduct(A, "Rojak buah");
+    const hash = hashOf((await put(A.admin.token, p.id, jpeg(1600, 1200))).body.data.image!.url);
+    const wide = await putSmall(A.admin.token, p.id, hash, jpeg(321, 200));
+    expect(wide.status).toBe(400);
+    expect(wide.body.details).toMatchObject({ reason: "dimensions" });
+    const big = jpeg(320, 240, 60 * 1024);
+    const heavy = await putSmall(A.admin.token, p.id, hash, big);
+    expect(heavy.status).toBe(413);
+    expect(heavy.body.details).toMatchObject({ reason: "size", max_bytes: 60 * 1024 });
+    const notImage = await putSmall(A.admin.token, p.id, hash, png, "image/jpeg");
+    expect(notImage.status).toBe(400);
+    expect(notImage.body.details).toMatchObject({ reason: "type" });
+    expect((await read(A, p.id)).image!.small_url).toBeNull();
+  });
+
+  it("is refused for a photo the product no longer has, or when it has none", async () => {
+    const p = await newProduct(A, "Popiah");
+    const first = hashOf((await put(A.admin.token, p.id, jpeg(800, 600))).body.data.image!.url);
+    await put(A.admin.token, p.id, jpeg(800, 600, 64, 0x20));
+    expect((await putSmall(A.admin.token, p.id, first, jpeg(320, 240))).status).toBe(409);
+    const q = await newProduct(A, "Kueh");
+    expect((await putSmall(A.admin.token, q.id, first, jpeg(320, 240))).status).toBe(409);
+    const unnamed = await app.request(`/v1/products/${p.id}/image/small`, { method: "PUT", headers: { authorization: `Bearer ${A.admin.token}`, "content-type": "image/jpeg", "idempotency-key": randomUUID(), "content-length": String(jpeg(320, 240).length) }, body: jpeg(320, 240) as BodyInit });
+    expect(unnamed.status).toBe(400);
+  });
+
+  it("an unknown hash is 404", async () => {
+    const p = await newProduct(A, "Otah");
+    await put(A.admin.token, p.id, jpeg(800, 600));
+    expect((await fetchPhoto(`/v1/products/${p.id}/image/0000000000000000`)).status).toBe(404);
+  });
+
+  it("replacing the photo drops its small copy, whose address stops answering; the same photo sent again keeps it", async () => {
+    const p = await newProduct(A, "Satay");
+    const set = await put(A.admin.token, p.id, jpeg(800, 600));
+    const small = (await putSmall(A.admin.token, p.id, hashOf(set.body.data.image!.url), jpeg(320, 240))).body.data.image.small_url!;
+    const same = await put(A.admin.token, p.id, jpeg(800, 600));
+    expect(same.body.data.photo).toBe("unchanged");
+    expect(same.body.data.image!.small_url).toBe(small);
+    const replaced = await put(A.admin.token, p.id, jpeg(800, 600, 64, 0x30));
+    expect(replaced.body.data.photo).toBe("replaced");
+    expect(replaced.body.data.image!.small_url).toBeNull();
+    expect((await read(A, p.id)).image!.small_url).toBeNull();
+    expect((await fetchPhoto(small)).status).toBe(404);
+    const [row] = await db.sql<{ n: number }[]>`select num_nonnulls(small_hash, small_bytes) as n from product_images where product_id = ${p.id}`;
+    expect(row!.n).toBe(0);
+  });
+
+  it("the audit entry says the copy was added or replaced, never its bytes; the same copy sent again changes nothing", async () => {
+    const p = await newProduct(A, "Lor mee");
+    const hash = hashOf((await put(A.admin.token, p.id, jpeg(800, 600))).body.data.image!.url);
+    const added = await putSmall(A.admin.token, p.id, hash, jpeg(320, 240));
+    expect(added.body.data).toMatchObject({ small: "added" });
+    expect(added.body.events).toHaveLength(1);
+    const version = async () => (await db.sql<{ updated_at: Date }[]>`select updated_at from products where id = ${p.id}`)[0]!.updated_at.getTime();
+    const events = async () => (await db.sql`select 1 from events where aggregate_id = ${p.id} and type = 'product.updated'`).length;
+    const [at, n] = [await version(), await events()];
+    const same = await putSmall(A.admin.token, p.id, hash, jpeg(320, 240));
+    expect(same.status).toBe(200);
+    expect(same.body.data).toMatchObject({ small: "unchanged", image: added.body.data.image });
+    expect(same.body.events).toEqual([]);
+    expect([await version(), await events()]).toEqual([at, n]);
+    expect((await putSmall(A.admin.token, p.id, hash, jpeg(320, 240, 64, 0x10))).body.data).toMatchObject({ small: "replaced" });
+    const audit = await db.sql<{ action: string; details: Record<string, unknown> }[]>`select action, details from audit_log where target_id = ${p.id} and details ? 'small' order by occurred_at`;
+    expect(audit.map((a) => [a.action, a.details.small])).toEqual([
+      ["products.update", "added"],
+      ["products.update", "replaced"],
+    ]);
+    for (const row of audit) expect(JSON.stringify(row.details).length, "no bytes in the log").toBeLessThan(400);
+  });
+
+  it("removing the photo removes its small copy", async () => {
+    const p = await newProduct(A, "Kaya toast");
+    const set = await put(A.admin.token, p.id, jpeg(800, 600));
+    const small = (await putSmall(A.admin.token, p.id, hashOf(set.body.data.image!.url), jpeg(320, 240))).body.data.image.small_url!;
+    expect((await remove(A.admin.token, p.id)).body.data.photo).toBe("removed");
+    expect((await fetchPhoto(small)).status).toBe(404);
+    const rows = await db.sql`select 1 from product_images where product_id = ${p.id}`;
+    expect(rows).toHaveLength(0);
+  });
+
+  it("another merchant cannot write it, only an Admin can, and it is never written without a token", async () => {
+    const p = await newProduct(A, "Ice kacang");
+    const hash = hashOf((await put(A.admin.token, p.id, jpeg(800, 600))).body.data.image!.url);
+    expect((await putSmall(B.admin.token, p.id, hash, jpeg(320, 240))).status).toBe(404);
+    expect((await putSmall(A.manager.token, p.id, hash, jpeg(320, 240))).status).toBe(403);
+    const noToken = await app.request(`/v1/products/${p.id}/image/small?photo=${hash}`, { method: "PUT", headers: { "content-type": "image/jpeg", "content-length": String(jpeg(320, 240).length) }, body: jpeg(320, 240) as BodyInit });
+    expect(noToken.status).toBe(401);
+    expect((await read(A, p.id)).image!.small_url).toBeNull();
   });
 });

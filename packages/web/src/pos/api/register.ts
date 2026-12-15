@@ -145,10 +145,10 @@ export async function saveLayout(api: PosApi, input: { layout: Layout; stationId
   const { layout } = input;
   const pages = layout.pages as never;
   if (layout.version === 0) {
-    const res = await req(api.POST("/v1/layouts", { body: { brand_id: layout.brand_id, pages, station_id: input.stationId, ...(opts.overrideId ? { override_id: opts.overrideId } : {}) }, headers: headers(opts) }));
+    const res = await req(api.POST("/v1/layouts", { body: { brand_id: layout.brand_id, pages, show_photos: Boolean(layout.show_photos), station_id: input.stationId, ...(opts.overrideId ? { override_id: opts.overrideId } : {}) }, headers: headers(opts) }));
     return res.data as unknown as Layout;
   }
-  const res = await req(api.PATCH("/v1/layouts/{id}", { params: { path: { id: layout.id } }, body: { pages, expected_version: layout.version, ...(opts.overrideId ? { override_id: opts.overrideId } : {}) }, headers: headers(opts) }));
+  const res = await req(api.PATCH("/v1/layouts/{id}", { params: { path: { id: layout.id } }, body: { pages, show_photos: Boolean(layout.show_photos), expected_version: layout.version, ...(opts.overrideId ? { override_id: opts.overrideId } : {}) }, headers: headers(opts) }));
   return res.data as unknown as Layout;
 }
 

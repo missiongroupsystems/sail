@@ -1010,7 +1010,7 @@ export interface paths {
         get?: never;
         /**
          * Set a product's photo
-         * @description Adds or replaces the product's one photo. The body is the image itself: a JPEG or WebP of at most 400 KB and 4096 pixels a side, cropped and shrunk by the client beforehand. The type is read from the bytes, not from Content-Type: anything else is refused with 400 `validation` (`details.reason` `type`), a larger body or declared length with 413 (`details.reason` `size`), and one sent without a Content-Length with 411. The product's `image` then names it by an address that changes with the photo. The event and the audit entry say the photo was added or replaced, never its bytes. Sending the photo it already has changes nothing.
+         * @description Adds or replaces the product's one photo. The body is the image itself: a JPEG or WebP of at most 400 KB and 4096 pixels a side, cropped and shrunk by the client beforehand. The type is read from the bytes, not from Content-Type: anything else is refused with 400 `validation` (`details.reason` `type`), a larger body or declared length with 413 (`details.reason` `size`), and one sent without a Content-Length with 411. The product's `image` then names it by an address that changes with the photo. A new photo drops the old one's small copy (`image.small_url` null) until products.set_image_small sends one. The event and the audit entry say the photo was added or replaced, never its bytes. Sending the photo it already has changes nothing.
          */
         put: operations["products.set_image"];
         post?: never;
@@ -1019,6 +1019,26 @@ export interface paths {
          * @description Removes the product's photo; the guest menu and the back office show the product without one. A product with no photo is left as it is. The event and the audit entry say the photo was removed.
          */
         delete: operations["products.remove_image"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/products/{id}/image/small": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the small copy of a product's photo
+         * @description Adds or replaces the small copy of the product's current photo, which the POS buttons show (`image.small_url`); the guest app and the back office keep the photo itself. The body is the image: a JPEG or WebP of at most 60 KB and 320 pixels a side, read from the bytes as products.set_image reads them (400 `validation` with `details.reason` `type` or `dimensions`, 413 `size`, 411 without a Content-Length). `photo` names the photo it was made from by its hash (the last part of `image.url`): a product with no photo, or another one since, is 409 `state_conflict`. Replacing or removing the photo replaces or removes its small copy. Served at the same public address as the photo, by its own hash. The `product.updated` event names the copy's address, never its bytes, so stations read the menu again; the audit entry says the copy was added or replaced. Sending the copy it already has changes nothing (`small` `unchanged`, no event).
+         */
+        put: operations["products.set_image_small"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1033,7 +1053,7 @@ export interface paths {
         };
         /**
          * A product's photo
-         * @description Public, by the address a product's or menu item's `image.url` gives: the photo's bytes as JPEG or WebP. The address holds the photo's content hash, so it is cached for good; one for a photo since replaced or removed is 404. An `If-None-Match` naming the photo is answered 304 without it. Reads are not limited per address; when too many wait at once the answer is 503 `overloaded` with a Retry-After.
+         * @description Public, by the address a product's or menu item's `image.url` (or `image.small_url`, its small copy) gives: the photo's bytes as JPEG or WebP. The address holds the photo's content hash, so it is cached for good; one for a photo since replaced or removed is 404. An `If-None-Match` naming the photo is answered 304 without it. Reads are not limited per address; when too many wait at once the answer is 503 `overloaded` with a Retry-After.
          */
         get: operations["products.image"];
         put?: never;
@@ -1347,7 +1367,7 @@ export interface paths {
         put?: never;
         /**
          * Create a POS layout
-         * @description Creates a layout for a brand. With `station_id`, the station shows it from now on: refused with 409 `version_conflict` when the station already has a layout. An Admin creates any layout; a Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) only the first layout of the station they are signed in at, with its pages only: below Admin `name`, `id` and `legacy_id` are refused (the layout takes the station's name) and every button is for everyone; the same bounds as layouts.update apply. `name` is required unless `station_id` is sent.
+         * @description Creates a layout for a brand. With `station_id`, the station shows it from now on: refused with 409 `version_conflict` when the station already has a layout. An Admin creates any layout; a Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) only the first layout of the station they are signed in at, with its pages (and `show_photos`) only: below Admin `name`, `id` and `legacy_id` are refused (the layout takes the station's name) and every button is for everyone; the same bounds as layouts.update apply. `name` is required unless `station_id` is sent.
          */
         post: operations["layouts.create"];
         delete?: never;
@@ -1375,7 +1395,7 @@ export interface paths {
         head?: never;
         /**
          * Update a POS layout
-         * @description Replaces the pages and tiles (the POS button editor saves through this) or renames/archives the layout. `expected_version`, the version the edit started from, is required with `pages` (400 without it) for every role: a layout saved since refuses the edit with 409 `version_conflict`. A Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) may replace the pages of the layout their own station shows and of no other, and only while no other station shows it too (403: an Admin assigns layouts); a session with no station (the back office) is refused below Admin. Below Admin, who may use a button is set per product from the stored layout: a button with the same id and product keeps its stored access level; any other button takes one of the levels its product's stored buttons have (for everyone when the product has none); a product with a stored button above everyone keeps at least one button; a folder keeps its stored level, a new one is for everyone. The level controls what the POS shows and is not checked when an order line is added. Renaming and archiving stay with an Admin. Below Admin a layout has at most 20 pages, 120 buttons a page and 600 in all, a folder's buttons included (400 past them). A button's label is 1 to 40 characters once trimmed.
+         * @description Replaces the pages and tiles and sets `show_photos` (the POS button editor saves both through this) or renames/archives the layout. `show_photos` (false by default) makes the POS buttons show each product's photo, or a quiet placeholder for one without; every station that shows the layout follows it. `expected_version`, the version the edit started from, is required with `pages` or `show_photos` (400 without it) for every role: a layout saved since refuses the edit with 409 `version_conflict`. A Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) may replace the pages, and set `show_photos`, of the layout their own station shows and of no other, and only while no other station shows it too (403: an Admin assigns layouts); a session with no station (the back office) is refused below Admin. Below Admin, who may use a button is set per product from the stored layout: a button with the same id and product keeps its stored access level; any other button takes one of the levels its product's stored buttons have (for everyone when the product has none); a product with a stored button above everyone keeps at least one button; a folder keeps its stored level, a new one is for everyone. The level controls what the POS shows and is not checked when an order line is added. Renaming and archiving stay with an Admin. Below Admin a layout has at most 20 pages, 120 buttons a page and 600 in all, a folder's buttons included (400 past them). A button's label is 1 to 40 characters once trimmed.
          */
         patch: operations["layouts.update"];
         trace?: never;
@@ -9515,6 +9535,8 @@ export interface operations {
                                 url: string;
                                 width: number;
                                 height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
                             } | null;
                             legacy_id: string | null;
                             archived: boolean;
@@ -9708,6 +9730,8 @@ export interface operations {
                                 url: string;
                                 width: number;
                                 height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
                             } | null;
                             legacy_id: string | null;
                             archived: boolean;
@@ -9874,6 +9898,8 @@ export interface operations {
                                 url: string;
                                 width: number;
                                 height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
                             } | null;
                             legacy_id: string | null;
                             archived: boolean;
@@ -10066,6 +10092,8 @@ export interface operations {
                                 url: string;
                                 width: number;
                                 height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
                             } | null;
                             legacy_id: string | null;
                             archived: boolean;
@@ -10239,6 +10267,8 @@ export interface operations {
                                 url: string;
                                 width: number;
                                 height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
                             } | null;
                             legacy_id: string | null;
                             archived: boolean;
@@ -13418,6 +13448,8 @@ export interface operations {
                                 url: string;
                                 width: number;
                                 height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
                             } | null;
                             /** @enum {string} */
                             photo: "added" | "replaced" | "removed" | "unchanged";
@@ -13568,9 +13600,164 @@ export interface operations {
                                 url: string;
                                 width: number;
                                 height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
                             } | null;
                             /** @enum {string} */
                             photo: "added" | "replaced" | "removed" | "unchanged";
+                        };
+                        events: {
+                            id: string;
+                            seq: number;
+                            type: string;
+                            occurredAt: string;
+                            businessDate: string;
+                        }[];
+                        warnings: string[];
+                    };
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Conflict (state, version or idempotency) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Invariant violation or unavailable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "products.set_image_small": {
+        parameters: {
+            query?: {
+                /** @description Required: the hash of the photo the copy was made from (the last part of `image.url`). Checked after the product, so another merchant's product is 404 whatever is sent. */
+                photo?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            product_id: string;
+                            image: {
+                                url: string;
+                                width: number;
+                                height: number;
+                                /** @description The photo's small copy (products.set_image_small), for the POS buttons; null when it has none, where the photo itself is shown. */
+                                small_url: string | null;
+                            };
+                            /** @enum {string} */
+                            small: "added" | "replaced" | "unchanged";
                         };
                         events: {
                             id: string;
@@ -17419,6 +17606,7 @@ export interface operations {
                             id: string;
                             brand_id: string;
                             name: string;
+                            show_photos: boolean;
                             version: number;
                             legacy_id: string | null;
                             archived: boolean;
@@ -17583,6 +17771,7 @@ export interface operations {
                             }[];
                         })[];
                     }[];
+                    show_photos?: boolean;
                     legacy_id?: string | null;
                     /** Format: uuid */
                     station_id?: string;
@@ -17638,6 +17827,7 @@ export interface operations {
                                     }[];
                                 })[];
                             }[];
+                            show_photos: boolean;
                             version: number;
                             legacy_id: string | null;
                             archived: boolean;
@@ -17815,6 +18005,7 @@ export interface operations {
                                     }[];
                                 })[];
                             }[];
+                            show_photos: boolean;
                             version: number;
                             legacy_id: string | null;
                             archived: boolean;
@@ -17976,6 +18167,7 @@ export interface operations {
                             }[];
                         })[];
                     }[];
+                    show_photos?: boolean;
                     archived?: boolean;
                     expected_version?: number;
                     /** Format: uuid */
@@ -18030,6 +18222,7 @@ export interface operations {
                                     }[];
                                 })[];
                             }[];
+                            show_photos: boolean;
                             version: number;
                             legacy_id: string | null;
                             archived: boolean;

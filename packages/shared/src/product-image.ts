@@ -12,6 +12,12 @@ export type ProductImageType = (typeof PRODUCT_IMAGE_TYPES)[number];
 /** The longest side the back office sends; the register refuses anything past the second limit. */
 export const PRODUCT_IMAGE_LONG_SIDE = 1600;
 export const PRODUCT_IMAGE_MAX_SIDE = 4096;
+/**
+ * The photo's small copy, for the POS buttons (a 56px band): the back office sends it with the photo, at most this many
+ * pixels on its longest side and this many bytes (60 KB), the same types. The register refuses one larger on either.
+ */
+export const PRODUCT_IMAGE_SMALL_LONG_SIDE = 320;
+export const PRODUCT_IMAGE_SMALL_MAX_BYTES = 60 * 1024;
 
 export const PRODUCT_IMAGE_TYPE_PROBLEM = "Use a JPEG or WebP image";
 export const PRODUCT_IMAGE_SIZE_PROBLEM = "Use a photo of 400 KB or less";

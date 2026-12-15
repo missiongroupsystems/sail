@@ -359,49 +359,60 @@ test("POS: on a touchscreen a quick swipe carries nothing, and press-and-hold ca
   await page.getByRole("menuitem", { name: /Edit buttons/ }).click();
   await expect(page.getByText("Menu buttons", { exact: true })).toBeVisible();
   const cdp = await page.context().newCDPSession(page);
-  const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
-  const centre = async (l: Locator) => {
-    const b = (await l.boundingBox())!;
-    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-  };
-  const firstName = (await first(page).textContent())!;
-  const lastTile = grid(page).getByRole("button").last();
-  const lastName = (await lastTile.textContent())!;
-  const glide = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
-    for (let i = 1; i <= 10; i++) await touch("touchMove", from.x + ((to.x - from.x) * i) / 10, from.y + ((to.y - from.y) * i) / 10);
-  };
+  try {
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    const centre = async (l: Locator) => {
+      const b = (await l.boundingBox())!;
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    };
+    const firstName = (await first(page).textContent())!;
+    const lastTile = grid(page).getByRole("button").last();
+    const lastName = (await lastTile.textContent())!;
+    const glide = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+      for (let i = 1; i <= 10; i++) await touch("touchMove", from.x + ((to.x - from.x) * i) / 10, from.y + ((to.y - from.y) * i) / 10);
+    };
+    // The grid lifts a held button (its place in the grid gets the carried look) once the hold is recognised: the test
+    // waits for that, not for a fixed time that a slow runner's timer can outlast.
+    const lifted = (l: Locator) => expect(l.locator("xpath=ancestor::*[@data-tile][1]")).toHaveClass(/cursor-grabbing/);
 
-  // A swipe that starts on a button scrolls, it does not pick the button up.
-  let from = await centre(lastTile);
-  let to = await centre(first(page));
-  await touch("touchStart", from.x, from.y);
-  await glide(from, to);
-  await touch("touchEnd");
-  await expect(first(page)).toHaveText(firstName);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+    // A swipe that starts on a button scrolls, it does not pick the button up.
+    let from = await centre(lastTile);
+    let to = await centre(first(page));
+    await touch("touchStart", from.x, from.y);
+    await glide(from, to);
+    await touch("touchEnd");
+    await expect(first(page)).toHaveText(firstName);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // Nor is it lifted once the hold time has passed: the swipe's press is over.
+    await page.waitForTimeout(400);
+    await expect(grid(page).locator("[data-tile].cursor-grabbing")).toHaveCount(0);
 
-  // Held for a moment, the button is carried to the front.
-  from = await centre(lastTile);
-  to = await centre(first(page));
-  await touch("touchStart", from.x, from.y);
-  await page.waitForTimeout(400);
-  await glide(from, to);
-  await touch("touchEnd");
-  await expect(first(page)).toHaveText(lastName);
+    // Held for a moment, the button is carried to the front.
+    from = await centre(lastTile);
+    to = await centre(first(page));
+    await touch("touchStart", from.x, from.y);
+    await lifted(lastTile);
+    await glide(from, to);
+    await touch("touchEnd");
+    await expect(first(page)).toHaveText(lastName);
 
-  // Held for 400 ms and let go where it was lifted: a tap, the button stays put and its sheet opens.
-  const second = grid(page).getByRole("button").nth(1);
-  const secondName = (await second.textContent())!;
-  from = await centre(second);
-  await touch("touchStart", from.x, from.y);
-  await page.waitForTimeout(400);
-  await touch("touchEnd");
-  await expect(page.getByRole("dialog")).toBeVisible();
-  const label = await page.getByRole("dialog").getByRole("textbox", { name: "Label" }).inputValue();
-  expect(label.length > 0 && secondName.startsWith(label)).toBe(true);
-  await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
-  await expect(grid(page).getByRole("button").nth(1)).toHaveText(secondName);
-  await page.getByRole("button", { name: "Cancel" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }).click();
-  await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
+    // Held until lifted and let go where it was lifted: a tap, the button stays put and its sheet opens.
+    const second = grid(page).getByRole("button").nth(1);
+    const secondName = (await second.textContent())!;
+    from = await centre(second);
+    await touch("touchStart", from.x, from.y);
+    await lifted(second);
+    await touch("touchEnd");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    const label = await page.getByRole("dialog").getByRole("textbox", { name: "Label" }).inputValue();
+    expect(label.length > 0 && secondName.startsWith(label)).toBe(true);
+    await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+    await expect(grid(page).getByRole("button").nth(1)).toHaveText(secondName);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }).click();
+    await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
+  } finally {
+    // The browser is shared with the next test file: the session that drove the finger goes with this test.
+    await cdp.detach().catch(() => {});
+  }
 });

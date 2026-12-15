@@ -6,6 +6,7 @@ import type { CompiledProduct, FolderTile as FolderTileData, OrderSnapshot, Prod
 import type { useOrderActions } from "../hooks/useOrderActions";
 import { needsChoices, priceFor, searchMenu, tileIndex, tileRestriction } from "../lib/menu";
 import { foldQuery } from "@sail/shared";
+import { POS_API_URL } from "../api/client";
 import { useUiStore } from "../state/ui";
 import { defaultSelection, ModifierPicker, toModifiers, unmetRequirement, type Selection } from "./ModifierPicker";
 import { usePos } from "./PosContext";
@@ -47,6 +48,8 @@ export function Catalogue({ order, actions, activeSeat, waitingLineIds }: Catalo
   // Search results keep the layout's colour and access level, so search is never a way around a restricted tile.
   const tiles: ProductTile[] | null = results ? results.map((p) => ({ id: `s:${p.id}`, kind: "product", label: p.name, color: layoutTiles.get(p.id)?.color ?? "stone", access_level: layoutTiles.get(p.id)?.access_level ?? "everyone", product_id: p.id })) : null;
   const shown = tiles ?? folder?.tiles ?? page?.tiles ?? [];
+  // Photos are the station's choice (its layout's), off unless someone turned them on.
+  const photos = layout?.show_photos === true;
 
   const press = (tile: ProductTile) => {
     if (!menu) return;
@@ -88,7 +91,7 @@ export function Catalogue({ order, actions, activeSeat, waitingLineIds }: Catalo
               {query && results?.length === 0 ? <p className="px-1 py-2 text-body text-ink-2">Nothing on this menu matches “{query}”.</p> : null}
               <div className="grid grid-cols-[repeat(auto-fill,136px)] content-start gap-4 max-[900px]:grid-cols-[repeat(auto-fill,minmax(120px,1fr))] max-[900px]:gap-3" role="list" aria-label={folder ? folder.label : (page?.name ?? "Catalogue")}>
                 {shown.map((tile) => {
-                  if (tile.kind === "folder") return <FolderTile key={tile.id} label={tile.label} colour={tile.color} count={tile.tiles.length} onPress={() => setFolder(tile)} />;
+                  if (tile.kind === "folder") return <FolderTile key={tile.id} label={tile.label} colour={tile.color} count={tile.tiles.length} tall={photos} onPress={() => setFolder(tile)} />;
                   const product = menu.products[tile.product_id];
                   const own = product && !product.open_price ? priceFor(product, order.order_type) : null;
                   // No price of its own, priced by a required choice: the lowest it can be ordered at, "from $9.00".
@@ -106,6 +109,7 @@ export function Catalogue({ order, actions, activeSeat, waitingLineIds }: Catalo
                       restrictedTo={tileRestriction(tile.access_level, staff.role)}
                       onOrder={onOrder.get(tile.product_id) || undefined}
                       needsChoice={product ? !product.open_price && needsChoices(menu, product) : false}
+                      photo={photos ? tilePhoto(product) : undefined}
                       onPress={() => press(tile)}
                     />
                   );
@@ -131,6 +135,13 @@ export function Catalogue({ order, actions, activeSeat, waitingLineIds }: Catalo
     </div>
   );
 }
+
+/**
+ * A button's photo with photos on: the product's small copy, straight from the register (a public address that changes
+ * with the photo, so the device keeps it), or the photo itself when it has no small copy (one saved before there were
+ * small copies, or by a client that sent none), or null for the quiet placeholder.
+ */
+export const tilePhoto = (product: CompiledProduct | undefined): string | null => (product?.image ? `${POS_API_URL}${product.image.small_url ?? product.image.url}` : null);
 
 type AddInput = { product: CompiledProduct; quantity: number; modifiers: ReturnType<typeof toModifiers>; notes: string | null; allergyFlags: string[] };
 

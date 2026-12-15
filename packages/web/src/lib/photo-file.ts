@@ -1,4 +1,4 @@
-import { PRODUCT_IMAGE_LONG_SIDE, PRODUCT_IMAGE_MAX_BYTES } from "@sail/shared";
+import { PRODUCT_IMAGE_LONG_SIDE, PRODUCT_IMAGE_MAX_BYTES, PRODUCT_IMAGE_SMALL_LONG_SIDE, PRODUCT_IMAGE_SMALL_MAX_BYTES } from "@sail/shared";
 import { encodeAttempts, outputSize, previewSize, sameShape, type Rect, type Size } from "./photo-crop";
 
 /**
@@ -15,7 +15,8 @@ export const PHOTO_SAVE_PROBLEM = "This photo could not be made small enough. Zo
 
 /** `url` is the original's address; `preview`, when the photo is large, a smaller copy's for the editor to show. */
 export type OpenedPhoto = { source: CanvasImageSource; url: string; size: Size; preview?: string };
-export type SavedPhoto = { blob: Blob; width: number; height: number };
+/** `small`: the same crop at most 320 pixels a side and 60 KB, for the POS buttons; left out when it could not be made. */
+export type SavedPhoto = { blob: Blob; width: number; height: number; small?: { blob: Blob; width: number; height: number } };
 
 /** Why a file cannot be a photo, before it is opened; null when it may be one. */
 export function photoFileProblem(file: { type: string; name: string }): string | null {
@@ -83,9 +84,20 @@ async function previewCopy(file: Blob, photo: Size, size: Size): Promise<string>
 
 const toBlob = (canvas: HTMLCanvasElement, type: string, quality: number) => new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
 
-/** Draw the crop at most 1600 pixels on its longest side and save it under the cap: lower quality first, then smaller. */
+/**
+ * Draw the crop at most 1600 pixels on its longest side and save it under the cap: lower quality first, then smaller.
+ * Its small copy for the POS buttons is drawn from the same crop the same way, at most 320 pixels and 60 KB; one that
+ * cannot be made is left out, and the buttons show the photo itself.
+ */
 export async function savePhoto(photo: OpenedPhoto, rect: Rect): Promise<SavedPhoto> {
-  for (const attempt of encodeAttempts(PRODUCT_IMAGE_LONG_SIDE)) {
+  const main = await encode(photo, rect, PRODUCT_IMAGE_LONG_SIDE, PRODUCT_IMAGE_MAX_BYTES);
+  if (!main) throw new Error(PHOTO_SAVE_PROBLEM);
+  const small = await encode(photo, rect, PRODUCT_IMAGE_SMALL_LONG_SIDE, PRODUCT_IMAGE_SMALL_MAX_BYTES);
+  return small ? { ...main, small } : main;
+}
+
+async function encode(photo: OpenedPhoto, rect: Rect, longSide: number, maxBytes: number): Promise<{ blob: Blob; width: number; height: number } | null> {
+  for (const attempt of encodeAttempts(longSide)) {
     const out = outputSize(rect, attempt.longSide);
     const canvas = document.createElement("canvas");
     canvas.width = out.width;
@@ -101,9 +113,9 @@ export async function savePhoto(photo: OpenedPhoto, rect: Rect): Promise<SavedPh
     let blob = await toBlob(canvas, "image/webp", attempt.quality);
     // A browser that cannot write WebP gives a PNG instead: JPEG then.
     if (!blob || blob.type !== "image/webp") blob = await toBlob(canvas, "image/jpeg", attempt.quality);
-    if (blob && (blob.type === "image/webp" || blob.type === "image/jpeg") && blob.size <= PRODUCT_IMAGE_MAX_BYTES) return { blob, width: out.width, height: out.height };
+    if (blob && (blob.type === "image/webp" || blob.type === "image/jpeg") && blob.size <= maxBytes) return { blob, width: out.width, height: out.height };
   }
-  throw new Error(PHOTO_SAVE_PROBLEM);
+  return null;
 }
 
 /** A photo's address in the back office, through its own API proxy. */

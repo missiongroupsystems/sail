@@ -259,6 +259,84 @@ describe("whose buttons a Manager may edit", () => {
   });
 });
 
+/** Photos on the POS buttons: a per-layout switch, off by default, saved by the editor with the pages. */
+describe("photos on the menu buttons", () => {
+  type Shown = Layout & { show_photos: boolean };
+  const read = async (id: string) => (await call<{ data: Shown }>("GET", `/v1/layouts/${id}`, { token: w.pins.server })).body.data;
+  let layout1 = "";
+  let layout2 = "";
+  beforeAll(async () => {
+    layout1 = (await stationLayout(w.ids.station))!;
+    layout2 = (await stationLayout(w.ids.station2))!;
+  });
+
+  it("is off for every existing layout, and for a row written without it", async () => {
+    expect((await read(layout1)).show_photos).toBe(false);
+    expect((await read(layout2)).show_photos).toBe(false);
+    const [row] = await db.sql<{ show_photos: boolean }[]>`insert into pos_layouts (merchant_id, brand_id, name) values (${w.m.merchantId}, ${w.m.brandId}, 'Old') returning show_photos`;
+    expect(row!.show_photos).toBe(false);
+    const list = await call<{ data: { id: string; show_photos: boolean }[] }>("GET", `/v1/layouts?brand_id=${w.m.brandId}`, { token: w.pins.server });
+    expect(list.body.data.every((l) => l.show_photos === false)).toBe(true);
+  });
+
+  it("a Manager turns it on for their own station with the pages, over the version read; a stale save is refused", async () => {
+    const cur = await read(layout1);
+    // Like the pages, the switch needs the version the edit started from.
+    expect((await update(w.pins.manager, layout1, { show_photos: true })).status).toBe(400);
+    const on = await update(w.pins.manager, layout1, { pages: cur.pages, show_photos: true, expected_version: cur.version });
+    expect(on.status, JSON.stringify(on.body)).toBe(200);
+    expect((on.body.data as Shown).show_photos).toBe(true);
+    expect((await read(layout1)).show_photos).toBe(true);
+    const stale = await update(w.pins.manager, layout1, { pages: cur.pages, show_photos: false, expected_version: cur.version });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe("version_conflict");
+    expect((await read(layout1)).show_photos).toBe(true);
+    const audit = await db.sql<{ details: Record<string, unknown> }[]>`select details from audit_log where action = 'layouts.update' and target_id = ${layout1} order by occurred_at desc limit 1`;
+    expect(audit[0]!.details).toMatchObject({ show_photos: true });
+    // Pages left out: only the switch changes.
+    const now = await read(layout1);
+    const off = await update(w.pins.manager, layout1, { show_photos: false, expected_version: now.version });
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+    expect((await read(layout1)).pages).toEqual(now.pages);
+    expect((await read(layout1)).show_photos).toBe(false);
+  });
+
+  it("a Cashier cannot change it without a Manager's approval, and nobody below Admin changes another station's", async () => {
+    const cur = await read(layout1);
+    const byCashier = await update(w.pins.cashier, layout1, { show_photos: true, expected_version: cur.version });
+    expect(byCashier.status).toBe(403);
+    expect(byCashier.body.code).toBe("permission_denied");
+    const other = await read(layout2);
+    const byManager = await update(w.pins.manager, layout2, { show_photos: true, expected_version: other.version });
+    expect(byManager.status).toBe(403);
+    expect((await read(layout1)).show_photos).toBe(false);
+    expect((await read(layout2)).show_photos).toBe(false);
+  });
+
+  it("an older client that saves the pages without show_photos leaves it on", async () => {
+    const cur = await read(layout1);
+    expect((await update(w.pins.manager, layout1, { show_photos: true, expected_version: cur.version })).status).toBe(200);
+    const on = await read(layout1);
+    // The body an editor from before the switch sends: pages and the version, nothing else.
+    const old = await update(w.pins.manager, layout1, { pages: on.pages, expected_version: on.version });
+    expect(old.status, JSON.stringify(old.body)).toBe(200);
+    expect((old.body.data as Shown).show_photos).toBe(true);
+    expect((await read(layout1)).show_photos).toBe(true);
+    expect((await read(layout1)).version).toBe(on.version + 1);
+  });
+
+  it("a save of show_photos alone moves the version on and emits layout.updated carrying it", async () => {
+    const cur = await read(layout1);
+    const off = await update(w.pins.manager, layout1, { show_photos: false, expected_version: cur.version });
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+    expect(off.body.data.version).toBe(cur.version + 1);
+    expect((await read(layout1)).version).toBe(cur.version + 1);
+    const [ev] = await db.sql<{ payload: Record<string, unknown>; aggregate_version: number | null }[]>`select payload, aggregate_version from events where type = 'layout.updated' and aggregate_id = ${layout1} order by seq desc limit 1`;
+    expect(ev!.payload).toMatchObject({ show_photos: false, pages_replaced: false });
+    expect(Number(ev!.aggregate_version)).toBe(cur.version + 1);
+  });
+});
+
 describe("a Manager changes a price from the POS button editor", () => {
   const reprice = (token: string, productId: string, body: Record<string, unknown>) => call<{ data: { price: number }; code?: string }>("PATCH", `/v1/products/${productId}/pos-price`, { token, body });
   const priceOf = async (id: string) => (await db.sql<{ price: number }[]>`select price from products where id = ${id}`)[0]!.price;
