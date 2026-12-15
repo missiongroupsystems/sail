@@ -1,5 +1,6 @@
 "use client";
 
+import { AddressField } from "@/components/AddressField";
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button, FieldText, fieldLabel, fieldWrap, InlineError, Sheet, Skeleton, Switch, TextField, FieldsLocked } from "@sail/ui";
@@ -249,7 +250,11 @@ export function OutletSheet({ state, onClose }: { state: OutletSheetState; onClo
               description={outlet ? "The outlet's stations, channels and orders are on this brand. It can change only while the outlet has no orders and no channels." : "An outlet trades as one brand. Its stations, channels and orders follow it."}
             />
           ) : null}
-          <RhfTextField control={form.control} name="address" label="Address" multiline rows={2} />
+          <Controller
+            control={form.control}
+            name="address"
+            render={({ field, fieldState }) => <AddressField api={api} lookup={session.merchant.address_lookup} ref={field.ref} name={field.name} label="Address" multiline rows={2} value={field.value} onChange={field.onChange} onBlur={field.onBlur} isInvalid={!!fieldState.error} errorMessage={fieldState.error?.message} />}
+          />
           <div className="grid gap-4 sm:grid-cols-2">
             <RhfTextField control={form.control} name="phone" label="Phone" type="tel" inputMode="tel" numeric />
           </div>
