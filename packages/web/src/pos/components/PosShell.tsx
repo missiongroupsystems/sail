@@ -13,7 +13,7 @@ import { useOutletStream } from "../hooks/useOutletStream";
 import { idleWarns } from "../lib/auto-lock";
 import { useStationIdleLock, useWakeLock } from "../lib/device";
 import { lockOnLeavingOrders, lockStation } from "../lib/lock";
-import { layoutFromMenu } from "../lib/menu";
+import { layoutFromMenu, reconcileLayout } from "../lib/menu";
 import { useThemeScheduler } from "../lib/theme";
 import { useNavStore } from "../state/nav";
 import { useSessionStore } from "../state/session";
@@ -81,9 +81,11 @@ function SignedInShell() {
   const fresh = stations.data?.find((s) => s.id === station.id);
   const freshBrand = fresh?.brand_id || station.brand_id;
   const freshLock = fresh ? fresh.auto_lock_seconds : station.auto_lock_seconds;
+  // Its buttons too: a manager's first save of them on another device gives the station a layout of its own.
+  const freshLayout = fresh ? fresh.layout_id : station.layout_id;
   useEffect(() => {
-    if (freshBrand !== station.brand_id || freshLock !== station.auto_lock_seconds) useStationStore.getState().updateStation({ ...station, brand_id: freshBrand, auto_lock_seconds: freshLock });
-  }, [freshBrand, freshLock, station]);
+    if (freshBrand !== station.brand_id || freshLock !== station.auto_lock_seconds || freshLayout !== station.layout_id) useStationStore.getState().updateStation({ ...station, brand_id: freshBrand, auto_lock_seconds: freshLock, layout_id: freshLayout });
+  }, [freshBrand, freshLock, freshLayout, station]);
 
   useOutletStream(station.outlet_id, true, stationNames);
   // The outlet's schedule is kept on the station, so the lock screen (which cannot read the outlet) follows it too.
@@ -130,7 +132,8 @@ function SignedInShell() {
       staff,
       outlet: outlet.data ?? null,
       menu: menu.data,
-      layout: layout.data ?? (menu.data && !station.layout_id ? layoutFromMenu(menu.data) : undefined),
+      // The saved buttons follow the live menu: a product added later gets a button, an archived one loses its own.
+      layout: menu.data ? (layout.data ? reconcileLayout(layout.data, menu.data) : !station.layout_id ? layoutFromMenu(menu.data) : undefined) : layout.data,
       floor: floor.data?.snapshot,
       tablesById,
       stationNames,
