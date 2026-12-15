@@ -226,6 +226,7 @@
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
   --color-ink-disabled: var(--ink-disabled);
+  --color-tile-glyph: var(--tile-glyph);
   --color-primary: var(--primary);
   --color-on-primary: var(--on-primary);
   --color-accent: var(--accent);
@@ -667,6 +668,16 @@
 }
 [data-theme="service"] {
   --table-fill: 24%;
+}
+
+/* The glyph on a menu button's photo band (no photo, or a folder): decoration, lighter than any ink so a grid of
+ * mostly photoless buttons does not repeat a mark that pulls the eye. A soft mid-grey on the Day band, a quiet grey on
+ * the Service one. */
+:root {
+  --tile-glyph: #c2c2c2;
+}
+[data-theme="service"] {
+  --tile-glyph: #4a4a4a;
 }
 
 /* ---- Guest app (v0.8) ----------------------------------------------------

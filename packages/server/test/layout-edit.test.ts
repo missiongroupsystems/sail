@@ -312,6 +312,29 @@ describe("photos on the menu buttons", () => {
     expect((await read(layout1)).show_photos).toBe(false);
     expect((await read(layout2)).show_photos).toBe(false);
   });
+
+  it("an older client that saves the pages without show_photos leaves it on", async () => {
+    const cur = await read(layout1);
+    expect((await update(w.pins.manager, layout1, { show_photos: true, expected_version: cur.version })).status).toBe(200);
+    const on = await read(layout1);
+    // The body an editor from before the switch sends: pages and the version, nothing else.
+    const old = await update(w.pins.manager, layout1, { pages: on.pages, expected_version: on.version });
+    expect(old.status, JSON.stringify(old.body)).toBe(200);
+    expect((old.body.data as Shown).show_photos).toBe(true);
+    expect((await read(layout1)).show_photos).toBe(true);
+    expect((await read(layout1)).version).toBe(on.version + 1);
+  });
+
+  it("a save of show_photos alone moves the version on and emits layout.updated carrying it", async () => {
+    const cur = await read(layout1);
+    const off = await update(w.pins.manager, layout1, { show_photos: false, expected_version: cur.version });
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+    expect(off.body.data.version).toBe(cur.version + 1);
+    expect((await read(layout1)).version).toBe(cur.version + 1);
+    const [ev] = await db.sql<{ payload: Record<string, unknown>; aggregate_version: number | null }[]>`select payload, aggregate_version from events where type = 'layout.updated' and aggregate_id = ${layout1} order by seq desc limit 1`;
+    expect(ev!.payload).toMatchObject({ show_photos: false, pages_replaced: false });
+    expect(Number(ev!.aggregate_version)).toBe(cur.version + 1);
+  });
 });
 
 describe("a Manager changes a price from the POS button editor", () => {

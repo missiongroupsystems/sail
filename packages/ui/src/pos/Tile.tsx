@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { ChevronRight, Ellipsis, KeyRound } from "lucide-react";
+import { ChevronRight, Ellipsis, Folder, KeyRound } from "lucide-react";
 import { Button as AriaButton } from "react-aria-components";
 import { cx } from "../lib/cx";
 import { Icon } from "../components/Icon";
@@ -44,11 +44,16 @@ const frame = (height: string) =>
   "data-[hovered]:border-rule-strong data-[pressed]:scale-[0.97] data-[pressed]:bg-surface-2 " +
   "data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus";
 /**
- * Every tile in a grid is one height: 96px, or with photos on a 72px photo band above the same 96px (a folder takes the
- * height too, without a photo). Under the band the name, price and badge sit exactly as on a tile without one.
+ * Every tile in a grid is one height: 96px, or with photos on 140px, a 56px band across the top (the photo, the quiet
+ * placeholder, or on a folder its glyph) and 84px under it: the name straight under the band, the price row at the
+ * foot, room for a two-line name or an approval row, and only one line's space left over beside a one-line name.
  */
-const base = (photos?: boolean) => frame(photos ? "h-[168px]" : "h-24");
-const PHOTO_PX = 72;
+const base = (photos?: boolean) => frame(photos ? "h-[140px]" : "h-24");
+const BAND_PX = 56;
+/** The text block: on a photo tile the padding is tighter, so the 84px under the band holds what 96px does without one. */
+const body = (photos?: boolean) => cx("flex min-h-0 flex-1 flex-col justify-between px-3", photos ? "pt-2 pb-2" : "pt-3 pb-2.5");
+/** The band's glyph (no photo, or a folder): lighter than any ink, on the same fill. */
+const GLYPH = "text-tile-glyph";
 
 /** A tile's name: two lines at most, with the ellipsis at the end of the second when even that is not enough. */
 const nameClass = "text-line leading-[1.25] font-medium [overflow-wrap:anywhere]";
@@ -140,13 +145,13 @@ export function TileView({ label, priceCents, priceFrom, colour, onPress, soldOu
     <AriaButton
       onPress={onPress}
       isDisabled={isDisabled}
-      className={cx(base(photos), photos && "pt-[72px]", className)}
+      className={cx(base(photos), photos && "pt-[56px]", className)}
       aria-label={[label, priceCents != null && !unavailable ? `${priceFrom ? "from " : ""}${money(priceCents)}` : null, needsChoice && !unavailable ? "needs a choice" : null, onOrder ? `${onOrder} on the order` : null, soldOut ? "sold out" : unavailableReason, lowStock ? `${capRemaining} left` : null, restrictedTo ? `needs ${restrictedTo} approval` : null]
         .filter(Boolean)
         .join(", ")}
     >
-      {photos ? <ProductPhoto src={photo} size={PHOTO_PX} className={cx("absolute inset-x-0 top-0 h-[72px] w-full", unavailable && "opacity-50")} /> : null}
-      <span className="flex min-h-0 flex-1 flex-col justify-between px-3 pt-3 pb-2.5">
+      {photos ? <ProductPhoto src={photo} size={BAND_PX} glyphClassName={GLYPH} className={cx("absolute inset-x-0 top-0 h-[56px] w-full", unavailable && "opacity-50")} /> : null}
+      <span className={body(photos)}>
         {/* The count badge has an invisible twin floated into the first line, so only the text beside it gives way: the
             second line keeps the tile's full width ("Cheeseburger deluxe" stays whole with a 12 badge). A word longer
             than the room beside the badge breaks, hyphenated where the language allows. */}
@@ -186,7 +191,7 @@ export function TileView({ label, priceCents, priceFrom, colour, onPress, soldOu
           )}
         </span>
       </span>
-      {onOrder ? <span aria-hidden className={cx("absolute top-2 right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 text-[12px] font-semibold text-surface tabular", photos && "mt-[72px]")}>{onOrder}</span> : null}
+      {onOrder ? <span aria-hidden className={cx("absolute top-2 right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 text-[12px] font-semibold text-surface tabular", photos && "mt-[56px]")}>{onOrder}</span> : null}
     </AriaButton>
   );
 }
@@ -196,16 +201,21 @@ export type FolderTileProps = {
   colour: string;
   count?: number;
   onPress: () => void;
-  /** The station shows photos: as tall as the product tiles beside it, with no photo of its own. */
+  /** The station shows photos: as tall as the product tiles beside it, with a folder glyph on the same band. */
   tall?: boolean;
   className?: string;
 };
 
-/** A folder tile: the same footprint with a ▸ corner. */
+/** A folder tile: the same footprint with a ▸ corner; with photos on, a folder glyph on the band a product without a photo has. */
 export function FolderTile({ label, colour, count, onPress, tall, className }: FolderTileProps) {
   return (
-    <AriaButton onPress={onPress} className={cx(base(tall), className)} aria-label={`${label}, folder${count != null ? ` with ${count} ${count === 1 ? "item" : "items"}` : ""}`}>
-      <span className="flex min-h-0 flex-1 flex-col justify-between px-3 pt-3 pb-2.5">
+    <AriaButton onPress={onPress} className={cx(base(tall), tall && "pt-[56px]", className)} aria-label={`${label}, folder${count != null ? ` with ${count} ${count === 1 ? "item" : "items"}` : ""}`}>
+      {tall ? (
+        <span aria-hidden data-folder-band className={cx("absolute inset-x-0 top-0 flex h-[56px] items-center justify-center bg-surface-2", GLYPH)}>
+          <Icon icon={Folder} size={Math.round(BAND_PX * 0.4)} />
+        </span>
+      ) : null}
+      <span className={body(tall)}>
         <span className={cx(nameClass, "line-clamp-2", tileHyphens(label), "text-ink")}>
           <span className="block">
             <span aria-hidden className="float-right -mr-1 ml-1 h-4 w-[18px]" />
@@ -217,7 +227,7 @@ export function FolderTile({ label, colour, count, onPress, tall, className }: F
           <span className="text-[14px] text-ink-2 tabular">{count != null ? `${count} ${count === 1 ? "item" : "items"}` : "Open"}</span>
         </span>
       </span>
-      <Icon icon={ChevronRight} size={18} className="absolute top-2.5 right-2 text-ink-3" />
+      <Icon icon={ChevronRight} size={18} className={cx("absolute top-2.5 right-2 text-ink-3", tall && "mt-[56px]")} />
     </AriaButton>
   );
 }

@@ -4,7 +4,7 @@ import { API, devLocal, expect, pairAndSignIn, register, SG_ADMIN, shot, signInT
 /**
  * Photos on the POS menu buttons, a station's choice that is off by default. A Manager turns them on in edit mode
  * (the grid there follows the switch before Save, and Cancel drops it), saves, and the order screen shows each
- * product's photo, the quiet placeholder for one without (or whose photo cannot be loaded), and none on a folder.
+ * product's photo, the quiet placeholder for one without (or whose photo cannot be loaded), and a folder glyph on a folder.
  * One tap still adds an item. Turned off again, a button is pixel for pixel what it was. The test photos are solid
  * colours drawn here. Shots go to E2E_SHOTS_DIR, else the test's output folder.
  */
@@ -77,14 +77,17 @@ test("POS: a manager turns photos on for the station's buttons, one tap still ad
   const mains = original.pages.find((pg) => pg.name === "Mains")!.tiles;
   const byName = (n: string): Product => ({ id: mains.find((t) => t.label === n)!.product_id!, name: n });
   const [laksa, mee, hokkien, chicken, ckt] = ["Laksa", "Mee Goreng", "Hokkien Mee", "Chicken Rice", "Char Kway Teow"].map(byName);
-  const withPhotos = [laksa!, mee!, hokkien!, chicken!];
+  // One drink has a photo too: the Drinks page is a folder beside product buttons, nearly all without a photo.
+  const drinks = original.pages.find((pg) => pg.name === "Drinks")!.tiles;
+  const kopiPeng: Product = { id: drinks.find((t) => t.label === "Kopi Peng")!.product_id!, name: "Kopi Peng" };
+  const withPhotos = [laksa!, mee!, hokkien!, chicken!, kopiPeng];
   // Mee Goreng's photo cannot be fetched (the register is busy, or the device offline): its button falls back.
   watch.allow({ status: 503, url: new RegExp(`/v1/products/${mee!.id}/image/`), why: "the photo this test makes unreachable on purpose" });
   await page.route(new RegExp(`/v1/products/${mee!.id}/image/`), (r) => r.fulfill({ status: 503, body: "" }));
   try {
     await test.step("set up: three photos and one that will not load, a long sold-out name", async () => {
       await page.goto("about:blank");
-      const colours = ["#c8743a", "#5b7f4a", "#9a3b33", "#d9c27a"];
+      const colours = ["#c8743a", "#5b7f4a", "#9a3b33", "#d9c27a", "#6b4a32"];
       for (const [i, p] of withPhotos.entries()) await putPhoto(p.id, await solid(page, colours[i]!));
       await register("POST", "/v1/stock/sold-out", { outlet_id: devLocal().outletId, product_id: ckt!.id, until: "indefinite" });
       const pages = original.pages.map((pg) => ({ ...pg, tiles: pg.tiles.map((t) => (t.product_id === ckt!.id ? { ...t, label: LONG } : t)) }));
@@ -133,10 +136,10 @@ test("POS: a manager turns photos on for the station's buttons, one tap still ad
       await expect(tileIn(page, /^Mee Goreng/).locator("[data-photo-placeholder]")).toHaveCount(1, { timeout: 10_000 });
       await settled(grid(page));
       const heights = await grid(page).getByRole("button").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
-      expect(new Set(heights)).toEqual(new Set([168]));
-      // The photo is drawn at the tile's size whatever the photo's own.
+      expect(new Set(heights)).toEqual(new Set([140]));
+      // The photo is drawn at the band's size whatever the photo's own.
       const img = await tileIn(page, /^Laksa/).locator("img").boundingBox();
-      expect(Math.round(img!.height)).toBe(72);
+      expect(Math.round(img!.height)).toBe(56);
       const long = tileIn(page, new RegExp(`^${LONG}`));
       await expect(long).toContainText("Sold out");
       await shot(page, path("photos-2-on-day"));
@@ -144,6 +147,22 @@ test("POS: a manager turns photos on for the station's buttons, one tap still ad
       await setTheme(page, "service");
       await shot(page, path("photos-3-on-service"));
       await setTheme(page, "day");
+    });
+
+    await test.step("a folder beside product buttons, most without a photo: one band, one height", async () => {
+      await page.getByRole("navigation", { name: "Menu sections" }).getByRole("button", { name: "Drinks", exact: true }).click();
+      const list = page.getByRole("list", { name: "Drinks", exact: true });
+      await expect(list.getByRole("button", { name: /^Hot, folder/ }).locator("[data-folder-band]")).toHaveCount(1);
+      await expect(list.locator("img")).toHaveCount(1);
+      await settled(list);
+      const heights = await list.getByRole("button").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+      expect(new Set(heights)).toEqual(new Set([140]));
+      await shot(page, path("photos-6-folder-mostly-photoless-day"));
+      await setTheme(page, "service");
+      await shot(page, path("photos-7-folder-mostly-photoless-service"));
+      await setTheme(page, "day");
+      await page.getByRole("navigation", { name: "Menu sections" }).getByRole("button", { name: "Mains", exact: true }).click();
+      await expect(tileIn(page, /^Laksa/)).toBeVisible();
     });
 
     await test.step("one tap adds an item, as with photos off", async () => {

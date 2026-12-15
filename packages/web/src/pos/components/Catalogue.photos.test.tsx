@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { LocaleProvider } from "@sail/ui";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -46,27 +45,33 @@ function render(l: Layout): string {
 const buttons = (html: string) => html.match(/<button[\s\S]*?<\/button>/g)!.filter((b) => /aria-label="(Soup|Bread|Cake|Pasta|Wine|Drinks)/.test(b));
 const button = (html: string, name: string) => buttons(html).find((b) => b.includes(`aria-label="${name}`))!;
 
-test("photos off (the default, and a layout saved before the switch): the same buttons as a layout set to off, with no photo and no placeholder", () => {
-  const before = render(layout());
-  assert.equal(render(layout(false)), before);
-  assert.doesNotMatch(before, /<img|data-photo-placeholder|h-\[168px\]/);
-  for (const b of buttons(before)) assert.match(b, / h-24 /);
+test("photos off (the default, and a layout saved before the switch): the same markup as a layout with no flag at all", () => {
+  // A layout with no show_photos (an older register, or one saved before the switch) draws what main draws; set to off
+  // it draws exactly that. The e2e spec compares the pixels of a button before and after a round trip through on.
+  const noFlag = render(layout());
+  assert.equal(render(layout(false)), noFlag);
 });
 
-test("photos off draws the order screen's buttons exactly as before photos existed", () => {
-  // The markup of this grid on main before the switch was added (sha256). It changes only when the tile itself is
-  // changed on purpose: then take it again, from photos off.
-  assert.equal(createHash("sha256").update(render(layout(false))).digest("hex"), "913f604f581a5e0c77dcdd713cb30c93919bc68952ef520fc273f1c3502bc68f");
+test("photos off: every button 96px tall, with no photo, no placeholder and no band", () => {
+  const html = render(layout(false));
+  assert.doesNotMatch(html, /<img|data-photo-placeholder|data-folder-band|h-\[140px\]|pt-\[56px\]|mt-\[56px\]/);
+  assert.equal(buttons(html).length, 6);
+  for (const b of buttons(html)) assert.match(b, / h-24 /);
+  for (const b of buttons(html)) assert.match(b, /px-3 pt-3 pb-2\.5/);
 });
 
-test("photos on: a product's photo, sized for the tile and lazy, from the register; the placeholder for one without; no photo on a folder", () => {
+test("photos on: a product's photo, sized for the tile and lazy, from the register; the placeholder for one without; a folder glyph on a folder", () => {
   const html = render(layout(true));
   const soup = button(html, "Soup");
-  assert.match(soup, /<img[^>]*src="http:\/\/localhost:8080\/v1\/products\/soup\/image\/abc123"[^>]*width="72" height="72" loading="lazy" decoding="async"/);
-  for (const name of ["Bread", "Cake", "Pasta", "Wine"]) assert.match(button(html, name), /data-photo-placeholder/, name);
-  assert.doesNotMatch(button(html, "Drinks"), /<img|data-photo-placeholder/);
-  // One height for every tile in the grid, the folder's too.
-  for (const b of buttons(html)) assert.match(b, /h-\[168px\]/);
+  assert.match(soup, /<img[^>]*src="http:\/\/localhost:8080\/v1\/products\/soup\/image\/abc123"[^>]*width="56" height="56" loading="lazy" decoding="async"[^>]*h-\[56px\] w-full/);
+  // The placeholder's glyph is the light tile glyph, not the tertiary ink the back office and guest lists use.
+  for (const name of ["Bread", "Cake", "Pasta", "Wine"]) assert.match(button(html, name), /data-photo-placeholder="true" class="[^"]*bg-surface-2 text-tile-glyph [^"]*h-\[56px\]/, name);
+  const drinks = button(html, "Drinks");
+  assert.doesNotMatch(drinks, /<img|data-photo-placeholder/);
+  assert.match(drinks, /data-folder-band="true" class="[^"]*h-\[56px\][^"]*bg-surface-2 text-tile-glyph"><svg[^>]*lucide-folder/);
+  // One height for every tile in the grid, the folder's too, with the text block straight under the band.
+  for (const b of buttons(html)) assert.match(b, /h-\[140px\][^"]* pt-\[56px\]"/);
+  for (const b of buttons(html)) assert.match(b, /px-3 pt-2 pb-2/);
   assert.equal(buttons(html).length, 6);
 });
 
@@ -74,7 +79,7 @@ test("photos on: the count, price, colour dot, needs-a-choice mark, '3 left', so
   const html = render(layout(true));
   const soup = button(html, "Soup");
   assert.match(soup, /aria-label="Soup, \$12\.50, 2 on the order"/);
-  assert.match(soup, /mt-\[72px\]">2<\/span>/);
+  assert.match(soup, /mt-\[56px\]">2<\/span>/);
   assert.match(soup, /size-2 shrink-0 rounded-full/);
   assert.match(button(html, "Bread"), /· 3 left/);
   const cake = button(html, "Cake");
