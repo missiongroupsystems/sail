@@ -6,9 +6,18 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import type { ConnectionStatus } from "@sail/ui";
 import type { OverrideSubject, Role } from "../api/types";
 
-/* ---- Theme: schedule from the outlet, or a manual choice -------- */
+/* ---- Theme: Day unless someone on the station chose Service or the schedule -------- */
 
 export type ThemeMode = "auto" | "day" | "service";
+
+/**
+ * Version 0 started every station on "auto" without anyone choosing it, so its stored "auto" becomes Day once; an
+ * explicit Service stays, and "auto" chosen after the upgrade is kept as chosen.
+ */
+function migrateTheme(persisted: unknown, version: number): unknown {
+  const state = (persisted ?? {}) as { mode?: ThemeMode };
+  return version < 1 && state.mode === "auto" ? { ...state, mode: "day" } : state;
+}
 
 /**
  * `serviceFrom`: the outlet's `service_theme_from` as last read while signed in, kept on the station so the lock screen
@@ -17,7 +26,12 @@ export type ThemeMode = "auto" | "day" | "service";
 type ThemeState = { mode: ThemeMode; setMode: (mode: ThemeMode) => void; serviceFrom: string | null; setServiceFrom: (from: string | null) => void };
 
 export const useThemeStore = create<ThemeState>()(
-  persist((set) => ({ mode: "auto", setMode: (mode) => set({ mode }), serviceFrom: null, setServiceFrom: (serviceFrom) => set({ serviceFrom }) }), { name: "sail.pos.theme", storage: createJSONStorage(() => localStorage) }),
+  persist((set) => ({ mode: "day", setMode: (mode) => set({ mode }), serviceFrom: null, setServiceFrom: (serviceFrom) => set({ serviceFrom }) }), {
+    name: "sail.pos.theme",
+    storage: createJSONStorage(() => localStorage),
+    version: 1,
+    migrate: (persisted, version) => migrateTheme(persisted, version) as ThemeState,
+  }),
 );
 
 /* ---- Sound: off by default; a short tone for a new QR order or table request ---- */

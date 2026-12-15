@@ -122,7 +122,7 @@ Sail-issued tokens are HS256 JWTs with a `typ` claim, signed per type (`auth/tok
 
 ## Front ends
 
-`packages/ui` holds Sail's own components and tokens (`src/styles.css`), with two POS themes: Day and Service (dark, for dim rooms; a station switches at the outlet's `service_theme_from` time). The POS is designed for an iPad in landscape; the back office is desktop first; the guest app is phone first.
+`packages/ui` holds Sail's own components and tokens (`src/styles.css`), with two POS themes: Day and Service (dark, for dim rooms; Day by default; a station set to Auto switches at the outlet's `service_theme_from` time). The POS is designed for an iPad in landscape; the back office is desktop first; the guest app is phone first.
 
 Three rules shape the screens:
 

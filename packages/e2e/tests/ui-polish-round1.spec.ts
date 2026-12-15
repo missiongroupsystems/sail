@@ -199,7 +199,7 @@ test.describe("POS", () => {
     }
   });
 
-  test("4: the lock screen keeps the station's theme on a fresh pairing and after Lock; the PIN dots read on the card", async ({ page }) => {
+  test("4: a freshly paired station is Day at 20:00; set to Auto, the lock screen keeps the schedule after Lock; the PIN dots read on the card", async ({ page }) => {
     const { outletId, stationId, brandId } = devLocal();
     const outlet = (await register<{ data: { id: string; service_theme_from: string | null }[] }>("GET", "/v1/outlets")).data.find((o) => o.id === outletId)!;
     // The outlet's schedule as a new outlet has it (Service from 18:00), and the till's clock at 20:00 in Singapore.
@@ -208,6 +208,8 @@ test.describe("POS", () => {
     evening.setUTCHours(12, 0, 0, 0);
     await page.clock.setFixedTime(evening);
     try {
+      // A device set to dark changes nothing: only a choice on the station does.
+      await page.emulateMedia({ colorScheme: "dark" });
       await page.goto("about:blank");
       const { data } = await register<{ data: { code: string } }>("POST", `/v1/stations/${stationId}/pairing-code`, {});
       await page.goto(`${WEB}/pos`);
@@ -217,15 +219,21 @@ test.describe("POS", () => {
       await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
       await page.waitForTimeout(1500);
       await shot(page, out("4a-lock-fresh-pairing"));
-      const fresh = await page.evaluate(() => document.documentElement.dataset.theme ?? "day");
+      const theme = () => page.evaluate(() => document.documentElement.dataset.theme ?? "day");
+      expect(await theme(), "a fresh station is Day in the evening: no one chose otherwise").toBe("day");
+      await expect(page.locator('meta[name="theme-color"]'), "the browser bar in Day's background, whatever the device's setting").toHaveAttribute("content", "#f9f9f9");
       await keyIn(page, "PIN keys", MANAGER_PIN);
       await expect(page.getByRole("navigation", { name: "Destinations" })).toBeVisible();
+      expect(await theme(), "signed in, still Day").toBe("day");
+      // Auto, chosen from the user menu, follows the outlet's schedule: Service at 20:00, on the lock screen too.
+      await page.getByRole("button", { name: /Open user menu/ }).click();
+      await page.getByRole("menuitem", { name: /Theme by schedule/ }).click();
+      await expect.poll(theme).toBe("service");
       await page.getByRole("banner").getByRole("button", { name: "Lock", exact: true }).click();
       await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
       await page.waitForTimeout(800);
       await shot(page, out("4a-lock-after-sign-in"));
-      const after = await page.evaluate(() => document.documentElement.dataset.theme ?? "day");
-      expect(fresh, "one theme rule on a fresh pairing and after Lock").toBe(after);
+      expect(await theme(), "the lock screen keeps the station's Auto after Lock").toBe("service");
 
       // 4b: three digits in, in each theme; filled dots read on the card without an accent (the demo brand has none)
       // and with a light one (darkened for the Day card, ink in Service).
