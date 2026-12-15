@@ -18,7 +18,7 @@ let A: SeededMerchant;
 let call: ReturnType<typeof api>["call"];
 let day: string;
 const ids = { item: randomUUID(), menu: randomUUID(), link: randomUUID(), cash: randomUUID() };
-const o = {} as Record<"normal" | "refunded" | "reversed" | "neverAdded" | "removed" | "voidedAfterSend" | "cancelled" | "cancelledAfterVoid" | "emptyOpen" | "readyEmpty" | "readyFull", string>;
+const o = {} as Record<"normal" | "refunded" | "reversed" | "neverAdded" | "moneyNoCheck" | "removed" | "voidedAfterSend" | "cancelled" | "cancelledAfterVoid" | "emptyOpen" | "readyEmpty" | "readyFull", string>;
 
 type Snap = CountableOrder & { id: string; status: string; pax: number | null; business_date: string; checks: { id: string; balance: number; payments: { id: string }[]; refunded_total: number }[] };
 type Refusal = { code: string; message: string; remedy?: string; details?: Record<string, unknown> };
@@ -102,6 +102,13 @@ beforeAll(async () => {
   await fire(o.voidedAfterSend);
   await voidLine(o.voidedAfterSend, sentLine);
   await completedEmptyBeforeTheRule(o.voidedAfterSend);
+  // Completed empty before the rule, but with money left on its columns (2 covers): not a check, yet every money figure
+  // still sums it, so a report that summed money over checks only would show less. Its total stays 0: the register holds
+  // an order's total to its live lines (order_total_sum), so an order with none never carries a total.
+  o.moneyNoCheck = await open(2);
+  await completedEmptyBeforeTheRule(o.moneyNoCheck);
+  await db.sql`update orders set subtotal = 500, discount_total = -100, fee_total = 50, tax_total = 36, total = 0,
+    taxes = '[{"name":"GST","bps":900,"taxable":400,"amount":36}]'::jsonb where id = ${o.moneyNoCheck}`;
   // Cancelled with an item never sent (7), and cancelled after its sent item was voided (1).
   o.cancelled = await open(7);
   await add(o.cancelled);
@@ -135,7 +142,7 @@ const salesSummary = async () => (await call<{ data: Sales }>("GET", `/v1/report
 const zReport = async () => (await call<{ data: Z }>("GET", `/v1/outlets/${A.outletId}/z-report?business_date=${day}`, { token: t() })).body.data;
 
 describe("order and cover counts", () => {
-  it("the sales summary counts the three checks and their 7 covers, not the 3 empty completed orders or the 2 cancelled ones", async () => {
+  it("the sales summary counts the three checks and their 7 covers, not the 4 empty completed orders or the 2 cancelled ones", async () => {
     const s = await salesSummary();
     expect([s.totals.orders, s.totals.covers]).toEqual([3, 7]);
     expect(s.by_day.map((d) => [d.business_date, d.orders, d.covers])).toEqual([[day, 3, 7]]);
@@ -193,15 +200,21 @@ describe("money", () => {
     const money = "order_id, status, subtotal, discount_total, fee_total, tax_total, taxes::text, total, tax_mode, fees_net, net_sales";
     const before = await db.sql.unsafe(`select ${money} from report_orders_0049 order by order_id`);
     const after = await db.sql.unsafe(`select ${money} from report_orders order by order_id`);
-    expect(after.length).toBe(6);
+    expect(after.length).toBe(7);
     expect(after).toEqual(before);
     // The reports' money, as the old queries summed it from the old view (count and covers aside).
     const [old] = await db.sql<{ orders: number; covers: number; gross: number; discounts: number; fees: number; fees_charged: number; tax: number; net: number; total: number }[]>`
       select count(*)::int as orders, coalesce(sum(pax),0)::int as covers, coalesce(sum(subtotal),0)::int as gross, coalesce(sum(discount_total),0)::int as discounts, coalesce(sum(fees_net),0)::int as fees,
              coalesce(sum(fee_total),0)::int as fees_charged, coalesce(sum(tax_total),0)::int as tax, coalesce(sum(net_sales),0)::int as net, coalesce(sum(total),0)::int as total
       from report_orders_0049 where merchant_id = ${A.merchantId} and business_date = ${day}`;
-    // Before: six orders, 22 covers (the three empty ones counted). Now three, and 7.
-    expect([old!.orders, old!.covers]).toEqual([6, 22]);
+    // Before: seven orders, 24 covers (the four empty ones counted). Now three, and 7.
+    expect([old!.orders, old!.covers]).toEqual([7, 24]);
+    // The same money over the checks alone differs in every figure, so a report summing money over checks only fails here.
+    const [checksOnly] = await db.sql<{ gross: number; discounts: number; fees: number; fees_charged: number; tax: number; net: number; total: number }[]>`
+      select coalesce(sum(subtotal),0)::int as gross, coalesce(sum(discount_total),0)::int as discounts, coalesce(sum(fees_net),0)::int as fees, coalesce(sum(fee_total),0)::int as fees_charged,
+             coalesce(sum(tax_total),0)::int as tax, coalesce(sum(net_sales),0)::int as net, coalesce(sum(total),0)::int as total
+      from report_orders where merchant_id = ${A.merchantId} and business_date = ${day} and is_check`;
+    for (const k of ["gross", "discounts", "fees", "fees_charged", "tax", "net"] as const) expect(checksOnly![k], `checks-only ${k}`).not.toBe(old![k]);
     const s = await salesSummary();
     const z = await zReport();
     const moneyOf = { gross: old!.gross, discounts: old!.discounts, fees: old!.fees, fees_charged: old!.fees_charged, tax: old!.tax, net_before_refunds: old!.net, total: old!.total };
@@ -209,8 +222,9 @@ describe("money", () => {
       expect(s.totals[k], `sales ${k}`).toBe(v);
       expect(z.sales[k], `z ${k}`).toBe(v);
     }
-    // 3 items sold at 10.00 + GST 9% on the paid orders; the reversed one sold nothing in the end.
-    expect([s.totals.gross, s.totals.tax, s.totals.total]).toEqual([3000, 270, 3270]);
+    // 3 items sold at 10.00 + GST 9% on the paid orders; the reversed one sold nothing in the end; plus the money on the
+    // completed order that is not a check (5.00 less 1.00, a 0.50 fee, 0.36 tax).
+    expect([s.totals.gross, s.totals.discounts, s.totals.fees_charged, s.totals.tax, s.totals.total]).toEqual([3500, -100, 50, 306, 3270]);
     // Payments, tips, rounding and refunds read no order count: they are what the tables hold.
     const [pay] = await db.sql<{ amount: number; rounding: number; tips: number }[]>`select coalesce(sum(amount),0)::int as amount, coalesce(sum(rounding_cents),0)::int as rounding, coalesce(sum(tip_cents),0)::int as tips from payments where merchant_id = ${A.merchantId} and status = 'recorded'`;
     const [refund] = await db.sql<{ total: number; n: number }[]>`select coalesce(sum(total),0)::int as total, count(*)::int as n from refunds where merchant_id = ${A.merchantId}`;
@@ -219,6 +233,9 @@ describe("money", () => {
     expect([s.refunds.count, s.refunds.amount]).toEqual([refund!.n, refund!.total]);
     expect(s.totals.total_after_refunds).toBe(old!.total - refund!.total);
     expect(s.by_day.map((d) => d.gross)).toEqual([old!.gross]);
+    // By day, type and source, net comes from the sold lines (report_net_sales), which an order with no lines adds nothing to.
+    const [lines] = await db.sql<{ net: number }[]>`select coalesce(sum(net),0)::int as net from report_net_sales where merchant_id = ${A.merchantId} and business_date = ${day}`;
+    for (const rows of [s.by_day, s.by_order_type, s.by_source]) expect(rows.reduce((n, x) => n + x.net, 0)).toBe(lines!.net);
     expect(z.reconciliation.sales_total).toBe(old!.total);
   });
 });

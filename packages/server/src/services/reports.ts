@@ -78,18 +78,22 @@ export async function salesSummary(f: ReportFilters): Promise<SalesSummary> {
   const sql = tx();
   const w = orderWhere(f);
   const catFilter = f.categoryId ? sql`and (r.category_id = ${f.categoryId} or r.parent_category_id = ${f.categoryId})` : sql``;
+  // `is_check` is read once per order in a materialized row set: the view is inlined, so every mention of it in the
+  // select list would run its three probes again.
   const [t] = await sql<{ orders: number; covers: number; gross: number; discounts: number; fees: number; fees_charged: number; tax: number; net: number; total: number }[]>`
+    with ro as materialized (select is_check, pax, subtotal, discount_total, fees_net, fee_total, tax_total, net_sales, total from report_orders r where ${w})
     select (count(*) filter (where is_check))::int as orders, coalesce(sum(pax) filter (where is_check),0)::bigint as covers, coalesce(sum(subtotal),0)::bigint as gross, coalesce(sum(discount_total),0)::bigint as discounts,
            coalesce(sum(fees_net),0)::bigint as fees, coalesce(sum(fee_total),0)::bigint as fees_charged, coalesce(sum(tax_total),0)::bigint as tax, coalesce(sum(net_sales),0)::bigint as net, coalesce(sum(total),0)::bigint as total
-    from report_orders r where ${w}`;
+    from ro`;
   const taxes = await sql<TaxBreakdown[]>`
     select t->>'name' as name, (t->>'bps')::int as bps, coalesce(sum((t->>'taxable')::bigint),0)::bigint as taxable, coalesce(sum((t->>'amount')::bigint),0)::bigint as amount
     from report_orders r, jsonb_array_elements(r.taxes) t where ${w} group by 1, 2 order by 2, 1`;
   const [items] = await sql<{ n: number }[]>`select coalesce(sum(quantity),0)::bigint as n from report_sales_lines r where ${w} ${catFilter}`;
   // Orders and covers come from the orders of the period that are checks (`is_check`: not empty; the view holds only completed
   // orders, so none is cancelled); money from every completed order, as before; net from report_net_sales, so a refund lands on its own day.
-  const byDay = await sql<SalesSummary["by_day"]>`select business_date, coalesce(o.orders,0)::bigint as orders, coalesce(o.covers,0)::bigint as covers, coalesce(o.gross,0)::bigint as gross, coalesce(n.net,0)::bigint as net
-    from (select business_date, count(*) filter (where is_check) as orders, sum(pax) filter (where is_check) as covers, sum(subtotal) as gross from report_orders r where ${w} group by 1) o
+  const byDay = await sql<SalesSummary["by_day"]>`with ro as materialized (select business_date, is_check, pax, subtotal from report_orders r where ${w})
+    select business_date, coalesce(o.orders,0)::bigint as orders, coalesce(o.covers,0)::bigint as covers, coalesce(o.gross,0)::bigint as gross, coalesce(n.net,0)::bigint as net
+    from (select business_date, count(*) filter (where is_check) as orders, sum(pax) filter (where is_check) as covers, sum(subtotal) as gross from ro group by 1) o
     full join (select business_date, sum(net) as net from report_net_sales r where ${w} group by 1) n using (business_date) order by business_date`;
   const byType = await sql<SalesSummary["by_order_type"]>`select order_type, coalesce(o.orders,0)::bigint as orders, coalesce(n.net,0)::bigint as net
     from (select order_type, count(*) filter (where is_check) as orders from report_orders r where ${w} group by 1) o
