@@ -13,7 +13,7 @@ const MANAGER_PIN = "222222";
 test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
 
 type Layout = { id: string; version: number; show_photos: boolean; pages: { id: string; name: string; tiles: { id: string; kind: string; label: string; product_id?: string }[] }[] };
-type Product = { id: string; name: string; image: unknown };
+type Product = { id: string; name: string };
 
 const LONG = "Char kway teow with prawns and cockles";
 
@@ -73,8 +73,9 @@ const settled = (scope: Locator) =>
 test("POS: a manager turns photos on for the station's buttons, one tap still adds, and off is as before", async ({ page, watch }) => {
   test.setTimeout(300_000);
   const original = await stationLayout();
-  const products = (await register<{ data: Product[] }>("GET", "/v1/products?limit=100")).data;
-  const byName = (n: string) => products.find((p) => p.name === n)!;
+  // The station's own buttons name the products: another brand can have a product of the same name.
+  const mains = original.pages.find((pg) => pg.name === "Mains")!.tiles;
+  const byName = (n: string): Product => ({ id: mains.find((t) => t.label === n)!.product_id!, name: n });
   const [laksa, mee, hokkien, chicken, ckt] = ["Laksa", "Mee Goreng", "Hokkien Mee", "Chicken Rice", "Char Kway Teow"].map(byName);
   const withPhotos = [laksa!, mee!, hokkien!, chicken!];
   // Mee Goreng's photo cannot be fetched (the register is busy, or the device offline): its button falls back.
@@ -126,7 +127,7 @@ test("POS: a manager turns photos on for the station's buttons, one tap still ad
     });
 
     await test.step("the order screen shows photos, placeholders, and every tile one height", async () => {
-      await expect(tileIn(page, /^Laksa/).locator("img")).toHaveCount(1);
+      for (const name of [/^Laksa/, /^Hokkien Mee/, /^Chicken Rice/]) await expect(tileIn(page, name).locator("img")).toHaveCount(1);
       // No photo, and a photo that cannot be loaded (tried twice), both show the quiet placeholder.
       await expect(tileIn(page, /^Nasi Lemak/).locator("[data-photo-placeholder]")).toHaveCount(1);
       await expect(tileIn(page, /^Mee Goreng/).locator("[data-photo-placeholder]")).toHaveCount(1, { timeout: 10_000 });
@@ -146,8 +147,8 @@ test("POS: a manager turns photos on for the station's buttons, one tap still ad
     });
 
     await test.step("one tap adds an item, as with photos off", async () => {
-      await tileIn(page, /^Laksa/).tap();
-      await expect(tileIn(page, /^Laksa/)).toHaveAttribute("aria-label", /1 on the order/);
+      await tileIn(page, /^Chicken Rice/).tap();
+      await expect(tileIn(page, /^Chicken Rice/)).toHaveAttribute("aria-label", /1 on the order/);
     });
 
     await test.step("turned off again, a button is pixel for pixel what it was", async () => {
