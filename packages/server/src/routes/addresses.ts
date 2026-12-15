@@ -9,13 +9,13 @@ registerOperations({
   "addresses.search": {
     op: "addresses.search",
     summary: "Suggest Singapore addresses",
-    description: `Up to 8 Singapore addresses matching the text, from OneMap, for an address field to suggest as someone types. The text is sent to OneMap. A full 6-digit postal code already seen is answered from the server's address book without asking OneMap, and the book also answers whenever OneMap cannot (not signed in, failing, slow, or past the server's limits of ${ONEMAP_SEARCHES_PER_MERCHANT[0]} OneMap searches a minute per merchant and ${ONEMAP_SEARCHES_PER_SERVER[0]} in all). Answers an empty list when address lookup is off (the merchant's \`address_lookup\` is false), for text under ${ADDRESS_QUERY_MIN} characters, and when neither has an answer. At most 60 calls a minute per session.`,
+    description: `Up to 8 Singapore addresses matching the text, from OneMap, for an address field to suggest as someone types. The first line of the text is sent to OneMap, nothing else. A full 6-digit postal code seen in the last 30 days is answered from the server's address book without asking OneMap, and the book also answers whenever OneMap cannot (not signed in, failing, slow, or past the server's limits of ${ONEMAP_SEARCHES_PER_MERCHANT[0]} OneMap searches a minute per merchant and ${ONEMAP_SEARCHES_PER_SERVER[0]} in all). Answers an empty list when address lookup is off (the merchant's \`address_lookup\` is false), for text under ${ADDRESS_QUERY_MIN} characters, and when neither has an answer. At most 60 calls a minute per session.`,
     tier: "T0",
     minRole: null,
     overrideAllowed: false,
     reasonRequired: false,
     dryRun: false,
-    principals: ["staff", "station"],
+    principals: ["staff"],
     emits: [],
     mcp: { expose: false, toolsets: [] },
   },
@@ -42,7 +42,7 @@ export function addressRoutes(app: OpenAPIHono<AppEnv>) {
     const { q } = c.req.valid("query");
     const lookup = addressLookup();
     if (!lookup.enabled || q.trim().length < ADDRESS_QUERY_MIN) return c.json({ data: [] }, 200);
-    const session = p.type === "staff" ? (p.sessionId ?? p.backofficeSessionId ?? p.id) : p.type === "station" ? p.stationId : p.id;
+    const session = p.type === "staff" ? (p.sessionId ?? p.backofficeSessionId ?? p.id) : p.id;
     await enforceLimit(p.merchantId, `address:${session}`, ADDRESS_SEARCH_RATE, "address searches");
     return c.json({ data: await lookup.search(q, { merchantId: p.merchantId }) }, 200);
   });

@@ -481,7 +481,7 @@ export interface paths {
         };
         /**
          * Suggest Singapore addresses
-         * @description Up to 8 Singapore addresses matching the text, from OneMap, for an address field to suggest as someone types. The text is sent to OneMap. A full 6-digit postal code already seen is answered from the server's address book without asking OneMap, and the book also answers whenever OneMap cannot (not signed in, failing, slow, or past the server's limits of 60 OneMap searches a minute per merchant and 120 in all). Answers an empty list when address lookup is off (the merchant's `address_lookup` is false), for text under 3 characters, and when neither has an answer. At most 60 calls a minute per session.
+         * @description Up to 8 Singapore addresses matching the text, from OneMap, for an address field to suggest as someone types. The first line of the text is sent to OneMap, nothing else. A full 6-digit postal code seen in the last 30 days is answered from the server's address book without asking OneMap, and the book also answers whenever OneMap cannot (not signed in, failing, slow, or past the server's limits of 60 OneMap searches a minute per merchant and 120 in all). Answers an empty list when address lookup is off (the merchant's `address_lookup` is false), for text under 3 characters, and when neither has an answer. At most 60 calls a minute per session.
          */
         get: operations["addresses.search"];
         put?: never;

@@ -14,8 +14,8 @@ import { AddressField } from "./AddressField";
 const LABEL = "10 HARBOUR AVENUE, HARBOUR VIEW TOWER, Singapore 018956";
 const suggestion = (label: string) => ({ label, postal_code: null, block: null, road: null, building: null, lat: null, lng: null });
 
-function Field({ lookup, onValue }: { lookup: boolean; onValue?: (v: string) => void }) {
-  const [value, setValue] = useState("");
+function Field({ lookup, onValue, initial = "" }: { lookup: boolean; onValue?: (v: string) => void; initial?: string }) {
+  const [value, setValue] = useState(initial);
   return (
     <AddressField
       api={api}
@@ -34,6 +34,20 @@ const field = () => document.querySelector<HTMLTextAreaElement>("textarea")!;
 const key = (k: string) => act(async () => void field().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
 const focus = () => act(async () => field().focus());
 const searches = (sent: { path: string }[]) => sent.filter((s) => s.path.startsWith("/v1/addresses/search"));
+const asked = (sent: { path: string }[]) => searches(sent).map((s) => new URL(s.path, "http://x").searchParams.get("q"));
+/** A register that answers each search with `answer(q)`, after `wait(q)` when given; keeps every request's signal. */
+function searchRegister(answer: (q: string) => Response | object, wait?: (q: string) => Promise<void> | undefined) {
+  const signals: { q: string; signal: AbortSignal }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(String(input), init);
+    const q = new URL(request.url, "http://localhost:3000").searchParams.get("q") ?? "";
+    signals.push({ q, signal: request.signal });
+    await wait?.(q);
+    const a = answer(q);
+    return a instanceof Response ? a : new Response(JSON.stringify(a), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  return signals;
+}
 
 test("with lookup off it is a plain text field and never asks for suggestions", async () => {
   const sent = stubRegister(() => ({ data: [suggestion(LABEL)] }));
@@ -221,4 +235,126 @@ test("a hidden polite live region says how many suggestions there are", async ()
   assert.equal(region()!.textContent, "2 suggestions");
   await key("Escape");
   assert.equal(region()!.textContent, "");
+});
+
+test("never looks up a saved address the field opens with: only after an edit", async () => {
+  const sent = stubRegister(() => ({ data: [suggestion(LABEL)] }));
+  await mount(<Field lookup initial="10 Harbour Avenue, Harbour View Tower, Singapore 018956" />);
+  await focus();
+  await settle(400);
+  assert.equal(searches(sent).length, 0, "the saved address is not sent");
+  await type("Address", "10 Harbour Avenue, Harbour View");
+  await settle(300);
+  assert.deepEqual(asked(sent), ["10 Harbour Avenue, Harbour View"]);
+});
+
+test("sends only the first line, and nothing over 200 characters", async () => {
+  const sent = stubRegister(() => ({ data: [suggestion(LABEL)] }));
+  await mount(<Field lookup />);
+  await focus();
+  await type("Address", "2 harbour avenue\nCall on arrival, gate code 4411");
+  await settle(300);
+  assert.deepEqual(asked(sent), ["2 harbour avenue"]);
+  await type("Address", "x".repeat(201));
+  await settle(300);
+  assert.equal(searches(sent).length, 1, "over the register's limit: no search");
+  assert.equal(options().length, 0);
+  assert.equal(field().value, "x".repeat(201));
+});
+
+test("a failed lookup clears the list instead of leaving the last one", async () => {
+  searchRegister((q) => (q === "harbour" ? { data: [suggestion(LABEL)] } : new Response(JSON.stringify({ code: "rate_limited" }), { status: 429, headers: { "content-type": "application/json" } })));
+  await mount(<Field lookup />);
+  await focus();
+  await type("Address", "harbour");
+  await settle(300);
+  assert.equal(options().length, 1);
+  await type("Address", "harbour av");
+  await settle(300);
+  assert.equal(options().length, 0);
+});
+
+test("editing a chosen address does not bring the old list back while the next answer is on its way", async () => {
+  let release!: () => void;
+  const late = new Promise<void>((r) => (release = r));
+  searchRegister((q) => ({ data: [suggestion(`${q.toUpperCase()} ROAD`), suggestion(LABEL)] }), (q) => (q === "harbour" ? undefined : late));
+  await mount(<Field lookup />);
+  await focus();
+  await type("Address", "harbour");
+  await settle(300);
+  await key("ArrowDown");
+  await key("Enter");
+  await type("Address", `${LABEL} #05`);
+  await settle(300);
+  assert.equal(options().length, 0, "no stale list");
+  release();
+  await settle(20);
+  assert.equal(options().length, 2);
+});
+
+test("cancels a request when the text changes, and when the field goes", async () => {
+  const signals = searchRegister(() => ({ data: [] }), () => new Promise(() => {}));
+  const { unmount } = await mount(<Field lookup />);
+  await focus();
+  await type("Address", "harbour");
+  await settle(300);
+  await type("Address", "harbour av");
+  await settle(300);
+  assert.deepEqual(
+    signals.map((s) => [s.q, s.signal.aborted]),
+    [
+      ["harbour", true],
+      ["harbour av", false],
+    ],
+  );
+  await unmount();
+  assert.equal(signals[1]!.signal.aborted, true);
+});
+
+test("leaves the keys to an input method while it composes", async () => {
+  stubRegister(() => ({ data: [suggestion("8 HARBOUR AVENUE, Singapore 018955"), suggestion(LABEL)] }));
+  await mount(<Field lookup />);
+  await focus();
+  await type("Address", "harbour");
+  await settle(300);
+  const composing = (k: string) => act(async () => void field().dispatchEvent(new KeyboardEvent("keydown", { key: k, isComposing: true, bubbles: true, cancelable: true })));
+  await composing("ArrowDown");
+  assert.equal(field().getAttribute("aria-activedescendant"), null);
+  await key("ArrowDown");
+  await composing("Enter");
+  assert.equal(field().value, "harbour", "Enter confirms the composition, not a suggestion");
+  assert.equal(options().length, 2);
+});
+
+test("brings the option the arrows move to into view", async () => {
+  stubRegister(() => ({ data: Array.from({ length: 8 }, (_, i) => suggestion(`${i + 1} HARBOUR AVENUE, Singapore 01895${i}`)) }));
+  const scrolled: Element[] = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this);
+  };
+  try {
+    await mount(<Field lookup />);
+    await focus();
+    await type("Address", "harbour");
+    await settle(300);
+    await key("ArrowUp");
+    assert.equal(scrolled.at(-1)?.textContent, "8 HARBOUR AVENUE, Singapore 018957");
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});
+
+test("keeps the same field, and the focus, when lookup turns on", async () => {
+  stubRegister(() => ({ data: [suggestion(LABEL)] }));
+  const { rerender } = await mount(<Field lookup={false} />);
+  await focus();
+  const before = field();
+  await rerender(<Field lookup />);
+  assert.equal(field(), before);
+  assert.equal(document.activeElement, before);
+  assert.equal(field().getAttribute("role"), "combobox");
+  await type("Address", "harbour");
+  await settle(300);
+  assert.equal(options().length, 1);
 });

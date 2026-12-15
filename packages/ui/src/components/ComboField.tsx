@@ -19,6 +19,8 @@ export type ComboFieldProps = Omit<AriaTextFieldProps, "className" | "children" 
   suggestions: ComboSuggestion[];
   /** A suggestion was chosen (after `onChange` with its label). */
   onChoose?: (s: ComboSuggestion) => void;
+  /** A plain text field: no suggestions and no combobox role. The same input either way, so switching keeps the focus. */
+  plain?: boolean;
   errorMessage?: string;
   placeholder?: string;
   multiline?: boolean;
@@ -32,7 +34,7 @@ export type ComboFieldProps = Omit<AriaTextFieldProps, "className" | "children" 
  * A text field that suggests values as someone types (an ARIA 1.2 combobox with a list). Arrow keys move through the
  * suggestions, Enter or a tap chooses one, Escape closes the list; whatever is typed stays the value until then.
  */
-export function ComboField({ label, value, onChange, suggestions, onChoose, errorMessage, placeholder, multiline, rows = 2, className, inputClassName, ref, ...rest }: ComboFieldProps) {
+export function ComboField({ label, value, onChange, suggestions, onChoose, plain, errorMessage, placeholder, multiline, rows = 2, className, inputClassName, ref, ...rest }: ComboFieldProps) {
   const isDisabled = useLockedDisabled(rest.isDisabled);
   const listId = useId();
   const [focused, setFocused] = useState(false);
@@ -41,13 +43,17 @@ export function ComboField({ label, value, onChange, suggestions, onChoose, erro
   // Closed with Escape: ArrowDown opens it again, in a multiline field too (where it otherwise moves the caret).
   const [escaped, setEscaped] = useState(false);
   const [active, setActive] = useState(-1);
-  const shown = focused && open && suggestions.length > 0 && !isDisabled;
+  const shown = !plain && focused && open && suggestions.length > 0 && !isDisabled;
   const current = shown && active < suggestions.length ? active : -1;
   const list = useRef<HTMLUListElement>(null);
   // A field near the bottom of a sheet: bring the whole list into view when it opens.
   useEffect(() => {
     if (shown) list.current?.scrollIntoView?.({ block: "nearest" });
   }, [shown]);
+  // The option the arrows move to stays in view in a list that scrolls.
+  useEffect(() => {
+    if (current >= 0) document.getElementById(`${listId}-${current}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [current, listId]);
 
   const choose = (s: ComboSuggestion) => {
     onChange(s.label);
@@ -56,6 +62,8 @@ export function ComboField({ label, value, onChange, suggestions, onChoose, erro
     setActive(-1);
   };
   const onKeyDown = (e: KeyboardEvent) => {
+    // An input method composing (Chinese, Japanese) keeps its own arrows and Enter.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (!shown) {
       if (e.key === "ArrowDown" && suggestions.length > 0 && (!multiline || escaped)) {
         e.preventDefault();
@@ -82,13 +90,17 @@ export function ComboField({ label, value, onChange, suggestions, onChoose, erro
   };
   const control = cx(fieldControl, inputClassName);
   const comboProps = {
-    role: "combobox",
-    "aria-autocomplete": "list",
-    "aria-expanded": shown,
-    "aria-controls": shown ? listId : undefined,
-    "aria-activedescendant": current >= 0 ? `${listId}-${current}` : undefined,
-    autoComplete: "off",
-    onKeyDown,
+    ...(plain
+      ? {}
+      : ({
+          role: "combobox",
+          "aria-autocomplete": "list",
+          "aria-expanded": shown,
+          "aria-controls": shown ? listId : undefined,
+          "aria-activedescendant": current >= 0 ? `${listId}-${current}` : undefined,
+          autoComplete: "off",
+          onKeyDown,
+        } as const)),
     onFocus: () => setFocused(true),
     onBlur: () => {
       setFocused(false);
@@ -120,8 +132,9 @@ export function ComboField({ label, value, onChange, suggestions, onChoose, erro
       ) : null}
       <div className="relative">
         {multiline ? <TextArea ref={ref} placeholder={placeholder} rows={rows} {...comboProps} className={cx(control, "py-2.5 leading-[22px] resize-y")} /> : <Input ref={ref} placeholder={placeholder} {...comboProps} className={control} />}
+        {/* Over a sheet of the same colour in Service, the list takes the next surface up to stand apart. */}
         {shown ? (
-          <ul ref={list} id={listId} role="listbox" aria-label="Suggestions" className="absolute inset-x-0 top-full z-30 mt-1 max-h-[min(50vh,360px)] overflow-auto rounded-tile bg-surface p-1 shadow-popover animate-rise-in">
+          <ul ref={list} id={listId} role="listbox" aria-label="Suggestions" className="absolute inset-x-0 top-full z-30 mt-1 max-h-[min(50vh,360px)] overflow-auto rounded-tile bg-surface p-1 shadow-popover animate-rise-in [[data-theme=service]_&]:bg-surface-2">
             {suggestions.map((s, i) => (
               <li
                 key={s.id}
@@ -134,7 +147,7 @@ export function ComboField({ label, value, onChange, suggestions, onChoose, erro
                 onMouseDown={(e) => e.preventDefault()}
                 onPointerEnter={() => setActive(i)}
                 onClick={() => choose(s)}
-                className={cx(listItemClass, "justify-start text-left")}
+                className={cx(listItemClass, "justify-start text-left [[data-theme=service]_&]:data-[focused]:bg-surface-3")}
               >
                 {s.label}
               </li>
@@ -142,9 +155,11 @@ export function ComboField({ label, value, onChange, suggestions, onChoose, erro
           </ul>
         ) : null}
         {/* Read out once the list has settled; nothing visible. */}
-        <div role="status" aria-live="polite" className="sr-only">
-          {shown ? `${suggestions.length} ${suggestions.length === 1 ? "suggestion" : "suggestions"}` : ""}
-        </div>
+        {plain ? null : (
+          <div role="status" aria-live="polite" className="sr-only">
+            {shown ? `${suggestions.length} ${suggestions.length === 1 ? "suggestion" : "suggestions"}` : ""}
+          </div>
+        )}
       </div>
       <FieldError className={fieldError}>{errorMessage}</FieldError>
     </AriaTextField>
