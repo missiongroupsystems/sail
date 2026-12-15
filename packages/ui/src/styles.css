@@ -137,31 +137,33 @@
   --scrim: rgba(20, 20, 20, 0.24);
 }
 
-/* ---- 7.3 Colour: Service (dim dining rooms; a green-black, never pure black) */
+/* ---- 7.3 Colour: Service (dim dining rooms; a neutral near-black, never pure black).
+ * Every neutral is achromatic (r = g = b); colour is kept for status, where it carries meaning.
+ */
 [data-theme="service"] {
   color-scheme: dark;
 
-  --bg: #0f1311;
-  --surface: #141816;
-  --surface-2: #202422;
-  --surface-3: #2a2f2d;
+  --bg: #0a0a0a;
+  --surface: #111111;
+  --surface-2: #1e1e1e;
+  --surface-3: #2a2a2a;
   --line: rgba(255, 255, 255, 0.12);
   --line-subtle: rgba(255, 255, 255, 0.08);
   --line-strong: rgba(255, 255, 255, 0.18);
   --line-dashed: rgba(255, 255, 255, 0.2);
   --line-input: rgba(255, 255, 255, 0.4);
-  --ink: #e9ece9;
-  --ink-2: #b4bab5;
-  --ink-3: #9aa19c;
-  --ink-disabled: #858c87;
-  --primary: #e9ece9;
-  --on-primary: #0f1611;
-  --toast: #2a2f2d;
-  --on-toast: #e9ece9;
-  --accent: #7fc79a;
-  --on-accent: #0f1611;
-  --focus: #e9ece9;
-  --control-off: #6b736f;
+  --ink: #ededed;
+  --ink-2: #b5b5b5;
+  --ink-3: #9c9c9c;
+  --ink-disabled: #878787;
+  --primary: #ededed;
+  --on-primary: #0a0a0a;
+  --toast: #2a2a2a;
+  --on-toast: #ededed;
+  --accent: #ededed;
+  --on-accent: #0a0a0a;
+  --focus: #ededed;
+  --control-off: #6e6e6e;
   --status-seated: #86b0cf;
   --status-sent: #d6a85a;
   --status-bill: #e27ad8;
@@ -386,7 +388,7 @@
 }
 
 /* ---- Brand logo -------------------------------------------------------- */
-/* Service only: a dark logo drawn on a transparent ground would vanish into the green-black, so its slot gets the
+/* Service only: a dark logo drawn on a transparent ground would vanish into the near-black, so its slot gets the
    muted light ink behind it, inset 2px, at the slot's own size. By day the logo sits on the page as it is. */
 [data-theme="service"] [data-brand-logo] {
   background-color: var(--ink-2);
