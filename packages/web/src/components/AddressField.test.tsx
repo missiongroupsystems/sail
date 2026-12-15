@@ -149,3 +149,76 @@ test("an error from the register shows nothing and keeps the text", async () => 
   assert.equal(document.querySelector('[role="alert"]'), null);
   assert.equal(field().value, "harbour");
 });
+
+test("choosing a suggestion does not search again for the chosen label", async () => {
+  const sent = stubRegister(() => ({ data: [suggestion(LABEL)] }));
+  await mount(<Field lookup />);
+  await focus();
+  await type("Address", "harbour");
+  await settle(300);
+  assert.equal(searches(sent).length, 1);
+  await key("ArrowDown");
+  await key("Enter");
+  assert.equal(field().value, LABEL);
+  await settle(400);
+  assert.equal(searches(sent).length, 1, "no search for the label just chosen");
+});
+
+test("keeps the previous suggestions while the next answer is on its way, and drops them under 3 characters", async () => {
+  let release!: () => void;
+  const late = new Promise<void>((r) => (release = r));
+  stubRegister(() => undefined);
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const q = new URL(input instanceof Request ? input.url : String(input), "http://localhost:3000").searchParams.get("q");
+    if (q === "harbour av") await late;
+    return new Response(JSON.stringify({ data: [suggestion(`${q?.toUpperCase()} ROAD`)] }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  await mount(<Field lookup />);
+  await focus();
+  await type("Address", "harbour");
+  await settle(300);
+  await type("Address", "harbour av");
+  await settle(300);
+  assert.deepEqual(
+    options().map((o) => o.textContent),
+    ["HARBOUR ROAD"],
+    "the previous list stays until the new answer",
+  );
+  release();
+  await settle(20);
+  assert.deepEqual(
+    options().map((o) => o.textContent),
+    ["HARBOUR AV ROAD"],
+  );
+  await type("Address", "ha");
+  await settle(20);
+  assert.equal(options().length, 0, "under 3 characters the list goes");
+});
+
+test("ArrowDown opens the list again after Escape in a multiline field", async () => {
+  stubRegister(() => ({ data: [suggestion(LABEL)] }));
+  await mount(<Field lookup />);
+  await focus();
+  await type("Address", "harbour");
+  await settle(300);
+  await key("Escape");
+  assert.equal(options().length, 0);
+  await key("ArrowDown");
+  assert.equal(options().length, 1);
+});
+
+test("a hidden polite live region says how many suggestions there are", async () => {
+  stubRegister(() => ({ data: [suggestion("8 HARBOUR AVENUE, Singapore 018955"), suggestion(LABEL)] }));
+  await mount(<Field lookup />);
+  await focus();
+  const region = () => document.querySelector<HTMLElement>('[role="status"]');
+  assert.ok(region());
+  assert.equal(region()!.getAttribute("aria-live"), "polite");
+  assert.match(region()!.className, /sr-only/);
+  assert.equal(region()!.textContent, "");
+  await type("Address", "harbour");
+  await settle(300);
+  assert.equal(region()!.textContent, "2 suggestions");
+  await key("Escape");
+  assert.equal(region()!.textContent, "");
+});

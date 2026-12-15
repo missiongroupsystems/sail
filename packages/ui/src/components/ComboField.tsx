@@ -38,6 +38,8 @@ export function ComboField({ label, value, onChange, suggestions, onChoose, erro
   const [focused, setFocused] = useState(false);
   // The list opens on typing and closes on a choice, Escape or leaving the field.
   const [open, setOpen] = useState(false);
+  // Closed with Escape: ArrowDown opens it again, in a multiline field too (where it otherwise moves the caret).
+  const [escaped, setEscaped] = useState(false);
   const [active, setActive] = useState(-1);
   const shown = focused && open && suggestions.length > 0 && !isDisabled;
   const current = shown && active < suggestions.length ? active : -1;
@@ -55,9 +57,10 @@ export function ComboField({ label, value, onChange, suggestions, onChoose, erro
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (!shown) {
-      if (e.key === "ArrowDown" && suggestions.length > 0 && !multiline) {
+      if (e.key === "ArrowDown" && suggestions.length > 0 && (!multiline || escaped)) {
         e.preventDefault();
         setOpen(true);
+        setEscaped(false);
       }
       return;
     }
@@ -73,6 +76,7 @@ export function ComboField({ label, value, onChange, suggestions, onChoose, erro
       e.preventDefault();
       e.stopPropagation();
       setOpen(false);
+      setEscaped(true);
       setActive(-1);
     }
   };
@@ -89,6 +93,7 @@ export function ComboField({ label, value, onChange, suggestions, onChoose, erro
     onBlur: () => {
       setFocused(false);
       setOpen(false);
+      setEscaped(false);
       setActive(-1);
     },
   } as const;
@@ -100,6 +105,7 @@ export function ComboField({ label, value, onChange, suggestions, onChoose, erro
       onChange={(v) => {
         onChange(v);
         setOpen(true);
+        setEscaped(false);
         setActive(-1);
       }}
       isDisabled={isDisabled}
@@ -135,6 +141,10 @@ export function ComboField({ label, value, onChange, suggestions, onChoose, erro
             ))}
           </ul>
         ) : null}
+        {/* Read out once the list has settled; nothing visible. */}
+        <div role="status" aria-live="polite" className="sr-only">
+          {shown ? `${suggestions.length} ${suggestions.length === 1 ? "suggestion" : "suggestions"}` : ""}
+        </div>
       </div>
       <FieldError className={fieldError}>{errorMessage}</FieldError>
     </AriaTextField>

@@ -1,13 +1,15 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { addressLabel, createAddressLookup, setAddressLookupForTests, type AddressLookup } from "../src/services/addresses.js";
+import { addressLabel, createAddressLookup, dbAddressBook, setAddressLookupForTests, type AddressBook, type AddressLookup, type AddressSuggestion } from "../src/services/addresses.js";
 import { resetGuestRateLimitsForTests } from "../src/services/guest.js";
 import { bootWorld, type Call, type World } from "./world.js";
 import type { TestDb } from "./helpers.js";
 
 /**
- * Singapore address suggestions from OneMap. OneMap is always mocked here: the server signs in once, keeps the token,
- * renews it before it expires and once when refused, and any failure answers no suggestions rather than an error.
- * The account and the token never reach a log or a response.
+ * Singapore address suggestions from OneMap. OneMap is always mocked here, never called: the server signs in once, keeps
+ * the token until it expires (or is refused), backs off after a failed sign-in, keeps every address in the address book
+ * and answers from it when OneMap cannot, and any failure answers no suggestions rather than an error. The account and
+ * the token never reach a log or a response.
  */
 const EMAIL = "onemap-account@example.test";
 const PASSWORD = "onemap-password-not-for-logs";
@@ -17,30 +19,63 @@ const T0 = Date.UTC(2026, 11, 15, 8);
 const ROW = { SEARCHVAL: "HARBOUR VIEW TOWER", BLK_NO: "10", ROAD_NAME: "HARBOUR AVENUE", BUILDING: "HARBOUR VIEW TOWER", ADDRESS: "10 HARBOUR AVENUE HARBOUR VIEW TOWER SINGAPORE 018956", POSTAL: "018956", LATITUDE: "1.2838", LONGITUDE: "103.8591" };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-/** A fake OneMap: counts sign-ins and searches; each sign-in issues a new token valid 3 days from the fake clock. */
-function fakeOneMap(opts: { search?: (auth: string, url: URL) => Response | Promise<Response>; signInDelayMs?: number } = {}) {
+/**
+ * A fake OneMap, as the real one behaves: a search without an `Authorization` token answers 401 {"message":"Unauthorized"},
+ * and so does one with a token that has expired or been revoked. A sign-in answers the account's current token and its
+ * expiry (unix seconds), the same token and the same expiry for every sign-in until it expires: signing in again early
+ * does not extend it. Only after expiry (or `revoke()`) does a sign-in issue a new token valid 3 days.
+ */
+function fakeOneMap(opts: { search?: (auth: string, url: URL) => Response | Promise<Response>; signIn?: () => Response | Promise<Response>; signInDelayMs?: number; book?: AddressBook; limits?: { merchant: readonly [number, number]; server: readonly [number, number] } } = {}) {
   const clock = { now: T0 };
   const calls = { signIn: 0, search: 0, auths: [] as string[] };
   let issued = 0;
+  let current: { token: string; expiresAt: number } | null = null;
+  const valid = (auth: string) => current != null && auth === current.token && clock.now < current.expiresAt;
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     const u = new URL(url);
     if (u.pathname === "/api/auth/post/getToken") {
       calls.signIn++;
       expect(JSON.parse(String(init.body))).toEqual({ email: EMAIL, password: PASSWORD });
       if (opts.signInDelayMs) await new Promise((r) => setTimeout(r, opts.signInDelayMs));
-      issued++;
-      return json(200, { access_token: `token-${issued}`, expiry_timestamp: String((clock.now + 3 * DAY) / 1000) });
+      if (opts.signIn) return opts.signIn();
+      if (!current || clock.now >= current.expiresAt) current = { token: `token-${++issued}`, expiresAt: clock.now + 3 * DAY };
+      return json(200, { access_token: current.token, expiry_timestamp: String(current.expiresAt / 1000) });
     }
     calls.search++;
     const auth = new Headers(init.headers).get("authorization") ?? "";
     calls.auths.push(auth);
     expect(init.signal, "every OneMap call has a timeout").toBeInstanceOf(AbortSignal);
-    return opts.search ? opts.search(auth, u) : json(200, { found: 1, results: [ROW] });
+    if (opts.search) return opts.search(auth, u);
+    if (!valid(auth)) return json(401, { message: "Unauthorized" });
+    return json(200, { found: 1, results: [ROW] });
   });
+  /** OneMap stops accepting the current token before its expiry; the next sign-in issues a new one. */
+  const revoke = () => void (current = current && { ...current, expiresAt: -Infinity });
   const warnings: string[] = [];
-  const lookup = createAddressLookup({ email: EMAIL, password: PASSWORD, fetch, now: () => clock.now, warn: (m) => void warnings.push(m) });
-  return { lookup, fetch, calls, clock, warnings };
+  const lookup = createAddressLookup({ email: EMAIL, password: PASSWORD, fetch, now: () => clock.now, warn: (m) => void warnings.push(m), book: opts.book, limits: opts.limits });
+  return { lookup, fetch, calls, clock, warnings, revoke };
 }
+
+/** An address book in memory, counting its reads and writes. */
+function memoryBook(seed: AddressSuggestion[] = []) {
+  const rows = new Map(seed.map((a) => [`${a.postal_code}|${a.label}`, a]));
+  const book: AddressBook & { finds: number; saves: number } = {
+    finds: 0,
+    saves: 0,
+    async find(q, limit) {
+      book.finds++;
+      const all = [...rows.values()];
+      return (/^\d+$/.test(q) ? all.filter((a) => a.postal_code!.startsWith(q)) : all.filter((a) => a.label.toLowerCase().includes(q.toLowerCase()))).slice(0, limit);
+    },
+    async save(found) {
+      book.saves++;
+      for (const a of found) rows.set(`${a.postal_code}|${a.label}`, a);
+    },
+  };
+  return { book, rows };
+}
+const HARBOUR: AddressSuggestion = { label: "10 HARBOUR AVENUE, HARBOUR VIEW TOWER, Singapore 018956", postal_code: "018956", block: "10", road: "HARBOUR AVENUE", building: "HARBOUR VIEW TOWER", lat: 1.2838, lng: 103.8591 };
+const MIN = 60_000;
 
 describe("the OneMap client", () => {
   it("signs in once and reuses the token across searches", async () => {
@@ -71,30 +106,90 @@ describe("the OneMap client", () => {
     expect(await m.lookup.search("harbour")).toHaveLength(8);
   });
 
-  it("renews the token an hour before it expires, not before", async () => {
+  it("answers 401 to a search without a token, as OneMap does", async () => {
+    const m = fakeOneMap();
+    const r = await m.fetch("https://www.onemap.gov.sg/api/common/elastic/search?searchVal=x", { signal: AbortSignal.timeout(1000) });
+    expect(r.status).toBe(401);
+    expect(await r.json()).toEqual({ message: "Unauthorized" });
+  });
+
+  it("does not sign in again inside the token's last hour", async () => {
     const m = fakeOneMap();
     await m.lookup.search("harbour");
-    m.clock.now += 3 * DAY - 2 * 3_600_000;
-    await m.lookup.search("orchard");
+    m.clock.now += 3 * DAY - 30 * MIN;
+    for (const q of ["orchard", "tampines", "jurong", "changi", "bedok"]) expect(await m.lookup.search(q)).toHaveLength(1);
     expect(m.calls.signIn).toBe(1);
-    m.clock.now += 1.5 * 3_600_000;
-    await m.lookup.search("tampines");
-    expect(m.calls.signIn).toBe(2);
-    expect(m.calls.auths).toEqual(["token-1", "token-1", "token-2"]);
+    expect(new Set(m.calls.auths)).toEqual(new Set(["token-1"]));
   });
 
-  it("renews once when OneMap refuses the token, and asks again with the new one", async () => {
-    const m = fakeOneMap({ search: (auth) => (auth === "token-1" ? json(401, { error: "expired" }) : json(200, { results: [ROW] })) });
-    expect(await m.lookup.search("harbour")).toHaveLength(1);
+  it("signs in once after the token expires", async () => {
+    const m = fakeOneMap();
+    await m.lookup.search("harbour");
+    m.clock.now += 3 * DAY + 1;
+    for (const q of ["orchard", "tampines", "jurong"]) expect(await m.lookup.search(q)).toHaveLength(1);
     expect(m.calls.signIn).toBe(2);
-    expect(m.calls.auths).toEqual(["token-1", "token-2"]);
+    expect(m.calls.auths).toEqual(["token-1", "token-2", "token-2", "token-2"]);
   });
 
-  it("does not loop when OneMap keeps refusing: one renewal, then no suggestions", async () => {
-    const m = fakeOneMap({ search: () => json(401, { error: "nope" }) });
+  it("signs in a few seconds early for clock skew, and only once when OneMap answers the same token", async () => {
+    const m = fakeOneMap();
+    await m.lookup.search("harbour");
+    m.clock.now += 3 * DAY - 5_000;
+    for (const q of ["orchard", "tampines", "jurong"]) expect(await m.lookup.search(q)).toHaveLength(1);
+    expect(m.calls.signIn).toBe(2);
+    expect(m.calls.auths).toEqual(["token-1", "token-1", "token-1", "token-1"]);
+  });
+
+  it("signs in once after OneMap refuses the token, and asks again with the new one", async () => {
+    const m = fakeOneMap();
+    await m.lookup.search("harbour");
+    m.revoke();
+    expect(await m.lookup.search("orchard")).toHaveLength(1);
+    expect(await m.lookup.search("tampines")).toHaveLength(1);
+    expect(m.calls.signIn).toBe(2);
+    expect(m.calls.auths).toEqual(["token-1", "token-1", "token-2", "token-2"]);
+  });
+
+  it("does not loop when OneMap keeps refusing: one sign-in, then no suggestions", async () => {
+    const m = fakeOneMap({ search: () => json(401, { message: "Unauthorized" }) });
     expect(await m.lookup.search("harbour")).toEqual([]);
     expect(m.calls.signIn).toBe(2);
     expect(m.calls.search).toBe(2);
+  });
+
+  it("backs off after a failed sign-in: 1 minute, doubling, and a success resets it", async () => {
+    let refuse = true;
+    const m = fakeOneMap({ signIn: () => (refuse ? json(401, { message: "Unauthorized" }) : json(200, { access_token: "token-ok", expiry_timestamp: String((m.clock.now + 3 * DAY) / 1000) })), search: () => json(200, { results: [ROW] }) });
+    for (let i = 0; i < 20; i++) expect(await m.lookup.search(`street ${i}`)).toEqual([]);
+    expect(m.calls.signIn, "one sign-in for 20 searches").toBe(1);
+    expect(m.calls.search).toBe(0);
+    m.clock.now += MIN + 1;
+    await m.lookup.search("orchard");
+    expect(m.calls.signIn).toBe(2);
+    m.clock.now += MIN + 1;
+    await m.lookup.search("tampines");
+    expect(m.calls.signIn, "2 minutes after the second failure").toBe(2);
+    refuse = false;
+    m.clock.now += MIN;
+    expect(await m.lookup.search("jurong")).toHaveLength(1);
+    expect(m.calls.signIn).toBe(3);
+    // Reset: the next failure holds off 1 minute again, not 4.
+    refuse = true;
+    m.clock.now += 3 * DAY;
+    await m.lookup.search("changi");
+    expect(m.calls.signIn).toBe(4);
+    m.clock.now += MIN + 1;
+    await m.lookup.search("bedok");
+    expect(m.calls.signIn).toBe(5);
+  });
+
+  it("backs off 15 minutes at most", async () => {
+    const m = fakeOneMap({ signIn: () => json(500, {}) });
+    for (let i = 0; i < 8; i++) {
+      await m.lookup.search(`street ${i}`);
+      m.clock.now += 15 * MIN + 1;
+    }
+    expect(m.calls.signIn).toBe(8);
   });
 
   it("shares one sign-in between searches that arrive together", async () => {
@@ -104,17 +199,16 @@ describe("the OneMap client", () => {
     expect(m.calls.signIn).toBe(1);
   });
 
-  it("shares one renewal when searches together find the token refused", async () => {
-    let refuse: string | null = null;
-    const m = fakeOneMap({ signInDelayMs: 20, search: (auth) => (auth === refuse ? json(401, {}) : json(200, { results: [ROW] })) });
+  it("shares one sign-in when searches together find the token refused", async () => {
+    const m = fakeOneMap({ signInDelayMs: 20 });
     await m.lookup.search("warm up");
-    refuse = "token-1";
+    m.revoke();
     const out = await Promise.all(["orchard", "tampines", "jurong"].map((q) => m.lookup.search(q)));
     expect(out.every((r) => r.length === 1)).toBe(true);
     expect(m.calls.signIn).toBe(2);
   });
 
-  it("shares one renewal when searches together find the token about to expire", async () => {
+  it("shares one sign-in when searches together find the token expired", async () => {
     const m = fakeOneMap({ signInDelayMs: 20 });
     await m.lookup.search("warm up");
     m.clock.now += 3 * DAY;
@@ -177,9 +271,9 @@ describe("the OneMap client", () => {
   });
 
   it("never puts the account or the token in a warning or a suggestion", async () => {
-    const m = fakeOneMap({ search: (auth) => (auth === "token-1" ? json(401, {}) : json(500, { echo: auth })) });
+    const m = fakeOneMap({ search: (auth) => json(500, { echo: auth }) });
     const out = await m.lookup.search("harbour");
-    const said = JSON.stringify([out, m.warnings]);
+    const said = JSON.stringify([out, m.warnings, m.lookup.status()]);
     for (const secret of [EMAIL, PASSWORD, "token-1", "token-2"]) expect(said).not.toContain(secret);
   });
 
@@ -195,6 +289,83 @@ describe("the OneMap client", () => {
     expect(await half.search("harbour")).toEqual([]);
     expect(fetch).not.toHaveBeenCalled();
     expect(warnings).toEqual(["address lookup is off: set both ONEMAP_EMAIL and ONEMAP_PASSWORD"]);
+  });
+});
+
+describe("limits on OneMap and the address book", () => {
+  const tight = { merchant: [2, MIN] as const, server: [3, MIN] as const };
+
+  it("limits the searches sent to OneMap per merchant and for the whole server, answering an empty list past them", async () => {
+    const m = fakeOneMap({ limits: tight });
+    expect(await m.lookup.search("aaa street", { merchantId: "A" })).toHaveLength(1);
+    expect(await m.lookup.search("bbb street", { merchantId: "A" })).toHaveLength(1);
+    expect(await m.lookup.search("ccc street", { merchantId: "A" }), "merchant A is past its limit").toEqual([]);
+    expect(await m.lookup.search("ddd street", { merchantId: "B" }), "merchant B has its own").toHaveLength(1);
+    expect(await m.lookup.search("eee street", { merchantId: "B" }), "the server is past its ceiling").toEqual([]);
+    expect(m.calls.search).toBe(3);
+    // Answers from the cache do not count, and are still answered past the limits.
+    expect(await m.lookup.search("aaa street", { merchantId: "A" })).toHaveLength(1);
+    expect(m.calls.search).toBe(3);
+    expect(m.warnings, "a limit is not a OneMap failure").toEqual([]);
+    expect(m.lookup.status().status).toBe("ok");
+    m.clock.now += MIN;
+    expect(await m.lookup.search("ccc street", { merchantId: "A" })).toHaveLength(1);
+  });
+
+  it("keeps every address OneMap suggests in the book", async () => {
+    const { book, rows } = memoryBook();
+    const m = fakeOneMap({ book });
+    await m.lookup.search("harbour");
+    expect([...rows.values()]).toEqual([HARBOUR]);
+  });
+
+  it("answers a full postal code from the book without asking OneMap", async () => {
+    const { book } = memoryBook([HARBOUR]);
+    const m = fakeOneMap({ book });
+    expect(await m.lookup.search("018956")).toEqual([HARBOUR]);
+    expect(m.fetch).not.toHaveBeenCalled();
+    // A postal code the book does not have goes to OneMap.
+    expect(await m.lookup.search("018957")).toHaveLength(1);
+    expect(m.calls.search).toBe(1);
+  });
+
+  it("answers from the book when OneMap fails, is backing off a sign-in, or is past a limit", async () => {
+    const { book } = memoryBook([HARBOUR, { ...HARBOUR, label: "8 HARBOUR AVENUE, Singapore 018950", postal_code: "018950", block: "8", building: null }]);
+    const down = fakeOneMap({ book, search: () => json(503, {}) });
+    expect((await down.lookup.search("harbour ave")).map((a) => a.postal_code)).toEqual(["018956", "018950"]);
+    expect((await down.lookup.search("0189")).map((a) => a.postal_code)).toEqual(["018956", "018950"]);
+    expect(await down.lookup.search("orchard")).toEqual([]);
+    const refused = fakeOneMap({ book, signIn: () => json(401, {}) });
+    expect(await refused.lookup.search("HARBOUR VIEW")).toEqual([HARBOUR]);
+    expect(await refused.lookup.search("harbour view tower")).toEqual([HARBOUR]);
+    expect(refused.calls.signIn).toBe(1);
+    const limited = fakeOneMap({ book, limits: { merchant: [0, MIN], server: [0, MIN] } });
+    expect(await limited.lookup.search("view tower", { merchantId: "A" })).toEqual([HARBOUR]);
+    expect(limited.fetch).not.toHaveBeenCalled();
+  });
+
+  it("still answers OneMap's suggestions when the book cannot be written or read", async () => {
+    const broken: AddressBook = { find: () => Promise.reject(new Error("db down")), save: () => Promise.reject(new Error("db down")) };
+    const m = fakeOneMap({ book: broken });
+    expect(await m.lookup.search("harbour")).toHaveLength(1);
+    expect(await m.lookup.search("018956")).toHaveLength(1);
+    const down = fakeOneMap({ book: broken, search: () => json(503, {}) });
+    expect(await down.lookup.search("harbour")).toEqual([]);
+  });
+
+  it("reports ok, then failing with the time of the failure, then ok again, and off without settings", async () => {
+    let fail = true;
+    const m = fakeOneMap({ search: (auth) => (fail ? json(502, {}) : json(200, { results: [ROW], auth })) });
+    expect(m.lookup.status()).toEqual({ status: "ok", failed_at: null });
+    await m.lookup.search("harbour");
+    expect(m.lookup.status()).toEqual({ status: "failing", failed_at: new Date(T0).toISOString() });
+    fail = false;
+    await m.lookup.search("orchard");
+    expect(m.lookup.status()).toEqual({ status: "ok", failed_at: null });
+    const refused = fakeOneMap({ signIn: () => json(401, {}) });
+    await refused.lookup.search("harbour");
+    expect(refused.lookup.status().status).toBe("failing");
+    expect(createAddressLookup({}).status()).toEqual({ status: "off", failed_at: null });
   });
 });
 
@@ -267,7 +438,7 @@ describe("addresses.search and the merchant's address_lookup", () => {
   });
 
   it("limits each session to 60 searches a minute", async () => {
-    const lookup: AddressLookup = { enabled: true, search: async () => [] };
+    const lookup: AddressLookup = { enabled: true, status: () => ({ status: "ok", failed_at: null }), search: async () => [] };
     setAddressLookupForTests(lookup);
     for (let i = 0; i < 60; i++) expect((await search(w.m.admin.token, `query ${i}`)).status).toBe(200);
     const limited = await search(w.m.admin.token, "one more");
@@ -275,4 +446,87 @@ describe("addresses.search and the merchant's address_lookup", () => {
     // Another session has its own allowance.
     expect((await search(w.m.manager.token, "one more")).status).toBe(200);
   }, 30_000);
+
+  it("passes the caller's merchant to the lookup, for its per-merchant limit", async () => {
+    const merchants: (string | undefined)[] = [];
+    setAddressLookupForTests({ enabled: true, status: () => ({ status: "ok", failed_at: null }), search: async (_q, o) => (merchants.push(o?.merchantId), []) });
+    await search(w.stationToken, "harbour");
+    expect(merchants).toEqual([w.m.merchantId]);
+  });
+
+  it("refuses guests and agents, and never asks OneMap for them", async () => {
+    const m = fakeOneMap();
+    setAddressLookupForTests(m.lookup);
+    const t = w.m.admin.token;
+    const ids = { link: randomUUID(), area: randomUUID(), table: randomUUID() };
+    await call("POST", "/v1/channel-links", { token: t, body: { id: ids.link, channel: "scan_to_order", outlet_id: w.m.outletId, brand_id: w.m.brandId, menu_id: w.ids.menu } });
+    await call("POST", "/v1/areas", { token: t, body: { id: ids.area, outlet_id: w.m.outletId, name: "Main" } });
+    await call("POST", "/v1/tables", { token: t, body: { id: ids.table, outlet_id: w.m.outletId, area_id: ids.area, name: "12" } });
+    const url = (await call<{ data: { url: string } }>("POST", `/v1/tables/${ids.table}/qr/rotate`, { token: t, body: {} })).body.data.url;
+    const guest = await call<{ data: { guest_token: string } }>("POST", "/v1/guest/sessions", { body: { token: url.split("/t/")[1], device_id: "device-address-1" }, idempotencyKey: null });
+    expect(guest.status, JSON.stringify(guest.body)).toBe(201);
+    const identity = await call<{ data: { credential: string } }>("POST", "/v1/agent-identities", { token: t, body: { name: "Till assistant", role: "admin", toolsets: ["pos.order", "pos.read"], risk_ceiling: "T2" } });
+    expect(identity.status, JSON.stringify(identity.body)).toBe(201);
+    const agent = await call<{ data: { agent_token: string } }>("POST", "/v1/agent-sessions", { body: { credential: identity.body.data.credential }, idempotencyKey: null });
+    expect(agent.status, JSON.stringify(agent.body)).toBe(201);
+    for (const token of [guest.body.data.guest_token, agent.body.data.agent_token]) {
+      const r = await search(token, "harbour");
+      expect(r.status, JSON.stringify(r.body)).toBe(403);
+    }
+    expect(m.fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps OneMap's suggestions in the address book, answers a full postal code from it with no call out, and answers from it when OneMap is down", async () => {
+    await db.sql`delete from address_book`;
+    const up = fakeOneMap({ book: dbAddressBook });
+    setAddressLookupForTests(up.lookup);
+    expect((await search(w.m.admin.token, "harbour")).body.data.map((s) => s.label)).toEqual([HARBOUR.label]);
+    const saved = await db.sql`select postal_code, block, road, building, label, lat, lng, first_seen_at, last_seen_at from address_book`;
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ postal_code: "018956", block: "10", road: "HARBOUR AVENUE", building: "HARBOUR VIEW TOWER", label: HARBOUR.label, lat: 1.2838, lng: 103.8591 });
+    // Seen again: still one row, its last sighting moved on.
+    const later = fakeOneMap({ book: dbAddressBook });
+    setAddressLookupForTests(later.lookup);
+    await search(w.m.admin.token, "harbour avenue");
+    expect(await db.sql`select 1 from address_book`).toHaveLength(1);
+    // A full postal code from the book alone.
+    const quiet = fakeOneMap({ book: dbAddressBook });
+    setAddressLookupForTests(quiet.lookup);
+    expect((await search(w.stationToken, "018956")).body.data).toEqual([HARBOUR]);
+    expect(quiet.fetch).not.toHaveBeenCalled();
+    // OneMap down: the book answers by postal prefix and by label, any case; wildcards are text.
+    const down = fakeOneMap({ book: dbAddressBook, search: () => json(503, {}) });
+    setAddressLookupForTests(down.lookup);
+    expect((await search(w.m.admin.token, "0189")).body.data).toEqual([HARBOUR]);
+    expect((await search(w.m.admin.token, "harbour view")).body.data).toEqual([HARBOUR]);
+    expect((await search(w.m.admin.token, "har%our")).body.data).toEqual([]);
+    expect((await search(w.m.admin.token, "orchard")).body.data).toEqual([]);
+  });
+
+  it("keeps the address book from every request role: only the server, as owner, reads and writes it", async () => {
+    const rows = await db.sql<{ rowsecurity: boolean; policies: number }[]>`select t.rowsecurity, (select count(*)::int from pg_policies p where p.tablename = 'address_book') as policies from pg_tables t where t.tablename = 'address_book'`;
+    expect(rows[0]).toEqual({ rowsecurity: true, policies: 0 });
+    for (const role of ["app_authenticated", "app_guest", "app_relay", "app_agent"]) {
+      const [g] = await db.sql<{ select: boolean; insert: boolean }[]>`select has_table_privilege(${role}, 'address_book', 'select') as select, has_table_privilege(${role}, 'address_book', 'insert') as insert`;
+      expect(g, role).toEqual({ select: false, insert: false });
+    }
+    await expect(db.sql`insert into address_book (postal_code, label) values ('12345', 'x')`, "a postal code is six digits").rejects.toThrow(/address_book_postal_code_format/);
+  });
+
+  it("health says whether address lookup is off, ok or failing, without asking OneMap or failing the check", async () => {
+    const health = () => call<{ ok: boolean; address_lookup: { status: string; failed_at: string | null } }>("GET", "/health");
+    const off = await health();
+    expect(off.body.ok).toBe(true);
+    expect(off.body.address_lookup).toEqual({ status: "off", failed_at: null });
+    const m = fakeOneMap({ signIn: () => json(401, { message: "Unauthorized" }) });
+    setAddressLookupForTests(m.lookup);
+    expect((await health()).body.address_lookup).toEqual({ status: "ok", failed_at: null });
+    await search(w.m.admin.token, "harbour");
+    const failing = await health();
+    expect(failing.status).toBe(200);
+    expect(failing.body.ok).toBe(true);
+    expect(failing.body.address_lookup).toEqual({ status: "failing", failed_at: new Date(T0).toISOString() });
+    expect(JSON.stringify(failing.body)).not.toMatch(/onemap-account|onemap-password|token-|Unauthorized/);
+    expect(m.calls.signIn).toBe(1);
+  });
 });

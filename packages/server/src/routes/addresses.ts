@@ -2,14 +2,14 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { registerOperations } from "@sail/shared";
 import type { AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonResponse, z } from "../lib/openapi.js";
-import { ADDRESS_QUERY_MIN, addressLookup } from "../services/addresses.js";
+import { ADDRESS_QUERY_MIN, addressLookup, ONEMAP_SEARCHES_PER_MERCHANT, ONEMAP_SEARCHES_PER_SERVER } from "../services/addresses.js";
 import { enforceLimit } from "../services/guest.js";
 
 registerOperations({
   "addresses.search": {
     op: "addresses.search",
     summary: "Suggest Singapore addresses",
-    description: `Up to 8 Singapore addresses matching the text, from OneMap, for an address field to suggest as someone types. The text is sent to OneMap. Answers an empty list when address lookup is off (the merchant's \`address_lookup\` is false), for text under ${ADDRESS_QUERY_MIN} characters, and whenever OneMap fails or is slow. At most 60 calls a minute per session.`,
+    description: `Up to 8 Singapore addresses matching the text, from OneMap, for an address field to suggest as someone types. The text is sent to OneMap. A full 6-digit postal code already seen is answered from the server's address book without asking OneMap, and the book also answers whenever OneMap cannot (not signed in, failing, slow, or past the server's limits of ${ONEMAP_SEARCHES_PER_MERCHANT[0]} OneMap searches a minute per merchant and ${ONEMAP_SEARCHES_PER_SERVER[0]} in all). Answers an empty list when address lookup is off (the merchant's \`address_lookup\` is false), for text under ${ADDRESS_QUERY_MIN} characters, and when neither has an answer. At most 60 calls a minute per session.`,
     tier: "T0",
     minRole: null,
     overrideAllowed: false,
@@ -44,6 +44,6 @@ export function addressRoutes(app: OpenAPIHono<AppEnv>) {
     if (!lookup.enabled || q.trim().length < ADDRESS_QUERY_MIN) return c.json({ data: [] }, 200);
     const session = p.type === "staff" ? (p.sessionId ?? p.backofficeSessionId ?? p.id) : p.type === "station" ? p.stationId : p.id;
     await enforceLimit(p.merchantId, `address:${session}`, ADDRESS_SEARCH_RATE, "address searches");
-    return c.json({ data: await lookup.search(q) }, 200);
+    return c.json({ data: await lookup.search(q, { merchantId: p.merchantId }) }, 200);
   });
 }

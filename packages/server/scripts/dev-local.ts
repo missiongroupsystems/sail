@@ -11,6 +11,8 @@
  * SAIL_DEV_EMPTY=1 skips the demo merchants, so the back office opens on
  * first-run setup. SAIL_DEV_MODULES (comma-separated paths) loads extra modules after Sail's, and
  * SAIL_MIGRATIONS (comma-separated schema=folder) applies an extension's migrations after Sail's, as db:migrate does.
+ * SAIL_DEV_ONEMAP_STUB=1 (end-to-end tests) keeps address lookup off whatever ONEMAP_* say, until a spec turns it on
+ * against a stand-in OneMap in this process (scripts/onemap-stub.ts; its control URL is `onemap_stub`).
  */
 import { serve } from "@hono/node-server";
 import { writeFileSync } from "node:fs";
@@ -94,6 +96,7 @@ await import("../src/modules.js");
 for (const m of (process.env.SAIL_DEV_MODULES ?? "").split(",").filter(Boolean)) await import(pathToFileURL(resolve(m)).href);
 // Search folds as the start-up probe picks, as startServer does before it builds the app.
 await (await import("../src/lib/search.js")).probeSearchFold((await import("../src/db/client.js")).pool6543());
+const oneMapStub = process.env.SAIL_DEV_ONEMAP_STUB === "1" ? await (await import("./onemap-stub.js")).startOneMapStub() : null;
 const { buildApp } = await import("../src/app.js");
 const { startListener } = await import("../src/sse/listener.js");
 const app = buildApp();
@@ -109,7 +112,7 @@ serve({ fetch: app.fetch, port }, () => {
     console.log(`\nSail API (local, empty) ready on http://localhost:${port}: open the back office to run first-run setup.\n`);
     return;
   }
-  const info = { api: `http://localhost:${port}`, payment_simulator: sim.url, database_url: url, admin_email: "admin@sail.local", admin_password: DEMO_PASSWORD, admin_pin: "123456", ...boot, eu: { admin_email: "admin.eu@sail.local", admin_password: DEMO_PASSWORD, admin_pin: "123456", ...bootEu }, twin: { admin_email: "admin.twin@sail.local", admin_password: DEMO_PASSWORD, admin_pin: "123456", ...bootTwin } };
+  const info = { api: `http://localhost:${port}`, payment_simulator: sim.url, ...(oneMapStub ? { onemap_stub: oneMapStub.url } : {}), database_url: url, admin_email: "admin@sail.local", admin_password: DEMO_PASSWORD, admin_pin: "123456", ...boot, eu: { admin_email: "admin.eu@sail.local", admin_password: DEMO_PASSWORD, admin_pin: "123456", ...bootEu }, twin: { admin_email: "admin.twin@sail.local", admin_password: DEMO_PASSWORD, admin_pin: "123456", ...bootTwin } };
   writeFileSync(join(process.cwd(), ".dev-local.json"), JSON.stringify(info, null, 2));
   console.log("\nSail API (local) ready:\n" + JSON.stringify(info, null, 2) + "\n\nGet a sign-in token: curl -X POST localhost:" + port + `/v1/auth/sign-in -H 'content-type: application/json' -d '{"email":"admin@sail.local","password":"${DEMO_PASSWORD}"}'\n`);
 });
@@ -122,6 +125,7 @@ const shutdown = async () => {
   await stopWorker();
   await stopConsumers();
   await sim.stop();
+  await oneMapStub?.stop();
   await pg.stop();
   process.exit(0);
 };

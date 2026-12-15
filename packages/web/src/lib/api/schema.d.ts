@@ -481,7 +481,7 @@ export interface paths {
         };
         /**
          * Suggest Singapore addresses
-         * @description Up to 8 Singapore addresses matching the text, from OneMap, for an address field to suggest as someone types. The text is sent to OneMap. Answers an empty list when address lookup is off (the merchant's `address_lookup` is false), for text under 3 characters, and whenever OneMap fails or is slow. At most 60 calls a minute per session.
+         * @description Up to 8 Singapore addresses matching the text, from OneMap, for an address field to suggest as someone types. The text is sent to OneMap. A full 6-digit postal code already seen is answered from the server's address book without asking OneMap, and the book also answers whenever OneMap cannot (not signed in, failing, slow, or past the server's limits of 60 OneMap searches a minute per merchant and 120 in all). Answers an empty list when address lookup is off (the merchant's `address_lookup` is false), for text under 3 characters, and when neither has an answer. At most 60 calls a minute per session.
          */
         get: operations["addresses.search"];
         put?: never;
@@ -4119,6 +4119,11 @@ export interface operations {
                             timed_out: number;
                         };
                         sse_subscribers: number;
+                        address_lookup: {
+                            /** @enum {string} */
+                            status: "off" | "ok" | "failing";
+                            failed_at: string | null;
+                        };
                     };
                 };
             };
