@@ -78,6 +78,9 @@ type UiState = {
   inFlight: Record<string, number>;
   activeSeat: Record<string, number | null>;
   override: OverrideRequest | null;
+  /** The menu buttons are being edited on the order screen; `overrideId` is the Manager's approval a lower role was given. */
+  editingButtons: { overrideId: string | null } | null;
+  setEditingButtons: (editing: { overrideId: string | null } | null) => void;
   /** A card payment is on the terminal for the guest: the station neither idles out nor locks after the order meanwhile. */
   terminalWaiting: boolean;
   setTerminalWaiting: (waiting: boolean) => void;
@@ -102,6 +105,8 @@ export const useUiStore = create<UiState>()((set, get) => ({
   inFlight: {},
   activeSeat: {},
   override: null,
+  editingButtons: null,
+  setEditingButtons: (editingButtons) => set({ editingButtons }),
   terminalWaiting: false,
   setTerminalWaiting: (terminalWaiting) => set({ terminalWaiting }),
   showUndo: (label, undo, opts) => set({ undo: { id: ++seq, label, undo, screen: opts?.screen } }),
@@ -129,7 +134,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   },
   clearForLock: () => {
     const cur = get().override;
-    set({ undo: null, notices: [], override: null });
+    set({ undo: null, notices: [], override: null, editingButtons: null });
     cur?.resolve(null);
   },
 }));

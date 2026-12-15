@@ -4,18 +4,39 @@ import { Button, Icon, Menu, MenuItem, MenuSeparator, MenuTrigger } from "@sail/
 import { ChevronDown } from "lucide-react";
 import { lockStation } from "../lib/lock";
 import { useApi } from "../hooks/useApi";
+import { useOrder } from "../hooks/queries";
+import { editAccess } from "../lib/button-edit";
 import { ROLE_LABEL } from "../lib/format";
 import { useNavStore } from "../state/nav";
 import { useSessionStore } from "../state/session";
-import { useThemeStore } from "../state/ui";
+import { useStationStore } from "../state/station";
+import { useConnectionStore, useThemeStore, useUiStore } from "../state/ui";
 
-/** Name in the top bar, role in its menu: Switch user, theme, Sign out. */
+/** Name in the top bar, role in its menu: Switch user, Edit buttons (on an order), theme, Sign out. */
 export function UserMenu() {
   const api = useApi();
   const staff = useSessionStore((s) => s.staff);
   const mode = useThemeStore((s) => s.mode);
   const setMode = useThemeStore((s) => s.setMode);
+  const screen = useNavStore((s) => s.screen);
+  const orderId = screen.kind === "order" ? screen.orderId : null;
+  const order = useOrder(orderId).data;
+  const offline = useConnectionStore((s) => s.status !== "online");
+  const editing = useUiStore((s) => s.editingButtons);
+  // Taps still on their way to the register: edit mode waits for them, so none is lost under it.
+  const sending = useUiStore((s) => (orderId ? (s.inFlight[orderId] ?? 0) > 0 : false)) || Boolean(order?.lines.some((l) => l.optimistic));
   if (!staff) return null;
+  // The buttons are edited where they are used: an open order's menu.
+  const canEdit = Boolean(order && order.status !== "completed" && !editing);
+
+  const editButtons = async () => {
+    const ui = useUiStore.getState();
+    if (editAccess(staff.role) === "direct") return ui.setEditingButtons({ overrideId: null });
+    const station = useStationStore.getState().station;
+    if (!station) return;
+    const grant = await ui.requestOverride({ subject: { action: "layouts.edit", target_kind: "station", target_id: station.id, args: {} }, title: "Edit the menu buttons", quote: null, minRole: "manager" });
+    if (grant) useUiStore.getState().setEditingButtons({ overrideId: grant.override_id });
+  };
 
   const end = async (note: string | null, resetNav: boolean) => {
     if (resetNav) useNavStore.getState().go({ kind: "floor" });
@@ -29,6 +50,8 @@ export function UserMenu() {
         return void end(["order", "bill", "pay"].includes(useNavStore.getState().screen.kind) ? "Switch user: the order stays open for you." : null, false);
       case "signout":
         return void end(null, true);
+      case "edit-buttons":
+        return void editButtons();
       case "theme-auto":
         return setMode("auto");
       case "theme-day":
@@ -50,6 +73,11 @@ export function UserMenu() {
         </MenuItem>
         <MenuSeparator />
         <MenuItem id="switch">Switch user</MenuItem>
+        {canEdit ? (
+          <MenuItem id="edit-buttons" isDisabled={offline || sending} detail={offline ? "Offline" : sending ? "Sending" : editAccess(staff.role) === "approval" ? "Manager" : undefined}>
+            Edit buttons
+          </MenuItem>
+        ) : null}
         <MenuSeparator />
         <MenuItem id="theme-auto" detail={mode === "auto" ? "Selected" : undefined}>
           Theme by schedule

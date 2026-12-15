@@ -38380,20 +38380,21 @@
           "layouts"
         ],
         "operationId": "layouts.create",
-        "description": "Creates a layout for a brand.",
+        "description": "Creates a layout for a brand. With `station_id`, the station shows it from now on: refused with 409 `version_conflict` when the station already has a layout. An Admin creates any layout; a Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) only the first layout of the station they are signed in at.",
         "summary": "Create a POS layout",
         "x-sail": {
           "op": "layouts.create",
           "tier": "T3",
-          "min_role": "admin",
-          "override_allowed": false,
+          "min_role": "manager",
+          "override_allowed": true,
           "reason_required": false,
           "dry_run": false,
           "principals": [
             "staff"
           ],
           "emits": [
-            "layout.created"
+            "layout.created",
+            "station.updated"
           ],
           "mcp": {
             "expose": false,
@@ -38623,6 +38624,14 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "station_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "override_id": {
+                    "type": "string",
+                    "format": "uuid"
                   }
                 },
                 "required": [
@@ -39767,13 +39776,13 @@
           "layouts"
         ],
         "operationId": "layouts.update",
-        "description": "Replaces the pages and tiles (the grid editor saves through this) or renames/archives the layout.",
+        "description": "Replaces the pages and tiles (the POS button editor saves through this) or renames/archives the layout. Send `expected_version`, the version the edit started from: a layout saved since refuses the edit with 409 `version_conflict`. A Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) may replace the pages; renaming and archiving stay with an Admin.",
         "summary": "Update a POS layout",
         "x-sail": {
           "op": "layouts.update",
           "tier": "T3",
-          "min_role": "admin",
-          "override_allowed": false,
+          "min_role": "manager",
+          "override_allowed": true,
           "reason_required": false,
           "dry_run": false,
           "principals": [
@@ -40010,6 +40019,14 @@
                   },
                   "archived": {
                     "type": "boolean"
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "override_id": {
+                    "type": "string",
+                    "format": "uuid"
                   }
                 }
               }
@@ -53487,7 +53504,7 @@
           "stations"
         ],
         "operationId": "overrides.grant",
-        "description": "A Manager+ (or, for a manual pricing rule, a user of the rule's own minimum role) enters their PIN to authorise one action for the signed-in staff member, without switching users. Send the action, its target and `args`: the arguments the approver is shown (the void quantity, the open-price lines, the rule, entered value and lines, the payment, the refund request and its total, nothing for a reopen). For a refund, `args.total` is the quoted total shown to the approver; the register refuses the grant when its own quote differs. Returns a single-use grant valid for 2 minutes, bound to all of that and to the requesting PIN session and station. Pass it as `override_id` on the protected request, whose arguments must match exactly. The grant id is returned only here: it is not on the event log or the audit trail. Wrong PINs count towards the station's sign-in lockout (5 wrong PINs, sign-in and approval together, lock the station for 30 seconds).",
+        "description": "A Manager+ (or, for a manual pricing rule, a user of the rule's own minimum role) enters their PIN to authorise one action for the signed-in staff member, without switching users. Send the action, its target and `args`: the arguments the approver is shown (the void quantity, the open-price lines, the rule, entered value and lines, the payment, the refund request and its total, nothing for a reopen, nothing for `layouts.edit` on a station's menu buttons). For a refund, `args.total` is the quoted total shown to the approver; the register refuses the grant when its own quote differs. Returns a single-use grant valid for 2 minutes, bound to all of that and to the requesting PIN session and station. Pass it as `override_id` on the protected request, whose arguments must match exactly. The grant id is returned only here: it is not on the event log or the audit trail. Wrong PINs count towards the station's sign-in lockout (5 wrong PINs, sign-in and approval together, lock the station for 30 seconds).",
         "summary": "Manager override: approve one restricted action",
         "x-sail": {
           "op": "overrides.grant",
@@ -54068,6 +54085,47 @@
                         "required": [
                           "amount"
                         ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "target_kind",
+                      "target_id",
+                      "approver_pin",
+                      "args"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "layouts.edit"
+                        ]
+                      },
+                      "target_kind": {
+                        "type": "string",
+                        "enum": [
+                          "station"
+                        ]
+                      },
+                      "target_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "approver_pin": {
+                        "type": "string",
+                        "pattern": "^\\d{1,6}$",
+                        "x-sail-secret": true
+                      },
+                      "outlet_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "args": {
+                        "type": "object",
+                        "properties": {}
                       }
                     },
                     "required": [

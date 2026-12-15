@@ -1,5 +1,5 @@
 import { foldForSearch, foldQuery } from "@sail/shared";
-import type { CompiledMenu, CompiledProduct, Layout, LayoutTile, OrderType, ProductTile } from "../api/types";
+import type { CompiledMenu, CompiledProduct, FolderTile, Layout, LayoutTile, OrderType, ProductTile } from "../api/types";
 
 /** The register's price for the order type (display only; the register prices the line). */
 export function priceFor(product: CompiledProduct, orderType: OrderType): number {
@@ -70,6 +70,45 @@ export function layoutFromMenu(menu: CompiledMenu): Layout {
       ],
     })),
   };
+}
+
+/**
+ * The saved buttons against the live menu, on every read: a button whose product is no longer on the menu (archived,
+ * removed) goes, and a product on the menu without a button gets one, in menu order, at the end of its section's page
+ * or folder (a page or folder named after the section is added when the layout has none). Sold-out products stay on
+ * the menu, so their buttons stay. Edits (colours, labels, order, duplicates) are kept as saved.
+ */
+export function reconcileLayout(layout: Layout, menu: CompiledMenu): Layout {
+  const onMenu = new Set(menu.menu.sections.flatMap((s) => s.items.map((i) => i.product_id)).filter((id) => menu.products[id]));
+  const placed = new Set<string>();
+  const keep = <T extends LayoutTile>(tiles: T[]): T[] =>
+    tiles.flatMap((t): T[] => {
+      if (t.kind === "folder") return [{ ...t, tiles: keep(t.tiles) }];
+      if (!onMenu.has(t.product_id)) return [];
+      placed.add(t.product_id);
+      return [t];
+    });
+  const pages = layout.pages.map((p) => ({ ...p, tiles: keep(p.tiles) }));
+  const missing = (tiles: ProductTile[]) => tiles.filter((t) => !placed.has(t.product_id));
+  for (const section of layoutFromMenu(menu).pages) {
+    let page = pages.find((p) => p.id === section.id);
+    const ensurePage = () => {
+      if (!page) pages.push((page = { id: section.id, name: section.name, tiles: [] }));
+      return page;
+    };
+    for (const t of section.tiles) {
+      if (t.kind === "product") {
+        if (!placed.has(t.product_id)) ensurePage().tiles.push(t);
+        continue;
+      }
+      const add = missing(t.tiles);
+      if (!add.length) continue;
+      const folder = pages.flatMap((p) => p.tiles).find((x): x is FolderTile => x.kind === "folder" && x.id === t.id);
+      if (folder) folder.tiles.push(...add);
+      else ensurePage().tiles.push({ ...t, tiles: add });
+    }
+  }
+  return { ...layout, pages };
 }
 
 /** Required-role label for a tile the signed-in role cannot use, or null. */

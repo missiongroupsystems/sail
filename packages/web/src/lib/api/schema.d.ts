@@ -1307,7 +1307,7 @@ export interface paths {
         put?: never;
         /**
          * Create a POS layout
-         * @description Creates a layout for a brand.
+         * @description Creates a layout for a brand. With `station_id`, the station shows it from now on: refused with 409 `version_conflict` when the station already has a layout. An Admin creates any layout; a Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) only the first layout of the station they are signed in at.
          */
         post: operations["layouts.create"];
         delete?: never;
@@ -1335,7 +1335,7 @@ export interface paths {
         head?: never;
         /**
          * Update a POS layout
-         * @description Replaces the pages and tiles (the grid editor saves through this) or renames/archives the layout.
+         * @description Replaces the pages and tiles (the POS button editor saves through this) or renames/archives the layout. Send `expected_version`, the version the edit started from: a layout saved since refuses the edit with 409 `version_conflict`. A Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) may replace the pages; renaming and archiving stay with an Admin.
          */
         patch: operations["layouts.update"];
         trace?: never;
@@ -1815,7 +1815,7 @@ export interface paths {
         put?: never;
         /**
          * Manager override: approve one restricted action
-         * @description A Manager+ (or, for a manual pricing rule, a user of the rule's own minimum role) enters their PIN to authorise one action for the signed-in staff member, without switching users. Send the action, its target and `args`: the arguments the approver is shown (the void quantity, the open-price lines, the rule, entered value and lines, the payment, the refund request and its total, nothing for a reopen). For a refund, `args.total` is the quoted total shown to the approver; the register refuses the grant when its own quote differs. Returns a single-use grant valid for 2 minutes, bound to all of that and to the requesting PIN session and station. Pass it as `override_id` on the protected request, whose arguments must match exactly. The grant id is returned only here: it is not on the event log or the audit trail. Wrong PINs count towards the station's sign-in lockout (5 wrong PINs, sign-in and approval together, lock the station for 30 seconds).
+         * @description A Manager+ (or, for a manual pricing rule, a user of the rule's own minimum role) enters their PIN to authorise one action for the signed-in staff member, without switching users. Send the action, its target and `args`: the arguments the approver is shown (the void quantity, the open-price lines, the rule, entered value and lines, the payment, the refund request and its total, nothing for a reopen, nothing for `layouts.edit` on a station's menu buttons). For a refund, `args.total` is the quoted total shown to the approver; the register refuses the grant when its own quote differs. Returns a single-use grant valid for 2 minutes, bound to all of that and to the requesting PIN session and station. Pass it as `override_id` on the protected request, whose arguments must match exactly. The grant id is returned only here: it is not on the event log or the audit trail. Wrong PINs count towards the station's sign-in lockout (5 wrong PINs, sign-in and approval together, lock the station for 30 seconds).
          */
         post: operations["overrides.grant"];
         delete?: never;
@@ -17230,6 +17230,10 @@ export interface operations {
                         })[];
                     }[];
                     legacy_id?: string | null;
+                    /** Format: uuid */
+                    station_id?: string;
+                    /** Format: uuid */
+                    override_id?: string;
                 };
             };
         };
@@ -17619,6 +17623,9 @@ export interface operations {
                         })[];
                     }[];
                     archived?: boolean;
+                    expected_version?: number;
+                    /** Format: uuid */
+                    override_id?: string;
                 };
             };
         };
@@ -22372,6 +22379,17 @@ export interface operations {
                     args: {
                         amount: number;
                     };
+                } | {
+                    /** @enum {string} */
+                    action: "layouts.edit";
+                    /** @enum {string} */
+                    target_kind: "station";
+                    /** Format: uuid */
+                    target_id: string;
+                    approver_pin: string;
+                    /** Format: uuid */
+                    outlet_id?: string;
+                    args: Record<string, never>;
                 };
             };
         };

@@ -160,7 +160,7 @@ export function markReadyInTurn(api: PosApi, qc: QueryClient, order: { id: strin
 }
 
 const RANK: Record<Role, number> = { server: 10, cashier: 20, manager: 30, finance: 40, admin: 50 };
-const MIN_ROLE: Record<OverrideAction, Role> = { "lines.void_fired": "manager", "lines.add_open_price": "manager", "adjustments.apply_manual": "server", "adjustments.remove": "server", "payments.record": "cashier", "refunds.create": "manager", "orders.reopen": "manager", "payments.void": "manager" };
+const MIN_ROLE: Record<OverrideAction, Role> = { "lines.void_fired": "manager", "lines.add_open_price": "manager", "adjustments.apply_manual": "server", "adjustments.remove": "server", "payments.record": "cashier", "refunds.create": "manager", "orders.reopen": "manager", "payments.void": "manager", "layouts.edit": "manager" };
 
 /** Adds to an order that wait for the add before them and then go to the register in one request. */
 type AddBatchResult = { snap: OrderSnapshot | null; refused: Map<string, unknown>; merged: Record<string, string> };

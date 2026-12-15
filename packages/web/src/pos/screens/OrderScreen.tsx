@@ -5,6 +5,7 @@ import { Check, ChefHat, Circle, CircleX, Flame, Receipt, Truck, type LucideIcon
 import { useEffect, useMemo, useState } from "react";
 import { OP_MIN_ROLE } from "@/lib/op-roles";
 import type { GuestRound, SnapshotLine } from "../api/types";
+import { ButtonEditor } from "../components/ButtonEditor";
 import { Catalogue } from "../components/Catalogue";
 import { DiscountSheet } from "../components/DiscountSheet";
 import { Frame } from "../components/Frame";
@@ -39,6 +40,7 @@ export function OrderScreen({ orderId }: { orderId: string }) {
   const rules = useManualRules();
   const actions = useOrderActions(orderId);
   const activeSeat = useUiStore((s) => s.activeSeat[orderId] ?? null);
+  const editingButtons = useUiStore((s) => s.editingButtons);
   const setActiveSeat = useUiStore((s) => s.setActiveSeat);
   const [sheet, setSheet] = useState<SheetState>(null);
   const now = useNow(1000);
@@ -92,6 +94,9 @@ export function OrderScreen({ orderId }: { orderId: string }) {
     if (pendingRounds[0]) setSheet({ kind: "waiting", round: pendingRounds[0] });
     else payNow();
   };
+
+  // Edit mode takes the screen: the order waits, untouched, until the buttons are saved or the edit is cancelled.
+  if (editingButtons && snap && !closed) return <ButtonEditor order={snap} />;
 
   return (
     <Frame
