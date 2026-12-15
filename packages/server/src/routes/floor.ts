@@ -20,18 +20,19 @@ export const TILE_COLOURS = ["slate", "stone", "brass", "amber", "olive", "sage"
 registerOperations({
   "layouts.list": { op: "layouts.list", summary: "List POS layouts", description: "Layouts per brand: pages > folders > tiles with colour and access level.", tier: "T0", minRole: null, overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff", "station", "agent"], emits: [], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "layouts.get": { op: "layouts.get", summary: "Get a POS layout", tier: "T0", minRole: null, overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff", "station", "agent"], emits: [], description: "Pages, folders and tiles for one layout. Stations cache it with the menu.", mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
-  "layouts.create": { op: "layouts.create", summary: "Create a POS layout", description: "Creates a layout for a brand. With `station_id`, the station shows it from now on: refused with 409 `version_conflict` when the station already has a layout. An Admin creates any layout; a Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) only the first layout of the station they are signed in at.", tier: "T3", minRole: PERMISSIONS["layouts.edit"].minRole, overrideAllowed: PERMISSIONS["layouts.edit"].overrideAllowed, permission: "layouts.edit", reasonRequired: false, dryRun: false, principals: ["staff", "agent"], emits: ["layout.created", "station.updated"], mcp: { expose: false, toolsets: [] } },
-  "layouts.update": { op: "layouts.update", summary: "Update a POS layout", description: "Replaces the pages and tiles (the POS button editor saves through this) or renames/archives the layout. Send `expected_version`, the version the edit started from: a layout saved since refuses the edit with 409 `version_conflict`. A Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) may replace the pages; renaming and archiving stay with an Admin.", tier: "T3", minRole: PERMISSIONS["layouts.edit"].minRole, overrideAllowed: PERMISSIONS["layouts.edit"].overrideAllowed, permission: "layouts.edit", reasonRequired: false, dryRun: false, principals: ["staff", "agent"], emits: ["layout.updated"], mcp: { expose: false, toolsets: [] } },
+  "layouts.create": { op: "layouts.create", summary: "Create a POS layout", description: "Creates a layout for a brand. With `station_id`, the station shows it from now on: refused with 409 `version_conflict` when the station already has a layout. An Admin creates any layout; a Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) only the first layout of the station they are signed in at, with its pages only: below Admin `name`, `id` and `legacy_id` are refused (the layout takes the station's name) and every button is for everyone, or keeps the access level its product's button already has. `name` is required unless `station_id` is sent.", tier: "T3", minRole: PERMISSIONS["layouts.edit"].minRole, overrideAllowed: PERMISSIONS["layouts.edit"].overrideAllowed, permission: "layouts.edit", reasonRequired: false, dryRun: false, principals: ["staff", "agent"], emits: ["layout.created", "station.updated"], mcp: { expose: false, toolsets: [] } },
+  "layouts.update": { op: "layouts.update", summary: "Update a POS layout", description: "Replaces the pages and tiles (the POS button editor saves through this) or renames/archives the layout. `expected_version`, the version the edit started from, is required with `pages` (400 without it) for every role: a layout saved since refuses the edit with 409 `version_conflict`. A Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) may replace the pages of the layout their own station shows and of no other, and only while no other station shows it too (403: an Admin assigns layouts); a session with no station (the back office) is refused below Admin. Below Admin a button keeps its stored access level and a new one is for everyone (or keeps its product's stored level); renaming and archiving stay with an Admin. A button's label is 1 to 40 characters once trimmed.", tier: "T3", minRole: PERMISSIONS["layouts.edit"].minRole, overrideAllowed: PERMISSIONS["layouts.edit"].overrideAllowed, permission: "layouts.edit", reasonRequired: false, dryRun: false, principals: ["staff", "agent"], emits: ["layout.updated"], mcp: { expose: false, toolsets: [] } },
 });
 
-const tileBase = { id: z.string().min(1), label: z.string().min(1), color: z.enum(TILE_COLOURS), access_level: AccessLevelSchema };
+/** A button's label fits on the button: 1 to 40 characters once trimmed. */
+const tileBase = { id: z.string().min(1), label: z.string().trim().min(1).max(40), color: z.enum(TILE_COLOURS), access_level: AccessLevelSchema };
 const ProductTileSchema = z.object({ ...tileBase, kind: z.literal("product"), product_id: z.string().min(1) });
 /** Folders hold product tiles only: pages > folders > tiles, never deeper. */
 const FolderTileSchema = z.object({ ...tileBase, kind: z.literal("folder"), tiles: z.array(ProductTileSchema) });
 const TileSchema = z.union([ProductTileSchema, FolderTileSchema]) as unknown as z.ZodType<LayoutTile>;
 const PageSchema: z.ZodType<LayoutPage> = z.object({ id: z.string().min(1), name: z.string().trim().min(1), tiles: z.array(TileSchema) });
 const LayoutSchema = z.object({ id: z.string(), brand_id: z.string(), name: z.string(), pages: z.array(PageSchema), version: z.number().int(), legacy_id: z.string().nullable(), archived: z.boolean(), updated_at: z.string() });
-const LayoutCreate = z.object({ id: z.uuid().optional(), brand_id: z.uuid(), name: z.string().trim().min(1), pages: z.array(PageSchema).optional(), legacy_id: z.string().nullable().optional(), station_id: z.uuid().optional(), override_id: z.uuid().optional() });
+const LayoutCreate = z.object({ id: z.uuid().optional(), brand_id: z.uuid(), name: z.string().trim().min(1).optional(), pages: z.array(PageSchema).optional(), legacy_id: z.string().nullable().optional(), station_id: z.uuid().optional(), override_id: z.uuid().optional() });
 const LayoutPatch = z.object({ name: z.string().trim().min(1).optional(), pages: z.array(PageSchema).optional(), archived: z.boolean().optional(), expected_version: z.number().int().min(1).optional(), override_id: z.uuid().optional() });
 
 const toLayout = (l: typeof posLayouts.$inferSelect) => ({ id: l.id, brand_id: l.brandId, name: l.name, pages: l.pages, version: l.version, legacy_id: l.legacyId, archived: l.archivedAt != null, updated_at: l.updatedAt.toISOString() });
@@ -71,6 +72,34 @@ function editApproval(p: Principal, stationId: string | null, overrideId: string
 }
 
 const staleLayout = (current: number, expected: number | null) => AppError.version("Someone else changed these buttons", { current_version: current, expected_version: expected });
+
+/**
+ * Below Admin, by role or with an approval alike: only the layout the caller's own station shows, and only while no other
+ * station shows it too (an Admin assigns layouts). A session with no station (the back office) edits none.
+ */
+async function requireOwnStationLayout(p: Principal, layoutId: string, op: string) {
+  const own = p.type === "staff" ? (p.stationId ?? null) : null;
+  if (!own) throw AppError.permission("admin", false, op);
+  const [st] = await db().select({ layoutId: stations.layoutId }).from(stations).where(and(eq(stations.id, own), eq(stations.merchantId, p.merchantId))).limit(1);
+  if (st?.layoutId !== layoutId) throw AppError.permission("admin", false, op);
+  const showing = await db().select({ id: stations.id }).from(stations).where(and(eq(stations.merchantId, p.merchantId), eq(stations.layoutId, layoutId), isNull(stations.archivedAt)));
+  if (showing.length > 1) throw new AppError("permission_denied", "Other stations show these buttons too, so only an Admin can change them", { remedy: "Ask an Admin to give this station buttons of its own.", details: { required_role: "admin", override_allowed: false, stations: showing.length } });
+}
+
+type AnyTile = { id: string; kind: string; product_id?: string; access_level: string; tiles?: AnyTile[] };
+const allTiles = (pages: LayoutPage[]): AnyTile[] => pages.flatMap((pg) => (pg.tiles as AnyTile[]).flatMap((t) => [t, ...(t.tiles ?? [])]));
+
+/** Below Admin, who may use a button stays as stored; a new button is for everyone, or a duplicate keeps its product's level. */
+function requireAccessLevelsKept(stored: LayoutPage[], next: LayoutPage[]) {
+  const byId = new Map(allTiles(stored).map((t) => [t.id, t.access_level]));
+  const byProduct = new Map<string, Set<string>>();
+  for (const t of allTiles(stored)) if (t.product_id) byProduct.set(t.product_id, (byProduct.get(t.product_id) ?? new Set()).add(t.access_level));
+  for (const t of allTiles(next)) {
+    const was = byId.get(t.id);
+    const ok = was !== undefined ? t.access_level === was : t.access_level === "everyone" || Boolean(t.product_id && byProduct.get(t.product_id)?.has(t.access_level));
+    if (!ok) throw new AppError("permission_denied", "Only an Admin can change who may use a button", { remedy: "Ask an Admin to change the button's access level in the back office.", details: { required_role: "admin", override_allowed: false, tile_id: t.id } });
+  }
+}
 
 export function floorRoutes(app: OpenAPIHono<AppEnv>) {
   const AreaSchema = z.object({ id: z.string(), outlet_id: z.string(), name: z.string(), sort: z.number().int(), legacy_id: z.string().nullable() });
@@ -262,11 +291,17 @@ export function floorRoutes(app: OpenAPIHono<AppEnv>) {
     const own = p.type === "staff" ? (p.stationId ?? null) : null;
     // Below Admin a layout is only ever the first one of the station the person is signed in at.
     if (!isAdmin(p) && (!b.station_id || b.station_id !== own)) throw AppError.permission("admin", false, "layouts.create");
+    // ... and the pages only: its name (the station's) and its ids are an Admin's to set.
+    if (!isAdmin(p) && (b.name !== undefined || b.id !== undefined || b.legacy_id !== undefined)) throw AppError.permission("admin", false, "layouts.create");
+    if (!isAdmin(p)) requireAccessLevelsKept([], b.pages ?? []);
+    // A station's own first layout is named after the station.
+    const name = b.name ?? (b.station_id ? (await db().select({ name: stations.name }).from(stations).where(and(eq(stations.id, b.station_id), eq(stations.merchantId, p.merchantId))).limit(1))[0]?.name : undefined);
+    if (!name) throw AppError.validation("name is required", { details: { field: "name" } });
     const overrideId = b.override_id ?? c.req.header("x-override-id");
     const approval = await editApproval(p, b.station_id ?? null, overrideId);
     await validatePages(p.merchantId, b.pages ?? []);
-    const [row] = await db().insert(posLayouts).values({ id: b.id, merchantId: p.merchantId, brandId: b.brand_id, name: b.name, pages: b.pages ?? [], legacyId: b.legacy_id ?? null }).returning();
-    const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "layout.created", aggregate: { kind: "layout", id: row!.id, version: 1 }, operationId: "layouts.create", payload: { name: b.name, brand_id: b.brand_id, station_id: b.station_id ?? null }, approval: approval ? { override_id: overrideId, approver_id: approval.id, approver_name: approval.name ?? undefined } : null, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
+    const [row] = await db().insert(posLayouts).values({ id: b.id, merchantId: p.merchantId, brandId: b.brand_id, name, pages: b.pages ?? [], legacyId: b.legacy_id ?? null }).returning();
+    const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "layout.created", aggregate: { kind: "layout", id: row!.id, version: 1 }, operationId: "layouts.create", payload: { name, brand_id: b.brand_id, station_id: b.station_id ?? null }, approval: approval ? { override_id: overrideId, approver_id: approval.id, approver_name: approval.name ?? undefined } : null, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
     const events = [ev];
     if (b.station_id) {
       // Only a station still on the menu's own buttons takes it: of two first saves, the second is told the first won.
@@ -278,7 +313,7 @@ export function floorRoutes(app: OpenAPIHono<AppEnv>) {
       if (!st) throw staleLayout(1, null);
       events.push(await appendEvent({ merchantId: p.merchantId, outletId: st.outletId, type: "station.updated", aggregate: { kind: "station", id: b.station_id }, operationId: "layouts.create", payload: { layout_id: row!.id }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p));
     }
-    await recordAudit(p, { action: "layouts.create", targetKind: "layout", targetId: row!.id, approver: approval, overrideId: approval ? (overrideId ?? null) : null, details: { name: b.name, station_id: b.station_id ?? null } });
+    await recordAudit(p, { action: "layouts.create", targetKind: "layout", targetId: row!.id, approver: approval, overrideId: approval ? (overrideId ?? null) : null, details: { name, station_id: b.station_id ?? null } });
     return c.json({ data: toLayout(row!), events, warnings: [] }, 201);
   });
 
@@ -288,18 +323,17 @@ export function floorRoutes(app: OpenAPIHono<AppEnv>) {
     const b = c.req.valid("json");
     // A Manager edits the buttons; the layout's name and whether it is archived stay with an Admin.
     if ((b.name !== undefined || b.archived !== undefined) && !isAdmin(p)) throw AppError.permission("admin", false, "layouts.update");
+    // Pages are replaced only over the version they were read at, by every role.
+    if (b.pages && b.expected_version === undefined) throw AppError.validation("expected_version is required with pages", { remedy: "Send the version the edit started from.", details: { field: "expected_version" } });
     const own = p.type === "staff" ? (p.stationId ?? null) : null;
+    if (!isAdmin(p)) await requireOwnStationLayout(p, id, "layouts.update");
     const overrideId = b.override_id ?? c.req.header("x-override-id");
     const approval = await editApproval(p, own, overrideId);
-    if (approval) {
-      // An approval covers the buttons of the station it was given at, so only the layout that station shows.
-      const [st] = await db().select({ layoutId: stations.layoutId }).from(stations).where(eq(stations.id, own!)).limit(1);
-      if (st?.layoutId !== id) throw AppError.permission("manager", false, "layouts.update");
-    }
     if (b.pages) await validatePages(p.merchantId, b.pages);
-    const [cur] = await db().select({ version: posLayouts.version }).from(posLayouts).where(and(eq(posLayouts.id, id), eq(posLayouts.merchantId, p.merchantId))).limit(1);
+    const [cur] = await db().select({ version: posLayouts.version, pages: posLayouts.pages }).from(posLayouts).where(and(eq(posLayouts.id, id), eq(posLayouts.merchantId, p.merchantId))).limit(1);
     if (!cur) throw AppError.notFound("layout", id);
     if (b.expected_version !== undefined && b.expected_version !== cur.version) throw staleLayout(cur.version, b.expected_version);
+    if (b.pages && !isAdmin(p)) requireAccessLevelsKept(cur.pages, b.pages);
     // Written only over the version read: a save that lands in between makes this one stale, never silently lost.
     const [row] = await db()
       .update(posLayouts)

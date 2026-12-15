@@ -54,8 +54,9 @@ export function searchMenu(menu: CompiledMenu, query: string, limit = 60): Compi
 export function layoutFromMenu(menu: CompiledMenu): Layout {
   const top = menu.menu.sections.filter((s) => !s.parent_id);
   const children = (id: string) => menu.menu.sections.filter((s) => s.parent_id === id);
-  const tilesFor = (items: { product_id: string }[]): ProductTile[] =>
-    items.filter((i) => menu.products[i.product_id]).map((i) => ({ id: `p:${i.product_id}`, kind: "product" as const, label: menu.products[i.product_id]!.name, color: "stone", access_level: "everyone" as const, product_id: i.product_id }));
+  // One button per section a product is in, each with an id of its own: editing one never edits the other.
+  const tilesFor = (sectionId: string, items: { product_id: string }[]): ProductTile[] =>
+    items.filter((i) => menu.products[i.product_id]).map((i) => ({ id: `p:${sectionId}:${i.product_id}`, kind: "product" as const, label: menu.products[i.product_id]!.name, color: "stone", access_level: "everyone" as const, product_id: i.product_id }));
   return {
     id: `menu:${menu.menu.id}`,
     brand_id: menu.brand.id,
@@ -65,8 +66,8 @@ export function layoutFromMenu(menu: CompiledMenu): Layout {
       id: s.id,
       name: s.name,
       tiles: [
-        ...tilesFor(s.items),
-        ...children(s.id).map((c) => ({ id: c.id, kind: "folder" as const, label: c.name, color: "stone", access_level: "everyone" as const, tiles: tilesFor(c.items) })),
+        ...tilesFor(s.id, s.items),
+        ...children(s.id).map((c) => ({ id: c.id, kind: "folder" as const, label: c.name, color: "stone", access_level: "everyone" as const, tiles: tilesFor(c.id, c.items) })),
       ],
     })),
   };
@@ -78,13 +79,14 @@ export function layoutFromMenu(menu: CompiledMenu): Layout {
  * or folder (a page or folder named after the section is added when the layout has none). Sold-out products stay on
  * the menu, so their buttons stay. Edits (colours, labels, order, duplicates) are kept as saved.
  */
-export function reconcileLayout(layout: Layout, menu: CompiledMenu): Layout {
-  const onMenu = new Set(menu.menu.sections.flatMap((s) => s.items.map((i) => i.product_id)).filter((id) => menu.products[id]));
+export function reconcileLayout(layout: Layout, menu: CompiledMenu, opts: { keepOffMenu?: boolean } = {}): Layout {
+  const onMenu = onMenuIds(menu);
   const placed = new Set<string>();
   const keep = <T extends LayoutTile>(tiles: T[]): T[] =>
     tiles.flatMap((t): T[] => {
       if (t.kind === "folder") return [{ ...t, tiles: keep(t.tiles) }];
-      if (!onMenu.has(t.product_id)) return [];
+      // The editor keeps them (hidden) so a save never drops a button whose product is only off the menu for now.
+      if (!onMenu.has(t.product_id)) return opts.keepOffMenu ? [t] : [];
       placed.add(t.product_id);
       return [t];
     });
@@ -109,6 +111,11 @@ export function reconcileLayout(layout: Layout, menu: CompiledMenu): Layout {
     }
   }
   return { ...layout, pages };
+}
+
+/** The products the station's menu sells now. */
+export function onMenuIds(menu: CompiledMenu): Set<string> {
+  return new Set(menu.menu.sections.flatMap((s) => s.items.map((i) => i.product_id)).filter((id) => menu.products[id]));
 }
 
 /** Required-role label for a tile the signed-in role cannot use, or null. */

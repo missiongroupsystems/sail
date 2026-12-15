@@ -127,6 +127,7 @@ export const OP_MIN_ROLE: Record<string, Role> = {
   "products.list": "server",
   "products.remove_image": "admin",
   "products.set_image": "admin",
+  "products.set_pos_price": "manager",
   "products.update": "admin",
   "proposals.approve": "server",
   "proposals.list": "server",

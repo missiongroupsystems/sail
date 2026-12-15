@@ -2,7 +2,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { ALLERGEN_CODES, AllergenCodeSchema, foldQuery, AmountSchema, changedPrice, CourseNoSchema, MAX_AMOUNT, ORDER_TYPES, OrderTypeSchema, registerOperations, sortAllergens, type OperationSpec, type PriceChange } from "@sail/shared";
 import { db, tx } from "../db/client.js";
-import { availabilityRules, menuItems, menuSections, menus, modifierGroups, modifierOptions, productModifierGroups, productPrices, products, reportCategories, stockStatus } from "../db/schema/index.js";
+import { availabilityRules, channelLinks, menuItems, menuSections, menus, modifierGroups, modifierOptions, productModifierGroups, productPrices, products, reportCategories, stations, stockStatus } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import { assertTaxClass } from "../services/tax.js";
 import { nextSku } from "../services/sku.js";
@@ -34,6 +34,7 @@ ops({
   "products.get": { op: "products.get", summary: "Get a product", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
   "products.create": { op: "products.create", summary: "Create a product", description: "Creates a product. With no `sku` (or a blank one) it gets the next free number: at least four digits, after the highest all-numeric SKU of up to 6 digits; past 999999 it is refused with 409 `state_conflict` (type a SKU). A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["product.created"] },
   "products.update": { op: "products.update", summary: "Update a product", description: "Changes a product, its prices per order type, tags, allergens, tax class, deposit flag or attached modifier groups; archive by setting archived. A `default_course_no` must be in the merchant's course list, unless it is the value already stored (a form sending back what it read saves): refused with 400 `validation` and `details.reason` `courses_off` (no course names) or `no_such_course` (beyond the list).", emits: ["product.updated"] },
+  "products.set_pos_price": { op: "products.set_pos_price", summary: "Change a product's price from the POS", description: "The POS button editor's price change: a Manager or above, signed in on a station with a PIN, sets the base `price` of a product on that station's POS menu, and nothing else (any other field is refused with 400). It changes the price everywhere the product is sold, as products.update does. Refused with 403 from the back office, for a product not on the station's menu, and below Manager: a Manager's approval to edit the buttons (`layouts.edit`) does not cover it. Audited with the old and the new price.", minRole: "manager", principals: ["staff"], emits: ["product.updated"] },
   "products.bulk_price": { op: "products.bulk_price", summary: "Bulk price edit", description: "Changes base prices for many products at once. Send either `changes` (each product's new price) or `product_ids` with one `change` that the register applies to each product's stored price: `set` one price, `add` a signed amount, or `percent` a signed change in basis points (-500 lowers each price by 5%, rounded to the nearest minor unit; a percentage that would make a price zero is refused with 400, set the price instead). Send `expected`, the prices the change was worked out from: a stored price that differs refuses the whole edit with 409 `state_conflict`, `details.reason` `prices_changed` and `details.current`, so a change sent twice is not applied twice. Prices are integers in the currency's minor units.", emits: ["product.updated"] },
   "products.bulk_archive": { op: "products.bulk_archive", summary: "Bulk archive", description: "Archives many products at once, as archiving each one does: they stop showing on the POS and the guest menu, and past orders and reports keep them. All or nothing: one unknown product refuses the whole call with 404. A product already archived is left as it is, so the same call sent twice archives nothing the second time.", emits: ["product.updated"] },
   "modifier_groups.list": { op: "modifier_groups.list", summary: "List modifier groups", tier: "T0", minRole: "server", principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read", "config.author"] } },
@@ -412,6 +413,29 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
     const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "product.created", aggregate: { kind: "product", id: row!.id }, operationId: "products.create", payload: data, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
     await recordAudit(p, { action: "products.create", targetKind: "product", targetId: row!.id, details: { name: data.name, price: data.price } });
     return c.json({ data, events: [ev], warnings: [] }, 201);
+  });
+
+  // A Manager on the POS changes a product's base price and nothing else: products.update stays an Admin's.
+  defineOp(app, { op: "products.set_pos_price", method: "patch", path: "/v1/products/{id}/pos-price", tags: ["catalogue"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(z.object({ price: AmountSchema }).strict()) }, responses: { 200: jsonResponse(mutationResponse(ProductSchema)), ...errorResponses } }, async (c) => {
+    const p = c.get("principal");
+    const { id } = c.req.valid("param");
+    const { price } = c.req.valid("json");
+    if (p.type !== "staff" || p.via !== "pin" || !p.stationId) throw new AppError("permission_denied", "A price is changed here only on the POS, signed in with a PIN", { remedy: "Sign in on the station, or ask an Admin to change it in the back office.", details: { required_role: "admin" } });
+    const [onMenu] = await db()
+      .select({ price: products.price })
+      .from(stations)
+      .innerJoin(channelLinks, and(eq(channelLinks.channel, "pos"), eq(channelLinks.outletId, stations.outletId), eq(channelLinks.brandId, stations.brandId), eq(channelLinks.enabled, true)))
+      .innerJoin(menuItems, and(eq(menuItems.menuId, channelLinks.menuId), eq(menuItems.productId, id)))
+      .innerJoin(products, and(eq(products.id, id), eq(products.merchantId, p.merchantId), isNull(products.archivedAt)))
+      .where(and(eq(stations.id, p.stationId), eq(stations.merchantId, p.merchantId)))
+      .limit(1);
+    if (!onMenu) throw new AppError("permission_denied", "This product is not on this station's menu", { remedy: "Ask an Admin to change its price in the back office.", details: { required_role: "admin" } });
+    const [row] = await db().update(products).set({ price, updatedAt: new Date() }).where(and(eq(products.id, id), eq(products.merchantId, p.merchantId))).returning();
+    if (!row) throw AppError.notFound("product", id);
+    const data = (await loadProducts([row]))[0]!;
+    const ev = await appendEvent({ merchantId: p.merchantId, outletId: null, type: "product.updated", aggregate: { kind: "product", id }, operationId: "products.set_pos_price", payload: { price }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
+    await recordAudit(p, { action: "products.set_pos_price", targetKind: "product", targetId: id, details: { old_price: onMenu.price, new_price: price, station_id: p.stationId } });
+    return c.json({ data, events: [ev], warnings: [] }, 200);
   });
 
   defineOp(app, { op: "products.update", method: "patch", path: "/v1/products/{id}", tags: ["catalogue"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(ProductPatch) }, responses: { 200: jsonResponse(mutationResponse(ProductSchema)), ...errorResponses } }, async (c) => {

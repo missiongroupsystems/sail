@@ -1,7 +1,8 @@
 import { roleAtLeast, type Role } from "@sail/shared";
 import { TILE_COLOURS, type TileColour } from "@sail/ui";
 import { OP_MIN_ROLE } from "@/lib/op-roles";
-import type { LayoutPage, LayoutTile, ProductTile } from "../api/types";
+import type { CompiledMenu, Layout, LayoutPage, LayoutTile, ProductTile } from "../api/types";
+import { onMenuIds, reconcileLayout } from "./menu";
 
 /** Editing the menu buttons on the POS: pure changes to a draft of the station's pages, saved in one go. */
 
@@ -10,9 +11,28 @@ export function editAccess(role: Role): "direct" | "approval" {
   return roleAtLeast(role, OP_MIN_ROLE["layouts.update"] ?? "manager") ? "direct" : "approval";
 }
 
-/** A price is the product's, changed by the register's own rule for products (an Admin today), never widened here. */
+/** A price is the product's: a Manager or above changes it from here (the register's `products.set_pos_price`), by role only. */
 export function canReprice(role: Role): boolean {
-  return roleAtLeast(role, OP_MIN_ROLE["products.update"] ?? "admin");
+  return roleAtLeast(role, OP_MIN_ROLE["products.set_pos_price"] ?? "admin");
+}
+
+/** The longest label a button takes, as the register does. */
+export const LABEL_MAX = 40;
+const DEFAULT_COLOUR = "stone";
+
+/**
+ * What the editor edits and saves: the stored buttons, a button whose product is off the menu for now (archived,
+ * seasonal, another station's menu) kept as it is, and a button added for a product on the menu that has none.
+ */
+export function editorDraft(stored: Layout, menu: CompiledMenu | undefined): Layout {
+  return menu ? reconcileLayout(stored, menu, { keepOffMenu: true }) : stored;
+}
+
+/** The buttons the editor shows: those whose product is on the menu now, a folder with its own shown. */
+export function shownTiles(tiles: LayoutTile[], menu: CompiledMenu | undefined): LayoutTile[] {
+  if (!menu) return tiles;
+  const on = onMenuIds(menu);
+  return tiles.flatMap((t): LayoutTile[] => (t.kind === "folder" ? [{ ...t, tiles: t.tiles.filter((x) => on.has(x.product_id)) }] : on.has(t.product_id) ? [t] : []));
 }
 
 export const isTileColour = (c: string): c is TileColour => (TILE_COLOURS as readonly string[]).includes(c);
@@ -31,7 +51,7 @@ export function findTile(pages: LayoutPage[], id: string): LayoutTile | null {
 /** A button's own label or colour: the product, its name on bills and tickets, and its price are untouched. */
 export function updateTile(pages: LayoutPage[], id: string, patch: { label?: string; color?: string }): LayoutPage[] {
   if (patch.color !== undefined && !isTileColour(patch.color)) return pages;
-  const label = patch.label?.trim();
+  const label = patch.label?.trim().slice(0, LABEL_MAX);
   if (patch.label !== undefined && !label) return pages;
   return mapTiles(pages, (t) => (t.id === id ? { ...t, ...(label ? { label } : {}), ...(patch.color ? { color: patch.color } : {}) } : t));
 }
@@ -53,6 +73,30 @@ export function moveTile(pages: LayoutPage[], id: string, to: number): LayoutPag
     return next;
   };
   return pages.map((p) => ({ ...p, tiles: move(p.tiles).map((t) => (t.kind === "folder" ? { ...t, tiles: move(t.tiles) } : t)) }));
+}
+
+/** A button moved to where another of its list is now: the hidden buttons between them stay where they are. */
+export function moveTo(pages: LayoutPage[], id: string, targetId: string): LayoutPage[] {
+  for (const list of pages.flatMap((p) => [p.tiles, ...p.tiles.map((t) => (t.kind === "folder" ? t.tiles : []))])) {
+    if (!list.some((t) => t.id === id)) continue;
+    const to = list.findIndex((t) => t.id === targetId);
+    return to < 0 ? pages : moveTile(pages, id, to);
+  }
+  return pages;
+}
+
+/** Reset: the product's own name and the default colour. */
+export function resetTile(pages: LayoutPage[], id: string, productName: string): LayoutPage[] {
+  return mapTiles(pages, (t) => (t.id === id ? { ...t, label: productName.slice(0, LABEL_MAX), color: DEFAULT_COLOUR } : t));
+}
+
+/**
+ * The station's buttons as the register has them now, after a refused save: the station's own layout id read again
+ * (this device's record of it can lag another device's first save), then that layout. None: the menu's own buttons.
+ */
+export async function reloadStationButtons(io: { stations: () => Promise<{ id: string; layout_id: string | null }[]>; layout: (id: string) => Promise<Layout> }, stationId: string): Promise<{ layoutId: string | null; layout: Layout | null }> {
+  const layoutId = (await io.stations()).find((s) => s.id === stationId)?.layout_id ?? null;
+  return { layoutId, layout: layoutId ? await io.layout(layoutId) : null };
 }
 
 /** Where a button is in its list, and how long the list is. */

@@ -4,14 +4,15 @@ import { AmountPad, Button, fieldLabel, FolderTile, InlineError, Menu, MenuItem,
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Label, Radio, RadioGroup } from "react-aria-components";
+import { useConfirm } from "@/components/backoffice/Confirm";
+import { useGuardedClose } from "@/components/backoffice/use-guarded-close";
 import { ApiError, idempotencyKey, toApiError } from "@/lib/api";
-import { saveLayout, setProductPrice } from "../api/register";
+import { getLayout, listStations, saveLayout, setProductPrice } from "../api/register";
 import type { FolderTile as FolderTileData, Layout, LayoutPage, LayoutTile, OrderSnapshot } from "../api/types";
-import { posKeys } from "../hooks/queries";
+import { posKeys, useLayout } from "../hooks/queries";
 import { useApi } from "../hooks/useApi";
-import { canRemove, canReprice, colourPage, duplicateTile, editAccess, findTile, moveTile, positionOf, removeTile, updateTile } from "../lib/button-edit";
-import { priceFor } from "../lib/menu";
-import { useNavStore } from "../state/nav";
+import { canRemove, canReprice, colourPage, duplicateTile, editAccess, editorDraft, findTile, LABEL_MAX, moveTo, reloadStationButtons, removeTile, resetTile, shownTiles, updateTile } from "../lib/button-edit";
+import { layoutFromMenu, priceFor } from "../lib/menu";
 import { useStationStore } from "../state/station";
 import { useUiStore } from "../state/ui";
 import { Frame } from "./Frame";
@@ -28,11 +29,15 @@ const colourName = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
 export function ButtonEditor({ order }: { order: OrderSnapshot }) {
   const api = useApi();
   const qc = useQueryClient();
-  const { menu, layout, staff, station, offline } = usePos();
+  const { menu, staff, station, offline } = usePos();
+  // The buttons as stored, never the menu-matched ones the order screen shows: a save keeps a button whose product
+  // is off the menu for now (archived, seasonal, another station's menu), hidden here until it is back.
+  const saved = useLayout(station.layout_id).data;
+  const stored = saved ?? (!station.layout_id && menu ? layoutFromMenu(menu) : undefined);
   const editing = useUiStore((s) => s.editingButtons);
   const setEditing = useUiStore((s) => s.setEditingButtons);
-  const [base, setBase] = useState<Layout | null>(layout ?? null);
-  const [pages, setPages] = useState<LayoutPage[]>(layout?.pages ?? []);
+  const [base, setBase] = useState<Layout | null>(null);
+  const [pages, setPages] = useState<LayoutPage[]>([]);
   const [pageId, setPageId] = useState<string | null>(null);
   const [folderId, setFolderId] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -41,34 +46,31 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
   const [error, setError] = useState<ApiError | null>(null);
   const [stale, setStale] = useState(false);
 
-  // The buttons arrive after edit mode opened (a cold cache), or again after a refused save was reloaded.
+  const seed = (l: Layout) => {
+    const draft = editorDraft(l, menu);
+    setBase(draft);
+    setPages(draft.pages);
+  };
+  // The buttons arrive after edit mode opened (a cold cache).
   useEffect(() => {
-    if (!base && layout) {
-      setBase(layout);
-      setPages(layout.pages);
-    }
-  }, [base, layout]);
-  // Leaving the order screen (a tab, Back, a lock) leaves edit mode.
-  useEffect(
-    () =>
-      useNavStore.subscribe((s) => {
-        if (s.screen.kind !== "order" || s.screen.orderId !== order.id) useUiStore.getState().setEditingButtons(null);
-      }),
-    [order.id],
-  );
+    if (!base && stored) seed(stored);
+  }, [base, stored]); // eslint-disable-line react-hooks/exhaustive-deps -- seeded once, from the stored buttons
 
   const page = pages.find((p) => p.id === pageId) ?? pages[0] ?? null;
   const folder = folderId ? (page?.tiles.find((t): t is FolderTileData => t.kind === "folder" && t.id === folderId) ?? null) : null;
-  const shown: LayoutTile[] = folder?.tiles ?? page?.tiles ?? [];
+  const shown: LayoutTile[] = shownTiles(folder?.tiles ?? page?.tiles ?? [], menu);
   const tile = open ? findTile(pages, open) : null;
   const changed = base != null && JSON.stringify(base.pages) !== JSON.stringify(pages);
+  // Cancel with edits not saved asks once before it drops them.
+  const confirm = useConfirm();
+  const cancel = useGuardedClose(confirm, changed, () => setEditing(null));
 
   const save = async () => {
     if (!base) return;
     setSaving(true);
     setError(null);
     // Each attempt is its own request: a retry with a new approval is not a replay of the refused one.
-    const send = (overrideId: string | null) => saveLayout(api, { layout: { ...base, pages }, stationId: station.id, stationName: station.name }, { overrideId });
+    const send = (overrideId: string | null) => saveLayout(api, { layout: { ...base, pages }, stationId: station.id }, { overrideId });
     try {
       let saved: Layout;
       try {
@@ -78,6 +80,8 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
         if (!(e instanceof ApiError && e.code === "permission_denied" && editAccess(staff.role) === "approval")) throw e;
         const grant = await useUiStore.getState().requestOverride({ subject: { action: "layouts.edit", target_kind: "station", target_id: station.id, args: {} }, title: "Save the menu buttons", quote: null, minRole: "manager" });
         if (!grant) return;
+        // The new approval is the one edit mode holds from now on.
+        setEditing({ orderId: order.id, overrideId: grant.override_id });
         saved = await send(grant.override_id);
       }
       qc.setQueryData(posKeys.layout(saved.id), saved);
@@ -92,13 +96,23 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
     }
   };
 
-  /** After a refused save: the buttons as the register has them now, the edits made here dropped on purpose. */
+  /**
+   * After a refused save: the buttons as the register has them now, the edits made here dropped on purpose. The
+   * station's layout is read from the register again first: a refused first save means the station has one now.
+   */
   const reload = async () => {
     setError(null);
-    setStale(false);
-    await qc.refetchQueries({ queryKey: posKeys.stations(station.outlet_id) });
-    await qc.refetchQueries({ queryKey: ["pos", "layout"] });
-    setBase(null);
+    try {
+      const now = await reloadStationButtons({ stations: () => listStations(api, station.outlet_id), layout: (id) => getLayout(api, id) }, station.id);
+      if (now.layout) qc.setQueryData(posKeys.layout(now.layout.id), now.layout);
+      const cur = useStationStore.getState().station;
+      if (cur && cur.layout_id !== now.layoutId) useStationStore.getState().updateStation({ ...cur, layout_id: now.layoutId });
+      const fresh = now.layout ?? (menu ? layoutFromMenu(menu) : null);
+      if (fresh) seed(fresh);
+      setStale(false);
+    } catch (e) {
+      setError(toApiError(e));
+    }
   };
 
   return (
@@ -107,7 +121,7 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
         title: "Menu buttons",
         actions: (
           <div className="flex items-center gap-2">
-            <Button variant="quiet" size="lg" isDisabled={saving} onPress={() => setEditing(null)}>
+            <Button variant="quiet" size="lg" isDisabled={saving} onPress={cancel}>
               Cancel
             </Button>
             <Button variant="primary" size="lg" isDisabled={offline || !changed || stale} isPending={saving} onPress={() => void save()} className="min-w-[120px]">
@@ -151,7 +165,7 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
             <TileGrid
               tiles={shown}
               label={folder?.label ?? page?.name ?? "Buttons"}
-              onMove={(id, to) => setPages((p) => moveTile(p, id, to))}
+              onMove={(id, targetId) => setPages((p) => moveTo(p, id, targetId))}
               renderTile={(t, onPress) => {
                 if (t.kind === "folder") return <FolderTile label={t.label} colour={t.color} count={t.tiles.length} onPress={onPress} />;
                 const product = menu?.products[t.product_id];
@@ -163,9 +177,11 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
         </div>
       </div>
 
+      {confirm.dialog}
       <ButtonSheet
         tile={tile}
         pages={pages}
+        siblings={shown}
         canPrice={canReprice(staff.role)}
         onChange={setPages}
         onOpenFolder={(id) => {
@@ -185,16 +201,26 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
   );
 }
 
+/** A finger holds a button this long before it carries it: a quicker swipe scrolls the grid. */
+const HOLD_MS = 250;
+/** A carried button this close to the top or bottom of the grid's scroll area scrolls it. */
+const EDGE_PX = 56;
+
 /**
- * The buttons in a grid that a finger reorders: press and move a button to carry it, the others make room as it
- * passes over them, and it lands where it is let go. A tap (no movement) opens the button.
+ * The buttons in a grid that a finger reorders: press and hold a button (a mouse: press and move) to carry it, the
+ * others make room as it passes over them, and it lands where it is let go; near the top or bottom edge the grid
+ * scrolls. A swipe scrolls the grid, and a tap opens the button. Move earlier and later in its sheet do the same.
  */
-function TileGrid({ tiles, label, onMove, onOpen, renderTile }: { tiles: LayoutTile[]; label: string; onMove: (id: string, to: number) => void; onOpen: (id: string) => void; renderTile: (t: LayoutTile, onPress: () => void) => React.ReactNode }) {
+function TileGrid({ tiles, label, onMove, onOpen, renderTile }: { tiles: LayoutTile[]; label: string; onMove: (id: string, targetId: string) => void; onOpen: (id: string) => void; renderTile: (t: LayoutTile, onPress: () => void) => React.ReactNode }) {
   const gridRef = useRef<HTMLDivElement>(null);
   const els = useRef(new Map<string, HTMLDivElement>());
-  const press = useRef<{ id: string; pointerId: number; x0: number; y0: number; grabX: number; grabY: number } | null>(null);
+  type Press = { id: string; pointerId: number; el: HTMLDivElement; x0: number; y0: number; x: number; y: number; grabX: number; grabY: number; armed: boolean; timer: number | null };
+  const press = useRef<Press | null>(null);
   const justDragged = useRef(false);
+  const scrollDir = useRef(0);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
+  const latest = useRef({ tiles, onMove });
+  latest.current = { tiles, onMove };
 
   // The carried button follows the finger from wherever the grid has reflowed it to.
   const follow = (d: { id: string; x: number; y: number } | null) => {
@@ -206,38 +232,93 @@ function TileGrid({ tiles, label, onMove, onOpen, renderTile }: { tiles: LayoutT
   };
   useLayoutEffect(() => follow(drag));
 
-  const down = (e: ReactPointerEvent<HTMLDivElement>, id: string) => {
-    if (e.button !== 0) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    press.current = { id, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, grabX: e.clientX - r.left, grabY: e.clientY - r.top };
-  };
-  const move = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const p = press.current;
-    if (!p || p.pointerId !== e.pointerId) return;
-    if (!drag) {
-      if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 8) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-    }
-    const next = { id: p.id, x: e.clientX, y: e.clientY };
-    setDrag(next);
+  // The button under the finger makes room for the carried one.
+  const over = (p: Press) => {
+    const { tiles: list, onMove: move } = latest.current;
     for (const [id, el] of els.current) {
       if (id === p.id) continue;
       const r = el.getBoundingClientRect();
-      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
-        const to = tiles.findIndex((t) => t.id === id);
-        if (to >= 0 && tiles.findIndex((t) => t.id === p.id) !== to) onMove(p.id, to);
+      if (p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom) {
+        const to = list.findIndex((t) => t.id === id);
+        if (to >= 0 && list.findIndex((t) => t.id === p.id) !== to) move(p.id, id);
         break;
       }
     }
   };
-  const up = () => {
-    if (drag) {
-      const el = els.current.get(drag.id);
+
+  // Once a button is carried the grid does not scroll under the finger; before that, a swipe scrolls it as usual.
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const hold = (e: TouchEvent) => {
+      if (press.current?.armed) e.preventDefault();
+    };
+    grid.addEventListener("touchmove", hold, { passive: false });
+    return () => grid.removeEventListener("touchmove", hold);
+  }, []);
+
+  // Near an edge, the carried button scrolls the grid, a little each frame.
+  const carrying = drag != null;
+  useEffect(() => {
+    if (!carrying) return;
+    let frame = 0;
+    const tick = () => {
+      const box = gridRef.current?.parentElement;
+      const p = press.current;
+      if (box && p && scrollDir.current) {
+        box.scrollTop += scrollDir.current * 8;
+        follow({ id: p.id, x: p.x, y: p.y });
+        over(p);
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [carrying]); // eslint-disable-line react-hooks/exhaustive-deps -- reads the latest press and tiles through refs
+
+  const pickUp = (p: Press) => {
+    p.armed = true;
+    try {
+      p.el.setPointerCapture(p.pointerId);
+    } catch {
+      // The pointer has already gone: nothing to carry.
+    }
+    setDrag({ id: p.id, x: p.x, y: p.y });
+  };
+  const down = (e: ReactPointerEvent<HTMLDivElement>, id: string) => {
+    if (e.button !== 0) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const p: Press = { id, pointerId: e.pointerId, el: e.currentTarget, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, grabX: e.clientX - r.left, grabY: e.clientY - r.top, armed: false, timer: null };
+    press.current = p;
+    if (e.pointerType !== "mouse") p.timer = window.setTimeout(() => press.current === p && pickUp(p), HOLD_MS);
+  };
+  const move = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const p = press.current;
+    if (!p || p.pointerId !== e.pointerId) return;
+    p.x = e.clientX;
+    p.y = e.clientY;
+    if (!p.armed) {
+      if (Math.hypot(p.x - p.x0, p.y - p.y0) < 8) return;
+      // A finger that moves before the hold is a swipe: the grid scrolls, nothing is carried.
+      if (e.pointerType !== "mouse") return void end();
+      pickUp(p);
+    }
+    setDrag({ id: p.id, x: p.x, y: p.y });
+    const box = gridRef.current?.parentElement?.getBoundingClientRect();
+    scrollDir.current = box ? (p.y < box.top + EDGE_PX ? -1 : p.y > box.bottom - EDGE_PX ? 1 : 0) : 0;
+    over(p);
+  };
+  const end = () => {
+    const p = press.current;
+    if (p?.timer) window.clearTimeout(p.timer);
+    if (p?.armed) {
+      const el = els.current.get(p.id);
       if (el) el.style.transform = "";
       justDragged.current = true;
       setTimeout(() => (justDragged.current = false), 0);
     }
     press.current = null;
+    scrollDir.current = 0;
     setDrag(null);
   };
 
@@ -255,10 +336,10 @@ function TileGrid({ tiles, label, onMove, onOpen, renderTile }: { tiles: LayoutT
           // In the capture phase: the button inside stops its own pointer events from reaching here.
           onPointerDownCapture={(e) => down(e, t.id)}
           onPointerMoveCapture={move}
-          onPointerUpCapture={up}
-          onPointerCancelCapture={up}
-          className={drag?.id === t.id ? "relative z-10 cursor-grabbing rounded-tile shadow-sheet" : undefined}
-          style={{ touchAction: "none" }}
+          onPointerUpCapture={end}
+          onPointerCancelCapture={end}
+          onContextMenu={(e) => e.preventDefault()}
+          className={drag?.id === t.id ? "relative z-10 cursor-grabbing rounded-tile shadow-sheet select-none [-webkit-touch-callout:none]" : "select-none [-webkit-touch-callout:none]"}
         >
           {renderTile(t, () => {
             if (!justDragged.current) onOpen(t.id);
@@ -270,7 +351,7 @@ function TileGrid({ tiles, label, onMove, onOpen, renderTile }: { tiles: LayoutT
 }
 
 /** One button: its label, colour, place and duplicates; its product's price for a role that may change it. */
-function ButtonSheet({ tile, pages, canPrice, onChange, onOpenFolder, onClose }: { tile: LayoutTile | null; pages: LayoutPage[]; canPrice: boolean; onChange: (pages: LayoutPage[]) => void; onOpenFolder: (id: string) => void; onClose: () => void }) {
+function ButtonSheet({ tile, pages, siblings, canPrice, onChange, onOpenFolder, onClose }: { tile: LayoutTile | null; pages: LayoutPage[]; siblings: LayoutTile[]; canPrice: boolean; onChange: (pages: LayoutPage[]) => void; onOpenFolder: (id: string) => void; onClose: () => void }) {
   const { menu } = usePos();
   const { money } = useLocale();
   const [label, setLabel] = useState("");
@@ -280,7 +361,10 @@ function ButtonSheet({ tile, pages, canPrice, onChange, onOpenFolder, onClose }:
     setPricing(false);
   }, [tile?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- a new button, not each keystroke
   const product = tile?.kind === "product" ? menu?.products[tile.product_id] : undefined;
-  const pos = tile ? positionOf(pages, tile.id) : null;
+  // Earlier and later among the buttons shown: one hidden while its product is off the menu keeps its place.
+  const at = tile ? siblings.findIndex((t) => t.id === tile.id) : -1;
+  const pos = at >= 0 ? { index: at, count: siblings.length } : null;
+  const emptyLabel = !label.trim();
   const apply = (next: LayoutPage[]) => onChange(next);
 
   return (
@@ -288,7 +372,8 @@ function ButtonSheet({ tile, pages, canPrice, onChange, onOpenFolder, onClose }:
       <Sheet
         labelledClose
         isOpen={Boolean(tile) && !pricing}
-        onOpenChange={(o) => (!o ? onClose() : undefined)}
+        isDismissable={!emptyLabel}
+        onOpenChange={(o) => (!o && !emptyLabel ? onClose() : undefined)}
         title={tile?.label ?? ""}
         footer={
           <>
@@ -297,8 +382,20 @@ function ButtonSheet({ tile, pages, canPrice, onChange, onOpenFolder, onClose }:
                 Open folder
               </Button>
             ) : null}
+            {product ? (
+              <Button
+                variant="quiet"
+                size="lg"
+                onPress={() => {
+                  setLabel(product.name.slice(0, LABEL_MAX));
+                  apply(resetTile(pages, tile!.id, product.name));
+                }}
+              >
+                Reset
+              </Button>
+            ) : null}
             <div className="flex-1" />
-            <Button variant="primary" size="lg" onPress={onClose} className="min-w-[160px]">
+            <Button variant="primary" size="lg" isDisabled={emptyLabel} onPress={onClose} className="min-w-[160px]">
               Done
             </Button>
           </>
@@ -309,7 +406,7 @@ function ButtonSheet({ tile, pages, canPrice, onChange, onOpenFolder, onClose }:
             <TextField
               label="Label"
               value={label}
-              maxLength={60}
+              maxLength={LABEL_MAX}
               onChange={(v) => {
                 setLabel(v);
                 apply(updateTile(pages, tile.id, { label: v }));
@@ -328,10 +425,10 @@ function ButtonSheet({ tile, pages, canPrice, onChange, onOpenFolder, onClose }:
               </div>
             ) : null}
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" size="md" isDisabled={!pos || pos.index === 0} onPress={() => pos && apply(moveTile(pages, tile.id, pos.index - 1))}>
+              <Button variant="secondary" size="md" isDisabled={!pos || pos.index === 0} onPress={() => pos && apply(moveTo(pages, tile.id, siblings[pos.index - 1]!.id))}>
                 Move earlier
               </Button>
-              <Button variant="secondary" size="md" isDisabled={!pos || pos.index >= pos.count - 1} onPress={() => pos && apply(moveTile(pages, tile.id, pos.index + 1))}>
+              <Button variant="secondary" size="md" isDisabled={!pos || pos.index >= pos.count - 1} onPress={() => pos && apply(moveTo(pages, tile.id, siblings[pos.index + 1]!.id))}>
                 Move later
               </Button>
               {tile.kind === "product" ? (

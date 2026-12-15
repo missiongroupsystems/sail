@@ -24,7 +24,7 @@ import { roleAtLeast, useOrderActions } from "../hooks/useOrderActions";
 import { useNow } from "../lib/device";
 import { countItems, formatElapsed, ORDER_TYPE_LABEL } from "../lib/format";
 import { useNavStore } from "../state/nav";
-import { useUiStore } from "../state/ui";
+import { endEditModeUnlessOpen, useUiStore } from "../state/ui";
 
 type SheetState = { kind: "line"; lineId: string } | { kind: "discount" } | { kind: "refund"; checkId?: string | null } | { kind: "reprint"; round: { number: number; firedAt: string | null } | null } | { kind: "reopen" } | { kind: "reject"; round: GuestRound } | { kind: "waiting"; round: GuestRound } | { kind: "receipt"; checkId: string } | null;
 
@@ -56,6 +56,12 @@ export function OrderScreen({ orderId }: { orderId: string }) {
   const lateJobIds = useMemo(() => new Set((late.data ?? []).map((j) => j.id)), [late.data]);
   // A course sent longer ago than the kitchen display's late minutes, by the register's clock, and still on a display.
   const lateCourses = useLateCourses(station.outlet_id, orderId, snap);
+
+  // The order closing under edit mode (paid on another till, a stream update) ends it, and its approval with it.
+  const status = snap?.status;
+  useEffect(() => {
+    if (status) endEditModeUnlessOpen(orderId, status !== "completed" && status !== "cancelled");
+  }, [status, orderId]);
 
   // A cancelled order leaves the screen; a completed one stays readable (Reopen, Refund).
   useEffect(() => {
@@ -96,7 +102,7 @@ export function OrderScreen({ orderId }: { orderId: string }) {
   };
 
   // Edit mode takes the screen: the order waits, untouched, until the buttons are saved or the edit is cancelled.
-  if (editingButtons && snap && !closed) return <ButtonEditor order={snap} />;
+  if (editingButtons?.orderId === orderId && snap && !closed) return <ButtonEditor order={snap} />;
 
   return (
     <Frame

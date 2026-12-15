@@ -4,13 +4,14 @@ import { devLocal, expect, keyIn, pairAndSignIn, register, shot, test } from "./
 /**
  * Managers edit the menu buttons on the POS order screen: a Cashier enters edit mode with a Manager's PIN, colours a
  * section and one button, renames it, duplicates it onto another section, drags a button to the front and saves. The
- * bill and the search keep the product's own name. A save over someone else's is refused and said. An Admin, whom the
- * register lets change prices, reprices from a button with the warning that it is the product's price everywhere.
+ * bill and the search keep the product's own name. A save over someone else's is refused and said. A Manager reprices
+ * from a button with the warning that it is the product's price everywhere. A station with no buttons of its own makes
+ * them with its first save; offline there is no edit mode, and a lock ends it. On a touchscreen a swipe scrolls and a
+ * press-and-hold carries a button.
  * Each step is photographed in the Day and the Service theme (E2E_SHOTS_DIR, else the test's output folder).
  */
 const CASHIER_PIN = "333333";
 const MANAGER_PIN = "222222";
-const ADMIN_PIN = "123456";
 
 test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
 
@@ -78,9 +79,12 @@ test("POS: a manager colours, renames, duplicates and reorders the buttons, and 
       await shots(page, "2-colour");
     });
 
-    await test.step("rename the button", async () => {
+    await test.step("rename the button: Done waits for a label", async () => {
       const sheet = page.getByRole("dialog", { name: "Laksa" });
+      await sheet.getByRole("textbox", { name: "Label" }).fill("");
+      await expect(sheet.getByRole("button", { name: "Done" })).toBeDisabled();
       await sheet.getByRole("textbox", { name: "Label" }).fill("Laksa bowl");
+      await expect(sheet.getByRole("button", { name: "Done" })).toBeEnabled();
       await shots(page, "3-rename");
     });
 
@@ -151,10 +155,10 @@ test("POS: a manager colours, renames, duplicates and reorders the buttons, and 
       await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
     });
 
-    await test.step("an Admin changes the product's price from its button, told it is the price everywhere", async () => {
+    await test.step("a Manager changes the product's price from its button, told it is the price everywhere", async () => {
       await page.getByRole("button", { name: /Open user menu/ }).click();
       await page.getByRole("menuitem", { name: "Switch user" }).click();
-      await keyIn(page, "PIN keys", ADMIN_PIN);
+      await keyIn(page, "PIN keys", MANAGER_PIN);
       await expect(tileIn(page, /^Laksa bowl/)).toBeVisible();
       await page.getByRole("button", { name: /Open user menu/ }).click();
       await page.getByRole("menuitem", { name: "Edit buttons" }).click();
@@ -171,10 +175,133 @@ test("POS: a manager colours, renames, duplicates and reorders the buttons, and 
       await page.getByRole("button", { name: "Cancel" }).click();
       await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
     });
+
+    await test.step("Reset gives a button back its product's name and the default colour; Cancel asks before dropping it", async () => {
+      await page.getByRole("button", { name: /Open user menu/ }).click();
+      await page.getByRole("menuitem", { name: "Edit buttons" }).click();
+      await tileIn(page, /^Laksa bowl/).click();
+      // The sheet is named after the button's label, which Reset changes.
+      const sheet = page.getByRole("dialog");
+      await sheet.getByRole("button", { name: "Reset" }).click();
+      await expect(sheet.getByRole("textbox", { name: "Label" })).toHaveValue("Laksa");
+      await expect(sheet.getByRole("radio", { name: "Stone" })).toBeChecked();
+      await sheet.getByRole("button", { name: "Done" }).click();
+      await page.getByRole("button", { name: "Cancel" }).click();
+      const ask = page.getByRole("alertdialog", { name: "Discard changes?" });
+      await expect(ask).toBeVisible();
+      await shots(page, "7-discard");
+      await ask.getByRole("button", { name: "Keep editing" }).click();
+      await expect(page.getByRole("alertdialog")).toHaveCount(0);
+      await expect(page.getByText("Menu buttons", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }).click();
+      await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
+      await expect(tileIn(page, /^Laksa bowl/)).toBeVisible();
+    });
   } finally {
     // Other specs use the demo buttons and price as they were.
     const now = await stationLayout();
     await register("PATCH", `/v1/layouts/${now.id}`, { pages: original.pages, expected_version: now.version });
     await register("PATCH", `/v1/products/${laksa.id}`, { price: laksa.price });
   }
+});
+
+async function stationRecord(): Promise<{ id: string; layout_id: string | null }> {
+  const { data } = await register<{ data: { id: string; layout_id: string | null }[] }>("GET", `/v1/outlets/${devLocal().outletId}/stations`);
+  return data.find((s) => s.id === devLocal().stationId)!;
+}
+
+test("POS: a station with no buttons of its own makes them with its first save; offline there is no edit mode; a lock ends it", async ({ page, watch }) => {
+  watch.allowConsole(/ERR_INTERNET_DISCONNECTED|internal error|Load failed|network connection|Failed to fetch/i);
+  const before = (await stationRecord()).layout_id;
+  await register("PATCH", `/v1/stations/${devLocal().stationId}`, { layout_id: null });
+  let made: string | null = null;
+  try {
+    await pairAndSignIn(page, MANAGER_PIN);
+    await page.getByRole("button", { name: "Takeaway order", exact: true }).click();
+    // The menu's own buttons: a page per section.
+    await expect(tileIn(page, /^Laksa/, "Noodles")).toBeVisible();
+
+    await test.step("offline, Edit buttons cannot be entered", async () => {
+      await page.context().setOffline(true);
+      await expect(page.getByText(/^Connection lost · offline/)).toBeVisible({ timeout: 10_000 });
+      await page.getByRole("button", { name: /Open user menu/ }).click();
+      const item = page.getByRole("menuitem", { name: /Edit buttons/ });
+      await expect(item).toBeDisabled();
+      await expect(item).toContainText("Offline");
+      await page.keyboard.press("Escape");
+      await page.context().setOffline(false);
+      await expect(page.getByText(/^Connection lost · offline/)).toHaveCount(0, { timeout: 30_000 });
+    });
+
+    await test.step("the first save gives the station its own buttons", async () => {
+      await page.getByRole("button", { name: /Open user menu/ }).click();
+      await page.getByRole("menuitem", { name: /Edit buttons/ }).click();
+      await tileIn(page, /^Laksa/, "Noodles").click();
+      await swatch(page.getByRole("dialog", { name: "Laksa" }), "Plum").click();
+      await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
+      made = (await stationRecord()).layout_id;
+      expect(made).not.toBeNull();
+      const saved = await stationLayout();
+      expect(saved.version).toBe(1);
+      expect(saved.pages.flatMap((p) => p.tiles).find((t) => /^Laksa/.test(t.label))).toMatchObject({ color: "plum" });
+    });
+
+    await test.step("a lock ends edit mode: the next sign-in is on the order, not in the editor", async () => {
+      await page.getByRole("button", { name: /Open user menu/ }).click();
+      await page.getByRole("menuitem", { name: /Edit buttons/ }).click();
+      await expect(page.getByText("Menu buttons", { exact: true })).toBeVisible();
+      await page.getByRole("banner").getByRole("button", { name: "Lock", exact: true }).click();
+      await keyIn(page, "PIN keys", MANAGER_PIN);
+      await expect(page.getByRole("navigation", { name: "Destinations" })).toBeVisible();
+      await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
+    });
+  } finally {
+    await register("PATCH", `/v1/stations/${devLocal().stationId}`, { layout_id: before });
+    if (made) await register("PATCH", `/v1/layouts/${made}`, { archived: true });
+  }
+});
+
+test("POS: on a touchscreen a quick swipe carries nothing, and press-and-hold carries a button", async ({ page }) => {
+  await pairAndSignIn(page, MANAGER_PIN);
+  await page.getByRole("button", { name: "Takeaway order", exact: true }).click();
+  await expect(tileIn(page, /^Laksa/)).toBeVisible();
+  await page.getByRole("button", { name: /Open user menu/ }).click();
+  await page.getByRole("menuitem", { name: /Edit buttons/ }).click();
+  await expect(page.getByText("Menu buttons", { exact: true })).toBeVisible();
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  const centre = async (l: Locator) => {
+    const b = (await l.boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  const firstName = (await first(page).textContent())!;
+  const lastTile = grid(page).getByRole("button").last();
+  const lastName = (await lastTile.textContent())!;
+  const glide = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    for (let i = 1; i <= 10; i++) await touch("touchMove", from.x + ((to.x - from.x) * i) / 10, from.y + ((to.y - from.y) * i) / 10);
+  };
+
+  // A swipe that starts on a button scrolls, it does not pick the button up.
+  let from = await centre(lastTile);
+  let to = await centre(first(page));
+  await touch("touchStart", from.x, from.y);
+  await glide(from, to);
+  await touch("touchEnd");
+  await expect(first(page)).toHaveText(firstName);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // Held for a moment, the button is carried to the front.
+  from = await centre(lastTile);
+  to = await centre(first(page));
+  await touch("touchStart", from.x, from.y);
+  await page.waitForTimeout(400);
+  await glide(from, to);
+  await touch("touchEnd");
+  await expect(first(page)).toHaveText(lastName);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }).click();
+  await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
 });

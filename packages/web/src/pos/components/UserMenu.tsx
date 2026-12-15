@@ -31,11 +31,14 @@ export function UserMenu() {
 
   const editButtons = async () => {
     const ui = useUiStore.getState();
-    if (editAccess(staff.role) === "direct") return ui.setEditingButtons({ overrideId: null });
+    if (!orderId) return;
+    if (editAccess(staff.role) === "direct") return ui.setEditingButtons({ orderId, overrideId: null });
     const station = useStationStore.getState().station;
     if (!station) return;
     const grant = await ui.requestOverride({ subject: { action: "layouts.edit", target_kind: "station", target_id: station.id, args: {} }, title: "Edit the menu buttons", quote: null, minRole: "manager" });
-    if (grant) useUiStore.getState().setEditingButtons({ overrideId: grant.override_id });
+    // Still on the order the approval was asked on: a PIN pad left open while the order closed opens nothing.
+    const screen = useNavStore.getState().screen;
+    if (grant && screen.kind === "order" && screen.orderId === orderId) useUiStore.getState().setEditingButtons({ orderId, overrideId: grant.override_id });
   };
 
   const end = async (note: string | null, resetNav: boolean) => {
