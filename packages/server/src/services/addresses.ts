@@ -5,10 +5,9 @@ import { logger } from "../logger.js";
 /**
  * Address suggestions for Singapore addresses from OneMap, the Singapore government's address service. The server
  * holds the OneMap account and its token; a client only ever sees the suggestions. Only the first line of the text is
- * sent. Every address OneMap suggests is kept in the address book (table address_book), which answers a full postal
- * code by itself while its addresses were seen in the last 30 days, and stands in whenever OneMap cannot answer (not
- * signed in, refusing the account, down, slow or over a limit below). Any failure answers no suggestions, or the
- * book's, so the address field stays a plain text field.
+ * sent. Every address OneMap suggests is kept in the address book (table address_book), which stands in whenever
+ * OneMap cannot answer (not signed in, refusing the account, down, slow or over a limit below). Any failure answers no
+ * suggestions, or the book's, so the address field stays a plain text field.
  */
 export type AddressSuggestion = { label: string; postal_code: string | null; block: string | null; road: string | null; building: string | null; lat: number | null; lng: number | null };
 
@@ -25,13 +24,12 @@ const EXPIRY_MARGIN_MS = 10_000;
 const SIGN_IN_BACKOFF_MS = 60_000;
 const SIGN_IN_BACKOFF_MAX_MS = 15 * 60_000;
 /**
- * After any sign-in, no other for 1 minute whatever the expiry says (a server clock ahead of OneMap's), and its token
- * is used meanwhile. A refusal of that token counts as a failed sign-in (an account OneMap issues tokens to, then
+ * After any sign-in, the token is used for 1 minute whatever the expiry says (a server clock ahead of OneMap's), so no
+ * other sign-in for a search; only OneMap refusing the token signs in sooner. A refusal of a token issued under a
+ * minute ago, and not expired by our clock, counts as a failed sign-in (an account OneMap issues tokens to, then
  * refuses).
  */
 const SIGN_IN_GAP_MS = 60_000;
-/** A full postal code is answered from the book alone while its addresses were seen this recently. */
-const BOOK_FRESH_MS = 30 * 24 * 3_600_000;
 /**
  * Searches sent to OneMap (one account serves every merchant), per API process: at most 60 a minute for one merchant
  * and 120 a minute in all. Answers from the cache or the address book do not count. Past either, the address book
@@ -49,8 +47,8 @@ type Window = readonly [number, number];
 
 /** The address book's reads and writes (the database's by default; tests pass their own). */
 export type AddressBook = {
-  /** Up to `limit` addresses: postal codes starting with the digits, or labels containing the text, any case; with `seenWithinMs`, only those seen that recently. */
-  find(q: string, limit: number, seenWithinMs?: number): Promise<AddressSuggestion[]>;
+  /** Up to `limit` addresses: postal codes starting with the digits, or labels containing the text, any case. */
+  find(q: string, limit: number): Promise<AddressSuggestion[]>;
   save(found: AddressSuggestion[]): Promise<void>;
 };
 type Options = { email?: string; password?: string; fetch?: Fetch; now?: () => number; warn?: (msg: string) => void; book?: AddressBook; limits?: { merchant: Window; server: Window } };
@@ -78,13 +76,13 @@ export function addressLabel(a: Pick<AddressSuggestion, "block" | "road" | "buil
 
 /** The database's address book. Only the server touches it, as the connection owner (migration 0077). */
 export const dbAddressBook: AddressBook = {
-  async find(q, limit, seenWithinMs) {
+  async find(q, limit) {
     const digits = /^\d+$/.test(q);
     const pattern = `${digits ? "" : "%"}${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const rows = await withOwnTransaction(
       (sql) => sql<AddressSuggestion[]>`
         select label, postal_code, block, road, building, lat, lng from address_book
-        where ${digits ? sql`postal_code like ${pattern}` : sql`label ilike ${pattern}`} ${seenWithinMs == null ? sql`` : sql`and last_seen_at >= now() - make_interval(secs => ${seenWithinMs / 1000})`}
+        where ${digits ? sql`postal_code like ${pattern}` : sql`label ilike ${pattern}`}
         order by label limit ${limit}`,
     );
     return [...rows];
@@ -144,7 +142,10 @@ export function createAddressLookup(opts: Options): AddressLookup {
   let failedAt: number | null = null;
   const worked = () => void (failedAt = null);
   const failed = () => void (failedAt = now());
-  /** `renewAt`: when to sign in again; the expiry less the margin, or the expiry itself once a sign-in gave the same one. */
+  /**
+   * `renewAt`: when to sign in again; the expiry less the margin, or the expiry itself once a sign-in gave the same one.
+   * `at`: when OneMap issued this token and expiry to us; a sign-in that answers the same two keeps it.
+   */
   let token: { value: string; expiresAt: number; renewAt: number; at: number } | null = null;
   let signedInAt = -Infinity;
   let renewing: Promise<string> | null = null;
@@ -156,7 +157,7 @@ export function createAddressLookup(opts: Options): AddressLookup {
     backoff = { until: now() + backoff.ms, ms: Math.min(backoff.ms * 2, SIGN_IN_BACKOFF_MAX_MS) };
     failed();
   };
-  const maySignIn = () => now() >= backoff.until && now() - signedInAt >= SIGN_IN_GAP_MS;
+  const maySignIn = () => now() >= backoff.until;
   /** One sign-in at a time: concurrent searches wait for the same one. A failure holds off the next (backoff). */
   function renew(): Promise<string> {
     if (renewing) return renewing;
@@ -170,7 +171,8 @@ export function createAddressLookup(opts: Options): AddressLookup {
         if (typeof body.access_token !== "string" || !body.access_token) throw new Error("OneMap sign-in answered no token");
         const expiry = Number(body.expiry_timestamp) * 1000;
         const expiresAt = Number.isFinite(expiry) && expiry > 0 ? expiry : now() + 3 * 24 * 3_600_000;
-        token = { value: body.access_token, expiresAt, renewAt: expiresAt === token?.expiresAt ? expiresAt : expiresAt - EXPIRY_MARGIN_MS, at: now() };
+        const same = token?.value === body.access_token && token.expiresAt === expiresAt;
+        token = { value: body.access_token, expiresAt, renewAt: same ? expiresAt : expiresAt - EXPIRY_MARGIN_MS, at: same ? token!.at : now() };
         return token.value;
       } catch (e) {
         holdOff();
@@ -181,17 +183,20 @@ export function createAddressLookup(opts: Options): AddressLookup {
     });
     return renewing;
   }
-  /** A token from a sign-in under a minute ago: used whatever its expiry says. */
-  const fresh = (t: { at: number }) => now() - t.at < SIGN_IN_GAP_MS;
-  const usable = () => token != null && (now() < token.renewAt || fresh(token));
+  /** The minimum gap between sign-ins: under a minute after one, its token is used whatever its expiry says. */
+  const usable = () => token != null && (now() < token.renewAt || now() - signedInAt < SIGN_IN_GAP_MS);
   const currentToken = (): Promise<string> => (usable() ? Promise.resolve(token!.value) : renew());
-  /** OneMap refused `used`: if it came from a sign-in under a minute ago, that sign-in failed (the token goes, the back-off holds). */
-  const refused = (used: string) => {
-    if (token?.value !== used || !fresh(token)) return false;
+  const dropToken = (used: string) => {
+    if (token?.value !== used) return false;
     token = null;
     holdOff();
     return true;
   };
+  /**
+   * OneMap refused `used`: if OneMap issued it under a minute ago and it has not expired by our clock, that sign-in
+   * failed (the token goes, the back-off holds). A token at or past its expiry has simply expired.
+   */
+  const refused = (used: string) => token != null && now() - token.at < SIGN_IN_GAP_MS && now() < token.expiresAt && dropToken(used);
 
   async function query(q: string, auth: string): Promise<AddressSuggestion[]> {
     const url = `${ONEMAP}/api/common/elastic/search?searchVal=${encodeURIComponent(q)}&returnGeom=Y&getAddrDetails=Y&pageNum=1`;
@@ -214,9 +219,9 @@ export function createAddressLookup(opts: Options): AddressLookup {
   }
 
   /** The book never fails a search: a read or write that fails is a warning. */
-  const fromBook = async (q: string, seenWithinMs?: number) => {
+  const fromBook = async (q: string) => {
     try {
-      return book ? await book.find(q, ADDRESS_SUGGESTIONS_MAX, seenWithinMs) : [];
+      return book ? await book.find(q, ADDRESS_SUGGESTIONS_MAX) : [];
     } catch {
       warn("address book unavailable");
       return [];
@@ -233,10 +238,6 @@ export function createAddressLookup(opts: Options): AddressLookup {
       const key = q.toLowerCase();
       const hit = cache.get(key);
       if (hit && now() - hit.at < CACHE_MS) return hit.results;
-      if (POSTAL.test(q)) {
-        const known = await fromBook(q, BOOK_FRESH_MS);
-        if (known.length) return known;
-      }
       try {
         // Nothing is sent while a sign-in is backing off with no token to use, so that time takes no share of a limit.
         if ((!usable() && !maySignIn() && !renewing) || !take([["server", limits.server], ...(merchantId ? [[`merchant:${merchantId}`, limits.merchant] as [string, Window]] : [])])) throw new NotAsked();
@@ -246,11 +247,12 @@ export function createAddressLookup(opts: Options): AddressLookup {
           results = await query(q, used);
         } catch (e) {
           if (!(e instanceof Unauthorised) || refused(used)) throw e;
-          // A token OneMap no longer accepts: sign in once (unless another search already has) and ask again.
+          // A token OneMap no longer accepts (expired or revoked): sign in at once (unless another search already has), and
+          // ask again; a refusal of that token is a failed sign-in.
           const t: typeof token = token;
           const next = t && t.value !== used ? t.value : await renew();
           results = await query(q, next).catch((again: unknown) => {
-            if (again instanceof Unauthorised) refused(next);
+            if (again instanceof Unauthorised) dropToken(next);
             throw again;
           });
         }

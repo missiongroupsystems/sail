@@ -9,7 +9,7 @@ registerOperations({
   "addresses.search": {
     op: "addresses.search",
     summary: "Suggest Singapore addresses",
-    description: `Up to 8 Singapore addresses matching the text, from OneMap, for an address field to suggest as someone types. The first line of the text is sent to OneMap, nothing else. A full 6-digit postal code seen in the last 30 days is answered from the server's address book without asking OneMap, and the book also answers whenever OneMap cannot (not signed in, failing, slow, or past the server's limits of ${ONEMAP_SEARCHES_PER_MERCHANT[0]} OneMap searches a minute per merchant and ${ONEMAP_SEARCHES_PER_SERVER[0]} in all). Answers an empty list when address lookup is off (the merchant's \`address_lookup\` is false), for text under ${ADDRESS_QUERY_MIN} characters, and when neither has an answer. At most 60 calls a minute per session.`,
+    description: `Up to 8 Singapore addresses matching the text, from OneMap, for an address field to suggest as someone types. The first line of the text is sent to OneMap, nothing else. The server's address book answers whenever OneMap cannot (not signed in, failing, slow, or past the server's limits of ${ONEMAP_SEARCHES_PER_MERCHANT[0]} OneMap searches a minute per merchant and ${ONEMAP_SEARCHES_PER_SERVER[0]} in all). Answers an empty list when address lookup is off (the merchant's \`address_lookup\` is false), for text under ${ADDRESS_QUERY_MIN} characters, and when neither has an answer. At most 60 calls a minute per session.`,
     tier: "T0",
     minRole: null,
     overrideAllowed: false,

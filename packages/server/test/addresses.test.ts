@@ -60,24 +60,20 @@ function fakeOneMap(opts: { search?: (auth: string, url: URL) => Response | Prom
   return { lookup, fetch, calls, clock, warnings, revoke };
 }
 
-/** An address book in memory, counting its reads and writes; each row last seen at `seenAt` (seed) or `now()` (save). */
-function memoryBook(seed: AddressSuggestion[] = [], { seenAt = T0, now = () => T0 }: { seenAt?: number; now?: () => number } = {}) {
+/** An address book in memory, counting its reads and writes. */
+function memoryBook(seed: AddressSuggestion[] = []) {
   const rows = new Map(seed.map((a) => [`${a.postal_code}|${a.label}`, a]));
-  const seen = new Map(seed.map((a) => [`${a.postal_code}|${a.label}`, seenAt]));
   const book: AddressBook & { finds: number; saves: number } = {
     finds: 0,
     saves: 0,
-    async find(q, limit, seenWithinMs = Infinity) {
+    async find(q, limit) {
       book.finds++;
-      const all = [...rows.values()].filter((a) => now() - seen.get(`${a.postal_code}|${a.label}`)! <= seenWithinMs);
+      const all = [...rows.values()];
       return (/^\d+$/.test(q) ? all.filter((a) => a.postal_code!.startsWith(q)) : all.filter((a) => a.label.toLowerCase().includes(q.toLowerCase()))).slice(0, limit);
     },
     async save(found) {
       book.saves++;
-      for (const a of found) {
-        rows.set(`${a.postal_code}|${a.label}`, a);
-        seen.set(`${a.postal_code}|${a.label}`, now());
-      }
+      for (const a of found) rows.set(`${a.postal_code}|${a.label}`, a);
     },
   };
   return { book, rows };
@@ -209,6 +205,69 @@ describe("the OneMap client", () => {
     m.clock.now += MIN;
     expect(await m.lookup.search("orchard")).toHaveLength(1);
     expect(m.calls.signIn).toBe(3);
+    expect(m.calls.auths.at(-1)).toBe("token-2");
+  });
+
+  it.each([0, 15_000, -15_000])("keeps OneMap answering a search every second across the token's expiry, with at most 2 sign-ins (server clock %i ms ahead)", async (skewMs) => {
+    const m = fakeOneMap({ skewMs });
+    await m.lookup.search("warm up");
+    m.clock.now = T0 + 3 * DAY - 2 * MIN;
+    for (let i = 0; i < 4 * 60; i++) {
+      // No book: an answer can only come from OneMap.
+      expect(await m.lookup.search(`street ${i}`), `second ${i}`).toHaveLength(1);
+      m.clock.now += 1_000;
+    }
+    expect(m.calls.signIn - 1, "sign-ins in the 4 minutes around the expiry").toBeLessThanOrEqual(2);
+    expect(m.warnings).toEqual([]);
+    expect(m.lookup.status().status).toBe("ok");
+  });
+
+  it("signs in at once when OneMap revokes a token it answered again to an early sign-in", async () => {
+    const m = fakeOneMap();
+    await m.lookup.search("warm up");
+    m.clock.now += 3 * DAY - 5_000;
+    expect(await m.lookup.search("orchard")).toHaveLength(1);
+    expect(m.calls.signIn, "early, the same token").toBe(2);
+    m.revoke();
+    m.clock.now += 1_000;
+    // Issued 3 days ago, not by that sign-in: a revoked token, not a failed sign-in.
+    expect(await m.lookup.search("tampines")).toHaveLength(1);
+    expect(m.calls.signIn).toBe(3);
+    expect(m.calls.auths.at(-1)).toBe("token-2");
+    expect(m.lookup.status().status).toBe("ok");
+  });
+
+  it("counts a refusal of a token at or past its expiry by our clock as an expiry, even one issued under a minute ago", async () => {
+    // Tokens that last 30 s: each expires while its sign-in is still under a minute old.
+    let n = 0;
+    let current = { token: "", expiresAt: 0 };
+    const m = fakeOneMap({
+      signIn: () => ((current = { token: `short-${++n}`, expiresAt: m.clock.now + 30_000 }), json(200, { access_token: current.token, expiry_timestamp: String(current.expiresAt / 1000) })),
+      search: (auth) => (auth === current.token && m.clock.now < current.expiresAt ? json(200, { results: [ROW] }) : json(401, { message: "Unauthorized" })),
+    });
+    for (let i = 0; i < 90; i++) {
+      expect(await m.lookup.search(`street ${i}`), `second ${i}`).toHaveLength(1);
+      m.clock.now += 1_000;
+    }
+    expect(m.calls.signIn).toBe(3);
+    expect(m.warnings).toEqual([]);
+  });
+
+  it("with a server clock far ahead of OneMap's, signs in at most once a minute until OneMap's expiry, then once more", async () => {
+    // 5 minutes ahead: the server sees the token expired 5 minutes before OneMap does.
+    const m = fakeOneMap({ skewMs: 5 * MIN });
+    await m.lookup.search("warm up");
+    m.clock.now = T0 + 3 * DAY - 7 * MIN;
+    const at: number[] = [];
+    for (let i = 0; i < 10 * 60; i++) {
+      const before = m.calls.signIn;
+      expect(await m.lookup.search(`street ${i}`), `second ${i}`).toHaveLength(1);
+      if (m.calls.signIn > before) at.push(m.clock.now);
+      m.clock.now += 1_000;
+    }
+    // The bound: one sign-in a minute while the two clocks disagree (6 here), and one at OneMap's own expiry.
+    expect(at.length).toBeLessThanOrEqual(7);
+    for (let i = 1; i < at.length - 1; i++) expect(at[i]! - at[i - 1]!).toBeGreaterThanOrEqual(MIN);
     expect(m.calls.auths.at(-1)).toBe("token-2");
   });
 
@@ -387,14 +446,19 @@ describe("limits on OneMap and the address book", () => {
     expect([...rows.values()]).toEqual([HARBOUR]);
   });
 
-  it("answers a full postal code from the book without asking OneMap", async () => {
-    const { book } = memoryBook([HARBOUR]);
-    const m = fakeOneMap({ book });
-    expect(await m.lookup.search("018956")).toEqual([HARBOUR]);
-    expect(m.fetch).not.toHaveBeenCalled();
-    // A postal code the book does not have goes to OneMap.
-    expect(await m.lookup.search("018957")).toHaveLength(1);
-    expect(m.calls.search).toBe(1);
+  it("asks OneMap for a full postal code the book already has an address at, and keeps what it answers", async () => {
+    // A text search saved one of the two addresses at 018956.
+    const { book, rows } = memoryBook();
+    const EIGHT = { ...ROW, BLK_NO: "8", BUILDING: "NIL" };
+    const m = fakeOneMap({ book, search: (_a, u) => json(200, { results: u.searchParams.get("searchVal") === "018956" ? [ROW, EIGHT] : [ROW] }) });
+    expect(await m.lookup.search("harbour view")).toEqual([HARBOUR]);
+    await vi.waitFor(() => expect(rows.size).toBe(1));
+    expect((await m.lookup.search("018956")).map((a) => a.block)).toEqual(["10", "8"]);
+    expect(m.calls.search).toBe(2);
+    await vi.waitFor(() => expect(rows.size).toBe(2));
+    // OneMap down: the book answers, with both.
+    const down = fakeOneMap({ book, search: () => json(503, {}) });
+    expect((await down.lookup.search("018956")).map((a) => a.block)).toEqual(["10", "8"]);
   });
 
   it("answers from the book when OneMap fails, is backing off a sign-in, or is past a limit", async () => {
@@ -410,23 +474,6 @@ describe("limits on OneMap and the address book", () => {
     const limited = fakeOneMap({ book, limits: { merchant: [0, MIN], server: [0, MIN] } });
     expect(await limited.lookup.search("view tower", { merchantId: "A" })).toEqual([HARBOUR]);
     expect(limited.fetch).not.toHaveBeenCalled();
-  });
-
-  it("answers a full postal code from the book only while its addresses were seen in the last 30 days", async () => {
-    const clock = { now: T0 };
-    const { book } = memoryBook([HARBOUR], { seenAt: T0 - 31 * DAY, now: () => clock.now });
-    const moved = { ...ROW, BUILDING: "HARBOUR VIEW RESIDENCES" };
-    const m = fakeOneMap({ book, search: () => json(200, { results: [ROW, moved] }) });
-    expect((await m.lookup.search("018956")).map((a) => a.building), "stale: OneMap is asked").toEqual(["HARBOUR VIEW TOWER", "HARBOUR VIEW RESIDENCES"]);
-    expect(m.calls.search).toBe(1);
-    // Seen again just now: the next process answers from the book alone, with both.
-    const quiet = fakeOneMap({ book });
-    expect(await quiet.lookup.search("018956")).toHaveLength(2);
-    expect(quiet.fetch).not.toHaveBeenCalled();
-    // Stale, and OneMap down: the book answers anyway.
-    const old = memoryBook([HARBOUR], { seenAt: T0 - 90 * DAY });
-    const down = fakeOneMap({ book: old.book, search: () => json(503, {}) });
-    expect(await down.lookup.search("018956")).toEqual([HARBOUR]);
   });
 
   it("does not hold the answer for the book's save, and a failed save is a warning", async () => {
@@ -570,7 +617,7 @@ describe("addresses.search and the merchant's address_lookup", () => {
     expect(m.fetch).not.toHaveBeenCalled();
   });
 
-  it("keeps OneMap's suggestions in the address book, answers a full postal code from it with no call out, and answers from it when OneMap is down", async () => {
+  it("keeps OneMap's suggestions in the address book, and answers from it when OneMap is down", async () => {
     await db.sql`delete from address_book`;
     const up = fakeOneMap({ book: dbAddressBook });
     setAddressLookupForTests(up.lookup);
@@ -585,11 +632,6 @@ describe("addresses.search and the merchant's address_lookup", () => {
     setAddressLookupForTests(later.lookup);
     await search(w.m.admin.token, "harbour avenue");
     await vi.waitFor(async () => expect((await db.sql<{ moved: boolean }[]>`select last_seen_at > first_seen_at as moved from address_book`).map((r) => r.moved)).toEqual([true]));
-    // A full postal code from the book alone.
-    const quiet = fakeOneMap({ book: dbAddressBook });
-    setAddressLookupForTests(quiet.lookup);
-    expect((await search(w.pins.server, "018956")).body.data).toEqual([HARBOUR]);
-    expect(quiet.fetch).not.toHaveBeenCalled();
     // OneMap down: the book answers by postal prefix and by label, any case; wildcards are text.
     const down = fakeOneMap({ book: dbAddressBook, search: () => json(503, {}) });
     setAddressLookupForTests(down.lookup);
