@@ -172,7 +172,7 @@ test("the accent's note judges it against the chosen background and says when th
   // On a navy page it is lost: said, and the preview is the ink's fill the guest app draws instead.
   await type("Background colour", "#14213D", dialog());
   assert.match(dialog().textContent ?? "", /Lost on this background \(1\.\d:1\)\. The guest app uses the text colour instead\./);
-  assert.equal(dialog().querySelector<HTMLElement>("[data-accent-preview]")!.style.background.toLowerCase(), "#e9ece9");
+  assert.equal(dialog().querySelector<HTMLElement>("[data-accent-preview]")!.style.background.toLowerCase(), "#ededed");
   await view.unmount();
 });
 
