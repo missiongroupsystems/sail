@@ -13,8 +13,8 @@ export function GET(): Response {
     scope: "/pos",
     display: "standalone",
     orientation: "landscape",
-    background_color: "#0f1311",
-    theme_color: "#0f1311",
+    background_color: "#f9f9f9",
+    theme_color: "#f9f9f9",
     // A downstream brand's own icon is of a type only it knows, so it names none; the browser reads it from the file.
     icons: [PRODUCT_ICON === undefined || PRODUCT_ICON === INITIAL_ICON_PATH ? { src: PRODUCT_ICON ?? "/pos/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" } : { src: PRODUCT_ICON, sizes: "any", purpose: "any" }],
   };

@@ -4,6 +4,9 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Day theme by default: the evening switch only for stations set to Auto
+The POS, its lock screen and the kitchen display now start in the light Day theme and stay in it, at any hour and whatever the device's own dark setting, until someone on the station picks Service theme or Theme by schedule (Auto) from the POS user menu; that choice is kept on the station. Before, every station started on Auto, so every till turned dark at the outlet's `service_theme_from` time (18:00 unless set) without anyone choosing it. A station already in use with Auto stored moves to Day once, on its next load; one set to Service stays on Service, and Auto picked again after that sticks and follows the outlet's schedule as before. The POS's browser bar and its home-screen app colour are Day's (#f9f9f9) for every device, so a freshly paired station shows no dark frame first. The back office (Day unless Service is picked from its user menu) and the guest app (Day, or Service only on a brand's dark background) already did not follow the device or the clock, and are unchanged. Nothing is stored differently on the register and no API changed.
+
 ### Receipt footer: a 2,000 character limit
 The receipt footer, printed on every thermal receipt and PDF invoice, is now saved with at most 2,000 characters: a longer one is refused under `receipt_footer` on `merchants.update_settings`, while a longer footer stored before the limit still reads, prints and is kept when other settings are saved, and an invoice footer with very long runs of spaces is no longer slow to draw. No migration.
 

@@ -21,10 +21,8 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: "cover",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f9f9f9" },
-    { media: "(prefers-color-scheme: dark)", color: "#0f1311" },
-  ],
+  // Day's background whatever the device's own setting: a station is Day until someone on it chooses otherwise.
+  themeColor: "#f9f9f9",
 };
 
 export default function PosLayout({ children }: { children: ReactNode }) {
