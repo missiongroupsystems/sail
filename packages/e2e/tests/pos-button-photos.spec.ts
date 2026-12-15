@@ -42,7 +42,7 @@ const solid = async (page: Page, colour: string) =>
 
 async function putPhoto(productId: string, bytes: Buffer) {
   const token = await signInToken(API, SG_ADMIN, devLocal().admin_password);
-  const res = await fetch(`${API}/v1/products/${productId}/image`, { method: "PUT", headers: { "content-type": "image/jpeg", "idempotency-key": crypto.randomUUID(), authorization: `Bearer ${token}` }, body: bytes });
+  const res = await fetch(`${API}/v1/products/${productId}/image`, { method: "PUT", headers: { "content-type": "image/jpeg", "idempotency-key": crypto.randomUUID(), authorization: `Bearer ${token}` }, body: new Uint8Array(bytes) });
   if (!res.ok) throw new Error(`photo for ${productId} → ${res.status} ${await res.text()}`);
 }
 
