@@ -293,7 +293,9 @@ test("POS: a station with no buttons of its own makes them with its first save; 
   }
 });
 
-test("POS: on a touchscreen a quick swipe carries nothing, and press-and-hold carries a button", async ({ page }) => {
+test("POS: on a touchscreen a quick swipe carries nothing, and press-and-hold carries a button", async ({ page, browserName }) => {
+  // The finger is driven through the Chrome DevTools Protocol, which only Chromium has.
+  test.skip(browserName !== "chromium", "touch gestures are sent over CDP, Chromium only");
   await pairAndSignIn(page, MANAGER_PIN);
   await page.getByRole("button", { name: "Takeaway order", exact: true }).click();
   await expect(tileIn(page, /^Laksa/)).toBeVisible();
