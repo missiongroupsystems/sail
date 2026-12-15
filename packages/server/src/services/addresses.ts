@@ -67,7 +67,7 @@ export function addressLabel(a: Pick<AddressSuggestion, "block" | "road" | "buil
   return [street, a.building, a.postal_code ? `Singapore ${a.postal_code}` : null].filter(Boolean).join(", ");
 }
 
-/** The database's address book. Only the server touches it, as the connection owner (migration 0076). */
+/** The database's address book. Only the server touches it, as the connection owner (migration 0077). */
 export const dbAddressBook: AddressBook = {
   async find(q, limit) {
     const digits = /^\d+$/.test(q);

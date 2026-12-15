@@ -117,7 +117,7 @@ export type FloorSnapshot = {
   areas: { id: string; name: string; sort: number }[];
   tables: FloorTable[];
   open_orders: number;
-  other_orders: { id: string; order_no: string; order_type: string; status: string; ready_by: string | null; customer_ref: { name?: string; mobile?: string } | null; total: number }[];
+  other_orders: { id: string; order_no: string; order_type: string; status: string; ready_by: string | null; customer_ref: { name?: string; mobile?: string } | null; total: number; empty?: boolean }[];
 };
 
 /** GET /v1/outlets/{id}/rounds (services/guest.ts toRound plus table_name and lines). */
