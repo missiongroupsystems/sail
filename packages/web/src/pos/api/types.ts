@@ -151,7 +151,7 @@ export type FloorSnapshot = {
   /** Shapes (walls, the bar, plants) drawn behind the tables; absent from a register before decor. */
   decor?: FloorDecor[];
   open_orders: number;
-  other_orders: { id: string; order_no: string; order_type: OrderType; status: OrderStatus; ready_by: string | null; customer_ref: { name?: string; mobile?: string } | null; total: number }[];
+  other_orders: { id: string; order_no: string; order_type: OrderType; status: OrderStatus; ready_by: string | null; customer_ref: { name?: string; mobile?: string } | null; total: number; /** Nothing left on the bill and nothing ever paid: cancelled, never collected. Absent from an older register. */ empty?: boolean }[];
 };
 
 /** One tax component: `name` is the whole printed label ("VAT 20%"). `taxable` excludes tax in both modes. */
