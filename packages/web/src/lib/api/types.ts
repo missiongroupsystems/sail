@@ -211,7 +211,8 @@ export type OrderSnapshot = {
   courses?: OrderCourse[];
   adjustments: OrderAdjustment[];
   manual_applications: { id: string; rule_key: string; entered_value: number | null; line_ids: string[] | null; applied_by: string | null; approved_by?: string | null; reason: string | null }[];
-  checks: unknown[];
+  /** The bills; their full shape is the POS type `CheckSnapshot`. */
+  checks: { payments: unknown[]; refunded_total: number }[];
   paid_total: number;
   /** Sum of the bills' refunded totals, as the register adds them. */
   refunded_total: number;

@@ -63004,7 +63004,7 @@
           "orders"
         ],
         "operationId": "floor.snapshot",
-        "description": "Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the areas' decor shapes (walls, the bar, plants: a plant is round, the others rectangles), drawn behind the tables; the business date new orders are dated on, `day_closed` once the clock's business day was closed early; `day_to_close`, the business day a close with no date closes (the day just before the clock's while it is not closed and was traded, else the clock's); and `prior_day_closed`, the close of that day before while the clock's day has no trading yet and is not closed. Traded: a payment, a refund, an order not cancelled with nothing sent, or a shift: for the day before the clock's any shift of it, open or closed, so a night with only a drawer opened and counted is offered; for the clock's day only a shift still open.",
+        "description": "Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the areas' decor shapes (walls, the bar, plants: a plant is round, the others rectangles), drawn behind the tables; the business date new orders are dated on, `day_closed` once the clock's business day was closed early; `day_to_close`, the business day a close with no date closes (the day just before the clock's while it is not closed and was traded, else the clock's); and `prior_day_closed`, the close of that day before while the clock's day has no trading yet and is not closed. Traded: a payment, a refund, an order not cancelled with nothing sent, or a shift: for the day before the clock's any shift of it, open or closed, so a night with only a drawer opened and counted is offered; for the clock's day only a shift still open. Each of `other_orders` (orders away from the tables) says `empty` when nothing is left on its bill and no payment or refund was ever recorded: such an order is cancelled, never completed.",
         "summary": "Floor plan snapshot",
         "x-sail": {
           "op": "floor.snapshot",
@@ -73130,7 +73130,7 @@
           "payments"
         ],
         "operationId": "orders.complete",
-        "description": "Every bill paid (balance 0) and every item sent or removed.",
+        "description": "Every bill paid (balance 0) and every item sent or removed. An empty order (nothing left on the bill, and no payment or refund ever recorded) is refused (400 `validation`, `details.reason: order_empty`): cancel it instead.",
         "summary": "Complete an order",
         "x-sail": {
           "op": "orders.complete",
@@ -78146,7 +78146,7 @@
           "shifts"
         ],
         "operationId": "business_days.z_report",
-        "description": "Sales, tenders, expected vs counted cash, rounding, voids and covers for an outlet (or station) and business date. Figures come from the register. `voids` are lines voided after they were sent to the kitchen; a line removed before sending, or by cancelling an order with nothing sent, is not a void. `sales.net` is net sales: items after discounts, without tax and fees, less `sales.refunds` (the refunds' net); `sales.fees` excludes tax; `sales.total` is what was collected before refunds (`net + refunds + fees + tax = total`), and `refunds.amount` is the money refunded. While a shift in the report's scope is still open (for the whole outlet any shift; for one station its own shift or a whole-outlet drawer), a caller below Manager gets `withheld: \"open_shift\"` with only the scope, order counts, void and refund counts, and the number and floats of the open drawers in scope (a blind count).",
+        "description": "Sales, tenders, expected vs counted cash, rounding, voids and covers for an outlet (or station) and business date. Figures come from the register. `orders.count`, `orders.by_type` and `orders.covers` are checks: a completed order that is empty (nothing left on the bill, and no payment or refund ever recorded) is not counted; `orders.open_count` is every order still open. `voids` are lines voided after they were sent to the kitchen; a line removed before sending, or by cancelling an order with nothing sent, is not a void. `sales.net` is net sales: items after discounts, without tax and fees, less `sales.refunds` (the refunds' net); `sales.fees` excludes tax; `sales.total` is what was collected before refunds (`net + refunds + fees + tax = total`), and `refunds.amount` is the money refunded. While a shift in the report's scope is still open (for the whole outlet any shift; for one station its own shift or a whole-outlet drawer), a caller below Manager gets `withheld: \"open_shift\"` with only the scope, order counts, void and refund counts, and the number and floats of the open drawers in scope (a blind count).",
         "summary": "Z-report",
         "x-sail": {
           "op": "business_days.z_report",
@@ -88742,7 +88742,7 @@
           "reports"
         ],
         "operationId": "reports.sales_summary",
-        "description": "Totals and breakdowns (by day, order type, source, tender, category, rule and reporting class, voids, refunds) for a date range with filters for outlet, brand, station, shift, source, order type, staff and category. The shift filter narrows `by_tender` only: sales belong to orders, which have no shift; a shift's own figures are in its Z-report at close. `format=csv` returns CSV. Every figure is a sum of register-written cents. `voids` are lines voided after they were sent to the kitchen, not lines removed before sending. Every `net` is net sales: items after discounts, without tax and fees, less the net of refunds made in the period (`totals.refunds`); `totals.fees` excludes tax and `totals.total` is what was collected before refunds (`net + refunds + fees + tax = total`).",
+        "description": "Totals and breakdowns (by day, order type, source, tender, category, rule and reporting class, voids, refunds) for a date range with filters for outlet, brand, station, shift, source, order type, staff and category. The shift filter narrows `by_tender` only: sales belong to orders, which have no shift; a shift's own figures are in its Z-report at close. `format=csv` returns CSV. Every figure is a sum of register-written cents. `voids` are lines voided after they were sent to the kitchen, not lines removed before sending. Every `net` is net sales: items after discounts, without tax and fees, less the net of refunds made in the period (`totals.refunds`); `totals.fees` excludes tax and `totals.total` is what was collected before refunds (`net + refunds + fees + tax = total`). Order and cover counts are checks: a completed order that is empty (nothing left on the bill, and no payment or refund ever recorded) is not counted.",
         "summary": "Sales summary",
         "x-sail": {
           "op": "reports.sales_summary",

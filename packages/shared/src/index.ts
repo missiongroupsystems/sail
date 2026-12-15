@@ -20,3 +20,4 @@ export * from "./logo.js";
 export * from "./allergens.js";
 export * from "./product-image.js";
 export * from "./contrast.js";
+export * from "./order-counts.js";
