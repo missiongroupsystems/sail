@@ -10,7 +10,7 @@ import { useApi } from "../hooks/useApi";
 import { useNow } from "../lib/device";
 import { lockStation } from "../lib/lock";
 import { useNavStore } from "../state/nav";
-import { useConnectionStore } from "../state/ui";
+import { leaveEditor, useConnectionStore } from "../state/ui";
 import { usePos } from "./PosContext";
 import { PrintBanner } from "./PrintBanner";
 import { UserMenu } from "./UserMenu";
@@ -22,6 +22,8 @@ export type SubHeader = {
   title: ReactNode;
   /** One quiet line after the title: "2 guests · Dine-in · 0:42". */
   meta?: ReactNode;
+  /** One quiet line under the title: how to use the screen. */
+  note?: ReactNode;
   /** Actions at the right of the row (the order menu, the split mode, the shift sections). */
   actions?: ReactNode;
 };
@@ -60,7 +62,7 @@ export function Frame({ sub, children }: FrameProps) {
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-rule bg-surface pr-3 pl-5">
         {/* The same slot for Sail and a downstream name: up to about ten letters fit with a mark. */}
         <ProductLogo size="bar" className="pr-3" slot="w-34" />
-        <TopTabs tabs={tabs} selectedId={screen.kind} onSelect={(id) => go({ kind: id as "floor" | "orders" | "shift" })} />
+        <TopTabs tabs={tabs} selectedId={screen.kind} onSelect={(id) => leaveEditor(() => go({ kind: id as "floor" | "orders" | "shift" }))} />
         <StationName />
         <div className="ml-auto flex items-center gap-1">
           <span aria-hidden className="mx-1.5 h-6 w-px bg-rule" />
@@ -84,19 +86,23 @@ function StationName() {
 }
 
 /** The second row of an inner screen: back, title and meta at left, actions at right. */
-function SubRow({ back, title, meta, actions }: SubHeader) {
+function SubRow({ back, title, meta, note, actions }: SubHeader) {
   return (
-    <header className="flex min-h-14 shrink-0 items-center gap-3 px-4 pt-1">
+    // With a line under the title, the title keeps the place it has on the order screen and the line clears what is below.
+    <header className={"flex min-h-14 shrink-0 items-center gap-3 px-4 " + (note ? "pt-4 pb-3" : "pt-1")}>
       {back ? (
         <AriaButton onPress={back.onPress} className={BAR_BUTTON + " gap-1 pr-4 pl-2.5 text-[15px]"}>
           <Icon icon={ChevronLeft} size={20} />
           {back.label}
         </AriaButton>
       ) : null}
-      <h1 className="flex min-w-0 flex-1 items-baseline gap-2.5 font-heading text-[20px] font-semibold tracking-[-0.01em] text-ink">
-        <span className="shrink-0 truncate">{title}</span>
-        {meta ? <span className="truncate font-sans text-[14.5px] font-normal tracking-normal text-ink-2">{meta}</span> : null}
-      </h1>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <h1 className="flex min-w-0 items-baseline gap-2.5 font-heading text-[20px] font-semibold tracking-[-0.01em] text-ink">
+          <span className="shrink-0 truncate">{title}</span>
+          {meta ? <span className="truncate font-sans text-[14.5px] font-normal tracking-normal text-ink-2">{meta}</span> : null}
+        </h1>
+        {note ? <p className="truncate text-[14.5px] text-ink-2">{note}</p> : null}
+      </div>
       {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
     </header>
   );

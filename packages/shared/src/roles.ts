@@ -89,6 +89,8 @@ export const PERMISSIONS = {
   "rounds.reject": { minRole: "server", overrideAllowed: false },
   "service_requests.acknowledge": { minRole: "server", overrideAllowed: false },
   "orders.manage_past": { minRole: "finance", overrideAllowed: false },
+  // A station's menu buttons (colour, label, order, duplicates): layouts.create and layouts.update for that station.
+  "layouts.edit": { minRole: "manager", overrideAllowed: true },
   "pricing_rules.edit": { minRole: "admin", overrideAllowed: false },
   "config.edit": { minRole: "admin", overrideAllowed: false },
   "staff.edit": { minRole: "admin", overrideAllowed: false },

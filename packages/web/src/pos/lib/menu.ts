@@ -1,5 +1,5 @@
 import { foldForSearch, foldQuery } from "@sail/shared";
-import type { CompiledMenu, CompiledProduct, Layout, LayoutTile, OrderType, ProductTile } from "../api/types";
+import type { CompiledMenu, CompiledProduct, FolderTile, Layout, LayoutTile, OrderType, ProductTile } from "../api/types";
 
 /** The register's price for the order type (display only; the register prices the line). */
 export function priceFor(product: CompiledProduct, orderType: OrderType): number {
@@ -54,8 +54,18 @@ export function searchMenu(menu: CompiledMenu, query: string, limit = 60): Compi
 export function layoutFromMenu(menu: CompiledMenu): Layout {
   const top = menu.menu.sections.filter((s) => !s.parent_id);
   const children = (id: string) => menu.menu.sections.filter((s) => s.parent_id === id);
-  const tilesFor = (items: { product_id: string }[]): ProductTile[] =>
-    items.filter((i) => menu.products[i.product_id]).map((i) => ({ id: `p:${i.product_id}`, kind: "product" as const, label: menu.products[i.product_id]!.name, color: "stone", access_level: "everyone" as const, product_id: i.product_id }));
+  // One button per section a product is in, each with an id of its own: editing one never edits the other.
+  // A product listed twice in one section: the second is `p:<section>:<product>:2`.
+  const tilesFor = (sectionId: string, items: { product_id: string }[]): ProductTile[] => {
+    const n = new Map<string, number>();
+    return items
+      .filter((i) => menu.products[i.product_id])
+      .map((i) => {
+        const k = (n.get(i.product_id) ?? 0) + 1;
+        n.set(i.product_id, k);
+        return { id: `p:${sectionId}:${i.product_id}${k > 1 ? `:${k}` : ""}`, kind: "product" as const, label: menu.products[i.product_id]!.name, color: "stone", access_level: "everyone" as const, product_id: i.product_id };
+      });
+  };
   return {
     id: `menu:${menu.menu.id}`,
     brand_id: menu.brand.id,
@@ -65,11 +75,56 @@ export function layoutFromMenu(menu: CompiledMenu): Layout {
       id: s.id,
       name: s.name,
       tiles: [
-        ...tilesFor(s.items),
-        ...children(s.id).map((c) => ({ id: c.id, kind: "folder" as const, label: c.name, color: "stone", access_level: "everyone" as const, tiles: tilesFor(c.items) })),
+        ...tilesFor(s.id, s.items),
+        ...children(s.id).map((c) => ({ id: c.id, kind: "folder" as const, label: c.name, color: "stone", access_level: "everyone" as const, tiles: tilesFor(c.id, c.items) })),
       ],
     })),
   };
+}
+
+/**
+ * The saved buttons against the live menu, on every read: a button whose product is no longer on the menu (archived,
+ * removed) goes, and a product on the menu without a button gets one, in menu order, at the end of its section's page
+ * or folder (a page or folder named after the section is added when the layout has none). Sold-out products stay on
+ * the menu, so their buttons stay. Edits (colours, labels, order, duplicates) are kept as saved.
+ */
+export function reconcileLayout(layout: Layout, menu: CompiledMenu, opts: { keepOffMenu?: boolean } = {}): Layout {
+  const onMenu = onMenuIds(menu);
+  const placed = new Set<string>();
+  const keep = <T extends LayoutTile>(tiles: T[]): T[] =>
+    tiles.flatMap((t): T[] => {
+      if (t.kind === "folder") return [{ ...t, tiles: keep(t.tiles) }];
+      // The editor keeps them (hidden) so a save never drops a button whose product is only off the menu for now.
+      if (!onMenu.has(t.product_id)) return opts.keepOffMenu ? [t] : [];
+      placed.add(t.product_id);
+      return [t];
+    });
+  const pages = layout.pages.map((p) => ({ ...p, tiles: keep(p.tiles) }));
+  const missing = (tiles: ProductTile[]) => tiles.filter((t) => !placed.has(t.product_id));
+  for (const section of layoutFromMenu(menu).pages) {
+    let page = pages.find((p) => p.id === section.id);
+    const ensurePage = () => {
+      if (!page) pages.push((page = { id: section.id, name: section.name, tiles: [] }));
+      return page;
+    };
+    for (const t of section.tiles) {
+      if (t.kind === "product") {
+        if (!placed.has(t.product_id)) ensurePage().tiles.push(t);
+        continue;
+      }
+      const add = missing(t.tiles);
+      if (!add.length) continue;
+      const folder = pages.flatMap((p) => p.tiles).find((x): x is FolderTile => x.kind === "folder" && x.id === t.id);
+      if (folder) folder.tiles.push(...add);
+      else ensurePage().tiles.push({ ...t, tiles: add });
+    }
+  }
+  return { ...layout, pages };
+}
+
+/** The products the station's menu sells now. */
+export function onMenuIds(menu: CompiledMenu): Set<string> {
+  return new Set(menu.menu.sections.flatMap((s) => s.items.map((i) => i.product_id)).filter((id) => menu.products[id]));
 }
 
 /** Required-role label for a tile the signed-in role cannot use, or null. */

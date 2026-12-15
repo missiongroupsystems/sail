@@ -692,6 +692,26 @@ export interface paths {
         patch: operations["products.update"];
         trace?: never;
     };
+    "/v1/products/{id}/pos-price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a product's price from the POS
+         * @description The POS button editor's price change: a Manager or above, signed in on a station with a PIN, sets the base `price` of a product on that station's POS menu, and nothing else (any other field is refused with 400). It changes the product's base price, as products.update does; a price set for one order type (`prices_by_order_type`) stays as it is. Refused with 403 from the back office, for a product not on the station's menu, and below Manager: a Manager's approval to edit the buttons (`layouts.edit`) does not cover it. Audited with the old and the new price.
+         */
+        patch: operations["products.set_pos_price"];
+        trace?: never;
+    };
     "/v1/products/bulk-price": {
         parameters: {
             query?: never;
@@ -1327,7 +1347,7 @@ export interface paths {
         put?: never;
         /**
          * Create a POS layout
-         * @description Creates a layout for a brand.
+         * @description Creates a layout for a brand. With `station_id`, the station shows it from now on: refused with 409 `version_conflict` when the station already has a layout. An Admin creates any layout; a Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) only the first layout of the station they are signed in at, with its pages only: below Admin `name`, `id` and `legacy_id` are refused (the layout takes the station's name) and every button is for everyone; the same bounds as layouts.update apply. `name` is required unless `station_id` is sent.
          */
         post: operations["layouts.create"];
         delete?: never;
@@ -1355,7 +1375,7 @@ export interface paths {
         head?: never;
         /**
          * Update a POS layout
-         * @description Replaces the pages and tiles (the grid editor saves through this) or renames/archives the layout.
+         * @description Replaces the pages and tiles (the POS button editor saves through this) or renames/archives the layout. `expected_version`, the version the edit started from, is required with `pages` (400 without it) for every role: a layout saved since refuses the edit with 409 `version_conflict`. A Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) may replace the pages of the layout their own station shows and of no other, and only while no other station shows it too (403: an Admin assigns layouts); a session with no station (the back office) is refused below Admin. Below Admin, who may use a button is set per product from the stored layout: a button with the same id and product keeps its stored access level; any other button takes one of the levels its product's stored buttons have (for everyone when the product has none); a product with a stored button above everyone keeps at least one button; a folder keeps its stored level, a new one is for everyone. The level controls what the POS shows and is not checked when an order line is added. Renaming and archiving stay with an Admin. Below Admin a layout has at most 20 pages, 120 buttons a page and 600 in all, a folder's buttons included (400 past them). A button's label is 1 to 40 characters once trimmed.
          */
         patch: operations["layouts.update"];
         trace?: never;
@@ -1835,7 +1855,7 @@ export interface paths {
         put?: never;
         /**
          * Manager override: approve one restricted action
-         * @description A Manager+ (or, for a manual pricing rule, a user of the rule's own minimum role) enters their PIN to authorise one action for the signed-in staff member, without switching users. Send the action, its target and `args`: the arguments the approver is shown (the void quantity, the open-price lines, the rule, entered value and lines, the payment, the refund request and its total, nothing for a reopen). For a refund, `args.total` is the quoted total shown to the approver; the register refuses the grant when its own quote differs. Returns a single-use grant valid for 2 minutes, bound to all of that and to the requesting PIN session and station. Pass it as `override_id` on the protected request, whose arguments must match exactly. The grant id is returned only here: it is not on the event log or the audit trail. Wrong PINs count towards the station's sign-in lockout (5 wrong PINs, sign-in and approval together, lock the station for 30 seconds).
+         * @description A Manager+ (or, for a manual pricing rule, a user of the rule's own minimum role) enters their PIN to authorise one action for the signed-in staff member, without switching users. Send the action, its target and `args`: the arguments the approver is shown (the void quantity, the open-price lines, the rule, entered value and lines, the payment, the refund request and its total, nothing for a reopen, nothing for `layouts.edit` on the requester's own station's menu buttons, refused for any other station). For a refund, `args.total` is the quoted total shown to the approver; the register refuses the grant when its own quote differs. Returns a single-use grant valid for 2 minutes, bound to all of that and to the requesting PIN session and station. Pass it as `override_id` on the protected request, whose arguments must match exactly. The grant id is returned only here: it is not on the event log or the audit trail. Wrong PINs count towards the station's sign-in lockout (5 wrong PINs, sign-in and approval together, lock the station for 30 seconds).
          */
         post: operations["overrides.grant"];
         delete?: never;
@@ -10166,6 +10186,179 @@ export interface operations {
             };
         };
     };
+    "products.set_pos_price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Request body */
+        requestBody: {
+            content: {
+                "application/json": {
+                    price: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            id: string;
+                            brand_id: string | null;
+                            /** @enum {string} */
+                            kind: "product" | "component";
+                            name: string;
+                            kitchen_name: string | null;
+                            sku: string | null;
+                            description: string | null;
+                            price: number;
+                            prices_by_order_type: {
+                                dine_in?: number;
+                                takeaway?: number;
+                                pickup?: number;
+                                delivery?: number;
+                            };
+                            category_id: string | null;
+                            tags: string[];
+                            allergens: ("gluten" | "crustaceans" | "eggs" | "fish" | "peanuts" | "soy" | "milk" | "tree_nuts" | "celery" | "mustard" | "sesame" | "sulphites" | "lupin" | "molluscs")[];
+                            has_deposit: boolean;
+                            tax_class_id: string | null;
+                            open_price: boolean;
+                            modifier_group_ids: string[];
+                            default_course_no: number | null;
+                            image: {
+                                url: string;
+                                width: number;
+                                height: number;
+                            } | null;
+                            legacy_id: string | null;
+                            archived: boolean;
+                            updated_at: string;
+                        };
+                        events: {
+                            id: string;
+                            seq: number;
+                            type: string;
+                            occurredAt: string;
+                            businessDate: string;
+                        }[];
+                        warnings: string[];
+                    };
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Conflict (state, version or idempotency) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Invariant violation or unavailable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+        };
+    };
     "products.bulk_price": {
         parameters: {
             query?: never;
@@ -17354,7 +17547,7 @@ export interface operations {
                     id?: string;
                     /** Format: uuid */
                     brand_id: string;
-                    name: string;
+                    name?: string;
                     pages?: {
                         id: string;
                         name: string;
@@ -17391,6 +17584,10 @@ export interface operations {
                         })[];
                     }[];
                     legacy_id?: string | null;
+                    /** Format: uuid */
+                    station_id?: string;
+                    /** Format: uuid */
+                    override_id?: string;
                 };
             };
         };
@@ -17780,6 +17977,9 @@ export interface operations {
                         })[];
                     }[];
                     archived?: boolean;
+                    expected_version?: number;
+                    /** Format: uuid */
+                    override_id?: string;
                 };
             };
         };
@@ -22533,6 +22733,17 @@ export interface operations {
                     args: {
                         amount: number;
                     };
+                } | {
+                    /** @enum {string} */
+                    action: "layouts.edit";
+                    /** @enum {string} */
+                    target_kind: "station";
+                    /** Format: uuid */
+                    target_id: string;
+                    approver_pin: string;
+                    /** Format: uuid */
+                    outlet_id?: string;
+                    args: Record<string, never>;
                 };
             };
         };

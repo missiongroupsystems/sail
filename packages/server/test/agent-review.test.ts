@@ -321,7 +321,7 @@ describe("A5, A6: no proposal or idempotency record holds a secret", () => {
       "staff.revoke_access link": "the state of the open link, never its token",
       "receipts.read token": "a path parameter, compared with the stored hash",
       // A product's photo: a public address that names the photo by its content hash.
-      ...Object.fromEntries(["products.list", "products.create", "products.get", "products.update", "products.set_image", "products.remove_image"].map((op) => [`${op} url`, "a product photo's public address"])),
+      ...Object.fromEntries(["products.list", "products.create", "products.get", "products.update", "products.set_pos_price", "products.set_image", "products.remove_image"].map((op) => [`${op} url`, "a product photo's public address"])),
     };
     const doc = (await (await (await import("../src/app.js")).buildApp().request("/openapi.json")).json()) as Doc;
     const deref = (s: S | undefined): S | undefined => (s && typeof s.$ref === "string" ? deref(doc.components!.schemas![s.$ref.split("/").pop()!]) : s);
