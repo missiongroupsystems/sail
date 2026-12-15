@@ -19,6 +19,7 @@ import { orderTaxRates, orderTaxSettings, usedTaxClasses } from "../services/tax
 import { assertAdjustmentUnlocked, assertLineUnlocked } from "../services/checks.js";
 import { requireRoleOrOverride } from "../services/overrides.js";
 import { completeIfPaid, settleWithNothingUnsent } from "../services/payments.js";
+import { hasBillSql } from "../services/order-counts.js";
 import { adoptLegacyMobile, merchantLocale } from "./customers.js";
 import { createProposal, toProposal } from "../services/agents.js";
 import { activeRules, ruleOrLastVersion } from "../services/pricing-rules.js";
@@ -50,7 +51,7 @@ registerOperations({
   "lines.void": op({ op: "lines.void", summary: "Remove or void a line", description: "Before sending: Server+, no reason needed, and the daily cap is released. After sending: a reason is required (400 `validation` without one), Manager+ or a manager override, and a void ticket prints to the printers that got the item. Not on a line whose bill has a payment. Not on an item of a guest's QR order waiting for staff (409 `state_conflict`, `details.waiting_round`): reject the QR order to remove its items, or accept it first. Removing the last unsent (pending or held) line settles an order that waited only for it: paid in full, a dine-in or takeaway order completes (`order.completed`), as sending its last item would; else, once every display ticket it sent is bumped, it turns ready (`order.status_changed`), as the last bump would.", tier: "T1", overrideAllowed: true, reasonRequired: true, reasonRequiredWhen: "to void a sent line", emits: ["line.voided", "order.repriced", "print_job.created", "order.completed", "order.status_changed"] }),
   "adjustments.apply_manual": op({ op: "adjustments.apply_manual", summary: "Apply a manual pricing rule", description: "Applies a manual discount or waiver (for example staff meal, % off item, service-charge waiver) with its entered value and lines. The rule's own minimum role, override and reason settings apply. Automatic rules never need applying. `line_ids` naming an item of a guest's QR order waiting for staff is refused (409 `state_conflict`, `details.waiting_round`).", tier: "T2", overrideAllowed: true, emits: ["adjustment.applied", "order.repriced"] }),
   "adjustments.remove": op({ op: "adjustments.remove", summary: "Remove a manual pricing rule from an order", description: "Blocked when the adjustment is frozen by a payment.", tier: "T2", emits: ["adjustment.removed", "order.repriced"] }),
-  "floor.snapshot": op({ op: "floor.snapshot", summary: "Floor plan snapshot", description: "Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the areas' decor shapes (walls, the bar, plants: a plant is round, the others rectangles), drawn behind the tables; the business date new orders are dated on, `day_closed` once the clock's business day was closed early; `day_to_close`, the business day a close with no date closes (the day just before the clock's while it is not closed and was traded, else the clock's); and `prior_day_closed`, the close of that day before while the clock's day has no trading yet and is not closed. Traded: a payment, a refund, an order not cancelled with nothing sent, or a shift: for the day before the clock's any shift of it, open or closed, so a night with only a drawer opened and counted is offered; for the clock's day only a shift still open.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
+  "floor.snapshot": op({ op: "floor.snapshot", summary: "Floor plan snapshot", description: "Areas and tables with live status (free, seated, sent, bill requested, paid), pax, elapsed time, pending QR rounds and table requests; the areas' decor shapes (walls, the bar, plants: a plant is round, the others rectangles), drawn behind the tables; the business date new orders are dated on, `day_closed` once the clock's business day was closed early; `day_to_close`, the business day a close with no date closes (the day just before the clock's while it is not closed and was traded, else the clock's); and `prior_day_closed`, the close of that day before while the clock's day has no trading yet and is not closed. Traded: a payment, a refund, an order not cancelled with nothing sent, or a shift: for the day before the clock's any shift of it, open or closed, so a night with only a drawer opened and counted is offered; for the clock's day only a shift still open. Each of `other_orders` (orders away from the tables) says `empty` when nothing is left on its bill and no payment or refund was ever recorded: such an order is cancelled, never completed.", tier: "T0", dryRun: false, principals: ["staff", "station", "agent"], mcp: { expose: true, toolsets: ["pos.read"] } }),
 });
 
 /* ---- Schemas ----------------------------------------------------------- */
@@ -870,6 +871,9 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
     // After the others, not with them: it reads every brand for a moment (businessDayToClose).
     const toClose = await businessDayToClose(p.merchantId, id, at, day.bd);
     const byTable = new Map(open.filter((o) => o.tableId).map((o) => [o.tableId!, o]));
+    // An order away from the tables that is empty (@sail/shared `isEmptyOrder`) is cancelled, never collected.
+    const others = open.filter((o) => !o.tableId);
+    const withBill = others.length ? new Set((await db().select({ id: orders.id }).from(orders).where(and(inArray(orders.id, others.map((o) => o.id)), hasBillSql(sql`${orders.id}`)))).map((r) => r.id)) : new Set<string>();
     const pendingByOrder = new Map<string, number>();
     const requestsByTable = new Map<string, number>();
     for (const e of extras) {
@@ -910,7 +914,7 @@ export function orderRoutes(app: OpenAPIHono<AppEnv>) {
       /** Shapes (walls, the bar, plants) drawn behind the tables; nothing is ordered at them. */
       decor: decorRows.map((d) => ({ id: d.id, area_id: d.areaId, kind: d.kind, label: d.label, x: d.x, y: d.y, w: d.w, h: d.h })),
       open_orders: open.length,
-      other_orders: open.filter((o) => !o.tableId).map((o) => ({ id: o.id, order_no: o.orderNo, order_type: o.orderType, status: o.status, ready_by: o.readyBy?.toISOString() ?? null, customer_ref: o.customerRef, total: o.total })),
+      other_orders: others.map((o) => ({ id: o.id, order_no: o.orderNo, order_type: o.orderType, status: o.status, ready_by: o.readyBy?.toISOString() ?? null, customer_ref: o.customerRef, total: o.total, empty: !withBill.has(o.id) })),
       ...Object.assign({}, ...extras.map((e) => e.extra ?? {})),
     };
     return c.json({ data }, 200);

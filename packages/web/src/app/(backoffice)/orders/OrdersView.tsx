@@ -2,6 +2,7 @@
 
 import { Check, ChefHat, Circle, CircleX, Inbox, Send, Truck, type LucideIcon } from "lucide-react";
 import { Badge, DataTable, FilterTabs, EmptyState, InlineError, Money, Select, TextField, type DataTableColumn, useLocale } from "@sail/ui";
+import { countsAsCheck } from "@sail/shared";
 import { useQuery } from "@tanstack/react-query";
 import { keepWithinOutlet } from "@/lib/outlet-placeholder";
 import { useEffect, useMemo, useState } from "react";
@@ -115,6 +116,7 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
     enabled: outletId !== null,
     staleTime: 60_000,
   });
+  const itemCount = (o: OrderSnapshot) => o.lines.filter((l) => l.status !== "voided").reduce((n, l) => n + l.quantity, 0);
   const tableName = (id: string | null) => (id ? tables.data?.find((t) => t.id === id)?.name ?? "Table" : "—");
 
   const columns: DataTableColumn<OrderSnapshot>[] = [
@@ -127,14 +129,16 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
       key: "who",
       header: "Table / customer",
       render: (o) => (
-        // One line, so a row is 44px: the covers follow the table in grey.
+        // One line, so a row is 44px: the covers follow the table in grey. Below 1280px, where Items steps aside, an order
+        // with no items says so here, so a row the Completed tile leaves out shows why.
         <span className="whitespace-nowrap">
           <span className="text-ink">{whoFor(o, tableName)}</span>
           {o.pax ? <span className="text-ink-2"> · {o.pax} pax</span> : null}
+          {itemCount(o) === 0 ? <span className="text-ink-2 xl:hidden"> · 0 items</span> : null}
         </span>
       ),
     },
-    { key: "lines", header: "Items", numeric: true, hideBelow: "xl", render: (o) => o.lines.filter((l) => l.status !== "voided").reduce((n, l) => n + l.quantity, 0) },
+    { key: "lines", header: "Items", numeric: true, hideBelow: "xl", render: itemCount },
     { key: "total", header: "Total", numeric: true, sortable: true, sortValue: (o) => o.totals.total, render: (o) => <Money cents={o.totals.total} /> },
         // "Paid" only for money that was paid: a cancelled order, or one with nothing on it yet, has no balance to settle (C-8, E-L12).
     { key: "balance", header: "Balance", numeric: true, render: (o) => (o.status === "cancelled" ? <span className="text-ink-2">Cancelled</span> : o.balance !== 0 ? <Money cents={o.balance} className="font-medium text-status-sent" /> : o.paid_total > 0 ? <span className="text-ink-2">Paid</span> : <span className="text-ink-2">—</span>) },
@@ -143,10 +147,12 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
   // One more than is shown, so the cap line says so only when there is an older order.
   const list = shownOrders(orders.data, range === "today" || rangeValid, LIMIT);
   const shown = list?.rows ?? [];
-  // Counts of the rows on screen; no amount is worked out here.
-  const openCount = shown.filter((o) => OPEN_STATUSES.has(o.status)).length;
-  const completedCount = shown.filter((o) => o.status === "completed").length;
-  const covers = shown.filter((o) => o.status !== "cancelled").reduce((n, o) => n + (o.pax ?? 0), 0);
+  // Counts of the checks among the rows on screen; no amount is worked out here. An empty or cancelled order is listed but
+  // not counted (`countsAsCheck`, the rule the reports count by): its row shows no items.
+  const checks = shown.filter(countsAsCheck);
+  const openCount = checks.filter((o) => OPEN_STATUSES.has(o.status)).length;
+  const completedCount = checks.filter((o) => o.status === "completed").length;
+  const covers = checks.reduce((n, o) => n + (o.pax ?? 0), 0);
 
   return (
     <>
