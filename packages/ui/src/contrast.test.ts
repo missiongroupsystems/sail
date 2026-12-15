@@ -115,6 +115,14 @@ describe("token contrast", () => {
     }
   });
 
+  it("Service: every neutral is achromatic (r = g = b), so no tint creeps into the blacks and greys", () => {
+    const NEUTRALS = ["--bg", "--surface", "--surface-2", "--surface-3", "--line", "--line-subtle", "--line-strong", "--line-dashed", "--line-input", "--ink", "--ink-2", "--ink-3", "--ink-disabled", "--primary", "--on-primary", "--toast", "--on-toast", "--accent", "--on-accent", "--focus", "--control-off"];
+    for (const t of NEUTRALS) {
+      const { r, g, b } = parse(SERVICE[t] ?? "", SERVICE);
+      expect([g, b], `${t} ${SERVICE[t]}`).toEqual([r, r]);
+    }
+  });
+
   it("guest: the default accent carries its label at 4.5:1 and reads as text on the sheet", () => {
     expect(contrastRatio(seen("--on-brand-accent", GUEST), seen("--brand-accent", GUEST))).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(seen("--brand-accent", GUEST), seen("--surface", GUEST))).toBeGreaterThanOrEqual(4.5);
