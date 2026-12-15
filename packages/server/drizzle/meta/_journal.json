@@ -547,6 +547,13 @@
       "when": 1797322653033,
       "tag": "0077_address_book",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1797330990417,
+      "tag": "0078_pos_layout_show_photos",
+      "breakpoints": true
     }
   ]
 }

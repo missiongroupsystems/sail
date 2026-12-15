@@ -1347,7 +1347,7 @@ export interface paths {
         put?: never;
         /**
          * Create a POS layout
-         * @description Creates a layout for a brand. With `station_id`, the station shows it from now on: refused with 409 `version_conflict` when the station already has a layout. An Admin creates any layout; a Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) only the first layout of the station they are signed in at, with its pages only: below Admin `name`, `id` and `legacy_id` are refused (the layout takes the station's name) and every button is for everyone; the same bounds as layouts.update apply. `name` is required unless `station_id` is sent.
+         * @description Creates a layout for a brand. With `station_id`, the station shows it from now on: refused with 409 `version_conflict` when the station already has a layout. An Admin creates any layout; a Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) only the first layout of the station they are signed in at, with its pages (and `show_photos`) only: below Admin `name`, `id` and `legacy_id` are refused (the layout takes the station's name) and every button is for everyone; the same bounds as layouts.update apply. `name` is required unless `station_id` is sent.
          */
         post: operations["layouts.create"];
         delete?: never;
@@ -1375,7 +1375,7 @@ export interface paths {
         head?: never;
         /**
          * Update a POS layout
-         * @description Replaces the pages and tiles (the POS button editor saves through this) or renames/archives the layout. `expected_version`, the version the edit started from, is required with `pages` (400 without it) for every role: a layout saved since refuses the edit with 409 `version_conflict`. A Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) may replace the pages of the layout their own station shows and of no other, and only while no other station shows it too (403: an Admin assigns layouts); a session with no station (the back office) is refused below Admin. Below Admin, who may use a button is set per product from the stored layout: a button with the same id and product keeps its stored access level; any other button takes one of the levels its product's stored buttons have (for everyone when the product has none); a product with a stored button above everyone keeps at least one button; a folder keeps its stored level, a new one is for everyone. The level controls what the POS shows and is not checked when an order line is added. Renaming and archiving stay with an Admin. Below Admin a layout has at most 20 pages, 120 buttons a page and 600 in all, a folder's buttons included (400 past them). A button's label is 1 to 40 characters once trimmed.
+         * @description Replaces the pages and tiles and sets `show_photos` (the POS button editor saves both through this) or renames/archives the layout. `show_photos` (false by default) makes the POS buttons show each product's photo, or a quiet placeholder for one without; every station that shows the layout follows it. `expected_version`, the version the edit started from, is required with `pages` or `show_photos` (400 without it) for every role: a layout saved since refuses the edit with 409 `version_conflict`. A Manager (or a lower role with a Manager's approval for `layouts.edit` on the station) may replace the pages, and set `show_photos`, of the layout their own station shows and of no other, and only while no other station shows it too (403: an Admin assigns layouts); a session with no station (the back office) is refused below Admin. Below Admin, who may use a button is set per product from the stored layout: a button with the same id and product keeps its stored access level; any other button takes one of the levels its product's stored buttons have (for everyone when the product has none); a product with a stored button above everyone keeps at least one button; a folder keeps its stored level, a new one is for everyone. The level controls what the POS shows and is not checked when an order line is added. Renaming and archiving stay with an Admin. Below Admin a layout has at most 20 pages, 120 buttons a page and 600 in all, a folder's buttons included (400 past them). A button's label is 1 to 40 characters once trimmed.
          */
         patch: operations["layouts.update"];
         trace?: never;
@@ -17419,6 +17419,7 @@ export interface operations {
                             id: string;
                             brand_id: string;
                             name: string;
+                            show_photos: boolean;
                             version: number;
                             legacy_id: string | null;
                             archived: boolean;
@@ -17583,6 +17584,7 @@ export interface operations {
                             }[];
                         })[];
                     }[];
+                    show_photos?: boolean;
                     legacy_id?: string | null;
                     /** Format: uuid */
                     station_id?: string;
@@ -17638,6 +17640,7 @@ export interface operations {
                                     }[];
                                 })[];
                             }[];
+                            show_photos: boolean;
                             version: number;
                             legacy_id: string | null;
                             archived: boolean;
@@ -17815,6 +17818,7 @@ export interface operations {
                                     }[];
                                 })[];
                             }[];
+                            show_photos: boolean;
                             version: number;
                             legacy_id: string | null;
                             archived: boolean;
@@ -17976,6 +17980,7 @@ export interface operations {
                             }[];
                         })[];
                     }[];
+                    show_photos?: boolean;
                     archived?: boolean;
                     expected_version?: number;
                     /** Format: uuid */
@@ -18030,6 +18035,7 @@ export interface operations {
                                     }[];
                                 })[];
                             }[];
+                            show_photos: boolean;
                             version: number;
                             legacy_id: string | null;
                             archived: boolean;

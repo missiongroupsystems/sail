@@ -96,6 +96,8 @@ export type CompiledProduct = {
   sold_out: boolean;
   sold_out_until: string | null;
   cap_remaining: number | null;
+  /** The product's photo: where to fetch it and its size in pixels. Null when it has none. */
+  image?: { url: string; width: number; height: number } | null;
 };
 
 export type CompiledOption = { product_id: string; name: string; price: number; child_group_id: string | null; is_default: boolean; sort: number };
@@ -118,7 +120,8 @@ export type ProductTile = { id: string; label: string; color: string; access_lev
 export type FolderTile = { id: string; label: string; color: string; access_level: AccessLevel; kind: "folder"; tiles: ProductTile[] };
 export type LayoutTile = ProductTile | FolderTile;
 export type LayoutPage = { id: string; name: string; tiles: LayoutTile[] };
-export type Layout = { id: string; brand_id: string; name: string; pages: LayoutPage[]; version: number };
+/** `show_photos`: the buttons show each product's photo (off by default; absent on the menu's own buttons and older copies). */
+export type Layout = { id: string; brand_id: string; name: string; pages: LayoutPage[]; version: number; show_photos?: boolean };
 
 export type TableStatus = "free" | "seated" | "sent" | "bill_requested" | "paid";
 export type FloorTable = {

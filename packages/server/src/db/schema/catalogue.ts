@@ -429,6 +429,8 @@ export const posLayouts = pgTable(
     name: text("name").notNull(),
     /** [{ id, name, tiles: [{ id, kind: 'product'|'folder', product_id?, label, color, access_level, tiles?: [...] }] }] */
     pages: jsonb("pages").$type<LayoutPage[]>().notNull().default([]),
+    /** The POS buttons show each product's photo (or its placeholder). Off by default: text and colour first. */
+    showPhotos: boolean("show_photos").notNull().default(false),
     version: integer("version").notNull().default(1),
     legacyId: text("legacy_id"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),

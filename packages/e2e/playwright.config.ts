@@ -72,10 +72,10 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  // The usability-review, role-control, kitchen-board, printing, reports and Changes, Menu pages, register, own-writes, menu-button editing, Admin back-office, guest-app, and requests and pairing checks also run in WebKit, the engine of the iPad and of the guests' iPhones.
+  // The usability-review, role-control, kitchen-board, printing, reports and Changes, Menu pages, register, own-writes, menu-button editing and photos, Admin back-office, guest-app, and requests and pairing checks also run in WebKit, the engine of the iPad and of the guests' iPhones.
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"], timezoneId, locale } },
-    { name: "webkit", use: { ...devices["Desktop Safari"], timezoneId, locale }, testMatch: /(ux-panel|role-controls|kds-board|printing-reports-changes|menu-pages|pos-register|pos-own-writes|pos-button-edit|backoffice-admin|guest-app-fixes|requests-pairing)\.spec\.ts$/ },
+    { name: "webkit", use: { ...devices["Desktop Safari"], timezoneId, locale }, testMatch: /(ux-panel|role-controls|kds-board|printing-reports-changes|menu-pages|pos-register|pos-own-writes|pos-button-edit|pos-button-photos|backoffice-admin|guest-app-fixes|requests-pairing)\.spec\.ts$/ },
   ],
   webServer: [
     // Address lookup off, and no OneMap account: address-lookup.spec.ts alone turns it on, against a stand-in OneMap inside

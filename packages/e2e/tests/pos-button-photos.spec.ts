@@ -1,0 +1,169 @@
+import type { Locator, Page } from "@playwright/test";
+import { API, devLocal, expect, pairAndSignIn, register, SG_ADMIN, shot, signInToken, test } from "./fixtures";
+
+/**
+ * Photos on the POS menu buttons, a station's choice that is off by default. A Manager turns them on in edit mode
+ * (the grid there follows the switch before Save, and Cancel drops it), saves, and the order screen shows each
+ * product's photo, the quiet placeholder for one without (or whose photo cannot be loaded), and none on a folder.
+ * One tap still adds an item. Turned off again, a button is pixel for pixel what it was. The test photos are solid
+ * colours drawn here. Shots go to E2E_SHOTS_DIR, else the test's output folder.
+ */
+const MANAGER_PIN = "222222";
+
+test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
+
+type Layout = { id: string; version: number; show_photos: boolean; pages: { id: string; name: string; tiles: { id: string; kind: string; label: string; product_id?: string }[] }[] };
+type Product = { id: string; name: string; image: unknown };
+
+const LONG = "Char kway teow with prawns and cockles";
+
+async function stationLayout(): Promise<Layout> {
+  const { data } = await register<{ data: { id: string; layout_id: string | null }[] }>("GET", `/v1/outlets/${devLocal().outletId}/stations`);
+  const id = data.find((s) => s.id === devLocal().stationId)!.layout_id!;
+  return (await register<{ data: Layout }>("GET", `/v1/layouts/${id}`)).data;
+}
+
+/** An 800 by 600 JPEG of one colour. */
+const solid = async (page: Page, colour: string) =>
+  Buffer.from(
+    (
+      await page.evaluate((c) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 800;
+        canvas.height = 600;
+        const g = canvas.getContext("2d")!;
+        g.fillStyle = c;
+        g.fillRect(0, 0, 800, 600);
+        return canvas.toDataURL("image/jpeg", 0.9);
+      }, colour)
+    ).split(",")[1]!,
+    "base64",
+  );
+
+async function putPhoto(productId: string, bytes: Buffer) {
+  const token = await signInToken(API, SG_ADMIN, devLocal().admin_password);
+  const res = await fetch(`${API}/v1/products/${productId}/image`, { method: "PUT", headers: { "content-type": "image/jpeg", "idempotency-key": crypto.randomUUID(), authorization: `Bearer ${token}` }, body: bytes });
+  if (!res.ok) throw new Error(`photo for ${productId} → ${res.status} ${await res.text()}`);
+}
+
+const path = (name: string) => (process.env.E2E_SHOTS_DIR ? `${process.env.E2E_SHOTS_DIR}/${name}.png` : test.info().outputPath(`${name}.png`));
+const setTheme = async (page: Page, theme: "day" | "service") => {
+  await page.evaluate((t) => (t === "service" ? (document.documentElement.dataset.theme = "service") : delete document.documentElement.dataset.theme), theme);
+  // Fills and inks change colour over 120ms: the picture is of the theme, not of the change.
+  await page.waitForTimeout(400);
+};
+const grid = (page: Page) => page.getByRole("list", { name: "Mains", exact: true });
+const tileIn = (page: Page, name: RegExp) => grid(page).getByRole("button", { name });
+const photosSwitch = (page: Page) => page.locator("label").filter({ hasText: /^Show photos$/ });
+
+async function openEditor(page: Page) {
+  const edit = page.getByRole("menuitem", { name: /Edit buttons/ });
+  await expect(async () => {
+    if (!(await edit.isVisible())) await page.getByRole("button", { name: /Open user menu/ }).click();
+    await expect(edit).toBeEnabled({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await edit.click();
+  await expect(page.getByText("Menu buttons", { exact: true })).toBeVisible();
+}
+
+/** Every photo in the grid has arrived (or fallen back), so a shot shows what a person sees. */
+const settled = (scope: Locator) =>
+  expect.poll(() => scope.locator("img").evaluateAll((imgs) => imgs.every((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 0)), { timeout: 15_000 }).toBe(true);
+
+test("POS: a manager turns photos on for the station's buttons, one tap still adds, and off is as before", async ({ page, watch }) => {
+  test.setTimeout(300_000);
+  const original = await stationLayout();
+  const products = (await register<{ data: Product[] }>("GET", "/v1/products?limit=100")).data;
+  const byName = (n: string) => products.find((p) => p.name === n)!;
+  const [laksa, mee, hokkien, chicken, ckt] = ["Laksa", "Mee Goreng", "Hokkien Mee", "Chicken Rice", "Char Kway Teow"].map(byName);
+  const withPhotos = [laksa!, mee!, hokkien!, chicken!];
+  // Mee Goreng's photo cannot be fetched (the register is busy, or the device offline): its button falls back.
+  watch.allow({ status: 503, url: new RegExp(`/v1/products/${mee!.id}/image/`), why: "the photo this test makes unreachable on purpose" });
+  await page.route(new RegExp(`/v1/products/${mee!.id}/image/`), (r) => r.fulfill({ status: 503, body: "" }));
+  try {
+    await test.step("set up: three photos and one that will not load, a long sold-out name", async () => {
+      await page.goto("about:blank");
+      const colours = ["#c8743a", "#5b7f4a", "#9a3b33", "#d9c27a"];
+      for (const [i, p] of withPhotos.entries()) await putPhoto(p.id, await solid(page, colours[i]!));
+      await register("POST", "/v1/stock/sold-out", { outlet_id: devLocal().outletId, product_id: ckt!.id, until: "indefinite" });
+      const pages = original.pages.map((pg) => ({ ...pg, tiles: pg.tiles.map((t) => (t.product_id === ckt!.id ? { ...t, label: LONG } : t)) }));
+      await register("PATCH", `/v1/layouts/${original.id}`, { pages, expected_version: original.version });
+    });
+
+    let before: Buffer;
+    await test.step("off by default: the order screen is text and colour, as today", async () => {
+      expect((await stationLayout()).show_photos).toBe(false);
+      await pairAndSignIn(page, MANAGER_PIN);
+      await page.getByRole("button", { name: "Takeaway order", exact: true }).click();
+      await expect(tileIn(page, /^Laksa/)).toBeVisible();
+      await expect(grid(page).locator("img, [data-photo-placeholder]")).toHaveCount(0);
+      await shot(page, path("photos-1-off-day"));
+      before = await tileIn(page, /^Nasi Lemak/).screenshot();
+    });
+
+    await test.step("in edit mode the switch shows photos at once, and Cancel drops it", async () => {
+      await openEditor(page);
+      await expect(page.getByRole("switch", { name: "Show photos" })).not.toBeChecked();
+      await photosSwitch(page).click();
+      await expect(page.getByRole("switch", { name: "Show photos" })).toBeChecked();
+      await expect(grid(page).locator("img")).toHaveCount(4);
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("button", { name: "Discard changes" }).click();
+      await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
+      await expect(grid(page).locator("img, [data-photo-placeholder]")).toHaveCount(0);
+    });
+
+    await test.step("a Manager turns photos on and saves", async () => {
+      await openEditor(page);
+      await photosSwitch(page).click();
+      await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
+      await settled(grid(page));
+      await setTheme(page, "day");
+      await shot(page, path("photos-4-editor-switch-day"));
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
+      expect((await stationLayout()).show_photos).toBe(true);
+    });
+
+    await test.step("the order screen shows photos, placeholders, and every tile one height", async () => {
+      await expect(tileIn(page, /^Laksa/).locator("img")).toHaveCount(1);
+      // No photo, and a photo that cannot be loaded (tried twice), both show the quiet placeholder.
+      await expect(tileIn(page, /^Nasi Lemak/).locator("[data-photo-placeholder]")).toHaveCount(1);
+      await expect(tileIn(page, /^Mee Goreng/).locator("[data-photo-placeholder]")).toHaveCount(1, { timeout: 10_000 });
+      await settled(grid(page));
+      const heights = await grid(page).getByRole("button").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+      expect(new Set(heights)).toEqual(new Set([168]));
+      // The photo is drawn at the tile's size whatever the photo's own.
+      const img = await tileIn(page, /^Laksa/).locator("img").boundingBox();
+      expect(Math.round(img!.height)).toBe(72);
+      const long = tileIn(page, new RegExp(`^${LONG}`));
+      await expect(long).toContainText("Sold out");
+      await shot(page, path("photos-2-on-day"));
+      await shot(long, path("photos-5-long-sold-out-day"));
+      await setTheme(page, "service");
+      await shot(page, path("photos-3-on-service"));
+      await setTheme(page, "day");
+    });
+
+    await test.step("one tap adds an item, as with photos off", async () => {
+      await tileIn(page, /^Laksa/).tap();
+      await expect(tileIn(page, /^Laksa/)).toHaveAttribute("aria-label", /1 on the order/);
+    });
+
+    await test.step("turned off again, a button is pixel for pixel what it was", async () => {
+      await openEditor(page);
+      await photosSwitch(page).click();
+      await expect(grid(page).locator("img, [data-photo-placeholder]")).toHaveCount(0);
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
+      expect((await stationLayout()).show_photos).toBe(false);
+      await expect(grid(page).locator("img, [data-photo-placeholder]")).toHaveCount(0);
+      expect((await tileIn(page, /^Nasi Lemak/).screenshot()).equals(before!)).toBe(true);
+    });
+  } finally {
+    const now = await stationLayout();
+    await register("PATCH", `/v1/layouts/${now.id}`, { pages: original.pages, show_photos: false, expected_version: now.version });
+    await register("POST", "/v1/stock/restore", { outlet_id: devLocal().outletId, product_id: ckt!.id });
+    for (const p of withPhotos) await register("DELETE", `/v1/products/${p.id}/image`, {});
+  }
+});

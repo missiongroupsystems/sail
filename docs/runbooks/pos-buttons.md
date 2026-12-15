@@ -1,4 +1,4 @@
-# POS menu buttons: colour, label, order and duplicates
+# POS menu buttons: colour, label, order, duplicates and photos
 
 Managers change a station's menu buttons on the POS itself, on the order screen. A station shows one layout. Stations given the same layout (by an import, or by an Admin in the back office) share its buttons: only an Admin can change shared buttons, and a Manager who tries is told so. To let a Manager edit one station's buttons, an Admin gives that station a layout of its own. A station with no layout shows the menu's own buttons until its first save, which gives it a layout of its own. The menu, the products and their prices stay as they are in the back office.
 
@@ -9,6 +9,15 @@ Managers change a station's menu buttons on the POS itself, on the order screen.
 3. Save. Cancel leaves the buttons as they were, after asking once when something was changed.
 
 Edit buttons is greyed out offline and while the order is still sending taps to the register ("Sending"). With unsaved changes, every way out you start (Floor, Orders or Shift at the top, back, Switch user, Sign out) asks the same Discard changes? as Cancel. A way out tapped while a save is on its way waits for it: it goes on once the buttons are saved and stays when the save is refused. The order closing (paid on another till) or a lock leaves edit mode without asking and without saving, and the Manager's approval goes with it. When the buttons cannot be read (the register does not answer), the editor says so with Retry.
+
+## Photos on the buttons
+
+Buttons are text and colour by default. To show each product's photo on its button, a Manager (or above) turns on Show photos above the buttons in edit mode, then saves. The buttons in edit mode follow the switch at once, so you see what the order screen will show; Cancel drops it with your other changes.
+
+- The choice is the station's layout's: it is saved with the buttons, under the same rules (own station only below Admin, and "Someone else changed these buttons" when another save landed first). Stations that share a layout share the choice too: each of them shows the same setting, and only an Admin can change it there.
+- With photos on, each product button shows its photo across the top (the photo from the back office, Menu > Products), and a product without one, or whose photo cannot be loaded (offline, or the register busy), shows the same quiet placeholder, so the grid stays even. Folders get no photo. Every button grows to one taller height; the name, price, colour dot, count, "3 left", Sold out and the Manager mark stay where they are under the photo, and one tap still adds an item.
+- The POS loads the stored photo (the back office shrinks it to at most 1600 pixels a side and 400 KB) at the button's size, only as the button scrolls into view, and keeps it once loaded: its address changes only when the photo does.
+- With photos off the buttons are exactly as before.
 
 ## What changes, and what does not
 
@@ -35,4 +44,4 @@ Two people saved the same station's buttons, and the other save landed first. Yo
 
 ## Who did what
 
-Each save is on the audit trail as `layouts.update` (the first save of a station as `layouts.create`), with the person and, for a Server or Cashier, the approving Manager. A price change from the POS is `products.set_pos_price`, with the old and the new price.
+Each save is on the audit trail as `layouts.update` (the first save of a station as `layouts.create`; turning photos on or off is noted as `show_photos`), with the person and, for a Server or Cashier, the approving Manager. A price change from the POS is `products.set_pos_price`, with the old and the new price.

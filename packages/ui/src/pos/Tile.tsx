@@ -5,6 +5,7 @@ import { ChevronRight, Ellipsis, KeyRound } from "lucide-react";
 import { Button as AriaButton } from "react-aria-components";
 import { cx } from "../lib/cx";
 import { Icon } from "../components/Icon";
+import { ProductPhoto } from "../components/ProductPhoto";
 import { useLocale } from "../lib/locale";
 import { tileBand } from "./tileColours";
 
@@ -29,14 +30,25 @@ export type TileProps = {
   onOrder?: number;
   /** The item needs a choice before it can be added (a required modifier group): a quiet ⋯ after the price, left out when "3 left" takes the room. */
   needsChoice?: boolean;
+  /**
+   * Photos on (the station's choice): the product's photo address, across the top, or null for the quiet placeholder.
+   * Left out, photos are off and the tile is text and colour only.
+   */
+  photo?: string | null;
   className?: string;
 };
 
-const base =
-  "press pos-touch relative flex h-24 w-full max-w-[136px] shrink-0 flex-col overflow-hidden rounded-tile border border-rule bg-surface text-left outline-none " +
+const frame = (height: string) =>
+  `press pos-touch relative flex ${height} w-full max-w-[136px] shrink-0 flex-col overflow-hidden rounded-tile border border-rule bg-surface text-left outline-none ` +
   "transition-[background-color,border-color,transform] duration-[120ms] " +
   "data-[hovered]:border-rule-strong data-[pressed]:scale-[0.97] data-[pressed]:bg-surface-2 " +
   "data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus";
+/**
+ * Every tile in a grid is one height: 96px, or with photos on a 72px photo band above the same 96px (a folder takes the
+ * height too, without a photo). Under the band the name, price and badge sit exactly as on a tile without one.
+ */
+const base = (photos?: boolean) => frame(photos ? "h-[168px]" : "h-24");
+const PHOTO_PX = 72;
 
 /** A tile's name: two lines at most, with the ellipsis at the end of the second when even that is not enough. */
 const nameClass = "text-line leading-[1.25] font-medium [overflow-wrap:anywhere]";
@@ -114,7 +126,7 @@ export function Tile(props: TileProps) {
  * a price too long to share its row: the price is never cut, and the name then takes one line, as with an approval.
  * `choiceGivesWay` leaves the needs-a-choice mark out of a row too narrow for it (the accessible name still says it).
  */
-export function TileView({ label, priceCents, priceFrom, colour, onPress, soldOut, unavailableReason, capRemaining, restrictedTo, isDisabled, onOrder, needsChoice, className, stockAbove = false, choiceGivesWay = false, rowRef }: TileProps & { stockAbove?: boolean; choiceGivesWay?: boolean; rowRef?: RefObject<HTMLSpanElement | null> }) {
+export function TileView({ label, priceCents, priceFrom, colour, onPress, soldOut, unavailableReason, capRemaining, restrictedTo, isDisabled, onOrder, needsChoice, photo, className, stockAbove = false, choiceGivesWay = false, rowRef }: TileProps & { stockAbove?: boolean; choiceGivesWay?: boolean; rowRef?: RefObject<HTMLSpanElement | null> }) {
   const { money } = useLocale();
   const unavailable = soldOut || Boolean(unavailableReason);
   const lowStock = !unavailable && capRemaining != null && capRemaining <= 5;
@@ -123,15 +135,17 @@ export function TileView({ label, priceCents, priceFrom, colour, onPress, soldOu
   // comes back when "3 left" has moved up). An approval has a row of its own above the price (beside the price it was cut
   // on every tile), so the name takes one line.
   const choiceMark = needsChoice && !choiceGivesWay && (!lowStock || above);
+  const photos = photo !== undefined;
   return (
     <AriaButton
       onPress={onPress}
       isDisabled={isDisabled}
-      className={cx(base, className)}
+      className={cx(base(photos), photos && "pt-[72px]", className)}
       aria-label={[label, priceCents != null && !unavailable ? `${priceFrom ? "from " : ""}${money(priceCents)}` : null, needsChoice && !unavailable ? "needs a choice" : null, onOrder ? `${onOrder} on the order` : null, soldOut ? "sold out" : unavailableReason, lowStock ? `${capRemaining} left` : null, restrictedTo ? `needs ${restrictedTo} approval` : null]
         .filter(Boolean)
         .join(", ")}
     >
+      {photos ? <ProductPhoto src={photo} size={PHOTO_PX} className={cx("absolute inset-x-0 top-0 h-[72px] w-full", unavailable && "opacity-50")} /> : null}
       <span className="flex min-h-0 flex-1 flex-col justify-between px-3 pt-3 pb-2.5">
         {/* The count badge has an invisible twin floated into the first line, so only the text beside it gives way: the
             second line keeps the tile's full width ("Cheeseburger deluxe" stays whole with a 12 badge). A word longer
@@ -172,7 +186,7 @@ export function TileView({ label, priceCents, priceFrom, colour, onPress, soldOu
           )}
         </span>
       </span>
-      {onOrder ? <span aria-hidden className="absolute top-2 right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 text-[12px] font-semibold text-surface tabular">{onOrder}</span> : null}
+      {onOrder ? <span aria-hidden className={cx("absolute top-2 right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 text-[12px] font-semibold text-surface tabular", photos && "mt-[72px]")}>{onOrder}</span> : null}
     </AriaButton>
   );
 }
@@ -182,13 +196,15 @@ export type FolderTileProps = {
   colour: string;
   count?: number;
   onPress: () => void;
+  /** The station shows photos: as tall as the product tiles beside it, with no photo of its own. */
+  tall?: boolean;
   className?: string;
 };
 
 /** A folder tile: the same footprint with a ▸ corner. */
-export function FolderTile({ label, colour, count, onPress, className }: FolderTileProps) {
+export function FolderTile({ label, colour, count, onPress, tall, className }: FolderTileProps) {
   return (
-    <AriaButton onPress={onPress} className={cx(base, className)} aria-label={`${label}, folder${count != null ? ` with ${count} ${count === 1 ? "item" : "items"}` : ""}`}>
+    <AriaButton onPress={onPress} className={cx(base(tall), className)} aria-label={`${label}, folder${count != null ? ` with ${count} ${count === 1 ? "item" : "items"}` : ""}`}>
       <span className="flex min-h-0 flex-1 flex-col justify-between px-3 pt-3 pb-2.5">
         <span className={cx(nameClass, "line-clamp-2", tileHyphens(label), "text-ink")}>
           <span className="block">
