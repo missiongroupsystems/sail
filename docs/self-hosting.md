@@ -75,6 +75,7 @@ Read in `packages/server/src/config.ts`; `packages/server/.env.example` has a te
 | `WEB_APP_URL` | The back office's address, for example `https://backoffice.example.com`: invite and password-reset links point at it. Required in production: every role refuses to start without it. In development it can be left unset: a link then opens the back office it was made from. | In production |
 | `SMTP_URL` | Outgoing mail, optional: your mail provider's SMTP details as a URL, `smtps://user:password@host:465` (TLS from the start) or `smtp://user:password@host:587` (STARTTLS, which the server must offer; plain text is never used). Percent-encode special characters in the user and password. With it and `MAIL_FROM`, invitation and password-reset links are also emailed ([Adding people](#adding-people)). Set both or neither: every role refuses to start with only one, with a URL that is not `smtp://` or `smtps://`, or without `WEB_APP_URL` (in every environment, since emailed links point only at it). | Yes (holds the password) |
 | `MAIL_FROM` | The sender of those emails: an address, optionally with a name, for example `Sail <no-reply@example.com>`. Use an address your mail provider lets you send from. | No |
+| `ONEMAP_EMAIL`, `ONEMAP_PASSWORD` | Address lookup, optional: the email and password of a free OneMap account. With both, address fields suggest Singapore addresses as staff type ([Address lookup](#address-lookup)). Set both or neither: with one, lookup stays off and the server logs a warning. | `ONEMAP_PASSWORD` |
 | `SAIL_VERSION` | Reported by `/health` and the spec. The Dockerfile sets it from a build argument. | No |
 | `SAIL_ROLE` | Alternative to `--role`. | No |
 | `PAYMENT_SIMULATOR_URL` | Development, tests and demos: the terminal simulator behind the `simulator` payment provider (`node dist/payment-simulator.js` in a built image). Leave unset in production. | No |
@@ -239,6 +240,16 @@ It prints the link once. The link is the same as an Admin's: it works once, for 
 ### An external identity provider
 
 Set `SUPABASE_URL` or `SUPABASE_JWT_SECRET` on the API, and `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` on the web app. **Invite** then pre-authorises the staff member's email instead of giving a link. On their first sign-in through the identity provider with that email, Sail links the account to the staff record. Emails nobody pre-authorised are refused; Sail never creates staff from a sign-in. Only a token whose top-level `email_verified` claim is `true` is linked; a token without the claim, or with it set to anything else, is refused. Supabase Auth does not put that claim at the top level of its access tokens (it copies it into `user_metadata`, which users can edit themselves, so Sail never reads it there). On Supabase, add it with a [custom access token hook](https://supabase.com/docs/guides/auth/auth-hooks/custom-access-token-hook) that sets `email_verified` to `email_confirmed_at is not null` from `auth.users`. Once linked, later sign-ins match on the subject and need no claim.
+
+## Address lookup
+
+With `ONEMAP_EMAIL` and `ONEMAP_PASSWORD` set, the address fields suggest Singapore addresses from OneMap (onemap.gov.sg), the Singapore government's address service, as staff type: the outlet address in Settings › Outlets and the delivery address on a POS order. Choosing a suggestion fills the field as `block road, building, Singapore postal code`. Typing anything else still works, and is saved as typed.
+
+- **Account.** Register a free account at onemap.gov.sg and put its email and password in the API's environment. The API signs in, keeps the token in memory and renews it before it expires. The account, the password and the token never reach a browser or a device, and are never logged.
+- **Privacy.** While lookup is on, the text typed into an address field (3 characters or more) is sent to OneMap. Leave both settings unset if that is not acceptable to you.
+- **When it fails.** If OneMap is down, slow (more than 3 seconds) or refuses the account, the fields show no suggestions and work as plain text fields. The API logs one warning a minute at most, without the account or the token.
+- **Limits.** Each signed-in session or station may search 60 times a minute. Repeated searches are answered from a 5-minute cache.
+- **Not stored.** The suggestions carry coordinates, but Sail stores only the address text.
 
 ## Devices
 

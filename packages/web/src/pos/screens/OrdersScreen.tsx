@@ -9,6 +9,7 @@ import { idempotencyKey, toApiError } from "@/lib/api";
 import { openOrder, type OpenOrderInput } from "../api/register";
 import type { OrderSnapshot, OrderType } from "../api/types";
 import { Frame } from "../components/Frame";
+import { DeliveryAddressField } from "../components/DeliveryAddressField";
 import { usePos } from "../components/PosContext";
 import { useApplySnapshot, useOpenOrders, useTodaysOrders } from "../hooks/queries";
 import { markReadyInTurn } from "../hooks/useOrderActions";
@@ -254,7 +255,7 @@ export function NewOrderSheet({ type, onClose, onCreate }: { type: OrderType | n
         <TextField label={type === "takeaway" ? "Name (optional)" : "Customer name"} value={name} onChange={setName} inputClassName="min-h-14 text-line" maxLength={80} autoFocus />
         {needsCustomer ? <TextField label="Mobile" value={mobile} onChange={setMobile} type="tel" inputClassName="min-h-14 text-line" maxLength={30} /> : null}
         {needsCustomer ? <TextField label="Ready by (optional)" value={readyBy} onChange={setReadyBy} placeholder={example} inputClassName="min-h-14 text-line tabular" isInvalid={Boolean(readyBy && !ready)} errorMessage={readyBy && !ready ? `Use a time, for example ${example}` : undefined} /> : null}
-        {type === "delivery" ? <TextField label="Delivery address" value={address} onChange={setAddress} multiline rows={2} inputClassName="text-line" maxLength={400} /> : null}
+        {type === "delivery" ? <DeliveryAddressField value={address} onChange={setAddress} /> : null}
         {type === "delivery" ? <TextField label="Delivery notes (optional)" value={notes} onChange={setNotes} inputClassName="min-h-14 text-line" maxLength={400} /> : null}
         {error ? (
           <p role="alert" className="text-body text-status-alert">

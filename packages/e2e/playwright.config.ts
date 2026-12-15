@@ -78,7 +78,8 @@ export default defineConfig({
     { name: "webkit", use: { ...devices["Desktop Safari"], timezoneId, locale }, testMatch: /(ux-panel|role-controls|kds-board|printing-reports-changes|menu-pages|pos-register|pos-own-writes|backoffice-admin|guest-app-fixes|requests-pairing)\.spec\.ts$/ },
   ],
   webServer: [
-    { command: `node scripts/with-log.mjs api pnpm --filter @sail/server dev:local`, env: { TZ, LOG_LEVEL: "debug", SLOW_REQUEST_LOG_MS: "5000", PORT: new URL(api).port, GUEST_APP_URL: guest, WEB_APP_URL: web }, url: `${api}/health`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
+    // Address lookup on, with an account that never signs in: address-lookup.spec.ts answers every search in the browser.
+    { command: `node scripts/with-log.mjs api pnpm --filter @sail/server dev:local`, env: { TZ, LOG_LEVEL: "debug", SLOW_REQUEST_LOG_MS: "5000", PORT: new URL(api).port, GUEST_APP_URL: guest, WEB_APP_URL: web, ONEMAP_EMAIL: "e2e@example.invalid", ONEMAP_PASSWORD: "e2e-not-a-password" }, url: `${api}/health`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
     { command: `node scripts/with-log.mjs web ${next("web", new URL(web).port)}`, env: { TZ, NEXT_PUBLIC_API_URL: api }, url: `${web}/login`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
     { command: `node scripts/with-log.mjs guest ${next("guest", new URL(guest).port)}`, env: { TZ, NEXT_PUBLIC_API_URL: api }, url: guest, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },
     { command: `node scripts/with-log.mjs setup-api pnpm --filter @sail/server dev:local`, env: { TZ, LOG_LEVEL: "debug", SLOW_REQUEST_LOG_MS: "5000", PORT: new URL(setupApi).port, SAIL_DEV_EMPTY: "1", WEB_APP_URL: setupWeb }, url: `${setupApi}/health`, timeout: 180_000, reuseExistingServer: reuse, stdout: "ignore", stderr: "pipe" },

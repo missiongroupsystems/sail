@@ -87,6 +87,13 @@ const EnvSchema = z.object({
    */
   SMTP_URL: z.string().optional().transform((v) => v?.trim() || undefined),
   MAIL_FROM: z.string().optional().transform((v) => v?.trim() || undefined),
+  /**
+   * Address suggestions for Singapore addresses from OneMap (onemap.gov.sg), both or neither: a free OneMap account.
+   * The server signs in with them and keeps the token; neither ever reaches a browser. Unset: the address fields are
+   * plain text fields.
+   */
+  ONEMAP_EMAIL: z.string().optional().transform((v) => v?.trim() || undefined),
+  ONEMAP_PASSWORD: z.string().optional().transform((v) => v || undefined),
   /** Development and tests: the terminal simulator the `simulator` payment provider talks to (scripts/payment-simulator.ts). */
   PAYMENT_SIMULATOR_URL: z.string().url().optional(),
 });
