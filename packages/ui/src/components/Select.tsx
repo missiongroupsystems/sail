@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Minus } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import {
   Button,
@@ -16,8 +16,10 @@ import {
 } from "react-aria-components";
 import { cx } from "../lib/cx";
 import { fieldControl, fieldControlSm, fieldDescription, fieldError, fieldLabel, fieldWrap, type FieldSize } from "./field";
+import { Button as SailButton } from "./Button";
 import { Icon } from "./Icon";
 import { useLockedDisabled } from "./FieldsLocked";
+import { useEdgeFade } from "../lib/use-edge-fade";
 import { RequiredMark } from "./RequiredMark";
 
 export type SelectItem = {
@@ -158,54 +160,110 @@ export function Select({
   );
 }
 
+export type MultiSelectItem = {
+  id: string;
+  label: string;
+  /** Ticked, unticked, or partly ticked (a parent with some of its sub-rows ticked). */
+  checked: boolean | "mixed";
+  /** A sub-row, set in under the row above it. */
+  indent?: boolean;
+  isDisabled?: boolean;
+};
+
 export type MultiSelectProps = {
-  items: SelectItem[];
-  /** The chosen ids; empty means all. */
-  value: string[];
-  onChange: (value: string[]) => void;
-  /** The first option, ticked while nothing else is, and the trigger's text then ("All categories"). Choosing it clears the rest. */
-  allLabel: string;
-  /** The trigger's text for more than one chosen ("3 categories"). One chosen shows its label. */
-  countLabel: (n: number) => string;
+  /** In the order shown, each sub-row right under its parent. */
+  items: MultiSelectItem[];
+  /** A row was ticked or unticked; the caller works out what that does to the others. */
+  onToggle: (id: string) => void;
+  /** Unticks everything. Offered only while something is ticked. */
+  onClear: () => void;
+  /** The closed trigger's text ("All categories", "Food", "3 categories"). */
+  text: string;
+  clearLabel?: string;
   "aria-label"?: string;
   className?: string;
   size?: FieldSize;
 };
 
-const ALL = "__all__";
+/** A checkbox's box, drawn as the Checkbox's own, with the dash for partly ticked. */
+function Box({ checked }: { checked: boolean | "mixed" }) {
+  const on = checked !== false;
+  return (
+    <span
+      aria-hidden
+      className={cx(
+        "inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border press group-data-[pressed]:scale-[0.94]",
+        on ? "border-primary bg-primary text-on-primary" : "border-rule-input bg-surface group-data-[hovered]:border-ink-2",
+        "group-data-[disabled]:border-rule group-data-[disabled]:bg-surface-2",
+      )}
+    >
+      {checked === "mixed" ? <Icon icon={Minus} size={12} strokeWidth={3} /> : <Icon icon={Check} size={12} strokeWidth={3} className={on ? undefined : "opacity-0"} />}
+    </span>
+  );
+}
 
-/** A toolbar filter of several choices: the Select's trigger and list, a tick per chosen option, open until Escape or a press outside. */
-export function MultiSelect({ items, value, onChange, allLabel, countLabel, className, size = "sm", ...rest }: MultiSelectProps) {
-  const text = value.length === 0 ? allLabel : value.length === 1 ? (items.find((i) => i.id === value[0])?.label ?? countLabel(1)) : countLabel(value.length);
+/** About twelve rows, then the list scrolls inside the popover; its bottom (or top) edge fades while there is more beyond it. */
+function FadingListBox({ items }: { items: MultiSelectItem[] }) {
+  const { ref, onScroll, fadeClass } = useEdgeFade<HTMLDivElement>([items.length], "y");
+  return (
+    <ListBox ref={ref} onScroll={onScroll} items={items} className={cx("max-h-[min(60vh,536px)] min-h-0 overflow-auto p-1 outline-none", fadeClass)}>
+      {(item: MultiSelectItem) => (
+        <ListBoxItem
+          id={item.id}
+          textValue={item.label}
+          isDisabled={item.isDisabled}
+          // The listbox speaks in aria-selected, which has no "partly": each option also carries aria-checked, so a
+          // parent with some sub-rows ticked is heard as half checked. ListBoxItem does not pass aria-checked through.
+          ref={(el: HTMLDivElement | null) => el?.setAttribute("aria-checked", String(item.checked))}
+          data-checked={String(item.checked)}
+          className={cx(
+            "group flex min-h-11 cursor-default items-center gap-3 rounded-[8px] py-2 pr-2.5 text-body text-ink outline-none",
+            "data-[hovered]:bg-surface-2 data-[focused]:bg-surface-2 data-[pressed]:bg-surface-3 data-[disabled]:text-ink-disabled",
+            item.indent ? "pl-[38px]" : "pl-2.5",
+          )}
+        >
+          <Box checked={item.checked} />
+          <span className="min-w-0 truncate">{item.label}</span>
+        </ListBoxItem>
+      )}
+    </ListBox>
+  );
+}
+
+/**
+ * A toolbar filter of several choices, as a tree of checkboxes: the Select's trigger, a list of rows each with a
+ * checkbox (a sub-row set in under its parent), open until Escape or a press outside, and a quiet Clear under it.
+ */
+export function MultiSelect({ items, onToggle, onClear, text, clearLabel = "Clear", className, size = "sm", ...rest }: MultiSelectProps) {
+  const selected = items.filter((i) => i.checked === true).map((i) => i.id);
+  const any = items.some((i) => i.checked !== false);
   return (
     <AriaSelect
       {...rest}
       selectionMode="multiple"
-      value={value.length ? value : [ALL]}
+      value={selected}
       onChange={(keys: Key[]) => {
-        const next = keys.map(String);
-        // "All" just ticked clears the others; any other tick takes "All" off.
-        onChange(value.length > 0 && next.includes(ALL) ? [] : next.filter((k) => k !== ALL));
+        const next = new Set(keys.map(String));
+        // One press changes one row: the row that came or went. A partly ticked row is not selected, so it comes.
+        const toggled = items.find((i) => next.has(i.id) !== selected.includes(i.id));
+        if (toggled) onToggle(toggled.id);
       }}
       className={cx(fieldWrap, className)}
     >
-      <Button className={cx(size === "sm" ? fieldControlSm : fieldControl, "flex w-auto min-w-32 items-center justify-between gap-2 text-left press data-[pressed]:scale-[0.99] aria-expanded:bg-surface-3")}>
-        <SelectValue className="truncate">{() => text}</SelectValue>
-        <Icon icon={ChevronDown} size={16} className="text-ink-3" />
+      <Button className={cx(size === "sm" ? fieldControlSm : fieldControl, "flex w-auto min-w-32 max-w-[150px] items-center justify-between gap-2 text-left press data-[pressed]:scale-[0.99] aria-expanded:bg-surface-3 xl:max-w-[180px]")}>
+        {/* Cut short with an ellipsis; the whole text stays in the element, which names the trigger. */}
+        <SelectValue className="min-w-0 truncate">{() => text}</SelectValue>
+        <Icon icon={ChevronDown} size={16} className="shrink-0 text-ink-3" />
       </Button>
-      <Popover className={popoverClass} offset={4}>
-        <ListBox items={[{ id: ALL, label: allLabel }, ...items]} className={listBoxClass}>
-          {(item: SelectItem) => (
-            <ListBoxItem id={item.id} textValue={item.label} isDisabled={item.isDisabled} className={listItemClass}>
-              {({ isSelected }) => (
-                <>
-                  <span className="min-w-0 truncate">{item.label}</span>
-                  {isSelected ? <Icon icon={Check} size={16} /> : <span className="size-4" />}
-                </>
-              )}
-            </ListBoxItem>
-          )}
-        </ListBox>
+      <Popover className={cx(popoverClass, "flex w-max max-w-[320px] min-w-[max(240px,var(--trigger-width))] flex-col")} offset={4}>
+        <FadingListBox items={items} />
+        {any ? (
+          <div className="shrink-0 p-1 hairline-t">
+            <SailButton size="sm" variant="quiet" onPress={onClear}>
+              {clearLabel}
+            </SailButton>
+          </div>
+        ) : null}
       </Popover>
     </AriaSelect>
   );

@@ -1,4 +1,4 @@
-import { mount, options, press, settle, stubRegister } from "../../../../../test/dom";
+import { button, mount, options, press, settle, stubRegister } from "../../../../../test/dom";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LocaleProvider } from "@sail/ui";
@@ -9,14 +9,23 @@ import type { Scope } from "@/lib/cookies";
 import { merchantLocale } from "@/lib/locale";
 import { SessionProvider, type Session } from "@/lib/session-context";
 import { ScopeStateProvider } from "@/components/ScopeState";
-import { ProductsView, tidyCategories } from "./ProductsView";
+import { ProductsView, categorySelection, categoryTreeOf } from "./ProductsView";
 
-/** The category filter takes several categories; a parent stands for its sub-categories. */
+/** The category filter is a tree of checkboxes: a whole parent is asked for by its own id, a partly ticked one by its ticked sub-categories. */
 
 const settings = { currency: "SGD", currency_exponent: 2, locale: "en-GB", timezone: "UTC" };
 const cat = (id: string, name: string, parent_id: string | null = null) => ({ id, name, parent_id, sort: 0, legacy_id: null, archived: false }) as Category;
 // In the order the register lists them: by place, a sub-category before its parent.
-const categories = [cat("mains", "Mains", "food"), cat("drinks", "Drinks"), cat("food", "Food"), cat("sides", "Sides", "food")];
+const categories = [
+  cat("noodles", "Noodles", "food"),
+  cat("drinks", "Drinks"),
+  cat("food", "Food"),
+  cat("rice", "Rice", "food"),
+  cat("sides", "Sides", "food"),
+  cat("hot", "Hot drinks", "drinks"),
+  cat("cold", "Cold drinks", "drinks"),
+  cat("cakes", "Cakes"),
+];
 const empty = { data: [], total: 0, next_cursor: null } as unknown as ProductPage;
 const router = { refresh: () => {}, push: () => {}, replace: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} };
 
@@ -43,7 +52,7 @@ async function render() {
 }
 
 const trigger = () => {
-  const b = [...document.querySelectorAll<HTMLButtonElement>("button")].find((x) => /categor|Food|Drinks|Mains|Sides/.test(x.textContent ?? "") && x.getAttribute("aria-haspopup"));
+  const b = document.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]');
   if (!b) throw new Error("No category filter");
   return b;
 };
@@ -58,40 +67,85 @@ const lastCategory = (sent: { path: string }[]) => {
   return last ? new URL(last.path, "http://x").searchParams.get("category_id") : undefined;
 };
 
-test("picking a parent asks for the parent; picking two shows the count and asks for both; All categories clears", async () => {
+test("ticking Food asks for Food; unticking Noodles asks for the rest and shows Food partly ticked; Clear asks for all", async () => {
   const sent = await render();
   assert.equal(trigger().textContent?.trim(), "All categories");
 
   await press(trigger());
-  // Each sub-category sits right under its parent, named with it.
+  // Each sub-category right under its parent, by its own name; no "All categories" row and no Clear while nothing is ticked.
   assert.deepEqual(
     options().map((o) => o.textContent?.trim()),
-    ["All categories", "Drinks", "Food", "Food › Mains", "Food › Sides"],
+    ["Drinks", "Hot drinks", "Cold drinks", "Food", "Noodles", "Rice", "Sides", "Cakes"],
   );
+  assert.equal([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Clear"), false);
+
   await press(option("Food"));
   await settle(20);
   assert.equal(trigger().textContent?.trim(), "Food");
   assert.equal(lastCategory(sent), "food");
+  for (const name of ["Food", "Noodles", "Rice", "Sides"]) assert.equal(option(name).getAttribute("aria-checked"), "true", name);
+  assert.equal(option("Drinks").getAttribute("aria-checked"), "false");
 
-  await press(option("Drinks"));
+  await press(option("Noodles"));
   await settle(20);
   assert.equal(trigger().textContent?.trim(), "2 categories");
-  assert.equal(lastCategory(sent), "drinks,food");
-  assert.equal(option("Food").getAttribute("aria-selected"), "true");
-  assert.equal(option("Drinks").getAttribute("aria-selected"), "true");
-  assert.equal(option("All categories").getAttribute("aria-selected"), "false");
+  assert.equal(lastCategory(sent), "rice,sides");
+  assert.equal(option("Food").getAttribute("aria-checked"), "mixed");
+  assert.equal(option("Food").getAttribute("aria-selected"), "false");
+  assert.equal(option("Noodles").getAttribute("aria-checked"), "false");
+  assert.equal(option("Rice").getAttribute("aria-selected"), "true");
 
-  await press(option("All categories"));
+  await press(button("Clear"));
   await settle(20);
   assert.equal(trigger().textContent?.trim(), "All categories");
   assert.equal(lastCategory(sent), null);
 });
 
-test("a parent and its own sub-category are never ticked together", () => {
-  // Ticking the parent takes in its ticked sub-category; ticking a sub-category of a ticked parent narrows to it.
-  assert.deepEqual(tidyCategories(["mains", "drinks"], ["mains", "drinks", "food"], categories), ["drinks", "food"]);
-  assert.deepEqual(tidyCategories(["food", "drinks"], ["food", "drinks", "sides"], categories), ["drinks", "sides"]);
-  // Sub-categories of one parent sit together; unrelated picks are kept.
-  assert.deepEqual(tidyCategories(["mains"], ["mains", "sides"], categories), ["mains", "sides"]);
-  assert.deepEqual(tidyCategories(["food", "drinks"], ["drinks"], categories), ["drinks"]);
+const tree = categoryTreeOf(categories);
+const pick = (...presses: string[]) => presses.reduce((ids, id) => categorySelection(tree, ids, id).ids, [] as string[]);
+
+test("a parent ticked is asked for by its own id, its sub-categories shown ticked", () => {
+  const s = categorySelection(tree, pick("food"));
+  assert.deepEqual(s.ids, ["food"]);
+  assert.equal(s.label, "Food");
+  assert.deepEqual(["food", "noodles", "rice", "sides"].map((id) => s.checked.get(id)), [true, true, true, true]);
+  assert.equal(s.checked.get("drinks"), false);
+});
+
+test("unticking one sub-category of a whole parent keeps the others and leaves the parent partly ticked", () => {
+  const s = categorySelection(tree, pick("food", "noodles"));
+  assert.deepEqual(s.ids, ["rice", "sides"]);
+  assert.equal(s.checked.get("food"), "mixed");
+  assert.equal(s.checked.get("noodles"), false);
+  assert.equal(s.label, "2 categories");
+  // One sub-category left reads as it, with its parent.
+  assert.equal(categorySelection(tree, pick("food", "noodles", "rice")).label, "Food › Sides");
+});
+
+test("ticking the last sub-category makes the parent whole again; unticking the parent unticks them all", () => {
+  assert.deepEqual(pick("food", "noodles", "noodles"), ["food"]);
+  assert.deepEqual(pick("noodles", "rice", "sides"), ["food"]);
+  const none = categorySelection(tree, pick("food", "food"));
+  assert.deepEqual(none.ids, []);
+  assert.equal(none.label, "All categories");
+  assert.deepEqual(["food", "noodles", "rice", "sides"].map((id) => none.checked.get(id)), [false, false, false, false]);
+  // A partly ticked parent pressed is ticked whole, never emptied.
+  assert.deepEqual(pick("noodles", "food"), ["food"]);
+});
+
+test("two parents and one sub-category of a third count as the user counts them", () => {
+  const s = categorySelection(tree, pick("food", "cakes", "hot"));
+  assert.deepEqual(s.ids, ["hot", "food", "cakes"]);
+  assert.equal(s.checked.get("drinks"), "mixed");
+  assert.equal(s.label, "3 categories");
+  // A top-level category with no sub-categories is a plain box.
+  assert.equal(categorySelection(tree, pick("cakes")).label, "Cakes");
+});
+
+test("ids no longer in the list drop out of the request and the count", () => {
+  const archived = categoryTreeOf(categories.map((c) => (c.id === "rice" || c.id === "cakes" ? { ...c, archived: true } : c)));
+  // Rice gone: Noodles and Sides were the rest of Food, so Food is now whole.
+  assert.deepEqual(categorySelection(archived, ["noodles", "sides", "cakes", "gone"]).ids, ["food"]);
+  assert.deepEqual(categorySelection(archived, ["sides", "cakes"]).ids, ["sides"]);
+  assert.equal(categorySelection(archived, ["cakes"]).label, "All categories");
 });

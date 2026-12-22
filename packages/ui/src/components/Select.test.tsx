@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Select } from "./Select";
+import { MultiSelect, Select } from "./Select";
 
 const brand = (props: { isRequired?: boolean; isInvalid?: boolean }) =>
   renderToStaticMarkup(<Select label="Brand" errorMessage="Choose a brand" items={[{ id: "a", label: "House" }]} selectedKey={null} onSelectionChange={() => {}} {...props} />);
@@ -72,5 +72,23 @@ describe("Select", () => {
       }
       expect(closed(null)).toContain("Choose a brand");
     });
+  });
+});
+
+describe("MultiSelect", () => {
+  const long = "A category name that runs on well past the width of the toolbar";
+  const html = renderToStaticMarkup(<MultiSelect aria-label="Category" text={long} items={[{ id: "a", label: long, checked: true }]} onToggle={() => {}} onClear={() => {}} />);
+
+  it("the trigger keeps the toolbar's width: capped as wide as the search field, the text cut with an ellipsis", () => {
+    expect(trigger(html)).toMatch(/max-w-\[150px\]/);
+    expect(trigger(html)).toMatch(/xl:max-w-\[180px\]/);
+    const value = html.match(/<span[^>]*>([^<]*)<\/span>/)!;
+    expect(value[0]).toContain("truncate");
+    // The whole text is still there, so the trigger's name carries it.
+    expect(value[1]).toBe(long);
+  });
+
+  it("the chevron never gives up its room to a long name", () => {
+    expect(html).toMatch(/<svg[^>]*class="[^"]*shrink-0/);
   });
 });

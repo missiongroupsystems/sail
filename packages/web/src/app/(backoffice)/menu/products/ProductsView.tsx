@@ -36,14 +36,77 @@ export function categoryLabels(categories: Category[]): Map<string, string> {
   );
 }
 
+/** The live categories as the filter lists them: each top-level category with its sub-categories under it. */
+export type CategoryNode = { id: string; name: string; children: { id: string; name: string }[] };
+
+export function categoryTreeOf(categories: Category[]): CategoryNode[] {
+  const live = categories.filter((c) => !c.archived);
+  const labels = categoryLabels(categories);
+  // A sub-category whose parent is archived stands at the top, under its full name.
+  const tops = live.filter((c) => !c.parent_id || !live.some((p) => p.id === c.parent_id));
+  return tops.map((top) => ({
+    id: top.id,
+    name: labels.get(top.id) ?? top.name,
+    children: live.filter((c) => c.parent_id === top.id).map((c) => ({ id: c.id, name: c.name })),
+  }));
+}
+
+export type CategorySelection = {
+  /** What is asked for: a fully ticked parent's own id (the server takes in its sub-categories), else the ticked sub-categories. */
+  ids: string[];
+  /** Each row's box. */
+  checked: Map<string, boolean | "mixed">;
+  /** The trigger's text. */
+  label: string;
+};
+
 /**
- * A parent stands for its sub-categories, so the two are never ticked together: ticking a parent drops its ticked
- * sub-categories, and ticking a sub-category of a ticked parent narrows the parent to it.
+ * The category filter as a tree of checkboxes. `chosen` is the last `ids`; `toggle` is a row just pressed. Ticking a
+ * parent ticks all its sub-categories, unticking one leaves the parent partly ticked, ticking the last one makes it
+ * whole again; nothing is ever swapped for something else. Ids no longer in the tree (archived) drop out.
  */
-export function tidyCategories(prev: string[], next: string[], categories: Category[]): string[] {
-  const parentOf = new Map(categories.map((c) => [c.id, c.parent_id] as const));
-  const added = next.filter((id) => !prev.includes(id));
-  return next.filter((id) => added.includes(id) || !added.some((a) => parentOf.get(a) === id || (parentOf.get(id) ?? null) === a));
+export function categorySelection(tree: CategoryNode[], chosen: readonly string[], toggle?: string): CategorySelection {
+  // The ticked boxes without a parent's: a whole parent stands for every sub-category under it.
+  const on = new Set<string>();
+  for (const top of tree) {
+    const kids = top.children.map((c) => c.id);
+    if (chosen.includes(top.id)) for (const id of kids.length ? kids : [top.id]) on.add(id);
+    else for (const id of kids) if (chosen.includes(id)) on.add(id);
+  }
+  if (toggle) {
+    const parent = tree.find((t) => t.id === toggle && t.children.length);
+    const ids = parent ? parent.children.map((c) => c.id) : [toggle];
+    const tick = !ids.every((id) => on.has(id));
+    for (const id of ids) if (tick) on.add(id); else on.delete(id);
+  }
+  const ids: string[] = [];
+  const checked = new Map<string, boolean | "mixed">();
+  const names: string[] = [];
+  for (const top of tree) {
+    if (!top.children.length) {
+      checked.set(top.id, on.has(top.id));
+      if (on.has(top.id)) {
+        ids.push(top.id);
+        names.push(top.name);
+      }
+      continue;
+    }
+    const ticked = top.children.filter((c) => on.has(c.id));
+    for (const c of top.children) checked.set(c.id, on.has(c.id));
+    if (ticked.length === top.children.length) {
+      checked.set(top.id, true);
+      ids.push(top.id);
+      names.push(top.name);
+    } else {
+      checked.set(top.id, ticked.length ? "mixed" : false);
+      for (const c of ticked) {
+        ids.push(c.id);
+        names.push(`${top.name} › ${c.name}`);
+      }
+    }
+  }
+  const label = ids.length === 0 ? "All categories" : ids.length === 1 ? names[0]! : plural(ids.length, "category", "categories");
+  return { ids, checked, label };
 }
 
 function useDebounced(value: string, ms = 250): string {
@@ -64,7 +127,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const [tag, setTag] = useState("");
   // The brand in scope, on the press: a copy kept in state would still ask for the previous brand's list for a render.
   const brandId = scope.brandId;
-  const [categoryIds, setCategoryIds] = useState<string[]>([]);
+  const [chosenCategories, setChosenCategories] = useState<string[]>([]);
   const [kind, setKind] = useState<"product" | "component" | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [sheet, setSheet] = useState<ProductSheetState>(null);
@@ -90,17 +153,25 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
 
   const dq = useDebounced(q.trim());
   const dtag = useDebounced(tag.trim());
+  const categoryTree = useMemo(() => categoryTreeOf(categories), [categories]);
+  const categoryFilter = useMemo(() => categorySelection(categoryTree, chosenCategories), [categoryTree, chosenCategories]);
+  // A category archived while ticked leaves the choice when the list comes back without it, so it never comes back ticked.
+  const [seenTree, setSeenTree] = useState(categoryTree);
+  if (seenTree !== categoryTree) {
+    setSeenTree(categoryTree);
+    setChosenCategories(categoryFilter.ids);
+  }
   const filters: Filters = useMemo(
     () => ({
       q: dq || undefined,
       brand_id: brandId ?? undefined,
       // Several go as one comma-separated parameter, sorted so the same choice is the same query.
-      category_id: categoryIds.length ? [...categoryIds].sort().join(",") : undefined,
+      category_id: categoryFilter.ids.length ? [...categoryFilter.ids].sort().join(",") : undefined,
       tag: dtag || undefined,
       kind: kind ?? undefined,
       include_archived: showArchived ? "true" : undefined,
     }),
-    [dq, brandId, categoryIds, dtag, kind, showArchived],
+    [dq, brandId, categoryFilter.ids, dtag, kind, showArchived],
   );
   const isInitial = !filters.q && !filters.category_id && !filters.tag && !filters.kind && !filters.include_archived && (filters.brand_id ?? null) === (rendered.brandId ?? null);
 
@@ -117,12 +188,10 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const total = pages.data?.pages[0]?.total ?? 0;
   const catLabel = useMemo(() => categoryLabels(categories), [categories]);
   const brandOf = useMemo(() => new Map(brands.map((b) => [b.id, b])), [brands]);
-  // Each sub-category right under its parent: a parent takes in what is listed beneath it.
-  const categoryOptions = useMemo(() => {
-    const live = categories.filter((c) => !c.archived);
-    const tops = live.filter((c) => !c.parent_id || !live.some((p) => p.id === c.parent_id));
-    return tops.flatMap((top) => [top, ...live.filter((c) => c.parent_id === top.id)]).map((c) => ({ id: c.id, label: catLabel.get(c.id) ?? c.name }));
-  }, [categories, catLabel]);
+  const categoryItems = useMemo(
+    () => categoryTree.flatMap((top) => [{ id: top.id, label: top.name, checked: categoryFilter.checked.get(top.id) ?? false }, ...top.children.map((c) => ({ id: c.id, label: c.name, indent: true, checked: categoryFilter.checked.get(c.id) ?? false }))]),
+    [categoryTree, categoryFilter],
+  );
   // Once any row has a photo, every row keeps the thumbnail's room (a placeholder where it has none), so the names stay in one line.
   const withPhotos = rows.some((p) => p.image);
 
@@ -235,11 +304,10 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
         {/* No brand filter here: the list is the brand in the scope picker, with the products every brand shares. */}
         <MultiSelect
           aria-label="Category"
-          allLabel="All categories"
-          countLabel={(n) => plural(n, "category", "categories")}
-          value={categoryIds}
-          onChange={(next) => setCategoryIds((prev) => tidyCategories(prev, next, categories))}
-          items={categoryOptions}
+          text={categoryFilter.label}
+          items={categoryItems}
+          onToggle={(id) => setChosenCategories((prev) => categorySelection(categoryTree, prev, id).ids)}
+          onClear={() => setChosenCategories([])}
         />
         <Select
           aria-label="Kind"
