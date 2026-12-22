@@ -99,7 +99,7 @@ test.describe("POS", () => {
       await dineIn.click();
       await page.getByRole("button", { name: /^Pay \$/ }).click();
       await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Card", exact: true }).click();
-      await page.getByRole("button", { name: /^Take .+ by Card$/ }).click();
+      await page.getByRole("button", { name: /^Charge .+ by Card$/ }).click();
       await expect(page.getByText(/^Paid · /)).toBeVisible();
       await page.getByRole("button", { name: "No receipt" }).click();
       await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Orders", exact: true }).click();

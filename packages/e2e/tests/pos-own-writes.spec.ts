@@ -79,13 +79,13 @@ test("'3 bills' then Pre-bill at once: the split goes first and the pre-bill aft
     const before = (await getOrder(order.id)).version;
     const { writes, release, heldOne } = await holdFirstWrite(page);
     await page.getByRole("group", { name: "Number of bills" }).getByRole("button", { name: "3 bills" }).click();
-    await page.getByRole("region", { name: "Bill 1" }).getByRole("button", { name: "Pre-bill" }).click();
+    await page.getByRole("region", { name: "Bill 1" }).getByRole("button", { name: "Print bill" }).click();
     await heldOne;
     // Well past the 250 ms while the first write is still on its way: anything that did not wait its turn goes now.
     await page.clock.runFor(1000);
     release();
     await page.clock.resume();
-    await expect(page.getByText(/^(Printing the pre-bill|Pre-bill requested)$/)).toBeVisible();
+    await expect(page.getByText(/^(Printing the bill|Bill requested)$/)).toBeVisible();
     await expect.poll(() => writes.length === 2 && writes.every((w) => w.status !== undefined)).toBe(true);
     expect(writes.map((w) => ({ name: w.name, expected: w.expected, status: w.status }))).toEqual([
       { name: "split", expected: before, status: 200 },
@@ -118,7 +118,7 @@ test("'3 bills' then Pay at once: Pay opens on the bills the split left, and off
     const landed = new Promise<void>((r) => setTimeout(() => r(release()), 1500));
     await expect(page.getByRole("group", { name: "Payment method" })).toBeVisible();
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Card", exact: true }).click();
-    const take = page.getByRole("button", { name: /^Take .+ by Card$/ });
+    const take = page.getByRole("button", { name: /^Charge .+ by Card$/ });
     const shown = Number(((await take.textContent()) ?? "").replace(/[^\d]/g, ""));
     await landed;
     await expect.poll(async () => (await getOrder(order.id)).checks.length).toBe(3);

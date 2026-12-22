@@ -416,7 +416,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
                     ) : (
                       <>
                         <Button size="lg" variant="quiet" isDisabled={offline || busy} onPress={() => void actions.prebill(check.id)} className={GREY_PILL}>
-                          Pre-bill
+                          Print bill
                         </Button>
                         {/* One primary on the screen: the next bill to pay; the other bills' Pay is secondary (review 3, S7). */}
                         <Button size="lg" variant={check.id === nextToPay ? "primary" : "secondary"} isDisabled={offline || busy || check.balance <= 0 || live.length === 0} isPending={payWaiting === check.id} onPress={() => void payFor(check)} className="flex-1">
@@ -452,9 +452,12 @@ export function BillScreen({ orderId }: { orderId: string }) {
               </span>
             )}
             <div className="flex-1" />
-            <Button size="lg" variant="quiet" isDisabled={offline || busy || !snap.checks.some((c) => c.status === "open" && !isEmptyBill(c))} onPress={() => void actions.prebill(null)} className={GREY_PILL}>
-              {snap.checks.filter((c) => c.status === "open" && !isEmptyBill(c)).length > 1 ? "Print all pre-bills" : "Print pre-bill"}
-            </Button>
+            {/* One bill prints from its own "Print bill" button. */}
+            {snap.checks.filter((c) => c.status === "open" && !isEmptyBill(c)).length > 1 ? (
+              <Button size="lg" variant="quiet" isDisabled={offline || busy} onPress={() => void actions.prebill(null)} className={GREY_PILL}>
+                Print all bills
+              </Button>
+            ) : null}
             <Button size="lg" variant="quiet" onPress={back} className={GREY_PILL + " min-w-[120px] max-[960px]:min-w-0"}>
               Done
             </Button>

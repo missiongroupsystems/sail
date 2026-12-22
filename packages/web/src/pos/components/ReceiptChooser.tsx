@@ -141,8 +141,12 @@ export function ReceiptChooser({ order, check, actions, caption, amount, extra, 
 
       {choice === "qr" ? (
         <div className="flex flex-col items-center gap-3">
+          {/* Named above the code, so after a QR payment nobody takes it for a second payment code. */}
+          <div className="flex flex-col items-center gap-1 text-center">
+            <h2 className="font-heading text-title text-ink">Receipt</h2>
+            <p className="text-body text-ink-2">This code opens the receipt. There is nothing to pay.</p>
+          </div>
           {sent ? <QrCodeImage url={sent.url} size={260} label="Receipt link as a QR code" /> : <div className="size-[260px] animate-skeleton rounded-tile bg-surface-2" />}
-          <p className="text-body text-ink-2">The guest scans this to open their receipt.</p>
           <div className="flex flex-wrap justify-center gap-2">
             {sent ? (
               <Button
