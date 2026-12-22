@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, Button, DataTable, EmptyState, InlineError, Money, Pill, Select, Switch, TextField, ProductPhoto, type DataTableColumn } from "@sail/ui";
+import { Badge, Button, DataTable, EmptyState, InlineError, Money, MultiSelect, Pill, Select, Switch, TextField, ProductPhoto, type DataTableColumn } from "@sail/ui";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -18,6 +18,7 @@ import { ProductSheet, type ProductSheetState } from "./ProductSheet";
 import { useCan } from "@/lib/can";
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { photoSrc } from "@/lib/photo-file";
+import { plural } from "@sail/shared";
 
 const ANY = "__any__";
 const PAGE = 50;
@@ -33,6 +34,88 @@ export function categoryLabels(categories: Category[]): Map<string, string> {
       return [c.id, parent ? `${parent.name} › ${c.name}` : c.name] as const;
     }),
   );
+}
+
+/** The live categories as the filter lists them: each top-level category with its sub-categories under it. */
+export type CategoryNode = { id: string; name: string; children: { id: string; name: string }[] };
+
+export function categoryTreeOf(categories: Category[]): CategoryNode[] {
+  const live = categories.filter((c) => !c.archived);
+  const labels = categoryLabels(categories);
+  // A sub-category whose parent is archived stands at the top, under its full name.
+  const tops = live.filter((c) => !c.parent_id || !live.some((p) => p.id === c.parent_id));
+  return tops.map((top) => ({
+    id: top.id,
+    name: labels.get(top.id) ?? top.name,
+    children: live.filter((c) => c.parent_id === top.id).map((c) => ({ id: c.id, name: c.name })),
+  }));
+}
+
+export type CategorySelection = {
+  /** What is asked for: a fully ticked parent's own id (the server takes in its sub-categories), else the ticked sub-categories. */
+  ids: string[];
+  /** Each row's box. */
+  checked: Map<string, boolean | "mixed">;
+  /** The trigger's text. */
+  label: string;
+};
+
+/**
+ * The category filter as a tree of checkboxes. `chosen` is the last `ids`, kept as asked for; `toggle` is a row just
+ * pressed. Only a press changes what is asked for: ticking a parent asks for it whole (its own id), unticking one of
+ * its sub-categories asks for the rest, and ticking the last unticked one asks for the parent again. A new list of
+ * categories never does: ids no longer in it (archived) drop out, nothing else changes. So a parent is shown ticked
+ * only while its own id is asked for; its sub-categories all ticked one by one (one archived since) show the dash.
+ */
+export function categorySelection(tree: CategoryNode[], chosen: readonly string[], toggle?: string): CategorySelection {
+  const on = new Set(chosen);
+  if (toggle) {
+    const parent = tree.find((t) => t.id === toggle);
+    const top = parent ?? tree.find((t) => t.children.some((c) => c.id === toggle));
+    const kids = top ? top.children.map((c) => c.id) : [];
+    if (parent) {
+      // A parent pressed: whole if it was not (partly ticked or not at all), else nothing under it.
+      const whole = on.has(parent.id);
+      for (const id of kids) on.delete(id);
+      if (whole) on.delete(parent.id);
+      else on.add(parent.id);
+    } else if (top && on.has(top.id)) {
+      // A sub-category of a whole parent unticked: the rest of it, one by one.
+      on.delete(top.id);
+      for (const id of kids) if (id !== toggle) on.add(id);
+    } else if (on.has(toggle)) {
+      on.delete(toggle);
+    } else {
+      on.add(toggle);
+      // The user ticked the last unticked one: the parent whole.
+      if (top && kids.every((id) => on.has(id))) {
+        for (const id of kids) on.delete(id);
+        on.add(top.id);
+      }
+    }
+  }
+  const ids: string[] = [];
+  const checked = new Map<string, boolean | "mixed">();
+  const names: string[] = [];
+  for (const top of tree) {
+    if (on.has(top.id)) {
+      // Whole: every sub-category under it ticked, those added since too.
+      checked.set(top.id, true);
+      for (const c of top.children) checked.set(c.id, true);
+      ids.push(top.id);
+      names.push(top.name);
+      continue;
+    }
+    const ticked = top.children.filter((c) => on.has(c.id));
+    checked.set(top.id, ticked.length ? "mixed" : false);
+    for (const c of top.children) checked.set(c.id, on.has(c.id));
+    for (const c of ticked) {
+      ids.push(c.id);
+      names.push(`${top.name} › ${c.name}`);
+    }
+  }
+  const label = ids.length === 0 ? "All categories" : ids.length === 1 ? names[0]! : plural(ids.length, "category", "categories");
+  return { ids, checked, label };
 }
 
 function useDebounced(value: string, ms = 250): string {
@@ -53,7 +136,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const [tag, setTag] = useState("");
   // The brand in scope, on the press: a copy kept in state would still ask for the previous brand's list for a render.
   const brandId = scope.brandId;
-  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [chosenCategories, setChosenCategories] = useState<string[]>([]);
   const [kind, setKind] = useState<"product" | "component" | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [sheet, setSheet] = useState<ProductSheetState>(null);
@@ -79,16 +162,25 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
 
   const dq = useDebounced(q.trim());
   const dtag = useDebounced(tag.trim());
+  const categoryTree = useMemo(() => categoryTreeOf(categories), [categories]);
+  const categoryFilter = useMemo(() => categorySelection(categoryTree, chosenCategories), [categoryTree, chosenCategories]);
+  // A category archived while ticked leaves the choice when the list comes back without it, so it never comes back ticked.
+  const [seenTree, setSeenTree] = useState(categoryTree);
+  if (seenTree !== categoryTree) {
+    setSeenTree(categoryTree);
+    setChosenCategories(categoryFilter.ids);
+  }
   const filters: Filters = useMemo(
     () => ({
       q: dq || undefined,
       brand_id: brandId ?? undefined,
-      category_id: categoryId ?? undefined,
+      // Several go as one comma-separated parameter, sorted so the same choice is the same query.
+      category_id: categoryFilter.ids.length ? [...categoryFilter.ids].sort().join(",") : undefined,
       tag: dtag || undefined,
       kind: kind ?? undefined,
       include_archived: showArchived ? "true" : undefined,
     }),
-    [dq, brandId, categoryId, dtag, kind, showArchived],
+    [dq, brandId, categoryFilter.ids, dtag, kind, showArchived],
   );
   const isInitial = !filters.q && !filters.category_id && !filters.tag && !filters.kind && !filters.include_archived && (filters.brand_id ?? null) === (rendered.brandId ?? null);
 
@@ -105,6 +197,10 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const total = pages.data?.pages[0]?.total ?? 0;
   const catLabel = useMemo(() => categoryLabels(categories), [categories]);
   const brandOf = useMemo(() => new Map(brands.map((b) => [b.id, b])), [brands]);
+  const categoryItems = useMemo(
+    () => categoryTree.flatMap((top) => [{ id: top.id, label: top.name, checked: categoryFilter.checked.get(top.id) ?? false }, ...top.children.map((c) => ({ id: c.id, label: c.name, indent: true, checked: categoryFilter.checked.get(c.id) ?? false }))]),
+    [categoryTree, categoryFilter],
+  );
   // Once any row has a photo, every row keeps the thumbnail's room (a placeholder where it has none), so the names stay in one line.
   const withPhotos = rows.some((p) => p.image);
 
@@ -215,12 +311,14 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <TextField size="sm" aria-label="Search products" type="search" value={q} onChange={setQ} placeholder="Search name or SKU" className="w-full sm:w-[150px] xl:w-[180px]" />
         {/* No brand filter here: the list is the brand in the scope picker, with the products every brand shares. */}
-        <Select
+        {/* One width for every label, so nothing to its right moves when the choice changes. */}
+        <MultiSelect
           aria-label="Category"
-          variant="toolbar" size="sm"
-          selectedKey={categoryId ?? ANY}
-          onSelectionChange={(k) => setCategoryId(k === ANY ? null : k)}
-          items={[{ id: ANY, label: "All categories" }, ...categories.filter((c) => !c.archived).map((c) => ({ id: c.id, label: catLabel.get(c.id) ?? c.name }))]}
+          className="w-[150px] xl:w-[180px]"
+          text={categoryFilter.label}
+          items={categoryItems}
+          onToggle={(id) => setChosenCategories((prev) => categorySelection(categoryTree, prev, id).ids)}
+          onClear={() => setChosenCategories([])}
         />
         <Select
           aria-label="Kind"
