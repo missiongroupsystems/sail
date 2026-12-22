@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { getTheme } from "@/lib/api.server";
 import { fontClassNames } from "@/lib/fonts";
 import { PRODUCT_ICON, PRODUCT_NAME } from "@/lib/brand";
+import { StationThemeScript } from "@/pos/lib/StationThemeScript";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -26,6 +27,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const lang = localeFromAcceptLanguage(requestHeaders.get("accept-language")) ?? "en";
   return (
     <html lang={lang} data-theme={theme === "service" ? "service" : undefined} className={fontClassNames} suppressHydrationWarning>
+      <head>
+        <StationThemeScript />
+      </head>
       <body className="bg-bg font-sans text-ink antialiased">{children}</body>
     </html>
   );
