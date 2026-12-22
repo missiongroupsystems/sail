@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { StationThemeScript } from "@/pos/lib/StationThemeScript";
 import { PRODUCT_ICON, PRODUCT_NAME } from "@/lib/brand";
 
 /**
@@ -29,7 +28,6 @@ export const viewport: Viewport = {
 export default function PosLayout({ children }: { children: ReactNode }) {
   return (
     <div className="pos-touch h-dvh w-full overflow-hidden bg-bg text-ink">
-      <StationThemeScript />
       {children}
     </div>
   );
