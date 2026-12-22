@@ -92,6 +92,40 @@ function useHeldWhileClosing<T>(isOpen: boolean, shown: T): T {
   return isOpen ? shown : held.current;
 }
 
+/**
+ * Whether a dialog still takes input: from when it opens until close is asked for. While it fades out, what it holds is
+ * a picture of its last open state, not controls: its handlers close over that state, so a second press would apply it
+ * again. Each handler goes through `live`, and `closing` ends input the moment close is asked for, before the parent
+ * has drawn the dialog closed: a confirm fires at most once per open and nothing done in a closing dialog reaches the
+ * menu or the next open.
+ */
+function useLive(isOpen: boolean) {
+  const live = useRef(isOpen);
+  const was = useRef(isOpen);
+  if (isOpen !== was.current) {
+    was.current = isOpen;
+    live.current = isOpen;
+  }
+  const guard =
+    <A extends unknown[]>(fn: (...args: A) => void) =>
+    (...args: A) => {
+      if (live.current) fn(...args);
+    };
+  const closing = (fn: () => void) =>
+    guard(() => {
+      live.current = false;
+      fn();
+    });
+  return [guard, closing] as const;
+}
+
+/** Held content, out of reach of the pointer, the keyboard and focus while the dialog closes; no box of its own. */
+const Held = ({ isOpen, children }: { isOpen: boolean; children: ReactNode }) => (
+  <div inert={!isOpen} className="contents">
+    {children}
+  </div>
+);
+
 /** The checkbox's box centred on the first line of its label at any text size (the box is 16px, `size-4`). */
 const boxOnFirstLine = "[&>[aria-hidden]]:mt-[calc((var(--lh-body)-var(--spacing)*4)/2)]";
 /** The rows' area keeps one height, so the dialog does not move as the search or the filter changes what it lists. */
@@ -133,6 +167,7 @@ export function ProductPicker({
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [active, setActive] = useState(0);
   const listId = useId();
+  const [live, closing] = useLive(isOpen);
   // Nothing is worked out while the picker is closed.
   const all = useMemo(() => (isOpen ? pickerRows(candidates, exclude, "", null, locale) : []), [isOpen, candidates, exclude, locale]);
   const usedCategories = useMemo(() => {
@@ -160,32 +195,35 @@ export function ProductPicker({
   // In the order of the whole list, whatever was filtered when each was ticked.
   const chosen = all.filter((p) => ticked.has(p.id)).map((p) => p.id);
 
-  const close = () => {
+  // Clears its state and closes once: every later call in the same open, and any while closing, does nothing.
+  const close = closing(() => {
     setQ("");
     setCategoryId(null);
     setTicked(new Set());
     setActive(0);
     onClose();
-  };
-  const toggle = (id: string, on: boolean) =>
+  });
+  const toggle = live((id: string, on: boolean) =>
     setTicked((prev) => {
       const next = new Set(prev);
       if (on) next.add(id);
       else next.delete(id);
       return next;
-    });
-  const toggleShown = (on: boolean) =>
+    }),
+  );
+  const toggleShown = live((on: boolean) =>
     setTicked((prev) => {
       const next = new Set(prev);
       for (const p of rows) if (on) next.add(p.id);
       else next.delete(p.id);
       return next;
-    });
-  const confirm = () => {
+    }),
+  );
+  const confirm = live(() => {
     if (!chosen.length) return;
     onAdd(chosen);
     close();
-  };
+  });
 
   const shown = useHeldWhileClosing<{ title: string; footer: ReactNode; body: ReactNode }>(isOpen, {
     title: `Add products to ${sectionName}`,
@@ -206,16 +244,16 @@ export function ProductPicker({
             aria-label="Search products"
             type="search"
             value={q}
-            onChange={(v) => {
+            onChange={live((v: string) => {
               setQ(v);
               setActive(0);
-            }}
+            })}
             placeholder="Search by name or SKU"
             autoFocus
             className="min-w-0 flex-1 basis-[220px]"
             aria-controls={rows.length ? listId : undefined}
             aria-activedescendant={highlighted ? rowId(highlighted.id) : undefined}
-            onKeyDown={(e) => {
+            onKeyDown={live((e: { key: string; preventDefault: () => void; continuePropagation: () => void }) => {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
                 if (rows.length) setActive((i) => (Math.min(i, rows.length - 1) + (e.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length);
@@ -229,14 +267,14 @@ export function ProductPicker({
                   setActive(0);
                 } else if (!q.trim()) confirm();
               } else e.continuePropagation();
-            }}
+            })}
           />
           {usedCategories.length ? (
             <Select
               aria-label="Category"
               className="w-full sm:w-[200px]"
               selectedKey={filter ?? "all"}
-              onSelectionChange={(k) => setCategoryId(k === "all" ? null : k)}
+              onSelectionChange={live((k: string | null) => setCategoryId(k === "all" ? null : k))}
               items={[{ id: "all", label: "All categories" }, ...usedCategories.map((c) => ({ id: c.id, label: c.name }))]}
             />
           ) : null}
@@ -244,7 +282,7 @@ export function ProductPicker({
 
         {error ? (
           <div className={listArea}>
-            <LoadError error={error} onRetry={onRetry} />
+            <LoadError error={error} onRetry={live(onRetry)} />
           </div>
         ) : isPending ? (
           <div className={listArea}>
@@ -286,8 +324,8 @@ export function ProductPicker({
   });
 
   return (
-    <Dialog isOpen={isOpen} onOpenChange={(open) => !open && close()} title={shown.title} className="max-w-[560px]" footer={shown.footer}>
-      {shown.body}
+    <Dialog isOpen={isOpen} onOpenChange={(open) => !open && close()} title={shown.title} className="max-w-[560px]" footer={<Held isOpen={isOpen}>{shown.footer}</Held>}>
+      <Held isOpen={isOpen}>{shown.body}</Held>
     </Dialog>
   );
 }
@@ -313,17 +351,24 @@ export function FromCategories({
   // Unticked ones are kept here: everything else is ticked, including categories that appear while it is open.
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
   const ticked = new Set(plan.rows.map((r) => r.key).filter((id) => !unticked.has(id)));
-  const close = () => {
+  const [live, closing] = useLive(isOpen);
+  // As in the picker: once close is asked for, nothing here acts again until the next open.
+  const close = closing(() => {
     setUnticked(new Set());
     onClose();
-  };
-  const toggle = (id: string, on: boolean) =>
+  });
+  const toggle = live((id: string, on: boolean) =>
     setUnticked((prev) => {
       const next = new Set(prev);
       if (on) next.delete(id);
       else next.add(id);
       return next;
-    });
+    }),
+  );
+  const apply = live(() => {
+    onApply(ticked);
+    close();
+  });
 
   const shown = useHeldWhileClosing<{ footer: ReactNode; body: ReactNode }>(isOpen, {
     footer: (
@@ -334,10 +379,7 @@ export function FromCategories({
         <Button
           variant="primary"
           isDisabled={ticked.size === 0 || Boolean(error)}
-          onPress={() => {
-            onApply(ticked);
-            close();
-          }}
+          onPress={apply}
         >
           Add sections
         </Button>
@@ -346,7 +388,7 @@ export function FromCategories({
     body: (
       <div className="flex flex-col gap-3 pt-1">
         {error ? (
-          <LoadError error={error} onRetry={onRetry} />
+          <LoadError error={error} onRetry={live(onRetry)} />
         ) : isPending ? (
           <Skeleton lines={4} />
         ) : plan.rows.length === 0 ? (
@@ -369,8 +411,8 @@ export function FromCategories({
   });
 
   return (
-    <Dialog isOpen={isOpen} onOpenChange={(open) => !open && close()} title="Add sections from categories" footer={shown.footer}>
-      {shown.body}
+    <Dialog isOpen={isOpen} onOpenChange={(open) => !open && close()} title="Add sections from categories" footer={<Held isOpen={isOpen}>{shown.footer}</Held>}>
+      <Held isOpen={isOpen}>{shown.body}</Held>
     </Dialog>
   );
 }

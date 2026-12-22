@@ -1,7 +1,7 @@
 import { button, choose, mount, press, settle, stubRegister, type } from "../../../../../test/dom";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { act } from "react";
+import { act, useState } from "react";
 import { LocaleProvider } from "@sail/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -11,7 +11,7 @@ import { merchantLocale } from "@/lib/locale";
 import { SessionProvider, type Session } from "@/lib/session-context";
 import { ScopeStateProvider } from "@/components/ScopeState";
 import { MenusView } from "./MenusView";
-import { pickerRows } from "./AddProducts";
+import { pickerRows, ProductPicker } from "./AddProducts";
 
 /** Many products into a section at once, and sections built from categories: both edit the draft, saved by Save menu order. */
 
@@ -436,4 +436,137 @@ test("a product removed from the draft earlier in the session is offered again b
   await settle(20);
   await fromCategories();
   assert.deepEqual(categoryRows(), ["Coffee3 products", "Bakes2 products", "Tea1 product"], "Muffin counts again under Bakes");
+});
+
+// --- Fix pass 3: a closing dialog's held content is a picture, not controls ---
+
+test("sections from categories: Add sections pressed twice, the second while it closes, adds each section once", async () => {
+  const { sent } = await open();
+  await fromCategories();
+  const finish = fadeOut();
+  await press(button("Add sections", dialog()!));
+  assert.ok(dialog(), "still fading out");
+  await press(button("Add sections", dialog()!));
+  await finish();
+  assert.equal(dialog(), null);
+  const sections = await saved(sent);
+  assert.deepEqual(sections.map((s) => s.name), ["coffee ", "Snacks", "Bakes", "Tea"], "Bakes and Tea once each");
+  assert.deepEqual(itemsOf(sections, "coffee "), [["p-latte", 0], ["p-americano", 1], ["p-flat", 2], ["p-mocha", 3]]);
+});
+
+/** The picker alone, its calls to the menu counted: the menu itself would quietly drop a call after it closed. */
+async function picker() {
+  const calls: string[][] = [];
+  let closes = 0;
+  let reopen = () => {};
+  function Host() {
+    const [isOpen, setOpen] = useState(true);
+    reopen = () => setOpen(true);
+    return (
+      <LocaleProvider settings={merchantLocale(settings)}>
+        <ProductPicker
+          isOpen={isOpen}
+          onClose={() => {
+            closes++;
+            setOpen(false);
+          }}
+          sectionName="Snacks"
+          candidates={products.filter((p) => p.kind === "product" && !p.archived && p.brand_id === null)}
+          isPending={false}
+          error={null}
+          onRetry={() => {}}
+          exclude={["p-muffin"]}
+          elsewhere={new Map()}
+          categories={categories}
+          onAdd={(ids) => calls.push(ids)}
+        />
+      </LocaleProvider>
+    );
+  }
+  const view = await mount(<Host />);
+  await settle(20);
+  return { calls, unmount: view.unmount, closes: () => closes, reopen: async () => (await act(async () => reopen()), await settle(20)) };
+}
+
+test("the picker: Add pressed twice, Enter on the search twice, and Enter twice on a highlighted row each add once and call nothing after", async () => {
+  // The button, the second press while the picker closes.
+  let p = await picker();
+  await tick("Products", "Scone");
+  let finish = fadeOut();
+  await press(button("Add 1 product", dialog()!));
+  await press(button("Add 1 product", dialog()!));
+  assert.deepEqual(p.calls, [["p-scone"]]);
+  assert.equal(p.closes(), 1);
+  await finish();
+
+  // Enter in an empty search confirms; the second Enter lands in the closing picker.
+  await p.reopen();
+  await tick("Products", "Latte");
+  finish = fadeOut();
+  await key("Enter");
+  await key("Enter");
+  assert.deepEqual(p.calls, [["p-scone"], ["p-latte"]]);
+  assert.equal(p.closes(), 2);
+  await finish();
+  await p.unmount();
+
+  // Enter on a highlighted row adds it at once; once close is asked for, Enter on the row still highlighted adds nothing.
+  p = await picker();
+  await type("Search products", "moc");
+  await key("Enter");
+  assert.deepEqual(p.calls, [["p-mocha"]]);
+  await type("Search products", "lat");
+  finish = fadeOut();
+  await press(button("Cancel", dialog()!));
+  await key("Enter");
+  await key("Enter");
+  await press(button("Cancel", dialog()!));
+  await selectAll();
+  for (let i = 0; i < 2; i++) await key("Escape");
+  assert.deepEqual(p.calls, [["p-mocha"]], "nothing after close was asked for");
+  assert.equal(p.closes(), 1, "Cancel, Enter, Cancel again and Escape twice close once");
+  await finish();
+  await p.unmount();
+
+  // Two presses before the picker is drawn again: the second already finds close asked for, whatever the menu did.
+  p = await picker();
+  await tick("Products", "Scone");
+  const add = button("Add 1 product", dialog()!);
+  await act(async () => {
+    add.click();
+    add.click();
+  });
+  await settle(20);
+  assert.deepEqual(p.calls, [["p-scone"]]);
+  assert.equal(p.closes(), 1);
+});
+
+test("once close is asked for, the held rows, Select all, Cancel and Escape change nothing for the next open", async () => {
+  await open();
+  await addProductsTo("Snacks");
+  let finish = fadeOut();
+  await press(button("Cancel", dialog()!));
+  await tick("Products", "Scone");
+  await selectAll();
+  await press(button("Cancel", dialog()!));
+  for (let i = 0; i < 2; i++)
+    await act(async () => {
+      dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+  await finish();
+  assert.equal(dialog(), null);
+  await addProductsTo("coffee ");
+  assert.ok(dialog()!.textContent!.includes("Add products to coffee"));
+  assert.ok(button("Add products", dialog()!).disabled || button("Add products", dialog()!).getAttribute("aria-disabled") === "true" || button("Add products", dialog()!).hasAttribute("data-disabled"), "nothing ticked");
+  assert.equal(dialog()!.querySelectorAll('input[type="checkbox"]:checked').length, 0);
+  await press(button("Cancel", dialog()!));
+  await settle(20);
+
+  await fromCategories();
+  finish = fadeOut();
+  await press(button("Cancel", dialog()!));
+  await tick("Categories", "Bakes");
+  await finish();
+  await fromCategories();
+  assert.equal(dialog()!.querySelectorAll('input[type="checkbox"]:not(:checked)').length, 0, "every category ticked again");
 });
