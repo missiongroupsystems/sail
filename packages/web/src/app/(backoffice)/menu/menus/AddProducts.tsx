@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, Checkbox, Dialog, Money, Select, Skeleton, TextField, cx, useLocale } from "@sail/ui";
-import { useMemo, useState } from "react";
+import { Button, Checkbox, Dialog, InlineError, Money, Select, Skeleton, TextField, cx, useLocale } from "@sail/ui";
+import { useEffect, useId, useMemo, useState } from "react";
 import { greyPill } from "@/components/office/parts";
 import type { Category, Product } from "@/lib/api/types";
 
@@ -15,51 +15,67 @@ const byName = (locale: string) => (a: { name: string }, b: { name: string }) =>
 
 /** Case and accents ignored, as the register's own search does: "cafe" finds "Café". */
 const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+/** A name as compared with another: folded as the search does, spaces trimmed and runs of them made one. */
+const nameKey = (s: string) => fold(s).trim().replace(/\s+/g, " ");
 
 /** The rows the picker shows: not already in the section, matching the search and the category, by name. */
-export function pickerRows(candidates: Product[], exclude: string[], q: string, categoryId: string | null, locale: string): Product[] {
+export function pickerRows(candidates: Product[], exclude: readonly string[], q: string, categoryId: string | null, locale: string): Product[] {
   const typed = fold(q.trim());
+  const out = new Set(exclude);
   return candidates
-    .filter((p) => !exclude.includes(p.id) && (!categoryId || p.category_id === categoryId) && (!typed || fold(p.name).includes(typed) || (p.sku ? fold(p.sku).includes(typed) : false)))
+    .filter((p) => !out.has(p.id) && (!categoryId || p.category_id === categoryId) && (!typed || fold(p.name).includes(typed) || (p.sku ? fold(p.sku).includes(typed) : false)))
     .sort(byName(locale));
 }
 
-export type CategoryPlan = { category: Category; add: string[]; into: SectionLike | null };
+/** One row: the categories of one name (see `nameKey`), what goes in, and the top-level section of that name if any. */
+export type CategoryPlan = { key: string; name: string; add: string[]; into: SectionLike | null };
 
 /**
- * One row per category with products to add: a top-level section of the same name gets only what it lacks, else a
- * new section takes them all, by name. Products with no category (or one no longer listed) are counted, not placed.
+ * One row per category name with products not yet anywhere on this menu: a top-level section of the same name takes
+ * them, else a new section does, by name. Products not on the menu whose category is missing or archived are counted,
+ * not placed.
  */
-export function planFromCategories(sections: SectionLike[], products: Product[], categories: Category[], locale: string): { rows: CategoryPlan[]; uncategorised: number } {
-  const known = new Map(categories.map((c) => [c.id, c] as const));
-  const inCategory = new Map<string, Product[]>();
-  let uncategorised = 0;
-  for (const p of products) {
-    if (!p.category_id || !known.has(p.category_id)) uncategorised++;
-    else inCategory.set(p.category_id, [...(inCategory.get(p.category_id) ?? []), p]);
+export function planFromCategories(sections: SectionLike[], products: Product[], categories: Category[], locale: string): { rows: CategoryPlan[]; skipped: number } {
+  const onMenu = new Set(sections.flatMap((s) => s.items));
+  const active = categories.filter((c) => !c.archived).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, locale));
+  // The first category of a name, in that order, gives the row its name and place.
+  const rowOf = new Map<string, CategoryPlan>();
+  const keyOf = new Map<string, string>();
+  for (const c of active) {
+    const key = nameKey(c.name);
+    keyOf.set(c.id, key);
+    if (!rowOf.has(key)) rowOf.set(key, { key, name: c.name, add: [], into: sections.find((s) => !s.parent_id && nameKey(s.name) === key) ?? null });
   }
-  const key = (s: string) => s.trim().toLocaleLowerCase(locale);
-  const rows: CategoryPlan[] = [];
-  for (const category of categories.slice().sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, locale))) {
-    const into = sections.find((s) => !s.parent_id && key(s.name) === key(category.name)) ?? null;
-    const add = (inCategory.get(category.id) ?? [])
-      .slice()
-      .sort(byName(locale))
-      .map((p) => p.id)
-      .filter((id) => !into?.items.includes(id));
-    if (add.length) rows.push({ category, add, into });
+  let skipped = 0;
+  for (const p of products.slice().sort(byName(locale))) {
+    if (onMenu.has(p.id)) continue;
+    const key = p.category_id ? keyOf.get(p.category_id) : undefined;
+    if (key) rowOf.get(key)!.add.push(p.id);
+    else skipped++;
   }
-  return { rows, uncategorised };
+  return { rows: [...rowOf.values()].filter((r) => r.add.length), skipped };
 }
 
 /** The ticked rows applied to the sections: existing ones gain their missing products, new ones go at the end. */
 export function applyPlan<T extends SectionLike>(sections: T[], rows: CategoryPlan[], ticked: Set<string>, make: (name: string, items: string[]) => T): T[] {
-  const chosen = rows.filter((r) => ticked.has(r.category.id));
+  const chosen = rows.filter((r) => ticked.has(r.key));
   const grown = sections.map((s) => {
     const more = chosen.filter((r) => r.into?.id === s.id).flatMap((r) => r.add);
     return more.length ? { ...s, items: [...s.items, ...more.filter((id) => !s.items.includes(id))] } : s;
   });
-  return [...grown, ...chosen.filter((r) => !r.into).map((r) => make(r.category.name, r.add))];
+  return [...grown, ...chosen.filter((r) => !r.into).map((r) => make(r.name, r.add))];
+}
+
+/** A failed product load, with the way to try it again, in place of a list that would read as empty. */
+function LoadError({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <InlineError error={error} className="w-full" />
+      <Button variant="quiet" onPress={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -74,6 +90,8 @@ export function ProductPicker({
   sectionName,
   candidates,
   isPending,
+  error,
+  onRetry,
   exclude,
   elsewhere,
   categories,
@@ -84,7 +102,9 @@ export function ProductPicker({
   sectionName: string;
   candidates: Product[];
   isPending: boolean;
-  exclude: string[];
+  error: Error | null;
+  onRetry: () => void;
+  exclude: readonly string[];
   /** Products already in another section of this menu, with that section's name. */
   elsewhere: Map<string, string>;
   categories: Category[];
@@ -95,11 +115,31 @@ export function ProductPicker({
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [active, setActive] = useState(0);
-  const all = useMemo(() => pickerRows(candidates, exclude, "", null, locale), [candidates, exclude, locale]);
-  const rows = useMemo(() => pickerRows(candidates, exclude, q, categoryId, locale), [candidates, exclude, q, categoryId, locale]);
-  const usedCategories = useMemo(() => categories.filter((c) => all.some((p) => p.category_id === c.id)), [categories, all]);
+  const listId = useId();
+  // Nothing is worked out while the picker is closed.
+  const all = useMemo(() => (isOpen ? pickerRows(candidates, exclude, "", null, locale) : []), [isOpen, candidates, exclude, locale]);
+  const usedCategories = useMemo(() => {
+    const used = new Set(all.map((p) => p.category_id));
+    return categories.filter((c) => used.has(c.id));
+  }, [categories, all]);
+  // A filter whose category has nothing left to add (its last product just went in) goes back to all categories.
+  const filterGone = categoryId !== null && !usedCategories.some((c) => c.id === categoryId);
+  useEffect(() => {
+    if (filterGone) setCategoryId(null);
+  }, [filterGone]);
+  const filter = filterGone ? null : categoryId;
+  const rows = useMemo(() => (isOpen ? pickerRows(candidates, exclude, q, filter, locale) : []), [isOpen, candidates, exclude, q, filter, locale]);
   const highlighted = q.trim() ? (rows[Math.min(active, rows.length - 1)] ?? null) : null;
-  const allShown = rows.length > 0 && rows.every((p) => ticked.has(p.id));
+  const rowId = (id: string) => `${listId}-${id}`;
+  // The highlighted row stays in view as the arrow keys move it.
+  useEffect(() => {
+    if (highlighted) document.getElementById(rowId(highlighted.id))?.scrollIntoView?.({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rowId is derived from listId, stable
+  }, [highlighted?.id]);
+  // Select all speaks for the rows shown only: ticked when all of them are, part-ticked when some are.
+  const tickedShown = rows.filter((p) => ticked.has(p.id)).length;
+  const allShown = rows.length > 0 && tickedShown === rows.length;
+  const someShown = tickedShown > 0 && !allShown;
   // In the order of the whole list, whatever was filtered when each was ticked.
   const chosen = all.filter((p) => ticked.has(p.id)).map((p) => p.id);
 
@@ -160,6 +200,8 @@ export function ProductPicker({
             placeholder="Search by name or SKU"
             autoFocus
             className="min-w-0 flex-1 basis-[220px]"
+            aria-controls={rows.length ? listId : undefined}
+            aria-activedescendant={highlighted ? rowId(highlighted.id) : undefined}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
@@ -180,27 +222,34 @@ export function ProductPicker({
             <Select
               aria-label="Category"
               className="w-full sm:w-[200px]"
-              selectedKey={categoryId ?? "all"}
+              selectedKey={filter ?? "all"}
               onSelectionChange={(k) => setCategoryId(k === "all" ? null : k)}
               items={[{ id: "all", label: "All categories" }, ...usedCategories.map((c) => ({ id: c.id, label: c.name }))]}
             />
           ) : null}
         </div>
 
-        {isPending ? (
+        {error ? (
+          <LoadError error={error} onRetry={onRetry} />
+        ) : isPending ? (
           <Skeleton lines={4} />
         ) : rows.length === 0 ? (
           <p className="py-6 text-center text-caption text-ink-2">{candidates.length === 0 ? "No products yet." : all.length === 0 ? "Every product is already in this section." : q.trim() ? `No products match “${q.trim()}”.` : "No products in this category."}</p>
         ) : (
           <div className="flex flex-col">
             <div className="hairline-b px-1">
-              <Checkbox isSelected={allShown} onChange={toggleShown}>
+              <Checkbox
+                isSelected={allShown}
+                isIndeterminate={someShown}
+                onChange={() => toggleShown(!allShown)}
+                className="[&[data-indeterminate]>[aria-hidden]]:border-primary [&[data-indeterminate]>[aria-hidden]]:after:h-0.5 [&[data-indeterminate]>[aria-hidden]]:after:w-2 [&[data-indeterminate]>[aria-hidden]]:after:rounded-full [&[data-indeterminate]>[aria-hidden]]:after:bg-primary [&[data-indeterminate]>[aria-hidden]]:after:content-[''] [&[data-indeterminate]>[aria-hidden]>svg]:hidden"
+              >
                 Select all
               </Checkbox>
             </div>
-            <ul aria-label="Products" className="max-h-[min(50vh,420px)] overflow-auto">
+            <ul id={listId} aria-label="Products" className="max-h-[min(50vh,420px)] overflow-auto">
               {rows.map((p) => (
-                <li key={p.id} className={cx("flex items-baseline gap-3 rounded-tile px-1 hairline-b last:border-b-0", p.id === highlighted?.id && "bg-surface-2")}>
+                <li key={p.id} id={rowId(p.id)} aria-current={p.id === highlighted?.id ? "true" : undefined} className={cx("flex items-baseline gap-3 rounded-tile px-1 hairline-b last:border-b-0", p.id === highlighted?.id && "bg-surface-2")}>
                   <Checkbox isSelected={ticked.has(p.id)} onChange={(on) => toggle(p.id, on)} className="min-w-0 flex-1">
                     <span className="[overflow-wrap:anywhere]">{p.name}</span>
                     {p.sku ? <span className="ml-2 text-caption text-ink-2 tabular">{p.sku}</span> : null}
@@ -223,17 +272,21 @@ export function FromCategories({
   onClose,
   plan,
   isPending,
+  error,
+  onRetry,
   onApply,
 }: {
   isOpen: boolean;
   onClose: () => void;
-  plan: { rows: CategoryPlan[]; uncategorised: number };
+  plan: { rows: CategoryPlan[]; skipped: number };
   isPending: boolean;
+  error: Error | null;
+  onRetry: () => void;
   onApply: (ticked: Set<string>) => void;
 }) {
   // Unticked ones are kept here: everything else is ticked, including categories that appear while it is open.
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
-  const ticked = new Set(plan.rows.map((r) => r.category.id).filter((id) => !unticked.has(id)));
+  const ticked = new Set(plan.rows.map((r) => r.key).filter((id) => !unticked.has(id)));
   const close = () => {
     setUnticked(new Set());
     onClose();
@@ -258,7 +311,7 @@ export function FromCategories({
           </Button>
           <Button
             variant="primary"
-            isDisabled={ticked.size === 0}
+            isDisabled={ticked.size === 0 || Boolean(error)}
             onPress={() => {
               onApply(ticked);
               close();
@@ -270,23 +323,25 @@ export function FromCategories({
       }
     >
       <div className="flex flex-col gap-3 pt-1">
-        {isPending ? (
+        {error ? (
+          <LoadError error={error} onRetry={onRetry} />
+        ) : isPending ? (
           <Skeleton lines={4} />
         ) : plan.rows.length === 0 ? (
-          <p className="text-caption text-ink-2">Every category&apos;s products are already in a section of its name.</p>
+          <p className="text-caption text-ink-2">Every product with a category is already on this menu.</p>
         ) : (
           <ul aria-label="Categories" className="max-h-[min(50vh,420px)] overflow-auto">
             {plan.rows.map((r) => (
-              <li key={r.category.id} className="flex items-baseline gap-3 px-1 hairline-b last:border-b-0">
-                <Checkbox isSelected={ticked.has(r.category.id)} onChange={(on) => toggle(r.category.id, on)} className="min-w-0 flex-1">
-                  <span className="[overflow-wrap:anywhere]">{r.category.name}</span>
+              <li key={r.key} className="flex items-baseline gap-3 px-1 hairline-b last:border-b-0">
+                <Checkbox isSelected={ticked.has(r.key)} onChange={(on) => toggle(r.key, on)} className="min-w-0 flex-1">
+                  <span className="[overflow-wrap:anywhere]">{r.name}</span>
                 </Checkbox>
                 <span className="shrink-0 text-caption text-ink-2 tabular">{r.add.length}</span>
               </li>
             ))}
           </ul>
         )}
-        {!isPending && plan.uncategorised ? <p className="text-caption text-ink-2">{count(plan.uncategorised, "product has", "products have")} no category and {plan.uncategorised === 1 ? "is" : "are"} skipped.</p> : null}
+        {!isPending && !error && plan.skipped ? <p className="text-caption text-ink-2">{count(plan.skipped, "product has", "products have")} no active category and {plan.skipped === 1 ? "is" : "are"} skipped.</p> : null}
       </div>
     </Dialog>
   );

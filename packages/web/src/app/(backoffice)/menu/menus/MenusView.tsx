@@ -179,6 +179,10 @@ export const archiveItem = (archived: boolean) =>
     </MenuItem>
   );
 
+/** Stable empties for the closed picker, so its memoised lists are not worked out again on every render. */
+const NONE: readonly string[] = [];
+const NOWHERE = new Map<string, string>();
+
 function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; brands: Brand[]; categories: Category[] }) {
   // A role below Admin reads the menu; what it cannot save is turned off with the reason (R new 1).
   const mayEdit = useCan("menus.update");
@@ -229,9 +233,17 @@ function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; bra
   const products = useAllProducts({ brand_id: undefined, include_archived: "true" });
   // What this menu's brand may list, for the picker and for sections from categories.
   const candidates = useMemo(() => menuProducts(products.data ?? [], summary.brand_id), [products.data, summary.brand_id]);
-  const liveCategories = useMemo(() => categories.filter((c) => !c.archived), [categories]);
   const [picking, setPicking] = useState<string | null>(null);
   const [fromCategories, setFromCategories] = useState(false);
+  // Categories read fresh as either is opened, archived ones too, so one made since the page loaded is offered and an
+  // archived one is known as such; the page's own list stands in until they come.
+  const freshCategories = useQuery({
+    queryKey: keys.categories,
+    queryFn: () => req(api.GET("/v1/categories", { params: { query: { include_archived: "true" } } })).then((r) => r.data),
+    enabled: picking !== null || fromCategories,
+  });
+  const allCategories = freshCategories.data ?? categories;
+  const liveCategories = useMemo(() => allCategories.filter((c) => !c.archived), [allCategories]);
   // A product opens in its own sheet over the menu; the menu's draft and its unsaved question stay as they are.
   const canEditProduct = useCan("products.update");
   const [productSheet, setProductSheet] = useState<ProductSheetState>(null);
@@ -322,7 +334,7 @@ function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; bra
   const setCourse = (id: string, course: string) => edit((prev) => withCourse(prev, id, course));
   const addItems = (id: string, ids: string[]) => edit((prev) => prev.map((s) => (s.id === id ? { ...s, items: [...s.items, ...ids.filter((p, i) => !s.items.includes(p) && ids.indexOf(p) === i)] } : s)));
   const pickingSection = sections.find((s) => s.id === picking) ?? null;
-  const plan = fromCategories ? planFromCategories(sections, candidates, liveCategories, locale) : { rows: [], uncategorised: 0 };
+  const plan = fromCategories ? planFromCategories(sections, candidates, allCategories, locale) : { rows: [], skipped: 0 };
   const removeItem = (id: string, product_id: string) => edit((prev) => prev.map((s) => (s.id === id ? { ...s, items: s.items.filter((p) => p !== product_id) } : s)));
 
   if (menu.isPending) return <Skeleton lines={6} />;
@@ -473,8 +485,10 @@ function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; bra
         sectionName={pickingSection?.name ?? ""}
         candidates={candidates}
         isPending={products.isPending}
-        exclude={pickingSection?.items ?? []}
-        elsewhere={placedIn(picking ?? "")}
+        error={products.error}
+        onRetry={() => void products.refetch()}
+        exclude={pickingSection?.items ?? NONE}
+        elsewhere={picking ? placedIn(picking) : NOWHERE}
         categories={liveCategories}
         onAdd={(ids) => pickingSection && addItems(pickingSection.id, ids)}
       />
@@ -483,6 +497,8 @@ function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; bra
         onClose={() => setFromCategories(false)}
         plan={plan}
         isPending={products.isPending}
+        error={products.error}
+        onRetry={() => void products.refetch()}
         onApply={(ticked) => edit((prev) => applyPlan(prev, plan.rows, ticked, (name, items) => ({ id: crypto.randomUUID(), name, parent_id: null, items, stored_course: null })))}
       />
       <ProductSheet state={productSheet} onClose={() => setProductSheet(null)} categories={categories} brands={brands} />
