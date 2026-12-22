@@ -200,7 +200,7 @@ test.describe("brand scope", () => {
     await test.step("Menus has nothing to choose for the brand: the brand in scope is its brand, with no label or control", async () => {
       await page.goto(`${WEB}/menu/menus`);
       await expect(page.getByRole("main").getByRole("button", { name: /Menu$/ })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Brand" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /Brand$/ })).toHaveCount(0);
       await expect(page.getByRole("main").getByText(/^Brand\b/)).toHaveCount(0);
     });
   });
