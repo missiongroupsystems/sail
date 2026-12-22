@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -68,30 +69,29 @@ jobs:
           NEXT_PUBLIC_API_URL: http://localhost:8080
 
   e2e:
-    # The browser runs in another time zone and language from the servers, one pairing behind UTC and one ahead, so a
-    # page that renders the device's zone, language or clock on the server fails hydration here.
+    # The browser runs in another time zone and language from the servers, so a page that renders the device's zone,
+    # language or clock on the server fails hydration here. A pull request runs one pairing (server UTC, browser New York
+    # de-DE, behind UTC); a push to main and a manual run add the second (server Tokyo, browser Kolkata ja-JP, ahead of
+    # UTC), so a zone or language regression only the second pairing catches is found on main, after the merge. The
+    # matrix leaves the second pairing out of a pull request's run altogether (no job is made for it, so no check waits).
     # Each pairing runs in two shards on their own runners, each on its own fresh stack and database. Playwright cuts the
     # serial file order in two (whole files, project by project), so shard 1 runs exactly the first half of the old single
     # run, and shard 2 the rest from a fresh database; the specs of shard 2 do not need anything shard 1 leaves behind.
-    name: End-to-end (Playwright, ${{ matrix.name }}) (${{ matrix.shard }}/2)
+    # Not more shards: ux-panel.spec.ts takes cash on the demo station without opening a shift, and passes because
+    # pos.spec.ts left that station's shift open earlier in shard 2. A cut between the two (any count above 2) fails it.
+    name: End-to-end (Playwright, ${{ matrix.pairing.name }}) (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     # The unsharded run took 34 to 41 minutes (450+ tests, one worker), so a shard about half; 75 leaves room for a slow runner.
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        # Every name in every shard; the include entries below add each name's zones and language.
-        name: ["server UTC, browser New York de-DE", "server Tokyo, browser Kolkata ja-JP"]
         shard: [1, 2]
-        include:
-          - name: server UTC, browser New York de-DE
-            server_tz: UTC
-            browser_tz: America/New_York
-            browser_locale: de-DE
-          - name: server Tokyo, browser Kolkata ja-JP
-            server_tz: Asia/Tokyo
-            browser_tz: Asia/Kolkata
-            browser_locale: ja-JP
+        # One object per pairing: the first alone on a pull request, both otherwise.
+        pairing: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"name":"server UTC, browser New York de-DE","id":"utc-new-york","server_tz":"UTC","browser_tz":"America/New_York","browser_locale":"de-DE"}]'
+          || '[{"name":"server UTC, browser New York de-DE","id":"utc-new-york","server_tz":"UTC","browser_tz":"America/New_York","browser_locale":"de-DE"},{"name":"server Tokyo, browser Kolkata ja-JP","id":"tokyo-kolkata","server_tz":"Asia/Tokyo","browser_tz":"Asia/Kolkata","browser_locale":"ja-JP"}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -106,19 +106,19 @@ jobs:
         run: pnpm --filter @sail/e2e exec playwright install --with-deps chromium webkit
       # Production builds served by next start: the three development servers compiled every page the suite visited and
       # kept it, the back office's alone grew to 8.8 GB, and the runner (16 GB, no swap) lost contact mid-suite. Each job
-      # builds its own (about 3 minutes, alongside the other pairing's): no artefact to pass between jobs, and the build
+      # builds its own (about 3 minutes, alongside the other shards'): no artefact to pass between jobs, and the build
       # is made in the pairing's server zone, which any page prerendered at build time would carry.
       - name: Build the apps for the suite
         run: pnpm --filter @sail/e2e build:apps
         env:
-          E2E_SERVER_TZ: ${{ matrix.server_tz }}
+          E2E_SERVER_TZ: ${{ matrix.pairing.server_tz }}
       - name: Back office, POS and guest app in a browser
         run: pnpm test:e2e --shard=${{ matrix.shard }}/2
         env:
           E2E_SERVERS: production
-          E2E_SERVER_TZ: ${{ matrix.server_tz }}
-          E2E_BROWSER_TZ: ${{ matrix.browser_tz }}
-          E2E_BROWSER_LOCALE: ${{ matrix.browser_locale }}
+          E2E_SERVER_TZ: ${{ matrix.pairing.server_tz }}
+          E2E_BROWSER_TZ: ${{ matrix.pairing.browser_tz }}
+          E2E_BROWSER_LOCALE: ${{ matrix.pairing.browser_locale }}
       # Evidence for a lost runner or a slow run: memory and the largest processes as the suite ends, and any OOM kill.
       - name: Memory at the end of the suite
         if: always()
@@ -135,7 +135,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure() || cancelled()
         with:
-          name: playwright-results-${{ strategy.job-index }}
+          name: playwright-results-${{ matrix.pairing.id }}-${{ matrix.shard }}-of-2
           path: packages/e2e/test-results
           retention-days: 7
 
