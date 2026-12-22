@@ -177,7 +177,7 @@ function ChangeTypeSheet({ isOpen, onClose, order, actions }: SheetProps) {
       isOpen={isOpen}
       onOpenChange={(o) => (!o ? onClose() : undefined)}
       title="Change type"
-      description={`Now ${ORDER_TYPE_LABEL[order.order_type]}. Prices follow the new type; blocked after the first payment.`}
+      description={`Now ${ORDER_TYPE_LABEL[order.order_type]}. Prices follow the new type. The type cannot change after the first payment.`}
       isDismissable={!busy}
       footer={
         <Button variant="primary" size="lg" isDisabled={!valid || busy} isPending={busy} onPress={submit}>

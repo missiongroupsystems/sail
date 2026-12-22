@@ -21,25 +21,25 @@ const dock = { id: "b1", name: "Quay Coffee · Dock", brandId: "b" };
 
 describe("ScopePicker trigger", () => {
   it("one brand with one outlet: just the brand", () => {
-    expect(trigger([harbour], [pier], { brandId: "a", outletId: null })).toEqual({ text: "Harbour Noodles", name: "Scope: Twin Group ▸ Harbour Noodles ▸ All outlets" });
-    expect(trigger([harbour], [pier], { brandId: "a", outletId: "a1" })).toEqual({ text: "Harbour Noodles", name: "Scope: Twin Group ▸ Harbour Noodles ▸ Harbour Noodles · Pier" });
+    expect(trigger([harbour], [pier], { brandId: "a", outletId: null })).toEqual({ text: "Harbour Noodles", name: "Brand and outlet: Twin Group ▸ Harbour Noodles ▸ All outlets" });
+    expect(trigger([harbour], [pier], { brandId: "a", outletId: "a1" })).toEqual({ text: "Harbour Noodles", name: "Brand and outlet: Twin Group ▸ Harbour Noodles ▸ Harbour Noodles · Pier" });
   });
   it("one brand with several outlets: the outlet part", () => {
     expect(trigger([harbour, { id: "x", name: "Old", archived: true }], [pier, market], { brandId: "a", outletId: null }).text).toBe("All outlets");
-    expect(trigger([harbour], [pier, market], { brandId: "a", outletId: "a2" })).toEqual({ text: "Market", name: "Scope: Twin Group ▸ Harbour Noodles ▸ Harbour Noodles · Market" });
+    expect(trigger([harbour], [pier, market], { brandId: "a", outletId: "a2" })).toEqual({ text: "Market", name: "Brand and outlet: Twin Group ▸ Harbour Noodles ▸ Harbour Noodles · Market" });
   });
   it("several brands: the brand, and the outlet's own name once one is chosen", () => {
-    expect(trigger([harbour, quay], [pier, market, dock], { brandId: "b", outletId: "b1" })).toEqual({ text: "Quay Coffee · Dock", name: "Scope: Twin Group ▸ Quay Coffee ▸ Quay Coffee · Dock" });
-    expect(trigger([harbour, quay], [pier, market, dock], { brandId: "a", outletId: null })).toEqual({ text: "Harbour Noodles", name: "Scope: Twin Group ▸ Harbour Noodles ▸ All outlets" });
+    expect(trigger([harbour, quay], [pier, market, dock], { brandId: "b", outletId: "b1" })).toEqual({ text: "Quay Coffee · Dock", name: "Brand and outlet: Twin Group ▸ Quay Coffee ▸ Quay Coffee · Dock" });
+    expect(trigger([harbour, quay], [pier, market, dock], { brandId: "a", outletId: null })).toEqual({ text: "Harbour Noodles", name: "Brand and outlet: Twin Group ▸ Harbour Noodles ▸ All outlets" });
   });
   it("all outlets in scope on a page that shows one: names the scope, and the outlet the page shows on a second line", () => {
-    expect(trigger([harbour, quay], [pier, market, dock], { brandId: "a", outletId: null }, "a2")).toEqual({ text: "Harbour Noodles", note: "showing Market on this page", name: "Scope: Twin Group ▸ Harbour Noodles ▸ All outlets, showing Harbour Noodles · Market on this page" });
-    expect(trigger([harbour], [pier, market], { brandId: "a", outletId: null }, "a1")).toEqual({ text: "All outlets", note: "showing Pier on this page", name: "Scope: Twin Group ▸ Harbour Noodles ▸ All outlets, showing Harbour Noodles · Pier on this page" });
+    expect(trigger([harbour, quay], [pier, market, dock], { brandId: "a", outletId: null }, "a2")).toEqual({ text: "Harbour Noodles", note: "showing Market on this page", name: "Brand and outlet: Twin Group ▸ Harbour Noodles ▸ All outlets, showing Harbour Noodles · Market on this page" });
+    expect(trigger([harbour], [pier, market], { brandId: "a", outletId: null }, "a1")).toEqual({ text: "All outlets", note: "showing Pier on this page", name: "Brand and outlet: Twin Group ▸ Harbour Noodles ▸ All outlets, showing Harbour Noodles · Pier on this page" });
     // With one outlet, all of them is that one: there is nothing to explain.
-    expect(trigger([harbour], [pier], { brandId: "a", outletId: null }, "a1")).toEqual({ text: "Harbour Noodles", name: "Scope: Twin Group ▸ Harbour Noodles ▸ All outlets" });
+    expect(trigger([harbour], [pier], { brandId: "a", outletId: null }, "a1")).toEqual({ text: "Harbour Noodles", name: "Brand and outlet: Twin Group ▸ Harbour Noodles ▸ All outlets" });
     // A chosen outlet wins, and a shown outlet of another brand is not the scope's.
-    expect(trigger([harbour], [pier, market], { brandId: "a", outletId: "a2" }, "a1")).toEqual({ text: "Market", name: "Scope: Twin Group ▸ Harbour Noodles ▸ Harbour Noodles · Market" });
-    expect(trigger([harbour, quay], [pier, market, dock], { brandId: "a", outletId: null }, "b1")).toEqual({ text: "Harbour Noodles", name: "Scope: Twin Group ▸ Harbour Noodles ▸ All outlets" });
+    expect(trigger([harbour], [pier, market], { brandId: "a", outletId: "a2" }, "a1")).toEqual({ text: "Market", name: "Brand and outlet: Twin Group ▸ Harbour Noodles ▸ Harbour Noodles · Market" });
+    expect(trigger([harbour, quay], [pier, market, dock], { brandId: "a", outletId: null }, "b1")).toEqual({ text: "Harbour Noodles", name: "Brand and outlet: Twin Group ▸ Harbour Noodles ▸ All outlets" });
   });
 });
 
@@ -60,7 +60,7 @@ describe("ScopePicker trigger logo", () => {
   it("one of the brand's outlets in scope: still that brand's logo, and the trigger text and name are unchanged", () => {
     const markup = html([{ ...harbour, logoUrl: LOGO }, { ...quay, logoUrl: "data:image/gif;base64,R0lGODdhAQABAAAAACw=" }], { brandId: "a", outletId: "a2" });
     expect(logos(markup).map((l) => l.src)).toEqual([LOGO]);
-    expect(trigger([{ ...harbour, logoUrl: LOGO }, quay], [pier, market, dock], { brandId: "a", outletId: "a2" })).toEqual({ text: "Harbour Noodles · Market", name: "Scope: Twin Group ▸ Harbour Noodles ▸ Harbour Noodles · Market" });
+    expect(trigger([{ ...harbour, logoUrl: LOGO }, quay], [pier, market, dock], { brandId: "a", outletId: "a2" })).toEqual({ text: "Harbour Noodles · Market", name: "Brand and outlet: Twin Group ▸ Harbour Noodles ▸ Harbour Noodles · Market" });
   });
   it("no logo, and no empty slot, for a brand without one or for the whole merchant", () => {
     for (const markup of [html([harbour, quay], { brandId: "a", outletId: null }), html([{ ...harbour, logoUrl: LOGO }, quay], { brandId: null, outletId: null })]) {

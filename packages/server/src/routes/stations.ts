@@ -199,7 +199,7 @@ export function stationRoutes(app: OpenAPIHono<AppEnv>) {
       if (b.action === "refunds.create") {
         // The approver is shown a total; the register's quote must agree, and the refund must later come to it.
         const total = quote(await refundableFor(b.target_id), b.args.request, b.args.tender_split).totals.total;
-        if (total !== b.args.total) throw new AppError("state_conflict", "The refund total has changed since it was quoted", { remedy: "Quote the refund again and ask for approval with the new total.", details: { quoted_total: total, shown_total: b.args.total } });
+        if (total !== b.args.total) throw new AppError("state_conflict", "The refund total has changed since it was worked out.", { remedy: "Start the refund again and ask for approval with the new total.", details: { quoted_total: total, shown_total: b.args.total } });
       }
       const { grant, approver } = await grantOverride(p, { action: b.action, targetKind: b.target_kind, targetId: b.target_id, approverPin: b.approver_pin, outletId, requiredRole, args });
       // The grant id goes only to the requester: the event log and audit trail are readable by others, and the id is the bearer secret.

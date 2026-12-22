@@ -42,7 +42,7 @@ test("a refused save settles with the route's answer; one overtaken by a newer c
   saver.choose(at("a"));
   await tick();
   saver.choose(at("b"));
-  calls[0]!.reject(new ApiError({ code: "unavailable", message: "The scope was not saved for your next sign-in", remedy: "Try again." }, 503));
+  calls[0]!.reject(new ApiError({ code: "unavailable", message: "Your brand and outlet choice was not saved for your next sign-in", remedy: "Try again." }, 503));
   await tick();
   assert.equal(outcomes.length, 0);
   calls[1]!.reject(new ApiError({ code: "permission_denied", message: "Not your outlet" }, 403));

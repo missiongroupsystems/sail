@@ -60,7 +60,7 @@ test("a link's scope and a choice made before it is saved are saved one after th
 });
 
 test("a link's scope that is not saved stays on screen, as the page is rendered for it; the refusal is shown", async () => {
-  globalThis.fetch = (async () => new Response(JSON.stringify({ code: "unavailable", message: "The scope was not saved for your next sign-in" }), { status: 503, headers: { "content-type": "application/json" } })) as typeof fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ code: "unavailable", message: "Your brand and outlet choice was not saved for your next sign-in" }), { status: 503, headers: { "content-type": "application/json" } })) as typeof fetch;
   let state: ReturnType<typeof useScopeState> = null;
   function Watcher() {
     state = useScopeState();

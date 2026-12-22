@@ -19,7 +19,7 @@ export default async function SimulatorPage() {
   try {
     activeRules = (await orSignIn(req(api.GET("/v1/pricing-rules", { params: { query: { active_at: new Date().toISOString() } } })))).data;
   } catch (e) {
-    if (e instanceof ApiError && !e.isUnauthenticated) rulesError = { message: e.message, remedy: e.remedy ?? "Manual rules cannot be picked until the register resolves the active rule set." };
+    if (e instanceof ApiError && !e.isUnauthenticated) rulesError = { message: e.message, remedy: e.remedy ?? "Manual rules can be picked once the rules load. Reload the page to try again." };
     else throw e;
   }
 

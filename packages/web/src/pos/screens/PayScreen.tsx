@@ -418,7 +418,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
           amount={paidAmount}
           extra={
             done.figures.id && !voidWaiting(done.figures.id) ? (
-              <Button size="lg" variant="quiet" onPress={() => setVoiding(done.figures as CheckPayment)} className="text-ink-2!">
+              <Button size="lg" variant="quiet" onPress={() => setVoiding(done.figures as CheckPayment)}>
                 Void payment
               </Button>
             ) : null

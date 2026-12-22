@@ -603,7 +603,7 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
           <Skeleton lines={3} />
         ) : (
           <div className="flex flex-col gap-3 pt-2">
-            <p>Reverses every payment on this order as events and unlocks its bills; the order is then recharged. Same business day only.</p>
+            <p>Reverses every payment on this order and unlocks its bills, so it can be paid again. Same business day only.</p>
             <TextField label="Reason" value={reopenReason} onChange={setReopenReason} placeholder="Wrong items were paid for" autoFocus />
             <InlineError error={doReopen.error} />
           </div>

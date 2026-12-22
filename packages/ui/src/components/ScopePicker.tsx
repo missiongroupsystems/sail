@@ -71,7 +71,7 @@ export function ScopePicker({ merchantName, brands, outlets, value, shownOutletI
   return (
     <DialogTrigger>
       <AriaButton
-        aria-label={`Scope: ${summary}`}
+        aria-label={`Brand and outlet: ${summary}`}
         // Server-rendered, the button has no handler yet: it says so until then, so an early press is not taken and lost.
         aria-disabled={hydrated ? undefined : true}
         className={cx(
@@ -118,7 +118,7 @@ export function ScopePicker({ merchantName, brands, outlets, value, shownOutletI
         offset={4}
         className="w-[320px] rounded-[14px] bg-surface shadow-popover outline-none data-[entering]:animate-rise-in data-[exiting]:animate-rise-out"
       >
-        <AriaDialog aria-label="Change scope" className="flex flex-col gap-4 p-4 outline-none">
+        <AriaDialog aria-label="Choose brand and outlet" className="flex flex-col gap-4 p-4 outline-none">
           <div>
             <p className="text-caption text-ink-3">Merchant</p>
             <p className="text-line text-ink">{merchantName}</p>
