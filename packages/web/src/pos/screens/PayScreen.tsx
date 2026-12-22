@@ -85,6 +85,14 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
     setTimeout(() => tipKeyRef.current?.focus(), 0);
   }, []);
 
+  /**
+   * Whether an amount above the balance is a tip is decided by the cashier typing it against the balance on screen, on a
+   * method that takes tips. This is that context (balance, method, tips offered) as it was at the last key typed on the
+   * amount; the excess is read as a tip only while the live context still matches it. Moved underneath (a payment at
+   * another station, an item added, tips switched on, a method adopted from the terminal), the amount is judged as typed
+   * and never becomes a tip without a new key.
+   */
+  const [typedOn, setTypedOn] = useState<string | null>(null);
   const [tendered, setTendered] = useState<number | null>(null);
   const [reference, setReference] = useState("");
   const [tip, setTip] = useState<Tip>({ kind: "none" });
@@ -118,7 +126,8 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   // to the register as a typed tip, so its dry run (and its cap) gives the tip and the total. Cash above the balance is
   // cash handed over, with change, as before.
   const excess = typedAmount - balance;
-  const overTip = tipsOffered && !tender?.is_cash && excess > 0 && excess * 100 <= balance * OVER_TIP_MAX_PERCENT ? excess : 0;
+  const context = JSON.stringify([balance, tender?.id ?? null, tipsOffered]);
+  const overTip = typedOn === context && tipsOffered && !tender?.is_cash && excess > 0 && excess * 100 <= balance * OVER_TIP_MAX_PERCENT ? excess : 0;
   const amount = overTip ? balance : typedAmount;
   const part = amount > 0 && amount < balance;
   const tipping = tipsOffered && (overTip > 0 || tip.kind === "percent" || (tip.kind === "amount" && Number(tip.digits || "0") > 0));
@@ -145,18 +154,22 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
     setWaitingId(pendingId);
     if (pendingTenderId) setTenderId(pendingTenderId);
   }, [pendingId, pendingTenderId, waitingId]);
-  // The balance moved underneath (a payment at another station, an item added) while the amount typed was read as the
-  // balance and a tip: the split between amount and tip would shift by itself, so the amount goes back to the new full
-  // balance and is typed again, as the paid screen starts afresh when its bill changes (below). Any other amount stays
-  // as typed and is checked against the new balance as before.
-  const overTipSeen = useRef({ balance, overTip });
+  // The context moved underneath (`typedOn`) while the amount typed was read as the balance and a tip: the split between
+  // amount and tip would shift by itself, so the amount goes back to the new full balance and is typed again, as the paid
+  // screen starts afresh when its bill changes (below). Any other amount stays as typed and is checked against the new
+  // balance as before; left above it, it is refused, and a tip picked before goes, as a key typed above the balance
+  // clears it, so the Tip keypad never shows one that is not sent.
+  const refusedAbove = !tender?.is_cash && typedAmount > balance;
+  const overTipSeen = useRef({ context, overTip });
   useEffect(() => {
     const before = overTipSeen.current;
-    overTipSeen.current = { balance, overTip };
-    if (before.balance === balance || !before.overTip) return;
-    setDigits(null);
-    setPad({ target: "amount", fresh: true });
-  }, [balance, overTip]);
+    overTipSeen.current = { context, overTip };
+    if (before.context === context) return;
+    if (before.overTip) {
+      setDigits(null);
+      setPad({ target: "amount", fresh: true });
+    } else if (refusedAbove) setTip({ kind: "none" });
+  }, [context, overTip, refusedAbove]);
   // Inputs changed: this is a new attempt, so a new idempotency key.
   useEffect(() => {
     paymentId.current = idempotencyKey();
@@ -471,6 +484,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
       setPad({ target: "cash", fresh: false });
     } else if (padTarget === "amount") {
       setDigits(d);
+      setTypedOn(context);
       // Above the balance, a tip picked before goes: where tips are offered the excess is the tip, and elsewhere the tip
       // must not come back beside an excess on the next method.
       if (d !== "" && Number(d) > balance) setTip({ kind: "none" });
@@ -663,10 +677,11 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                         </p>
                       ) : null}
                     </div>
-                  ) : (
+                  ) : previewError === ABOVE_BALANCE ? null : (
+                    // Refused above the balance, the red message below is the line: no "Charge" beside it.
                     <p className="rounded-tile bg-surface-2 px-4 py-3 text-[15px] text-ink">
                       Charge <span className="font-semibold tabular">{money(due)}</span> by {tender.name}
-                      {tipText ? `, including a ${tipText} tip` : ""}, then tap Charge.
+                      {tipText ? `, including a ${tipText} tip.` : ", then tap Charge."}
                     </p>
                   )}
                   {tipping && !figures && !previewError ? (

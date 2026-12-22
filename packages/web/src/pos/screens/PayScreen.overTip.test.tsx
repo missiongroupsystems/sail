@@ -125,7 +125,7 @@ test("card, tips on: $34.00 on a $33.57 balance is the balance and a $0.43 tip, 
   await until("the dry run for the balance and the tip", () => posts(sent, true).length > 0);
   assert.deepEqual(lastPreview(sent), { tender_type_id: "card", amount: 3357, tip_cents: 43, dry_run: true });
   await until("the register's total on the button", () => enabled(takeButton()) && /\$34\.00/.test(takeButton().textContent ?? ""));
-  assert.match(panel(), /Charge \$34\.00 by Card, including a \$0\.43 tip, then tap Charge\./);
+  assert.match(panel(), /Charge \$34\.00 by Card, including a \$0\.43 tip\.(?!.*then tap)/);
   assert.match(takeButton().textContent ?? "", /^Charge \$34\.00 by Card/);
   assert.doesNotMatch(panel(), /above the balance/);
 
@@ -440,4 +440,91 @@ test("a tip typed with the Tip key after an amount above the balance: the amount
   await until("the payment recorded", () => posts(sent, false).length === 1);
   const paid = posts(sent, false)[0]!;
   assert.deepEqual([paid.amount, paid.tip_cents], [3357, 100]);
+});
+
+const nothingTipped = (sent: Sent[]) => [...posts(sent, true), ...posts(sent, false)].every((b) => tipFieldsOf(b).length === 0);
+const ABOVE = /Amount above the balance\. Enter the balance or a smaller part payment\./;
+
+test("card, tips on: a part payment left above a balance that went down elsewhere is refused, never turned into a tip", LIMIT, async () => {
+  const sent = register();
+  const qc = await render({ tips: true });
+  await key("2000");
+  await until("the part payment's dry run", () => lastPreview(sent).amount === 2000);
+  await until("the take button", () => enabled(takeButton()));
+  assert.match(panel(), /Charge \$20\.00 by Card, then tap Charge\./);
+  await act(async () => qc.setQueryData(posKeys.order(ORDER), order(1857)));
+  await settle(300);
+  assert.equal(payingNow().textContent, "$20.00");
+  assert.match(panel(), ABOVE);
+  // The refusal is the one line: no "Charge … then tap Charge." beside it.
+  assert.doesNotMatch(panel(), /tap Charge|including a/);
+  assert.equal(enabled(takeButton()), false);
+  await tap(takeButton());
+  await settle(300);
+  assert.ok(nothingTipped(sent));
+  assert.deepEqual(posts(sent, false), []);
+});
+
+test("card, tips on: $50.00 refused on $33.57 stays refused when the balance rises to $40.00, until the amount is typed again", LIMIT, async () => {
+  const sent = register();
+  const qc = await render({ tips: true });
+  await key("5000");
+  await settle(300);
+  assert.match(panel(), ABOVE);
+  await act(async () => qc.setQueryData(posKeys.order(ORDER), order(4000)));
+  await settle(300);
+  assert.equal(payingNow().textContent, "$50.00");
+  assert.match(panel(), ABOVE);
+  assert.equal(enabled(takeButton()), false);
+  await tap(takeButton());
+  await settle(300);
+  assert.deepEqual(posts(sent, true), []);
+  assert.deepEqual(posts(sent, false), []);
+  // Typed again against the balance on screen, the excess is the tip.
+  await tap(payingNow());
+  await key("4100");
+  await until("the dry run with the excess as the tip", () => lastPreview(sent).tip_cents === 100);
+  assert.deepEqual(lastPreview(sent), { tender_type_id: "card", amount: 4000, tip_cents: 100, dry_run: true });
+});
+
+test("card, 15% picked, a part payment left above a balance that went down: refused, no pressed percentage, nothing tipped sent", LIMIT, async () => {
+  const sent = register();
+  const qc = await render({ tips: true });
+  await tap(button("Type the tip"));
+  await tap(button("Tip 15%"));
+  await until("the percentage's dry run", () => posts(sent, true).some((b) => b.tip_bps === 1500));
+  await tap(button("Type the amount"));
+  await key("2000");
+  await until("the part payment's dry run with the percentage", () => lastPreview(sent).amount === 2000 && lastPreview(sent).tip_bps === 1500);
+  const before = posts(sent, true).length;
+  await act(async () => qc.setQueryData(posKeys.order(ORDER), order(1857)));
+  await settle(300);
+  assert.match(panel(), ABOVE);
+  await tap(button("Type the tip"));
+  assert.deepEqual(pressedPercent(), []);
+  assert.match(panel(), ABOVE);
+  await tap(takeButton());
+  await settle(300);
+  assert.equal(posts(sent, true).length, before);
+  assert.deepEqual(posts(sent, false), []);
+});
+
+test("card: $34.00 refused with tips off stays refused when tips are switched on, until the amount is typed again", LIMIT, async () => {
+  const sent = register();
+  const qc = await render({ tips: false });
+  await key("3400");
+  await settle(300);
+  assert.match(panel(), ABOVE);
+  await act(async () => qc.setQueryData(posKeys.merchant, merchant(true)));
+  await settle(300);
+  assert.equal(payingNow().textContent, "$34.00");
+  assert.match(panel(), ABOVE);
+  assert.equal(enabled(takeButton()), false);
+  await tap(takeButton());
+  await settle(300);
+  assert.deepEqual(posts(sent, true), []);
+  assert.deepEqual(posts(sent, false), []);
+  await tap(payingNow());
+  await key("3400");
+  await until("the dry run with the excess as the tip", () => lastPreview(sent).tip_cents === 43);
 });
