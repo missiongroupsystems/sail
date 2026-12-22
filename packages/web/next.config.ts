@@ -19,6 +19,15 @@ const config: NextConfig = {
   // head waits on nothing. The head is sent before any of the body for every request: a generateMetadata that waits on
   // the register would hold up the first byte of the page.
   htmlLimitedBots: /.*/,
+  // A section the rail links to opens on its first tab. The server answers the address itself with the redirect, before
+  // any render: a redirect() in the section's page reached the browser as a page that then replaced itself, a second
+  // navigation that landed after any newer one, so a link pressed while the section loaded was undone.
+  redirects: async () => [
+    { source: "/menu", destination: "/menu/products", permanent: false },
+    { source: "/pricing", destination: "/pricing/rules", permanent: false },
+    { source: "/printing", destination: "/printing/printers", permanent: false },
+    { source: "/settings", destination: "/settings/outlets", permanent: false },
+  ],
   // forbidden(): a page the person's role may not read shows a refusal (app/(backoffice)/forbidden.tsx), not a 500.
   experimental: { authInterrupts: true },
   // The end-to-end run starts a second back office for first-run setup; it builds into its own directory.
