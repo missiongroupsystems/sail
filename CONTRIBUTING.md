@@ -17,17 +17,17 @@ The tests start their own embedded PostgreSQL, so you need no database or Docker
 
 ## Checks
 
-Run these before you open a pull request. CI (`.github/workflows/ci.yml`) runs the typecheck, lint, the shared, server and relay tests, the spec, tool-list and migration checks, a forbidden-term scan (`pnpm check:no-other-pos`, which skips itself unless `SAIL_FORBIDDEN_TERMS_FILE` is set) and the server and web builds, and the end-to-end suite as a separate job.
+Run these before you open a pull request. CI (`.github/workflows/ci.yml`) runs the typecheck, lint, the shared, server and relay tests, the spec, tool-list and migration checks, a forbidden-term scan (`pnpm check:no-other-pos`, which skips itself unless `SAIL_FORBIDDEN_TERMS_FILE` is set) and the server and web builds, and the end-to-end suite in separate jobs: two shards, each on its own fresh stack, for one time-zone and language pairing on a pull request and for two on a push to `main`.
 
 | Check | Command |
 |-|-|
 | Types | `pnpm typecheck` |
 | Lint (`ui`, `web`, `guest`) | `pnpm lint` |
-| Unit, property, reference-set and database tests | `pnpm test` |
+| Unit, property, reference-set and database tests | `pnpm test` (the web package finds its `*.test.ts` and `*.test.tsx` files by name: `packages/web/scripts/test.mjs`) |
 | OpenAPI spec is up to date | `pnpm openapi:check` |
 | MCP tool list is up to date | `pnpm --filter @sail/server manifest:check` |
 | Schema changes have a migration | `pnpm db:generate` (must say "No schema changes" unless you meant to add one) |
-| End-to-end, in a browser | `pnpm test:e2e` (starts the API, web and guest apps itself, plus a second API and back office on an empty database for first-run setup; needs ports 8080, 3000, 3001, 8091 and 3002 free, or `E2E_API_URL`, `E2E_WEB_URL`, `E2E_GUEST_URL`, `E2E_SETUP_API_URL` and `E2E_SETUP_WEB_URL` to move them; run `pnpm --filter @sail/e2e exec playwright install chromium webkit` once). The browser runs in another time zone and language from the servers (New York and German against UTC by default; `E2E_BROWSER_TZ`, `E2E_BROWSER_LOCALE` and `E2E_SERVER_TZ` change them, and CI runs a second pairing), so a page that renders the device's zone, language or clock on the server fails hydration. The apps run on development servers by default; CI runs them as production builds (next start), as below |
+| End-to-end, in a browser | `pnpm test:e2e` (starts the API, web and guest apps itself, plus a second API and back office on an empty database for first-run setup; needs ports 8080, 3000, 3001, 8091 and 3002 free, or `E2E_API_URL`, `E2E_WEB_URL`, `E2E_GUEST_URL`, `E2E_SETUP_API_URL` and `E2E_SETUP_WEB_URL` to move them; run `pnpm --filter @sail/e2e exec playwright install chromium webkit` once). The browser runs in another time zone and language from the servers (New York and German against UTC by default; `E2E_BROWSER_TZ`, `E2E_BROWSER_LOCALE` and `E2E_SERVER_TZ` change them, and CI runs a second pairing on `main`), so a page that renders the device's zone, language or clock on the server fails hydration. The apps run on development servers by default; CI runs them as production builds (next start), as below |
 
 With `dev:local` running, `pnpm --filter @sail/guest smoke` and then `pnpm --filter @sail/web pos:smoke` drive the guest and POS flows through the API. Run them in that order on a fresh `dev:local`: the POS smoke uses up a guest rate limit the guest smoke needs.
 
