@@ -40,7 +40,7 @@ export function ZReportView({ blind = false }: { blind?: boolean }) {
               Back to today
             </Button>
           ) : shownClosed ? null : (
-            <SegmentedControl aria-label="Report scope" options={[{ id: "station", label: "This station" }, { id: "outlet", label: "Whole outlet" }]} selectedId={scope} onSelect={(id) => setScope(id as "station" | "outlet")} />
+            <SegmentedControl aria-label="Report for" options={[{ id: "station", label: "This station" }, { id: "outlet", label: "Whole outlet" }]} selectedId={scope} onSelect={(id) => setScope(id as "station" | "outlet")} />
           )}
         </div>
       </div>

@@ -975,7 +975,7 @@ export function useOrderActions(orderId: string) {
         const res = await inOrderTurn((expected) => reg.printPrebill(api, orderId, checkId, { expectedVersion: expected }));
         applySnapshot(qc, res.data);
         const n = res.jobs?.length ?? 0;
-        notify({ text: n ? `Printing ${n === 1 ? "the pre-bill" : `${n} pre-bills`}` : "Pre-bill requested", remedy: n ? null : "No receipt printer is set up for this station.", tone: n ? "success" : "info", orderId }, 4000);
+        notify({ text: n ? `Printing ${n === 1 ? "the bill" : `${n} bills`}` : "Bill requested", remedy: n ? null : "No receipt printer is set up for this station.", tone: n ? "success" : "info", orderId }, 4000);
         for (const w of res.warnings) notify({ text: w, tone: "info", orderId }, 6000);
         return res.data;
       } catch (e) {

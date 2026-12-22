@@ -344,7 +344,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
 
             {step === "backto" && check ? (
               <div className="flex flex-col gap-3">
-                <p className="text-body text-ink-2">Prefilled from the register's quote: the refund goes back to the original payments, within what each one took. Tap an amount to change it.</p>
+                <p className="text-body text-ink-2">Filled in by the register: the refund goes back to the original payments, within what each one took. Tap an amount to change it.</p>
                 <InlineError error={quoteError} />
                 <ul className="flex flex-col gap-2">
                   {(quote?.payments ?? check.payments.filter((p) => p.status === "recorded").map((p) => ({ payment_id: p.id, tender: p.tender, is_cash: p.is_cash, amount: p.amount, refunded: 0 }))).map((p) => {
@@ -397,7 +397,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
                 </ul>
                 {split ? (
                   <Button size="md" variant="quiet" onPress={() => setSplit(null)} className="self-start">
-                    Back to the register's split
+                    Use the register's amounts
                   </Button>
                 ) : null}
                 {(quote?.tenders ?? []).some((t) => !t.is_cash) ? <TextField label="Terminal reference (optional)" value={reference} onChange={setReference} inputClassName="min-h-14 text-line" className="max-w-[360px]" maxLength={80} mono /> : null}
@@ -447,7 +447,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
           </div>
 
           <aside className={PANEL + " w-[320px] shrink-0 p-5"} aria-label="Refund summary">
-            <h3 className="font-heading text-[16px] font-semibold text-ink">The register's quote</h3>
+            <h3 className="font-heading text-[16px] font-semibold text-ink">Refund summary</h3>
             <dl className="mt-3 flex flex-col gap-2 text-[14.5px]">
               <Line label="Bill" value={check ? check.label : "—"} />
               <Line label="What" value={what === "full" ? "Whole bill" : what === "lines" ? ((n) => `${n} ${n === 1 ? "item" : "items"}`)(Object.values(qty).filter((n) => n > 0).length) : digits ? money(Number(digits)) : "An amount"} />
