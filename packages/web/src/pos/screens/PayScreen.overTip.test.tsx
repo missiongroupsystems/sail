@@ -29,6 +29,10 @@ const order = (balance = BALANCE): OrderSnapshot => ({ id: ORDER, outlet_id: "ou
 const tenderType = (id: string, name: string, is_cash: boolean, sort: number): TenderType => ({ id, name, is_cash, opens_drawer: is_cash, is_terminal: !is_cash, requires_approval: false, requires_reference: false, provider: null, terminal_id: null, sort, archived: false });
 const CARD = tenderType("card", "Card", false, 1);
 const CASH = tenderType("cash", "Cash", true, 2);
+/** A method that takes no tips (a voucher): neither card nor cash nor a terminal. */
+const VOUCHER: TenderType = { ...tenderType("voucher", "Voucher", false, 3), is_terminal: false };
+/** A method linked to a card terminal: the payment goes to the terminal instead of being recorded here. */
+const LINKED: TenderType = { ...tenderType("linked", "Terminal", false, 4), provider: "stub", terminal_id: "t-1" } as TenderType;
 const merchant = (tips: boolean) => ({ id: "m", name: "Test", settings: { tax_mode: "inclusive", tax_rounding: "per_line", cash_rounding_increment: 0, cash_denominations: [5000, 1000, 500], cash_variance_threshold: 500, tips_enabled: tips, currency: "SGD", currency_exponent: 2, locale: "en-SG", timezone: "Asia/Singapore", course_names: [] } });
 
 /**
@@ -38,6 +42,10 @@ const merchant = (tips: boolean) => ({ id: "m", name: "Test", settings: { tax_mo
 function register({ maxTip = BALANCE }: { maxTip?: number } = {}): Sent[] {
   return stubRegister((method, path, body) => {
     if (method === "GET") return path.startsWith(`/v1/orders/${ORDER}`) && !path.includes("payment-intents") ? { data: order() } : { data: [] };
+    if (method === "POST" && path === `/v1/checks/${CHECK}/payment-intents`) {
+      const b = body as { intent_id: string; tender_type_id: string; amount: number; tip_cents?: number };
+      return { data: { id: b.intent_id, check_id: CHECK, order_id: ORDER, tender_type_id: b.tender_type_id, state: "pending", amount: b.amount, tip_cents: b.tip_cents ?? 0, due_cents: b.amount + (b.tip_cents ?? 0), payment_id: null } };
+    }
     if (method === "POST" && path === `/v1/checks/${CHECK}/payments`) {
       const b = body as { payment_id: string; amount: number; tendered?: number; tip_cents?: number; dry_run?: boolean };
       const tip = b.tip_cents ?? 0;
@@ -50,10 +58,10 @@ function register({ maxTip = BALANCE }: { maxTip?: number } = {}): Sent[] {
   });
 }
 
-async function render({ tips, tender = CARD }: { tips: boolean; tender?: TenderType }) {
+async function render({ tips, tender = CARD, more = [] }: { tips: boolean; tender?: TenderType; more?: TenderType[] }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   qc.setQueryData(posKeys.order(ORDER), order());
-  qc.setQueryData(posKeys.tenderTypes("outlet-1"), tender === CASH ? [CASH, CARD] : [CARD, CASH]);
+  qc.setQueryData(posKeys.tenderTypes("outlet-1"), [...(tender === CASH ? [CASH, CARD] : tender === CARD ? [CARD, CASH] : [tender, CARD, CASH]), ...more]);
   qc.setQueryData(posKeys.merchant, merchant(tips));
   qc.setQueryData(posKeys.paymentIntents(ORDER), []);
   qc.setQueryData(posKeys.shifts("outlet-1", "open"), [{ id: "sh", station_id: "st", status: "open" }]);
@@ -67,6 +75,7 @@ async function render({ tips, tender = CARD }: { tips: boolean; tender?: TenderT
     </QueryClientProvider>,
   );
   await settle(10);
+  return qc;
 }
 
 const LIMIT = { timeout: 20_000 };
@@ -95,6 +104,12 @@ const lastPreview = (sent: Sent[]) => {
   return rest;
 };
 const enabled = (b: HTMLButtonElement) => !b.disabled && b.getAttribute("aria-disabled") !== "true";
+/** The "Paying now" figure, a button that opens the keypad on the amount. */
+const payingNow = () => document.querySelector<HTMLElement>('section[aria-label="Payment"] [aria-label^="Amount "]')!;
+const tenderButton = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Payment method"] button')].find((b) => b.textContent?.trim() === name)!;
+/** The percentage tip pills pressed now (the keypad shows them on the Tip key). */
+const pressedPercent = () => [...document.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Tip"] button[aria-pressed="true"]')].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim()).filter((n) => n?.startsWith("Tip "));
+const tipFieldsOf = (b: Record<string, unknown>) => Object.keys(b).filter((k) => k === "tip_cents" || k === "tip_bps");
 
 beforeEach(() => {
   useSessionStore.setState({ token: "pin-session", staff: { id: "s1", name: "Mia", role: "manager" } } as never);
@@ -152,10 +167,10 @@ test("cash, tips on: an amount above the balance is cash handed over with change
 });
 
 test("a tip above the register's cap is refused as a typed tip is, and nothing is recorded", LIMIT, async () => {
-  const sent = register({ maxTip: 1000 });
+  const sent = register({ maxTip: 500 });
   await render({ tips: true });
-  await key("5000");
-  await until("the dry run with the excess as the tip", () => posts(sent, true).some((b) => b.tip_cents === 1643));
+  await key("3900");
+  await until("the dry run with the excess as the tip", () => posts(sent, true).some((b) => b.tip_cents === 543));
   await until("the refusal shown", () => /That tip is more than the bill\. Enter a smaller tip\./.test(panel()));
   assert.equal(enabled(takeButton()), false);
   // The keypad goes to the tip, as for a refused typed tip.
@@ -191,4 +206,190 @@ test("a percentage picked first is replaced by the excess of an amount typed abo
   await until("the dry run with the excess as the tip", () => posts(sent, true).some((b) => b.tip_cents === 43));
   assert.deepEqual(lastPreview(sent), { tender_type_id: "card", amount: 3357, tip_cents: 43, dry_run: true });
   await until("the register's total on the button", () => enabled(takeButton()) && /\$34\.00/.test(takeButton().textContent ?? ""));
+});
+
+test("card $34.00 then cash: the amount goes back to the balance, with no tip and no cash handed over that never was", LIMIT, async () => {
+  const sent = register();
+  await render({ tips: true });
+  await key("3400");
+  await until("the tip shown", () => /including a \$0\.43 tip/.test(panel()));
+  await tap(tenderButton("Cash"));
+  await until("the cash dry run for the balance", () => posts(sent, true).some((b) => b.tender_type_id === "cash"));
+  await settle(300);
+  assert.equal(payingNow().textContent, "$33.57");
+  assert.deepEqual(lastPreview(sent), { tender_type_id: "cash", amount: 3357, dry_run: true });
+  await until("the take button", () => enabled(takeButton()));
+  assert.match(takeButton().textContent ?? "", /\$33\.57/);
+  assert.doesNotMatch(panel(), /\$34\.00/);
+  await tap(takeButton());
+  await until("the payment recorded", () => posts(sent, false).length === 1);
+  const paid = posts(sent, false)[0]!;
+  assert.equal(paid.amount, 3357);
+  assert.equal(paid.tendered, undefined);
+  assert.equal(paid.tip_cents, undefined);
+});
+
+test("card $34.00 then a method without tips: the balance, and no refusal left from the old amount", LIMIT, async () => {
+  const sent = register();
+  await render({ tips: true, more: [VOUCHER] });
+  await key("3400");
+  await until("the tip shown", () => /including a \$0\.43 tip/.test(panel()));
+  await tap(tenderButton("Voucher"));
+  await settle(300);
+  assert.equal(payingNow().textContent, "$33.57");
+  assert.doesNotMatch(panel(), /above the balance/);
+  assert.equal(enabled(takeButton()), true);
+  assert.match(takeButton().textContent ?? "", /\$33\.57/);
+  await tap(takeButton());
+  await until("the payment recorded", () => posts(sent, false).length === 1);
+  const paid = posts(sent, false)[0]!;
+  assert.deepEqual([paid.tender_type_id, paid.amount, paid.tip_cents], ["voucher", 3357, undefined]);
+});
+
+test("15% picked, an amount above the balance on a method without tips, back to card: one tip, never a pressed percentage beside it", LIMIT, async () => {
+  const sent = register();
+  await render({ tips: true, more: [VOUCHER] });
+  await tap(button("Type the tip"));
+  await tap(button("Tip 15%"));
+  await until("the percentage's dry run", () => posts(sent, true).some((b) => b.tip_bps === 1500));
+  await tap(tenderButton("Voucher"));
+  await key("3400");
+  await until("the refusal on the voucher", () => /above the balance/.test(panel()));
+  await tap(tenderButton("Card"));
+  await settle(300);
+  assert.equal(payingNow().textContent, "$33.57");
+  await tap(button("Type the tip"));
+  assert.deepEqual(pressedPercent(), []);
+  // Typed again on the card, the excess is the one tip sent, and no percentage shows beside it.
+  await tap(payingNow());
+  await key("3400");
+  await until("the dry run with the excess as the tip", () => lastPreview(sent).tip_cents === 43);
+  assert.deepEqual(tipFieldsOf(lastPreview(sent)), ["tip_cents"]);
+  await tap(button("Type the tip"));
+  assert.deepEqual(pressedPercent(), []);
+});
+
+test("card $34.00, cash with 15% or a typed tip, back to card: the tip sent is the one shown, never the old excess", LIMIT, async () => {
+  for (const pick of ["15%", "typed"] as const) {
+    const sent = register();
+    await render({ tips: true });
+    await key("3400");
+    await until("the tip shown", () => /including a \$0\.43 tip/.test(panel()));
+    await tap(tenderButton("Cash"));
+    await tap(button("Type the tip"));
+    if (pick === "15%") await tap(button("Tip 15%"));
+    else await key("100");
+    await tap(tenderButton("Card"));
+    await until("the card dry run", () => lastPreview(sent).tender_type_id === "card");
+    await settle(300);
+    const last = lastPreview(sent);
+    assert.equal(last.amount, 3357, pick);
+    assert.deepEqual(tipFieldsOf(last), [pick === "15%" ? "tip_bps" : "tip_cents"], pick);
+    if (pick === "typed") assert.equal(last.tip_cents, 100);
+    assert.equal(payingNow().textContent, "$33.57", pick);
+    await tap(button("Type the tip"));
+    assert.deepEqual(pressedPercent(), pick === "15%" ? ["Tip 15%"] : [], pick);
+    document.body.innerHTML = "";
+  }
+});
+
+test("the balance changes elsewhere while $34.00 is typed: the amount goes back to the new balance, with no tip", LIMIT, async () => {
+  for (const next of [2000, 3500]) {
+    const sent = register();
+    const qc = await render({ tips: true });
+    await key("3400");
+    await until("the tip shown", () => /including a \$0\.43 tip/.test(panel()));
+    const before = posts(sent, true).length;
+    await act(async () => qc.setQueryData(posKeys.order(ORDER), order(next)));
+    await settle(300);
+    assert.equal(payingNow().textContent, `$${(next / 100).toFixed(2)}`, String(next));
+    assert.ok(posts(sent, true).slice(before).every((b) => b.tip_cents === undefined && b.tip_bps === undefined), String(next));
+    await until("the take button", () => enabled(takeButton()));
+    await tap(takeButton());
+    await until("the payment recorded", () => posts(sent, false).length === 1);
+    const paid = posts(sent, false)[0]!;
+    assert.deepEqual([paid.amount, paid.tip_cents], [next, undefined], String(next));
+    document.body.innerHTML = "";
+  }
+});
+
+test("an excess up to 30% of the balance is a tip; one cent more is refused as a slip, and nothing is sent", LIMIT, async () => {
+  // 30% of $33.57 is $10.071: $10.07 is the largest excess read as a tip.
+  {
+    const sent = register();
+    await render({ tips: true });
+    await key("4364");
+    await until("the dry run with the excess as the tip", () => posts(sent, true).some((b) => b.tip_cents === 1007));
+    assert.deepEqual(lastPreview(sent), { tender_type_id: "card", amount: 3357, tip_cents: 1007, dry_run: true });
+    document.body.innerHTML = "";
+  }
+  {
+    const sent = register();
+    await render({ tips: true });
+    await key("4365");
+    await settle(300);
+    assert.match(panel(), /Amount above the balance\. Enter the balance or a smaller part payment\./);
+    assert.equal(enabled(takeButton()), false);
+    await tap(takeButton());
+    await settle(300);
+    assert.deepEqual(posts(sent, true), []);
+    assert.deepEqual(posts(sent, false), []);
+  }
+});
+
+test("the Paying now figure names the tip in it to a screen reader", LIMIT, async () => {
+  register();
+  await render({ tips: true });
+  await key("3400");
+  await until("the tip shown", () => /including a \$0\.43 tip/.test(panel()));
+  assert.equal(payingNow().getAttribute("aria-label"), "Amount $34.00, including a $0.43 tip, tap to edit");
+  assert.equal(payingNow().textContent, "$34.00");
+});
+
+test("a terminal method: the balance goes to the terminal with the register's tip", LIMIT, async () => {
+  const sent = register();
+  await render({ tips: true, tender: LINKED });
+  await key("3400");
+  await until("the dry run with the excess as the tip", () => lastPreview(sent).tip_cents === 43);
+  assert.deepEqual(lastPreview(sent), { tender_type_id: "linked", amount: 3357, tip_cents: 43, dry_run: true });
+  await until("the register's total on the button", () => enabled(takeButton()) && /\$34\.00/.test(takeButton().textContent ?? ""));
+  await tap(takeButton());
+  await until("the terminal asked", () => sent.some((s) => s.method === "POST" && s.path.endsWith("/payment-intents")));
+  const asked = sent.find((s) => s.method === "POST" && s.path.endsWith("/payment-intents"))!.body as Record<string, unknown>;
+  assert.equal(asked.amount, 3357);
+  assert.equal(asked.tip_cents, 43);
+  assert.deepEqual(posts(sent, false), []);
+});
+
+test("lowered below the balance after an amount above it: a part payment, with no tip", LIMIT, async () => {
+  const sent = register();
+  await render({ tips: true });
+  await key("3400");
+  await until("the tip shown", () => /including a \$0\.43 tip/.test(panel()));
+  await tap(payingNow());
+  await key("3000");
+  await until("the part payment's dry run", () => lastPreview(sent).amount === 3000);
+  assert.deepEqual(lastPreview(sent), { tender_type_id: "card", amount: 3000, dry_run: true });
+  await until("the take button", () => enabled(takeButton()) && /\$30\.00/.test(takeButton().textContent ?? ""));
+  await tap(takeButton());
+  await until("the payment recorded", () => posts(sent, false).length === 1);
+  const paid = posts(sent, false)[0]!;
+  assert.deepEqual([paid.amount, paid.tip_cents], [3000, undefined]);
+});
+
+test("a tip typed with the Tip key after an amount above the balance: the amount goes back to the balance", LIMIT, async () => {
+  const sent = register();
+  await render({ tips: true });
+  await key("3400");
+  await until("the tip shown", () => /including a \$0\.43 tip/.test(panel()));
+  await tap(button("Type the tip"));
+  await key("100");
+  await until("the typed tip's dry run", () => lastPreview(sent).tip_cents === 100);
+  assert.deepEqual(lastPreview(sent), { tender_type_id: "card", amount: 3357, tip_cents: 100, dry_run: true });
+  assert.equal(payingNow().textContent, "$33.57");
+  await until("the register's total on the button", () => enabled(takeButton()) && /\$34\.57/.test(takeButton().textContent ?? ""));
+  await tap(takeButton());
+  await until("the payment recorded", () => posts(sent, false).length === 1);
+  const paid = posts(sent, false)[0]!;
+  assert.deepEqual([paid.amount, paid.tip_cents], [3357, 100]);
 });
