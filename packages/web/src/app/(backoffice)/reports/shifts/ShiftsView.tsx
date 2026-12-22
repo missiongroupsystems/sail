@@ -134,7 +134,7 @@ export function ShiftsView({ outlets, scope, initialOutletId, initialStatus, ini
             </Group>
             {open.float_counts && Object.keys(open.float_counts).length ? (
               <p className="text-caption text-ink-2">
-                Float counted by denomination: {formatFloatCounts(open.float_counts, money)}
+                Float counted by notes and coins: {formatFloatCounts(open.float_counts, money)}
               </p>
             ) : null}
             {open.summary ? <ZReportBody report={open.summary} stationName={(id) => stationName(id)} /> : <p className="text-ink-2">The Z figures are stored when the shift closes.</p>}

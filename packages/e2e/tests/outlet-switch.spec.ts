@@ -156,7 +156,7 @@ test.describe("outlet switch", () => {
     const shown = {
       url: page.url(),
       group: g && { brandId: g.brandId, outlets: g.outlets },
-      picker: await page.getByRole("button", { name: /^Scope: / }).first().getAttribute("aria-label", { timeout: 1000 }).catch(() => null),
+      picker: await page.getByRole("button", { name: /^Brand and outlet: / }).first().getAttribute("aria-label", { timeout: 1000 }).catch(() => null),
       scopeCookie: decodeURIComponent((await page.context().cookies(WEB)).find((c) => c.name === "sail_scope")?.value ?? ""),
       registerScope: await lastScope().catch((e) => String(e)),
       outletRows: await outletRow.count(),
@@ -254,12 +254,12 @@ test.describe("outlet switch", () => {
       if (refused) return route.continue();
       refused = true;
       await new Promise((r) => setTimeout(r, LATENCY_MS));
-      await route.fulfill({ status: 503, json: { code: "unavailable", message: "The scope was not saved for your next sign-in", remedy: "Try again." } });
+      await route.fulfill({ status: 503, json: { code: "unavailable", message: "Your brand and outlet choice was not saved for your next sign-in", remedy: "Try again." } });
     });
     await tab(page, "South").click();
     await expect(tab(page, "South")).toHaveAttribute("aria-current", "true");
     await expect(tab(page, "North")).toHaveAttribute("aria-current", "true");
-    await expect(page.getByText("The scope was not saved for your next sign-in")).toBeVisible();
+    await expect(page.getByText("Your brand and outlet choice was not saved for your next sign-in")).toBeVisible();
     await expect(seated(page, "North")).toBeVisible();
     await page.unrouteAll({ behavior: "ignoreErrors" });
     await page.reload();
@@ -272,12 +272,12 @@ test.describe("outlet switch", () => {
     await page.route("**/api/prefs", async (route) => {
       if (refused) return route.continue();
       refused = true;
-      await route.fulfill({ status: 503, json: { code: "unavailable", message: "The scope was not saved for your next sign-in", remedy: "Try again." } });
+      await route.fulfill({ status: 503, json: { code: "unavailable", message: "Your brand and outlet choice was not saved for your next sign-in", remedy: "Try again." } });
     });
     await tab(page, "East").click();
-    await expect(page.getByText("The scope was not saved for your next sign-in")).toBeVisible();
+    await expect(page.getByText("Your brand and outlet choice was not saved for your next sign-in")).toBeVisible();
     await expect(tab(page, "North")).toHaveAttribute("aria-current", "true");
-    await expect(page.getByRole("button", { name: /^Scope: / })).toHaveAccessibleName(/· North$/);
+    await expect(page.getByRole("button", { name: /^Brand and outlet: / })).toHaveAccessibleName(/· North$/);
   });
 
   test("the other pages with outlet tabs switch the same way", async ({ page }, info) => {
@@ -313,8 +313,8 @@ test.describe("outlet switch", () => {
     await expect(seated(page, "North")).toBeVisible({ timeout: 60_000 });
     await page.waitForLoadState("networkidle");
     await addLatency(page);
-    await page.getByRole("button", { name: /^Scope: / }).click();
-    await page.getByRole("dialog", { name: "Change scope" }).getByRole("button", { name: /Outlet/ }).click();
+    await page.getByRole("button", { name: /^Brand and outlet: / }).click();
+    await page.getByRole("dialog", { name: "Choose brand and outlet" }).getByRole("button", { name: /Outlet/ }).click();
     const net = inFlight(page);
     await watchSwitch(page, "South", [TABLES.North]);
     await page.getByRole("option", { name: `${g.brandName} · South`, exact: true }).click();
@@ -328,7 +328,7 @@ test.describe("outlet switch", () => {
     expect(Math.min(...southData.map((r) => r.start))).toBeLessThan(t.prefsEnd ?? Infinity);
     expect(t.requests.filter((r) => r.url.includes("_rsc=")).map((r) => r.url)).toEqual([]);
     expect(t.stale).toEqual([]);
-    await expect(page.getByRole("button", { name: /^Scope: / })).toHaveAccessibleName(new RegExp(`${g.brandName} · South$`));
+    await expect(page.getByRole("button", { name: /^Brand and outlet: / })).toHaveAccessibleName(new RegExp(`${g.brandName} · South$`));
     await expect.poll(async () => (await lastScope())?.outlet_id).toBe(g.outlets.South);
   });
 
@@ -338,7 +338,7 @@ test.describe("outlet switch", () => {
     const { twin: t } = devLocal();
     // Another brand's outlet: the page is rendered again on the server, for that brand's outlets.
     await page.goto(`${WEB}/orders?outlet=${t.outletId}`);
-    await expect(page.getByRole("button", { name: /^Scope: / }).first()).toHaveAccessibleName(/Harbour Noodles/);
+    await expect(page.getByRole("button", { name: /^Brand and outlet: / }).first()).toHaveAccessibleName(/Harbour Noodles/);
     await expect.poll(async () => (await lastScope())?.outlet_id).toBe(t.outletId);
   });
 
@@ -365,11 +365,11 @@ test.describe("outlet switch", () => {
       await route.continue().catch(() => undefined);
     });
   }
-  const picker = (page: Page) => page.getByRole("button", { name: /^Scope: / }).first();
+  const picker = (page: Page) => page.getByRole("button", { name: /^Brand and outlet: / }).first();
   const closePicker = async (page: Page) => {
     // A press outside the picker closes it, as a person would.
     await page.mouse.click(1200, 30);
-    await expect(page.getByRole("dialog", { name: "Change scope" })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Choose brand and outlet" })).toHaveCount(0);
   };
   /** Signed in already: North chosen again (the browser's memory and the register's) and Today opened afresh. */
   async function reopenOnNorth(page: Page) {
@@ -469,7 +469,7 @@ test.describe("outlet switch", () => {
     const render = page.waitForResponse((r) => r.request().headers()["rsc"] === "1", { timeout: 60_000 });
     const rendering = page.waitForRequest((r) => r.headers()["rsc"] === "1", { timeout: 60_000 });
     await picker(page).click();
-    const dialog = page.getByRole("dialog", { name: "Change scope" });
+    const dialog = page.getByRole("dialog", { name: "Choose brand and outlet" });
     await dialog.getByRole("button", { name: /Brand/ }).click();
     await page.getByRole("option", { name: g.brandName, exact: true }).click();
     // The brand is saved and its render has started. Within that render, an outlet of the new brand: no render of its
@@ -500,7 +500,7 @@ test.describe("outlet switch", () => {
     await holdRenders(page, 3000);
     const render = page.waitForResponse((r) => r.request().headers()["rsc"] === "1", { timeout: 60_000 });
     await picker(page).click();
-    await page.getByRole("dialog", { name: "Change scope" }).getByRole("button", { name: /Brand/ }).click();
+    await page.getByRole("dialog", { name: "Choose brand and outlet" }).getByRole("button", { name: /Brand/ }).click();
     await page.getByRole("option", { name: "Harbour Noodles", exact: true }).click();
     await closePicker(page);
     await expect(picker(page)).toHaveAccessibleName(/Harbour Noodles/);
@@ -516,7 +516,7 @@ test.describe("outlet switch", () => {
     expect(landed, "the checks ran before the render landed").toBe(false);
     await render;
     await expect(picker(page)).toHaveAccessibleName(/Harbour Noodles/);
-    await expect(page.getByText("The scope was not saved")).toHaveCount(0);
+    await expect(page.getByText("Your brand and outlet choice was not saved")).toHaveCount(0);
     await expect.poll(async () => (await lastScope())?.brand_id).toBe(devLocal().twin.brandId);
   });
 

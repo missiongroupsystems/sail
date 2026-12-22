@@ -86,7 +86,7 @@ test.describe("printing, reports and changes", () => {
     await expect(page.getByText("No entries match")).toBeVisible();
     // One filter set back to Any leaves the address.
     await page.getByRole("button", { name: /Target/ }).click();
-    await page.getByRole("option", { name: "Any target" }).click();
+    await page.getByRole("option", { name: "Anything" }).click();
     await expect(page).toHaveURL(`${WEB}/audit?action=business_days.close`);
     // Clear filters leaves it bare.
     await page.getByRole("button", { name: "Clear filters" }).click();
@@ -137,9 +137,9 @@ test.describe("printing, reports and changes", () => {
       await signInAdmin(page, `/reports/shifts?status=open&outlet=${outletId}`);
       await page.getByRole("row").filter({ hasText: "PRC float" }).click();
       const sheet = page.getByRole("dialog");
-      await expect(sheet.getByText(/Float counted by denomination/)).toBeVisible();
+      await expect(sheet.getByText(/Float counted by notes and coins/)).toBeVisible();
       await settledShot(page, "shift-sheet");
-      await expect(sheet.getByText(/Float counted by denomination/)).toHaveText(/2 × \S*100, 3 × \S*5$/);
+      await expect(sheet.getByText(/Float counted by notes and coins/)).toHaveText(/2 × \S*100, 3 × \S*5$/);
       // The sheet's heading writes the business day in words, as every other date on the page.
       await expect(sheet.getByText(/business day \d{4}-\d{2}-\d{2}/)).toHaveCount(0);
     } finally {

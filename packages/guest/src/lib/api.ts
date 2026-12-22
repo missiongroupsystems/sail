@@ -39,7 +39,7 @@ export class ApiError extends Error {
       return new ApiError({ code: b.code ?? "internal", message: b.message, remedy: b.remedy ?? detailRemedy, details: b.details }, status);
     }
     return new ApiError(
-      { code: status === 401 ? "unauthenticated" : status === 404 ? "not_found" : status >= 500 ? "internal" : "validation", message: `The register replied with status ${status}`, remedy: "Try again." },
+      { code: status === 401 ? "unauthenticated" : status === 404 ? "not_found" : status >= 500 ? "internal" : "validation", message: `The restaurant could not answer (error ${status})`, remedy: "Try again." },
       status,
     );
   }

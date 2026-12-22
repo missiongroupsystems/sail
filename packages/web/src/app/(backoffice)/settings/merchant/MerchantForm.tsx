@@ -140,7 +140,7 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
         <RhfTextField control={form.control} name="name" label="Name" />
       </SheetSection>
 
-      <SheetSection title="Tax" hint="Applies to every outlet. Orders already priced keep their snapshot.">
+      <SheetSection title="Tax" hint="Applies to every outlet. Orders already priced keep their tax.">
         <RhfSelect
           control={form.control}
           name="tax_mode"
