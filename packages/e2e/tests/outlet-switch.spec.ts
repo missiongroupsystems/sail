@@ -90,6 +90,20 @@ function inFlight(page: Page) {
   return { quiet: () => expect.poll(() => open <= 0 && Date.now() - last > 500, { timeout: 30_000, intervals: [100] }).toBe(true) };
 }
 
+/**
+ * The router's server renders from now: its RSC requests, less the prefetches of links on the page. A link's prefetch is
+ * not a render of the page shown, and whether one falls in a switch depends on where the link sits as the new outlet's
+ * answers land (Today's "Printing" link under Relays rises into view while the panels above it load, and is prefetched
+ * then if it was not on the first load).
+ */
+function serverRenders(page: Page) {
+  const urls: string[] = [];
+  page.on("request", (r) => {
+    if (r.headers()["rsc"] === "1" && r.headers()["next-router-prefetch"] !== "1") urls.push(r.url());
+  });
+  return urls;
+}
+
 type Entry = { url: string; start: number; end: number };
 type Timings = { selected: number; firstData: number; lastResponse: number; prefsEnd: number | null; requests: Entry[] };
 async function readSwitch(page: Page): Promise<Timings & { stale: string[]; leftAfter: boolean }> {
@@ -182,6 +196,7 @@ test.describe("outlet switch", () => {
     await addLatency(page);
 
     const net = inFlight(page);
+    const renders = serverRenders(page);
     await watchSwitch(page, "South", [TABLES.North]);
     await tab(page, "South").click();
     await expect(seated(page, "South")).toBeVisible();
@@ -197,7 +212,7 @@ test.describe("outlet switch", () => {
     expect(t.prefsEnd, "the choice is saved").not.toBeNull();
     expect(Math.min(...southData.map((r) => r.start))).toBeLessThan(t.prefsEnd!);
     // No server render of the route to change outlet: the page already has what it needs.
-    expect(t.requests.filter((r) => r.url.includes("_rsc=")).map((r) => r.url)).toEqual([]);
+    expect(renders).toEqual([]);
     // Each resource once.
     const urls = t.requests.filter((r) => r.url.includes("/v1/")).map((r) => r.url);
     expect(urls.filter((u, i) => urls.indexOf(u) !== i)).toEqual([]);
@@ -290,6 +305,7 @@ test.describe("outlet switch", () => {
       await page.waitForLoadState("networkidle");
       await addLatency(page);
       const net = inFlight(page);
+      const renders = serverRenders(page);
       await watchSwitch(page, to, []);
       await tab(page, to).click();
       await expect(tab(page, to)).toHaveAttribute("aria-current", "true");
@@ -300,7 +316,7 @@ test.describe("outlet switch", () => {
       expect(data.length, `${path} asks for ${to}'s data`).toBeGreaterThan(0);
       expect(t.selected).toBeLessThan(Math.min(...t.requests.map((r) => r.end)));
       expect(Math.min(...data.map((r) => r.start))).toBeLessThan(t.prefsEnd ?? Infinity);
-      expect(t.requests.filter((r) => r.url.includes("_rsc=")).map((r) => r.url), `${path} is not rendered again on the server`).toEqual([]);
+      expect(renders, `${path} is not rendered again on the server`).toEqual([]);
       const urls = t.requests.filter((r) => r.url.includes("/v1/")).map((r) => r.url);
       expect(urls.filter((u, i) => urls.indexOf(u) !== i), `${path} asks for nothing twice`).toEqual([]);
       await expect.poll(async () => (await lastScope())?.outlet_id).toBe(g.outlets[to]);
@@ -316,6 +332,7 @@ test.describe("outlet switch", () => {
     await page.getByRole("button", { name: /^Brand and outlet: / }).click();
     await page.getByRole("dialog", { name: "Choose brand and outlet" }).getByRole("button", { name: /Outlet/ }).click();
     const net = inFlight(page);
+    const renders = serverRenders(page);
     await watchSwitch(page, "South", [TABLES.North]);
     await page.getByRole("option", { name: `${g.brandName} · South`, exact: true }).click();
     await expect(seated(page, "South")).toBeVisible();
@@ -326,7 +343,7 @@ test.describe("outlet switch", () => {
     expect(southData.length).toBeGreaterThan(0);
     expect(t.selected).toBeLessThan(Math.min(...t.requests.map((r) => r.end)));
     expect(Math.min(...southData.map((r) => r.start))).toBeLessThan(t.prefsEnd ?? Infinity);
-    expect(t.requests.filter((r) => r.url.includes("_rsc=")).map((r) => r.url)).toEqual([]);
+    expect(renders).toEqual([]);
     expect(t.stale).toEqual([]);
     await expect(page.getByRole("button", { name: /^Brand and outlet: / })).toHaveAccessibleName(new RegExp(`${g.brandName} · South$`));
     await expect.poll(async () => (await lastScope())?.outlet_id).toBe(g.outlets.South);
