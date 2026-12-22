@@ -2,9 +2,8 @@ import type { Page } from "@playwright/test";
 import { devLocal, expect, SG_ADMIN, shot, test, WEB } from "./fixtures";
 
 /**
- * Menus & sections, "+ Products": the search results read from the left like every other list, name first and price
- * at the right (live check: the text sat in the middle of its row). The Button's own `justify-center` won over the
- * row's `justify-between`, as class names are not merged.
+ * Menus & sections, "+ Products": the picker's rows read from the left like every other list, name first and price
+ * at the right (live check: the text once sat in the middle of its row). Ticked rows go into the section at once.
  */
 async function signIn(page: Page) {
   await page.goto(`${WEB}/login`);
@@ -16,24 +15,23 @@ async function signIn(page: Page) {
   }).toPass({ timeout: 300_000 });
 }
 
-test("the product picker's results are left-aligned, with the price at the right", async ({ page }) => {
+test("the product picker's rows are left-aligned, with the price at the right; ticked ones go into the section", async ({ page }) => {
   test.setTimeout(300_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page);
   await page.goto(`${WEB}/menu/menus`);
   await page.getByRole("button", { name: "Products", exact: true }).first().click();
-  await page.getByRole("searchbox", { name: "Search products" }).fill("a");
-  const results = page.getByRole("list", { name: "Results" });
-  await expect(results.getByRole("button").first()).toBeVisible();
-  const rows = await results.getByRole("button").evaluateAll((buttons) =>
-    buttons.map((b) => {
-      const box = b.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(b);
-      const text = Array.from(range.getClientRects());
-      const s = getComputedStyle(b);
-      const inset = { left: parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth), right: parseFloat(s.paddingRight) + parseFloat(s.borderRightWidth) };
-      return { label: b.textContent, left: Math.min(...text.map((r) => r.left)) - box.left - inset.left, right: box.right - Math.max(...text.map((r) => r.right)) - inset.right };
+  const picker = page.getByRole("dialog");
+  await picker.getByRole("searchbox", { name: "Search products" }).fill("a");
+  const results = picker.getByRole("list", { name: "Products" });
+  await expect(results.getByRole("listitem").first()).toBeVisible();
+  const rows = await results.getByRole("listitem").evaluateAll((items) =>
+    items.map((li) => {
+      const box = li.getBoundingClientRect();
+      const s = getComputedStyle(li);
+      const name = li.querySelector("label")!.getBoundingClientRect();
+      const price = li.lastElementChild!.getBoundingClientRect();
+      return { label: li.textContent, left: name.left - box.left - parseFloat(s.paddingLeft), right: box.right - parseFloat(s.paddingRight) - price.right };
     }),
   );
   expect(rows.length).toBeGreaterThan(0);
@@ -43,4 +41,10 @@ test("the product picker's results are left-aligned, with the price at the right
     expect(r.right, `${r.label}: the price ends at the right`).toBeLessThanOrEqual(1);
   }
   await shot(page, test.info().outputPath("menus-product-search.png"));
+
+  // Two ticked: the button counts them, and both land in the section (not saved: the demo menu stays as it is).
+  for (const n of [0, 1]) await results.getByRole("listitem").nth(n).locator("label").click();
+  await picker.getByRole("button", { name: "Add 2 products" }).click();
+  await expect(picker).toBeHidden();
+  await expect(page.getByRole("button", { name: "Save menu order" })).toBeEnabled();
 });

@@ -245,11 +245,20 @@ test.describe("O8 (A P15), O11 (round 8 S-6): archive and remove ask once", () =
     await ask.getByRole("button", { name: "Keep it" }).click();
     await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
 
-    // A product already in another section shows where, in an open search list.
-    await page.getByRole("button", { name: "Products" }).nth(1).click();
-    const firstItem = (await page.locator("ol ol li").first().innerText()).split("\n")[0]!.trim();
-    await page.getByRole("searchbox").fill(firstItem.slice(0, 4));
-    await expect(page.getByRole("list", { name: "Results" })).toContainText(/In |Already added/);
+    // A product already in another section shows where: the second section's product picker lists the first section's
+    // first product with "In <first section>" beside its name.
+    const firstSection = (await page.getByRole("heading", { level: 3 }).first().innerText()).trim();
+    const fromFirst = ` from ${firstSection}`;
+    const firstRemove = await page.getByRole("button", { name: new RegExp(`^Remove .+${fromFirst.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) }).first().getAttribute("aria-label");
+    const firstItem = firstRemove!.slice("Remove ".length, -fromFirst.length);
+    await page.getByRole("button", { name: "Products", exact: true }).nth(1).click();
+    const picker = page.getByRole("dialog", { name: /^Add products to / });
+    await picker.getByRole("searchbox", { name: "Search products" }).fill(firstItem.slice(0, 4));
+    const row = picker.getByRole("list", { name: "Products" }).getByRole("listitem").filter({ has: page.getByText(firstItem, { exact: true }) });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText(`In ${firstSection}`);
+    await picker.getByRole("button", { name: "Cancel" }).click();
+    await expect(picker).toBeHidden();
   });
 
   test("Archive product asks once and says what disappears", async ({ page }) => {
