@@ -286,7 +286,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
     try {
       await previewInFlight.current?.catch(() => undefined);
       if (tipCents === null) return;
-      const res = await actions.pay(check, { payment_id: id, tender_type_id: tender.id, amount, ...(tender.is_cash && tendered != null ? { tendered } : {}), ...(tipCents ? { tip_cents: tipCents } : {}), ...(reference.trim() ? { reference: reference.trim() } : {}) }, tender.name, { onRefused: (e) => (tipRefused(e) ? backToTip() : undefined), dueCents: fresh?.figures.due_cents ?? null });
+      const res = await actions.pay(check, { payment_id: id, tender_type_id: tender.id, amount, ...(tender.is_cash && tendered != null ? { tendered } : {}), ...(tipCents ? { tip_cents: tipCents } : {}), ...(reference.trim() ? { reference: reference.trim() } : {}) }, tender, { onRefused: (e) => (tipRefused(e) ? backToTip() : undefined), dueCents: fresh?.figures.due_cents ?? null });
       if (res) {
         const after = res.data.checks.find((c) => c.id === check.id) ?? check;
         setDone({ check: after, order: res.data, figures: res.payment });

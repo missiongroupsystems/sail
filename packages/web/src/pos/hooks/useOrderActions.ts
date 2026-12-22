@@ -975,7 +975,7 @@ export function useOrderActions(orderId: string) {
         const res = await inOrderTurn((expected) => reg.printPrebill(api, orderId, checkId, { expectedVersion: expected }));
         applySnapshot(qc, res.data);
         const n = res.jobs?.length ?? 0;
-        notify({ text: n ? `Printing ${n === 1 ? "the pre-bill" : `${n} pre-bills`}` : "Pre-bill requested", remedy: n ? null : "No receipt printer is set up for this station.", tone: n ? "success" : "info", orderId }, 4000);
+        notify({ text: n ? `Printing ${n === 1 ? "the bill" : `${n} bills`}` : "Bill requested", remedy: n ? null : "No receipt printer is set up for this station.", tone: n ? "success" : "info", orderId }, 4000);
         for (const w of res.warnings) notify({ text: w, tone: "info", orderId }, 6000);
         return res.data;
       } catch (e) {
@@ -1017,7 +1017,7 @@ export function useOrderActions(orderId: string) {
    * a Server gets the Manager approval sheet.
    */
   const pay = useCallback(
-    async (check: CheckSnapshot, input: Omit<reg.PaymentInput, "dry_run">, tenderName: string, opts: { onRefused?: (e: ApiError) => void; dueCents?: number | null } = {}): Promise<PaymentResult | null> => {
+    async (check: CheckSnapshot, input: Omit<reg.PaymentInput, "dry_run">, tender: { name: string; is_cash: boolean }, opts: { onRefused?: (e: ApiError) => void; dueCents?: number | null } = {}): Promise<PaymentResult | null> => {
       beginMutation(orderId);
       try {
         // The approver sees what the guest is charged: the amount, the tip and the total, as the register's dry run gave it (B-N1).
@@ -1025,7 +1025,7 @@ export function useOrderActions(orderId: string) {
         const due = opts.dueCents ?? null;
         const res = await withApproval(
           { action: "payments.record", target_kind: "order", target_id: orderId, args: { check_id: check.id, tender_type_id: input.tender_type_id, amount: input.amount, tip_cents: tip, reference: input.reference ?? null } },
-          `Take ${money(due ?? input.amount)} by ${tenderName}`,
+          tender.is_cash ? `Take ${money(due ?? input.amount)} cash` : `Charge ${money(due ?? input.amount)} by ${tender.name}`,
           [`${check.label} · balance ${money(check.balance)}`, `Amount ${money(input.amount)}`, tip ? `Tip ${money(tip)}` : null, due != null && due !== input.amount ? `Total charged ${money(due)}` : null].filter(Boolean).join(" · "),
           (overrideId) => inOrderTurn((expected) => reg.recordPayment(api, check.id, input, { key: input.payment_id, expectedVersion: expected, overrideId })),
         );
