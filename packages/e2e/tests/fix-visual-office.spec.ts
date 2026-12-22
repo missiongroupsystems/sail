@@ -145,7 +145,7 @@ test.describe("two-brand back office", () => {
     for (const width of [1440, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${WEB}/today`);
-      const trigger = page.getByRole("button", { name: /^Scope:/ }).first();
+      const trigger = page.getByRole("button", { name: /^Brand and outlet:/ }).first();
       await expect(trigger).toHaveAccessibleName("Brand and outlet: Twin Group ▸ Harbour Noodles ▸ Harbour Noodles · Market");
       const label = trigger.locator("span.truncate").first();
       await expect(label).toContainText("Market");
@@ -269,7 +269,7 @@ test.describe("two-brand back office", () => {
       await signIn(page, TWIN_ADMIN);
       await page.request.post(`${WEB}/api/prefs`, { data: { scope: { brandId: bravo, outletId: null } } });
       await page.goto(`${WEB}/menu/products`);
-      await expect(page.getByRole("button", { name: /^Scope:/ }).first()).toHaveAccessibleName(`Brand and outlet: Twin Group ▸ ${name} ▸ All outlets`);
+      await expect(page.getByRole("button", { name: /^Brand and outlet:/ }).first()).toHaveAccessibleName(`Brand and outlet: Twin Group ▸ ${name} ▸ All outlets`);
     } finally {
       // The group goes back to its two brands for the specs after this one.
       await twin("PATCH", `/v1/brands/${bravo}`, { archived: true });

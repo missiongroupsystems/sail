@@ -69,7 +69,7 @@ test.describe("back office, as an Admin", () => {
     await keepScopeCookie(page);
     try {
       await signIn(page, TWIN_ADMIN, "/settings/stations");
-      const trigger = page.getByRole("button", { name: /^Scope:/ }).first();
+      const trigger = page.getByRole("button", { name: /^Brand and outlet:/ }).first();
       const picker = page.getByRole("dialog", { name: "Choose brand and outlet" });
       await openWith(trigger, picker);
       await picker.getByRole("button", { name: /Brand/ }).click();
@@ -201,7 +201,7 @@ test.describe("back office, as an Admin", () => {
       await snap(page, "team-added-outside");
       await expect(page.getByRole("rowheader", { name: new RegExp(name) })).toHaveCount(0);
       // Another scope lists other people: the note about the last one goes, and the person is listed under all outlets.
-      const trigger = page.getByRole("button", { name: /^Scope:/ }).first();
+      const trigger = page.getByRole("button", { name: /^Brand and outlet:/ }).first();
       const picker = page.getByRole("dialog", { name: "Choose brand and outlet" });
       await openWith(trigger, picker);
       await picker.getByRole("button", { name: /Outlet/ }).click();
@@ -276,7 +276,7 @@ test.describe("back office, as an Admin", () => {
       await expect(page.getByRole("option", { name: /^Open/ })).toBeVisible();
       await page.keyboard.press("Escape");
       await sheet.getByRole("textbox", { name: "Percentage" }).fill("10");
-      await sheet.getByRole("button", { name: /Scope/ }).click();
+      await sheet.getByRole("button", { name: /^.+ Which items$/ }).click();
       await page.getByRole("option", { name: "Products with a tag" }).click();
       const tags = sheet.getByRole("textbox", { name: "Tags" });
       await tags.fill("vegan");

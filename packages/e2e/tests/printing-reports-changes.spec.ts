@@ -85,7 +85,7 @@ test.describe("printing, reports and changes", () => {
     await signInAdmin(page, "/audit?action=business_days.close&target=printer");
     await expect(page.getByText("No entries match")).toBeVisible();
     // One filter set back to Any leaves the address.
-    await page.getByRole("button", { name: /Target/ }).click();
+    await page.getByRole("button", { name: /^.+ What$/ }).click();
     await page.getByRole("option", { name: "Anything" }).click();
     await expect(page).toHaveURL(`${WEB}/audit?action=business_days.close`);
     // Clear filters leaves it bare.
