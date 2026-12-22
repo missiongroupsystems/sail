@@ -196,7 +196,7 @@ test("T7 B2: Pre-bill marks the bill as asked with no receipt printer, and says 
     await pairAndSignIn(page, SERVER_PIN);
     await openTable(page, table.name);
     await page.getByRole("button", { name: "Bill", exact: true }).click();
-    await page.getByRole("region", { name: "Bill 1" }).getByRole("button", { name: "Pre-bill" }).click();
+    await page.getByRole("region", { name: "Bill 1" }).getByRole("button", { name: "Print bill" }).click();
     await expect(page.getByText("Bill requested")).toBeVisible();
     await expect(page.getByText("No receipt printer is set up for this station.")).toBeVisible();
     await bothThemes(page, "T7-B2-prebill");

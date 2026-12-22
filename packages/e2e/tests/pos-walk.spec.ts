@@ -78,7 +78,7 @@ test("1: from Even, By item puts every line whole on Bill 1 and a tap moves one 
     await expect(bill2).toContainText("Nothing on this bill yet.");
     // An empty bill has nothing to pay or print, and is not counted.
     await expect(bill2.getByRole("button", { name: /^Pay/ })).toHaveCount(0);
-    await expect(bill2.getByRole("button", { name: "Pre-bill" })).toHaveCount(0);
+    await expect(bill2.getByRole("button", { name: "Print bill" })).toHaveCount(0);
     await expect(page.getByRole("status").filter({ hasText: "Order total" })).toContainText("across 1 bill");
     // Tap a line, then the bill: it moves.
     await lines.getByRole("button", { name: /Kopi/ }).click();

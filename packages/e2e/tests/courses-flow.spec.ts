@@ -294,7 +294,7 @@ test.describe("courses from the back office to the bill", () => {
     await test.step("POS: the table pays by card and the order completes", async () => {
       await pos.getByRole("button", { name: /^Pay / }).click();
       await pos.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Card", exact: true }).click();
-      await pos.getByRole("button", { name: /^Take .+ by Card$/ }).click();
+      await pos.getByRole("button", { name: /^Charge .+ by Card$/ }).click();
       await expect(pos.getByText(/^Paid · Bill 1 · /)).toBeVisible();
       await pos.getByRole("button", { name: "No receipt" }).click();
       await expect.poll(async () => (await register<{ data: Snapshot }>("GET", `/v1/orders/${orderId}`)).data.status).toBe("completed");
