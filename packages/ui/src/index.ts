@@ -13,7 +13,7 @@ export { ComboField, type ComboFieldProps, type ComboSuggestion } from "./compon
 export { RequiredMark } from "./components/RequiredMark";
 export { DateField, type DateFieldProps } from "./components/DateField";
 export { fieldDescription, fieldError, fieldLabel, fieldWrap, type FieldSize } from "./components/field";
-export { Select, MultiSelect, type SelectProps, type SelectItem, type MultiSelectProps } from "./components/Select";
+export { Select, MultiSelect, type SelectProps, type SelectItem, type MultiSelectProps, type MultiSelectItem } from "./components/Select";
 export { Switch, type SwitchProps } from "./components/Switch";
 export { FieldsLocked, useFieldsLocked } from "./components/FieldsLocked";
 export { Checkbox, CheckboxGroup, type CheckboxProps, type CheckboxGroupProps } from "./components/Checkbox";
