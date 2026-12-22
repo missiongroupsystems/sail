@@ -163,7 +163,7 @@ const columns: DataTableColumn<AuditEntry>[] = [
   },
   {
     key: "target",
-    header: "Target",
+    header: "What",
     // The register's words for the target: "P-0007 · Bill 1", "Product Kopi"; a target that no longer exists by its kind alone.
     render: (a) => (
       <span className="block min-w-0 break-words">
@@ -246,13 +246,13 @@ export function AuditView({ initialPage, staff, outlets, scope: rendered, initia
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Select aria-label="Action" variant="toolbar" size="sm" selectedKey={filters.action ?? ANY} onSelectionChange={set("action")} items={[{ id: ANY, label: "Any action" }, ...AUDIT_FILTER_ACTIONS.map((a) => ({ id: a, label: auditActionLabel(a) }))]} />
         <Select
-          aria-label="Actor"
+          aria-label="Who"
           variant="toolbar" size="sm"
           selectedKey={filters.actor_id ?? ANY}
           onSelectionChange={set("actor_id")}
           items={[{ id: ANY, label: "Anyone" }, ...staff.map((s) => ({ id: s.id, label: s.name, description: s.active ? undefined : "Inactive" }))]}
         />
-        <Select aria-label="Target" variant="toolbar" size="sm" selectedKey={filters.target_kind ?? ANY} onSelectionChange={set("target_kind")} items={[{ id: ANY, label: "Any target" }, ...TARGET_KINDS.map((t) => ({ id: t, label: auditTargetLabel(t) }))]} />
+        <Select aria-label="What" variant="toolbar" size="sm" selectedKey={filters.target_kind ?? ANY} onSelectionChange={set("target_kind")} items={[{ id: ANY, label: "Anything" }, ...TARGET_KINDS.map((t) => ({ id: t, label: auditTargetLabel(t) }))]} />
         <DateField aria-label="From date" prefix="From" value={fromDate} onChange={(v) => applyDates(v, toDate)} className="w-[240px]" />
         <DateField aria-label="To date" prefix="To" value={toDate} onChange={(v) => applyDates(fromDate, v)} className="w-[240px]" />
         {!unfiltered ? (

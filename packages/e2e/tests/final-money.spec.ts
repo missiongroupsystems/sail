@@ -111,7 +111,7 @@ test("M2, M16, M20: the POS Z-report gives each tender's net and how the payment
   await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Shift", exact: true }).click();
   await page.getByRole("group", { name: "Shift section" }).getByRole("button", { name: "Z-report" }).click();
   await expect(page.getByRole("heading", { name: "Z-report" })).toBeVisible();
-  await page.getByRole("group", { name: "Report scope" }).getByRole("button", { name: "Whole outlet" }).click();
+  await page.getByRole("group", { name: "Report for" }).getByRole("button", { name: "Whole outlet" }).click();
   await page.waitForTimeout(500);
   await bothThemes(page, "M2-pos-z-report");
 });

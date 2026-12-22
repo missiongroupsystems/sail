@@ -24,7 +24,7 @@ test("the brand list shows a brand's logo beside its name, and nothing for a bra
     />,
   );
   await settle(20);
-  await press(document.querySelector<HTMLElement>('button[aria-label^="Scope:"]')!);
+  await press(document.querySelector<HTMLElement>('button[aria-label^="Brand and outlet:"]')!);
   const brandSelect = [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent?.includes("Juniper Kitchen"))!;
   await press(brandSelect);
   const byName = new Map(options().map((o) => [o.textContent?.trim(), o]));
@@ -42,7 +42,7 @@ const outlets = [{ id: "a1", name: "Juniper Kitchen · Quay", brandId: "a" }, { 
 const closed = async (value: { brandId: string | null; outletId: string | null }) => {
   const view = await mount(<ScopePicker merchantName="Orchard Group" brands={brands} outlets={outlets} value={value} onChange={() => {}} />);
   await settle(20);
-  return { view, trigger: document.querySelector<HTMLElement>('button[aria-label^="Scope:"]')! };
+  return { view, trigger: document.querySelector<HTMLElement>('button[aria-label^="Brand and outlet:"]')! };
 };
 
 test("closed, with a brand or one of its outlets in scope: the trigger wears that brand's logo, decorative, and keeps its name", async () => {
@@ -52,7 +52,7 @@ test("closed, with a brand or one of its outlets in scope: the trigger wears tha
     assert.equal(logos.length, 1);
     assert.equal(logos[0]!.getAttribute("src"), LOGO);
     assert.equal(logos[0]!.getAttribute("alt"), "");
-    assert.ok(trigger.getAttribute("aria-label")!.startsWith("Scope: Orchard Group ▸ Juniper Kitchen ▸ "));
+    assert.ok(trigger.getAttribute("aria-label")!.startsWith("Brand and outlet: Orchard Group ▸ Juniper Kitchen ▸ "));
     await view.unmount();
   }
 });
@@ -73,7 +73,7 @@ test("closed, with a logo that fails to load: the trigger drops the logo's slot,
   const dead = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
   const view = await mount(<ScopePicker merchantName="Orchard Group" brands={[{ ...brands[0]!, logoUrl: dead }, brands[1]!]} outlets={outlets} value={{ brandId: "a", outletId: null }} onChange={() => {}} />);
   await settle(20);
-  const trigger = document.querySelector<HTMLElement>('button[aria-label^="Scope:"]')!;
+  const trigger = document.querySelector<HTMLElement>('button[aria-label^="Brand and outlet:"]')!;
   const img = trigger.querySelector("img[data-brand-logo]")!;
   assert.ok(trigger.querySelector("[data-scope-logo]"), "the slot while it loads");
   await act(async () => {
@@ -89,7 +89,7 @@ test("closed, with a logo that failed before the page ran (its error event came 
   // The test DOM does not load this address: the image is done with no width when it mounts, as a dead one is.
   const view = await mount(<ScopePicker merchantName="Orchard Group" brands={[{ ...brands[0]!, logoUrl: "https://images.example.com/gone.png" }, brands[1]!]} outlets={outlets} value={{ brandId: "a", outletId: null }} onChange={() => {}} />);
   await settle(20);
-  const trigger = document.querySelector<HTMLElement>('button[aria-label^="Scope:"]')!;
+  const trigger = document.querySelector<HTMLElement>('button[aria-label^="Brand and outlet:"]')!;
   assert.equal(trigger.querySelectorAll("img").length, 0);
   assert.ok(!trigger.querySelector("[data-scope-logo]"), "no logo slot");
   assert.ok(trigger.textContent?.includes("Juniper Kitchen"));

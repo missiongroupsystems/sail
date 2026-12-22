@@ -136,7 +136,7 @@ test("T3 (eu): the POS Z-report has the same rows, and a reversed payment apart 
   await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Shift", exact: true }).click();
   await page.getByRole("group", { name: "Shift section" }).getByRole("button", { name: "Z-report" }).click();
   await expect(page.getByRole("heading", { name: "Z-report" })).toBeVisible();
-  await page.getByRole("group", { name: "Report scope" }).getByRole("button", { name: "Whole outlet" }).click();
+  await page.getByRole("group", { name: "Report for" }).getByRole("button", { name: "Whole outlet" }).click();
   await expect(page.getByText("Of which net before refunds", { exact: true })).toBeVisible();
   await expect(page.getByText(/taken and reversed$/).first()).toBeVisible();
   await page.waitForTimeout(500);

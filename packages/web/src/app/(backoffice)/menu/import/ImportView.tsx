@@ -386,7 +386,7 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
   const rejectedColumns: DataTableColumn<(typeof rejected)[number]>[] = [
     {
       key: "entity",
-      header: "Entity",
+      header: "Type",
       render: (r) => (
         <Pill size="sm" tone="neutral">
           {ENTITY_LABEL[r.entity]}
@@ -420,7 +420,7 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
           { term: "Finished", detail: job.finished_at ? dayClock(job.finished_at) : "—" },
         ]}
       />
-      {RUNNING.has(job.status) ? <p className="text-ink-2">The worker is processing the files. This page refreshes every few seconds.</p> : null}
+      {RUNNING.has(job.status) ? <p className="text-ink-2">The files are being processed. This page refreshes every few seconds.</p> : null}
       {/* An apply the server refused over renames (not confirmed, or not in the dry run it applies). */}
       {job.error && job.error_code === "renames_not_confirmed" ? (
         // The server's message says what to do: a fresh dry run lists the renames as they are now.
@@ -447,7 +447,7 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
             <table className="w-full text-[14px] leading-5">
               <thead>
                 <tr className="text-left text-[12.5px] text-ink-3">
-                  <th className="px-3 py-2 font-medium border-b border-rule-subtle">Entity</th>
+                  <th className="px-3 py-2 font-medium border-b border-rule-subtle">Type</th>
                   <th className="px-3 py-2 text-right font-medium border-b border-rule-subtle">New</th>
                   <th className="px-3 py-2 text-right font-medium border-b border-rule-subtle">Updated</th>
                   <th className="px-3 py-2 text-right font-medium border-b border-rule-subtle">Unchanged</th>
@@ -483,11 +483,11 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
             <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
               <SectionLabel>Rejected rows</SectionLabel>
               <Select
-                aria-label="Filter rejected rows by entity"
+                aria-label="Filter rejected rows by type"
                 variant="toolbar"
                 selectedKey={entityFilter}
                 onSelectionChange={(k) => setEntityFilter(k ?? ANY)}
-                items={[{ id: ANY, label: "Every entity" }, ...entities.map((e) => ({ id: e, label: ENTITY_LABEL[e] }))]}
+                items={[{ id: ANY, label: "Every type" }, ...entities.map((e) => ({ id: e, label: ENTITY_LABEL[e] }))]}
               />
             </div>
             <DataTable aria-label="Rejected rows" columns={rejectedColumns} rows={rejected} rowKey={(r) => r.id} emptyState={<EmptyState variant="centred" title="No rejected rows" hint="Every row was accepted." />} />

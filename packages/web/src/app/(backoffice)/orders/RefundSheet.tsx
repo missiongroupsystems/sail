@@ -257,7 +257,7 @@ export function RefundSheet({ order, checks, initialCheckId, isOpen, onClose }: 
               <div role="radiogroup" aria-label="What to refund" className="grid gap-2 sm:grid-cols-3">
                 {(
                   [
-                    ["full", "Whole bill", `Everything still refundable on ${check.label}; the register quotes the amount.`],
+                    ["full", "Whole bill", `Everything still refundable on ${check.label}; the register works out the amount.`],
                     ["lines", "Some items", "Pick lines and quantities; modifiers follow their item."],
                     ["amount", "An amount", "Goodwill: spread across the bill's items."],
                   ] as const
@@ -380,7 +380,7 @@ export function RefundSheet({ order, checks, initialCheckId, isOpen, onClose }: 
 
           {step === "review" && check ? (
             <div className="flex flex-col gap-5">
-              {quote.isPending ? <p className="text-ink-2">Asking the register for the quote…</p> : null}
+              {quote.isPending ? <p className="text-ink-2">Working out the refund…</p> : null}
               <InlineError error={quote.error} />
               {quote.data ? (
                 <>

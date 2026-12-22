@@ -152,7 +152,7 @@ function ConnectionBanner() {
     return (
       <Slot>
         <Banner tone={status === "reconnecting" ? "waiting" : "alert"}>
-          {status === "reconnecting" ? "Connection lost · reconnecting…" : <>Connection lost · offline{asOf ? ` · as of ${clock(new Date(asOf))}` : ""} · reading the last known state</>}
+          {status === "reconnecting" ? "Connection lost · reconnecting…" : <>Connection lost · offline{asOf ? ` · as of ${clock(new Date(asOf))}` : ""} · showing the last update</>}
         </Banner>
       </Slot>
     );

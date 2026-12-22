@@ -236,7 +236,7 @@ test.describe("U2: the paid screen stays for every tender", () => {
       name: "card",
       pay: async (page: Page) => {
         await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Card", exact: true }).click();
-        await page.getByRole("button", { name: /^Take \$[\d.]+ by Card$/ }).click();
+        await page.getByRole("button", { name: /^Charge \$[\d.]+ by Card$/ }).click();
       },
     },
     {

@@ -315,7 +315,7 @@ test("O10 (round 8 check 8): Sign out pressed before the page has hydrated still
   await page.route(/\/_next\/static\/.*\.js/, (route) => route.abort());
   await page.goto(`${WEB}/pricing/rules`);
   await expect(page.getByRole("button", { name: /Open user menu/ })).toHaveAttribute("aria-disabled", "true");
-  await expect(page.getByRole("button", { name: /^Scope:/ }).first()).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("button", { name: /^Brand and outlet:/ }).first()).toHaveAttribute("aria-disabled", "true");
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/login/);
   await page.unroute(/\/_next\/static\/.*\.js/);

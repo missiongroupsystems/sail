@@ -264,7 +264,7 @@ function StaffSheet({ state, outlets, brands, onClose, onAdded }: { state: Sheet
           <RhfCheckboxGroup control={form.control} name="brand_ids" label="Brands" description={brandIds.length === 0 && brands.length ? "All brands" : undefined} columns={2} options={brands.map((b) => ({ id: b.id, label: b.name, leading: brandLeading(b.logo_url) }))} emptyHint="No brands yet." />
         </SheetSection>
 
-        <SheetSection title="POS PIN" hint={pinAction === "set" ? "Six digits. It is stored hashed and never shown again." : undefined}>
+        <SheetSection title="POS PIN" hint={pinAction === "set" ? "Six digits. It is stored securely and never shown again." : undefined}>
           {staff ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="mr-2 text-[14px] text-ink-2">{staff.has_pin ? "A PIN is set." : "No PIN yet."}</span>

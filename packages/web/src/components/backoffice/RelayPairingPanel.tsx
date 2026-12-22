@@ -146,7 +146,7 @@ export function RelayPairingPanel({ relay, canPair }: { relay: Relay; canPair: b
         <Button onPress={() => code.mutate()} isPending={code.isPending} isDisabled={relay.archived || !canPair}>
           {live ? "Issue a new code" : relay.paired ? "Pair a replacement" : "Pair"}
         </Button>
-        {!canPair ? <span className="text-caption text-ink-2">Admin only</span> : relay.paired ? <span className="text-caption text-ink-2">Pairing a replacement replaces the token: the old device can no longer connect.</span> : null}
+        {!canPair ? <span className="text-caption text-ink-2">Admin only</span> : relay.paired ? <span className="text-caption text-ink-2">Pairing a replacement disconnects the old device for good.</span> : null}
       </div>
       <InlineError error={code.error} />
     </div>
