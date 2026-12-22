@@ -311,8 +311,10 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <TextField size="sm" aria-label="Search products" type="search" value={q} onChange={setQ} placeholder="Search name or SKU" className="w-full sm:w-[150px] xl:w-[180px]" />
         {/* No brand filter here: the list is the brand in the scope picker, with the products every brand shares. */}
+        {/* One width for every label, so nothing to its right moves when the choice changes. */}
         <MultiSelect
           aria-label="Category"
+          className="w-[150px] xl:w-[180px]"
           text={categoryFilter.label}
           items={categoryItems}
           onToggle={(id) => setChosenCategories((prev) => categorySelection(categoryTree, prev, id).ids)}
