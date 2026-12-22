@@ -93,6 +93,9 @@ test("B1: Our table keeps a round whose only item staff removed after accepting 
     await expect(page.getByText("Pay at the counter or ask your server for the bill.")).toHaveCount(0);
     await shot(page, shots("our-table-removed"));
   } finally {
+    // Off the guest page first: settling ends the table's session, and a read of the order the page queued on a change
+    // it heard just before (staff's void) would be refused with a 401.
+    await page.goto("about:blank");
     await settleOrder(orderId);
   }
 });
@@ -115,6 +118,8 @@ test("B1 look: a round staff turned down says so once on Our table, without call
     await expect(round.getByText("Removed", { exact: true })).toHaveCount(0);
     await shot(page, shots("our-table-rejected"));
   } finally {
+    // Off the guest page first, as in B1: a read queued on staff's reject would be refused once the order is settled.
+    await page.goto("about:blank");
     await settleOrder(orderId);
   }
 });
