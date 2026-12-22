@@ -351,7 +351,11 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
         query: z.object({
           q: z.string().optional().describe("Any part of the name or SKU. Accents and case are ignored: \"cafe\" finds \"Café\"."),
           brand_id: z.uuid().optional(),
-          category_id: z.uuid().optional(),
+          category_id: z
+            .string()
+            .refine((s) => { const ids = s.split(","); return ids.length <= 100 && ids.every((id) => z.uuid().safeParse(id).success); }, "category_id is one category id, or up to 100 separated by commas")
+            .optional()
+            .describe("One category id, or several separated by commas. A category includes its sub-categories; a product in any of them is listed once."),
           tag: z.string().optional(),
           kind: z.enum(["product", "component"]).optional(),
           include_archived: z.enum(["true", "false"]).optional(),
@@ -367,7 +371,12 @@ export function catalogueRoutes(app: OpenAPIHono<AppEnv>) {
       const conds: SQL[] = [eq(products.merchantId, p.merchantId)];
       if (q.include_archived !== "true") conds.push(isNull(products.archivedAt));
       if (q.brand_id) conds.push(or(eq(products.brandId, q.brand_id), isNull(products.brandId))!);
-      if (q.category_id) conds.push(eq(products.categoryId, q.category_id));
+      // As in reports: a parent category stands for itself and its sub-categories, archived ones too. Only this merchant's count.
+      if (q.category_id) {
+        const ids = q.category_id.split(",");
+        const within = db().select({ id: reportCategories.id }).from(reportCategories).where(and(eq(reportCategories.merchantId, p.merchantId), or(inArray(reportCategories.id, ids), inArray(reportCategories.parentId, ids))));
+        conds.push(inArray(products.categoryId, within));
+      }
       if (q.kind) conds.push(eq(products.kind, q.kind));
       if (q.tag) conds.push(sql`${q.tag} = any(${products.tags})`);
       const typed = foldQuery(q.q ?? "");

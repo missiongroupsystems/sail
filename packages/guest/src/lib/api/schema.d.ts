@@ -9487,6 +9487,7 @@ export interface operations {
                 /** @description Any part of the name or SKU. Accents and case are ignored: "cafe" finds "Café". */
                 q?: string;
                 brand_id?: string;
+                /** @description One category id, or several separated by commas. A category includes its sub-categories; a product in any of them is listed once. */
                 category_id?: string;
                 tag?: string;
                 kind?: "product" | "component";

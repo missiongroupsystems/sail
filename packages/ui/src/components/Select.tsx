@@ -157,3 +157,56 @@ export function Select({
     </AriaSelect>
   );
 }
+
+export type MultiSelectProps = {
+  items: SelectItem[];
+  /** The chosen ids; empty means all. */
+  value: string[];
+  onChange: (value: string[]) => void;
+  /** The first option, ticked while nothing else is, and the trigger's text then ("All categories"). Choosing it clears the rest. */
+  allLabel: string;
+  /** The trigger's text for more than one chosen ("3 categories"). One chosen shows its label. */
+  countLabel: (n: number) => string;
+  "aria-label"?: string;
+  className?: string;
+  size?: FieldSize;
+};
+
+const ALL = "__all__";
+
+/** A toolbar filter of several choices: the Select's trigger and list, a tick per chosen option, open until Escape or a press outside. */
+export function MultiSelect({ items, value, onChange, allLabel, countLabel, className, size = "sm", ...rest }: MultiSelectProps) {
+  const text = value.length === 0 ? allLabel : value.length === 1 ? (items.find((i) => i.id === value[0])?.label ?? countLabel(1)) : countLabel(value.length);
+  return (
+    <AriaSelect
+      {...rest}
+      selectionMode="multiple"
+      value={value.length ? value : [ALL]}
+      onChange={(keys: Key[]) => {
+        const next = keys.map(String);
+        // "All" just ticked clears the others; any other tick takes "All" off.
+        onChange(value.length > 0 && next.includes(ALL) ? [] : next.filter((k) => k !== ALL));
+      }}
+      className={cx(fieldWrap, className)}
+    >
+      <Button className={cx(size === "sm" ? fieldControlSm : fieldControl, "flex w-auto min-w-32 items-center justify-between gap-2 text-left press data-[pressed]:scale-[0.99] aria-expanded:bg-surface-3")}>
+        <SelectValue className="truncate">{() => text}</SelectValue>
+        <Icon icon={ChevronDown} size={16} className="text-ink-3" />
+      </Button>
+      <Popover className={popoverClass} offset={4}>
+        <ListBox items={[{ id: ALL, label: allLabel }, ...items]} className={listBoxClass}>
+          {(item: SelectItem) => (
+            <ListBoxItem id={item.id} textValue={item.label} isDisabled={item.isDisabled} className={listItemClass}>
+              {({ isSelected }) => (
+                <>
+                  <span className="min-w-0 truncate">{item.label}</span>
+                  {isSelected ? <Icon icon={Check} size={16} /> : <span className="size-4" />}
+                </>
+              )}
+            </ListBoxItem>
+          )}
+        </ListBox>
+      </Popover>
+    </AriaSelect>
+  );
+}

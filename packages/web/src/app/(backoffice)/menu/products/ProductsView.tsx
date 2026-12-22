@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, Button, DataTable, EmptyState, InlineError, Money, Pill, Select, Switch, TextField, ProductPhoto, type DataTableColumn } from "@sail/ui";
+import { Badge, Button, DataTable, EmptyState, InlineError, Money, MultiSelect, Pill, Select, Switch, TextField, ProductPhoto, type DataTableColumn } from "@sail/ui";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -18,6 +18,7 @@ import { ProductSheet, type ProductSheetState } from "./ProductSheet";
 import { useCan } from "@/lib/can";
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { photoSrc } from "@/lib/photo-file";
+import { plural } from "@sail/shared";
 
 const ANY = "__any__";
 const PAGE = 50;
@@ -33,6 +34,16 @@ export function categoryLabels(categories: Category[]): Map<string, string> {
       return [c.id, parent ? `${parent.name} › ${c.name}` : c.name] as const;
     }),
   );
+}
+
+/**
+ * A parent stands for its sub-categories, so the two are never ticked together: ticking a parent drops its ticked
+ * sub-categories, and ticking a sub-category of a ticked parent narrows the parent to it.
+ */
+export function tidyCategories(prev: string[], next: string[], categories: Category[]): string[] {
+  const parentOf = new Map(categories.map((c) => [c.id, c.parent_id] as const));
+  const added = next.filter((id) => !prev.includes(id));
+  return next.filter((id) => added.includes(id) || !added.some((a) => parentOf.get(a) === id || (parentOf.get(id) ?? null) === a));
 }
 
 function useDebounced(value: string, ms = 250): string {
@@ -53,7 +64,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const [tag, setTag] = useState("");
   // The brand in scope, on the press: a copy kept in state would still ask for the previous brand's list for a render.
   const brandId = scope.brandId;
-  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const [kind, setKind] = useState<"product" | "component" | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [sheet, setSheet] = useState<ProductSheetState>(null);
@@ -83,12 +94,13 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
     () => ({
       q: dq || undefined,
       brand_id: brandId ?? undefined,
-      category_id: categoryId ?? undefined,
+      // Several go as one comma-separated parameter, sorted so the same choice is the same query.
+      category_id: categoryIds.length ? [...categoryIds].sort().join(",") : undefined,
       tag: dtag || undefined,
       kind: kind ?? undefined,
       include_archived: showArchived ? "true" : undefined,
     }),
-    [dq, brandId, categoryId, dtag, kind, showArchived],
+    [dq, brandId, categoryIds, dtag, kind, showArchived],
   );
   const isInitial = !filters.q && !filters.category_id && !filters.tag && !filters.kind && !filters.include_archived && (filters.brand_id ?? null) === (rendered.brandId ?? null);
 
@@ -105,6 +117,12 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
   const total = pages.data?.pages[0]?.total ?? 0;
   const catLabel = useMemo(() => categoryLabels(categories), [categories]);
   const brandOf = useMemo(() => new Map(brands.map((b) => [b.id, b])), [brands]);
+  // Each sub-category right under its parent: a parent takes in what is listed beneath it.
+  const categoryOptions = useMemo(() => {
+    const live = categories.filter((c) => !c.archived);
+    const tops = live.filter((c) => !c.parent_id || !live.some((p) => p.id === c.parent_id));
+    return tops.flatMap((top) => [top, ...live.filter((c) => c.parent_id === top.id)]).map((c) => ({ id: c.id, label: catLabel.get(c.id) ?? c.name }));
+  }, [categories, catLabel]);
   // Once any row has a photo, every row keeps the thumbnail's room (a placeholder where it has none), so the names stay in one line.
   const withPhotos = rows.some((p) => p.image);
 
@@ -215,12 +233,13 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <TextField size="sm" aria-label="Search products" type="search" value={q} onChange={setQ} placeholder="Search name or SKU" className="w-full sm:w-[150px] xl:w-[180px]" />
         {/* No brand filter here: the list is the brand in the scope picker, with the products every brand shares. */}
-        <Select
+        <MultiSelect
           aria-label="Category"
-          variant="toolbar" size="sm"
-          selectedKey={categoryId ?? ANY}
-          onSelectionChange={(k) => setCategoryId(k === ANY ? null : k)}
-          items={[{ id: ANY, label: "All categories" }, ...categories.filter((c) => !c.archived).map((c) => ({ id: c.id, label: catLabel.get(c.id) ?? c.name }))]}
+          allLabel="All categories"
+          countLabel={(n) => plural(n, "category", "categories")}
+          value={categoryIds}
+          onChange={(next) => setCategoryIds((prev) => tidyCategories(prev, next, categories))}
+          items={categoryOptions}
         />
         <Select
           aria-label="Kind"

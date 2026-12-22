@@ -15664,9 +15664,10 @@
           {
             "schema": {
               "type": "string",
-              "format": "uuid"
+              "description": "One category id, or several separated by commas. A category includes its sub-categories; a product in any of them is listed once."
             },
             "required": false,
+            "description": "One category id, or several separated by commas. A category includes its sub-categories; a product in any of them is listed once.",
             "name": "category_id",
             "in": "query"
           },

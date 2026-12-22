@@ -6102,7 +6102,7 @@
           },
           "category_id": {
             "type": "string",
-            "format": "uuid"
+            "description": "One category id, or several separated by commas. A category includes its sub-categories; a product in any of them is listed once."
           },
           "tag": {
             "type": "string"
