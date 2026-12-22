@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, Checkbox, Dialog, InlineError, Money, Select, Skeleton, TextField, cx, useLocale } from "@sail/ui";
-import { useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { greyPill } from "@/components/office/parts";
 import type { Category, Product } from "@/lib/api/types";
 
@@ -16,7 +16,9 @@ const byName = (locale: string) => (a: { name: string }, b: { name: string }) =>
 /** Case and accents ignored, as the register's own search does: "cafe" finds "Café". */
 const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 /** A name as compared with another: folded as the search does, spaces trimmed and runs of them made one. */
-const nameKey = (s: string) => fold(s).trim().replace(/\s+/g, " ");
+const nameKey = (s: string) => fold(tidy(s));
+/** A name as shown and given to a new section: spaces trimmed and runs of them made one. */
+const tidy = (s: string) => s.trim().replace(/\s+/g, " ");
 
 /** The rows the picker shows: not already in the section, matching the search and the category, by name. */
 export function pickerRows(candidates: Product[], exclude: readonly string[], q: string, categoryId: string | null, locale: string): Product[] {
@@ -44,7 +46,7 @@ export function planFromCategories(sections: SectionLike[], products: Product[],
   for (const c of active) {
     const key = nameKey(c.name);
     keyOf.set(c.id, key);
-    if (!rowOf.has(key)) rowOf.set(key, { key, name: c.name, add: [], into: sections.find((s) => !s.parent_id && nameKey(s.name) === key) ?? null });
+    if (!rowOf.has(key)) rowOf.set(key, { key, name: tidy(c.name), add: [], into: sections.find((s) => !s.parent_id && nameKey(s.name) === key) ?? null });
   }
   let skipped = 0;
   for (const p of products.slice().sort(byName(locale))) {
@@ -79,6 +81,21 @@ function LoadError({ error, onRetry }: { error: Error; onRetry: () => void }) {
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * What a dialog showed when it was last open. Closing clears the state it was drawn from while it still fades out, so
+ * until it is gone it keeps its last title, rows and buttons rather than flashing an empty one of another size.
+ */
+function useHeldWhileClosing<T>(isOpen: boolean, shown: T): T {
+  const held = useRef(shown);
+  if (isOpen) held.current = shown;
+  return isOpen ? shown : held.current;
+}
+
+/** The checkbox's box centred on the first line of its label at any text size (the box is 16px, `size-4`). */
+const boxOnFirstLine = "[&>[aria-hidden]]:mt-[calc((var(--lh-body)-var(--spacing)*4)/2)]";
+/** The rows' area keeps one height, so the dialog does not move as the search or the filter changes what it lists. */
+const listArea = "h-[min(50vh,420px)]";
 
 /**
  * "+ Products" on a section: every product not yet in it, searched and filtered here, ticked and added at once, in the
@@ -170,23 +187,19 @@ export function ProductPicker({
     close();
   };
 
-  return (
-    <Dialog
-      isOpen={isOpen}
-      onOpenChange={(open) => !open && close()}
-      title={`Add products to ${sectionName}`}
-      className="max-w-[560px]"
-      footer={
-        <>
-          <Button variant="secondary" className={greyPill} onPress={close}>
-            Cancel
-          </Button>
-          <Button variant="primary" isDisabled={!chosen.length} onPress={confirm}>
-            {chosen.length ? `Add ${count(chosen.length, "product", "products")}` : "Add products"}
-          </Button>
-        </>
-      }
-    >
+  const shown = useHeldWhileClosing<{ title: string; footer: ReactNode; body: ReactNode }>(isOpen, {
+    title: `Add products to ${sectionName}`,
+    footer: (
+      <>
+        <Button variant="secondary" className={greyPill} onPress={close}>
+          Cancel
+        </Button>
+        <Button variant="primary" isDisabled={!chosen.length} onPress={confirm}>
+          {chosen.length ? `Add ${count(chosen.length, "product", "products")}` : "Add products"}
+        </Button>
+      </>
+    ),
+    body: (
       <div className="flex flex-col gap-3 pt-1">
         <div className="flex flex-wrap gap-2">
           <TextField
@@ -230,27 +243,34 @@ export function ProductPicker({
         </div>
 
         {error ? (
-          <LoadError error={error} onRetry={onRetry} />
+          <div className={listArea}>
+            <LoadError error={error} onRetry={onRetry} />
+          </div>
         ) : isPending ? (
-          <Skeleton lines={4} />
+          <div className={listArea}>
+            <Skeleton lines={4} />
+          </div>
         ) : rows.length === 0 ? (
-          <p className="py-6 text-center text-caption text-ink-2">{candidates.length === 0 ? "No products yet." : all.length === 0 ? "Every product is already in this section." : q.trim() ? `No products match “${q.trim()}”.` : "No products in this category."}</p>
+          <p className={cx(listArea, "flex items-center justify-center text-center text-caption text-ink-2")}>{candidates.length === 0 ? "No products yet." : all.length === 0 ? "Every product is already in this section." : q.trim() ? `No products match “${q.trim()}”.` : "No products in this category."}</p>
         ) : (
-          <div className="flex flex-col">
+          <div className={cx(listArea, "flex flex-col")}>
             <div className="hairline-b px-1">
               <Checkbox
                 isSelected={allShown}
                 isIndeterminate={someShown}
                 onChange={() => toggleShown(!allShown)}
-                className="[&[data-indeterminate]>[aria-hidden]]:border-primary [&[data-indeterminate]>[aria-hidden]]:after:h-0.5 [&[data-indeterminate]>[aria-hidden]]:after:w-2 [&[data-indeterminate]>[aria-hidden]]:after:rounded-full [&[data-indeterminate]>[aria-hidden]]:after:bg-primary [&[data-indeterminate]>[aria-hidden]]:after:content-[''] [&[data-indeterminate]>[aria-hidden]>svg]:hidden"
+                className={cx(
+                  boxOnFirstLine,
+                  "[&[data-indeterminate]>[aria-hidden]]:border-primary [&[data-indeterminate]>[aria-hidden]]:after:h-0.5 [&[data-indeterminate]>[aria-hidden]]:after:w-2 [&[data-indeterminate]>[aria-hidden]]:after:rounded-full [&[data-indeterminate]>[aria-hidden]]:after:bg-primary [&[data-indeterminate]>[aria-hidden]]:after:content-[''] [&[data-indeterminate]>[aria-hidden]>svg]:hidden",
+                )}
               >
                 Select all
               </Checkbox>
             </div>
-            <ul id={listId} aria-label="Products" className="max-h-[min(50vh,420px)] overflow-auto">
+            <ul id={listId} aria-label="Products" className="min-h-0 flex-1 overflow-auto">
               {rows.map((p) => (
-                <li key={p.id} id={rowId(p.id)} aria-current={p.id === highlighted?.id ? "true" : undefined} className={cx("flex items-baseline gap-3 rounded-tile px-1 hairline-b last:border-b-0", p.id === highlighted?.id && "bg-surface-2")}>
-                  <Checkbox isSelected={ticked.has(p.id)} onChange={(on) => toggle(p.id, on)} className="min-w-0 flex-1">
+                <li key={p.id} id={rowId(p.id)} aria-current={p.id === highlighted?.id ? "true" : undefined} className={cx("flex items-baseline gap-3 rounded-tile px-1 hairline-b last:border-b-0", p.id === highlighted?.id && "bg-surface-3")}>
+                  <Checkbox isSelected={ticked.has(p.id)} onChange={(on) => toggle(p.id, on)} className={cx(boxOnFirstLine, "min-w-0 flex-1")}>
                     <span className="[overflow-wrap:anywhere]">{p.name}</span>
                     {p.sku ? <span className="ml-2 text-caption text-ink-2 tabular">{p.sku}</span> : null}
                     {elsewhere.get(p.id) ? <span className="ml-2 text-caption text-ink-3">In {elsewhere.get(p.id)}</span> : null}
@@ -262,6 +282,12 @@ export function ProductPicker({
           </div>
         )}
       </div>
+    ),
+  });
+
+  return (
+    <Dialog isOpen={isOpen} onOpenChange={(open) => !open && close()} title={shown.title} className="max-w-[560px]" footer={shown.footer}>
+      {shown.body}
     </Dialog>
   );
 }
@@ -299,29 +325,25 @@ export function FromCategories({
       return next;
     });
 
-  return (
-    <Dialog
-      isOpen={isOpen}
-      onOpenChange={(open) => !open && close()}
-      title="Add sections from categories"
-      footer={
-        <>
-          <Button variant="secondary" className={greyPill} onPress={close}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            isDisabled={ticked.size === 0 || Boolean(error)}
-            onPress={() => {
-              onApply(ticked);
-              close();
-            }}
-          >
-            Add sections
-          </Button>
-        </>
-      }
-    >
+  const shown = useHeldWhileClosing<{ footer: ReactNode; body: ReactNode }>(isOpen, {
+    footer: (
+      <>
+        <Button variant="secondary" className={greyPill} onPress={close}>
+          Cancel
+        </Button>
+        <Button
+          variant="primary"
+          isDisabled={ticked.size === 0 || Boolean(error)}
+          onPress={() => {
+            onApply(ticked);
+            close();
+          }}
+        >
+          Add sections
+        </Button>
+      </>
+    ),
+    body: (
       <div className="flex flex-col gap-3 pt-1">
         {error ? (
           <LoadError error={error} onRetry={onRetry} />
@@ -333,16 +355,22 @@ export function FromCategories({
           <ul aria-label="Categories" className="max-h-[min(50vh,420px)] overflow-auto">
             {plan.rows.map((r) => (
               <li key={r.key} className="flex items-baseline gap-3 px-1 hairline-b last:border-b-0">
-                <Checkbox isSelected={ticked.has(r.key)} onChange={(on) => toggle(r.key, on)} className="min-w-0 flex-1">
+                <Checkbox isSelected={ticked.has(r.key)} onChange={(on) => toggle(r.key, on)} className={cx(boxOnFirstLine, "min-w-0 flex-1")}>
                   <span className="[overflow-wrap:anywhere]">{r.name}</span>
                 </Checkbox>
-                <span className="shrink-0 text-caption text-ink-2 tabular">{r.add.length}</span>
+                <span className="shrink-0 text-caption text-ink-2 tabular">{count(r.add.length, "product", "products")}</span>
               </li>
             ))}
           </ul>
         )}
         {!isPending && !error && plan.skipped ? <p className="text-caption text-ink-2">{count(plan.skipped, "product has", "products have")} no active category and {plan.skipped === 1 ? "is" : "are"} skipped.</p> : null}
       </div>
+    ),
+  });
+
+  return (
+    <Dialog isOpen={isOpen} onOpenChange={(open) => !open && close()} title="Add sections from categories" footer={shown.footer}>
+      {shown.body}
     </Dialog>
   );
 }
