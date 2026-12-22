@@ -100,13 +100,19 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   const list: TenderType[] = useMemo(() => tenders.data ?? [], [tenders.data]);
   const tender = list.find((t) => t.id === tenderId) ?? list[0] ?? null;
   const balance = check?.balance ?? 0;
-  const amount = digits === null ? balance : Number(digits || "0");
-  const part = amount > 0 && amount < balance;
+  /** What is typed as paying now; on a method that takes tips, a figure above the balance is the balance and a tip. */
+  const typedAmount = digits === null ? balance : Number(digits || "0");
   const canPay = roleAtLeast(staff.role, "cashier");
   const onTerminal = Boolean(tender?.provider);
   // Tips go on cash and card payments, never on a house account or a voucher.
   const tipsOffered = Boolean(merchant.data?.settings.tips_enabled) && Boolean(tender && (tender.is_cash || tender.is_terminal || tender.provider));
-  const tipping = tipsOffered && (tip.kind === "percent" || (tip.kind === "amount" && Number(tip.digits || "0") > 0));
+  // A guest paying more than the balance on a card or terminal method means the rest as a tip: the payment is the balance and the excess goes
+  // to the register as a typed tip, so its dry run (and its cap) gives the tip and the total. Cash above the balance is
+  // cash handed over, with change, as before.
+  const overTip = tipsOffered && !tender?.is_cash && typedAmount > balance ? typedAmount - balance : 0;
+  const amount = overTip ? balance : typedAmount;
+  const part = amount > 0 && amount < balance;
+  const tipping = tipsOffered && (overTip > 0 || tip.kind === "percent" || (tip.kind === "amount" && Number(tip.digits || "0") > 0));
   const mine = useMemo(() => (intents.data ?? []).filter((i) => i.check_id === checkId), [intents.data, checkId]);
   // Resumed after a reload or from another screen: a payment still on the terminal for this bill is waited for here.
   const pending = mine.find((i) => i.state === "pending") ?? null;
@@ -133,7 +139,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   // Inputs changed: this is a new attempt, so a new idempotency key.
   useEffect(() => {
     paymentId.current = idempotencyKey();
-  }, [tenderId, amount, tendered, reference, tip]);
+  }, [tenderId, amount, tendered, reference, tip, overTip]);
 
   // While the guest is at the terminal, the station neither idles out nor locks after the order (PosShell, lib/lock.ts).
   const onTerminalNow = watched?.state === "pending";
@@ -202,7 +208,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
 
   // The register previews cash rounding and change, the tip, and the balance left after a part payment, on every change.
   // A dry run still waiting when the inputs change, or when the payment is taken, is dropped with the effect.
-  const tipKey = tipping ? JSON.stringify(tipFields(tip)) : "";
+  const tipKey = tipping ? JSON.stringify(overTip ? { tip_cents: overTip } : tipFields(tip)) : "";
   // Cash needs a drawer: with no shift open here the register would refuse, so the dry run is not sent and the screen says
   // why (live test D-N4). Cash handed over that is short of the amount is not sent either; the register's cash rounding can
   // only move the amount by less than one rounding step.
@@ -413,12 +419,12 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   const blocked = offline || busy || amount <= 0 || Boolean(previewError) || Boolean(localStop) || waitingForRegister || watched?.state === "pending" || terminalNeedsCashier;
   // While a new dry run is on the wire (cash tapped after a % tip), the tip the register gave for the same rate and amount
   // stays on the pad instead of "$0.00" (review 2, N11); it is the register's figure, and it is unchanged by the cash.
-  const knownTip = tip.kind === "percent" ? (figures?.tip_cents ?? (lastTip && lastTip.bps === tip.bps && lastTip.amount === amount && lastTip.cash === tender.is_cash ? lastTip.cents : null)) : null;
+  const knownTip = overTip ? (figures?.tip_cents ?? null) : tip.kind === "percent" ? (figures?.tip_cents ?? (lastTip && lastTip.bps === tip.bps && lastTip.amount === amount && lastTip.cash === tender.is_cash ? lastTip.cents : null)) : null;
   const tipText = tipping && figures ? money(figures.tip_cents ?? 0) : tipping && knownTip != null ? money(knownTip) : null;
 
   // The keypad: which figure it types into, what it shows, and what a key does to it.
   const padTarget: PadTarget = pad.target === "cash" && !tender.is_cash ? "amount" : pad.target === "tip" && !tipsOffered ? "amount" : pad.target;
-  const padDigitsShown = padTarget === "amount" ? (digits ?? String(balance)) : padTarget === "cash" ? (tendered != null ? String(tendered) : String(due)) : tip.kind === "amount" ? tip.digits : tip.kind === "percent" && knownTip != null ? String(knownTip) : "";
+  const padDigitsShown = padTarget === "amount" ? (digits ?? String(balance)) : padTarget === "cash" ? (tendered != null ? String(tendered) : String(due)) : tip.kind === "amount" ? tip.digits : (tip.kind === "percent" || overTip > 0) && knownTip != null ? String(knownTip) : "";
   const padFresh = pad.fresh;
   const onPad = (next: string) => {
     const d = typed(padDigitsShown, next, padFresh);
@@ -430,17 +436,23 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
       setDigits(null);
       setTendered(Number(d));
       setPad({ target: "cash", fresh: false });
-    } else if (padTarget === "amount") setDigits(d);
-    else if (padTarget === "cash") setTendered(d ? Number(d) : null);
+    } else if (padTarget === "amount") {
+      setDigits(d);
+      // Above the balance where tips are offered, the excess is the tip: it replaces a tip picked before.
+      if (tipsOffered && d !== "" && Number(d) > balance) setTip({ kind: "none" });
+    } else if (padTarget === "cash") setTendered(d ? Number(d) : null);
     else {
-      // A new tip is a new dry run: the old figures must not be paid while it runs.
+      // A new tip is a new dry run: the old figures must not be paid while it runs. A tip typed here replaces one that
+      // came from an amount above the balance, so the amount goes back to the balance.
       setTip({ kind: "amount", digits: d });
       setPreview(null);
+      if (overTip) setDigits(null);
     }
   };
   // The balance needs no caption (the figure stands alone); a part payment, cash and the tip say what is typed.
-  const padHint = padTarget === "amount" ? (part ? "Part payment" : null) : padTarget === "cash" ? (tendered == null ? "Exact" : "Cash handed over") : tip.kind === "percent" ? `${formatBpsText(tip.bps)} tip${tipText ? ` · ${tipText}` : ""}` : tip.kind === "amount" && Number(tip.digits || "0") > 0 ? "The tip" : "No tip · type an amount or pick one";
+  const padHint = padTarget === "amount" ? (part ? "Part payment" : null) : padTarget === "cash" ? (tendered == null ? "Exact" : "Cash handed over") : tip.kind === "percent" ? `${formatBpsText(tip.bps)} tip${tipText ? ` · ${tipText}` : ""}` : (tip.kind === "amount" && Number(tip.digits || "0") > 0) || overTip > 0 ? "The tip" : "No tip · type an amount or pick one";
   const pill = (on: boolean) => (on ? "" : GREY_PILL);
+  const noTip = tip.kind === "none" && !overTip;
 
   return (
     <Frame sub={{ back: { label: screen.kind === "pay" && screen.returnTo === "bill" ? "Bills" : where, onPress: back }, title: "Take payment", meta: `${billLabel(check)} · ${where}` }}>
@@ -528,15 +540,15 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                   <span className="text-[14.5px] text-ink-2">Paying now</span>
                   <AriaButton
                     onPress={() => padTo("amount")}
-                    aria-label={`Amount ${money(amount)}, tap to edit`}
+                    aria-label={`Amount ${money(typedAmount)}, tap to edit`}
                     aria-pressed={padTarget === "amount"}
                     className={
                       "press pos-touch flex min-h-14 min-w-[200px] items-center justify-end rounded-tile bg-surface-2 px-4 font-heading text-[24px] font-medium tabular text-ink outline-none transition-colors duration-[120ms] data-[pressed]:scale-[0.98] data-[pressed]:bg-surface-3 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus"
                     }
                   >
-                    {money(amount)}
+                    {money(typedAmount)}
                   </AriaButton>
-                  {digits !== null && amount !== balance ? (
+                  {digits !== null && typedAmount !== balance ? (
                     <Button size="md" variant="quiet" onPress={() => {
                         setDigits(null);
                         padTo("amount");
@@ -680,9 +692,10 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
             {padTarget === "tip" ? (
               // The one tip control: the keypad's Tip mode, with the register's percentages above the keys (typing is any other amount).
               <div role="group" aria-label="Tip" className="grid grid-cols-4 gap-1.5">
-                <Button size="md" variant={tip.kind === "none" ? "primary" : "quiet"} aria-pressed={tip.kind === "none"} isDisabled={busy} className={"min-h-11! px-1! whitespace-nowrap " + pill(tip.kind === "none")} onPress={() => {
+                <Button size="md" variant={noTip ? "primary" : "quiet"} aria-pressed={noTip} isDisabled={busy} className={"min-h-11! px-1! whitespace-nowrap " + pill(noTip)} onPress={() => {
                     setTip({ kind: "none" });
                     setPreview(null);
+                    if (overTip) setDigits(null);
                     setPad({ target: "tip", fresh: true });
                   }}>
                   No tip
@@ -693,6 +706,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                     <Button key={bps} size="md" variant={on ? "primary" : "quiet"} aria-pressed={on} aria-label={`Tip ${formatBpsText(bps)}`} isDisabled={busy} onPress={() => {
                         setTip({ kind: "percent", bps });
                         setPreview(null);
+                        if (overTip) setDigits(null);
                         setPad({ target: "tip", fresh: true });
                       }} className={"min-h-11! px-1! tabular " + pill(on)}>
                       {formatBpsText(bps)}
