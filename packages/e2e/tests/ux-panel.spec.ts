@@ -69,6 +69,19 @@ async function goTo(page: Page, path: string) {
 test.describe("iPad landscape 1180×820", () => {
   test.use({ viewport: { width: 1180, height: 820 } });
 
+  // Cash needs a shift on the station: one already open (another spec's) is used and left open; otherwise one is opened
+  // here and closed again after, so the file passes on a fresh database (the first file of a shard) as after pos.spec.ts.
+  let opened: string | null = null;
+  test.beforeAll(async () => {
+    const { outletId, stationId } = devLocal();
+    const already = (await register<{ data: { station_id: string | null }[] }>("GET", `/v1/outlets/${outletId}/shifts?status=open`)).data.some((x) => x.station_id === stationId || x.station_id === null);
+    if (!already) opened = (await register<{ data: { id: string } }>("POST", "/v1/shifts", { outlet_id: outletId, station_id: stationId, float_cents: 10_000 })).data.id;
+  });
+  test.afterAll(async () => {
+    if (opened) await register("POST", `/v1/shifts/${opened}/close`, { counted_cash_cents: 10_000, variance_reason: "End of an end-to-end test" });
+    opened = null;
+  });
+
   test("line prices add up to the subtotal, the dock fits, an even split is a cent apart at most, and a closed order's Reopen is on screen", async ({ page }) => {
     test.setTimeout(300_000);
     await pairAndSignIn(page, CASHIER_PIN);

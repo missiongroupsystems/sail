@@ -5,7 +5,8 @@
 //   *.extension-initial.test.ts  test/tsconfig.extension-initial.json  (the test extension, initial brand)
 //   *.test.tsx, and RENDER_TS    test/tsconfig.render.json             (React rendering, happy-dom)
 //   every other *.test.ts        the package's tsconfig.json
-// `node scripts/test.mjs --list` prints each group's files instead of running them.
+// `node scripts/test.mjs --list` prints each group's files instead of running them. A group that matches no file fails
+// both (non-zero, naming the group) before anything runs, so a renamed convention cannot quietly drop its tests.
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -25,10 +26,10 @@ const files = ["src", "test"]
   .sort();
 
 const groups = [
-  { tsconfig: undefined, files: [] },
-  { tsconfig: "test/tsconfig.extension.json", files: [] },
-  { tsconfig: "test/tsconfig.extension-initial.json", files: [] },
-  { tsconfig: "test/tsconfig.render.json", files: [] },
+  { name: "every other *.test.ts", tsconfig: undefined, files: [] },
+  { name: "*.extension.test.ts", tsconfig: "test/tsconfig.extension.json", files: [] },
+  { name: "*.extension-initial.test.ts", tsconfig: "test/tsconfig.extension-initial.json", files: [] },
+  { name: "*.test.tsx and RENDER_TS", tsconfig: "test/tsconfig.render.json", files: [] },
 ];
 for (const f of files) {
   if (f.endsWith(".extension.test.ts")) groups[1].files.push(f);
@@ -38,13 +39,16 @@ for (const f of files) {
 }
 for (const f of RENDER_TS) if (!files.includes(f)) throw new Error(`RENDER_TS names ${f}, which does not exist`);
 
+const empty = groups.filter((g) => g.files.length === 0);
+
 if (process.argv.includes("--list")) {
   for (const g of groups) for (const f of g.files) console.log(`${g.tsconfig ?? "tsconfig.json"}\t${f}`);
-  process.exit(0);
 }
+for (const g of empty) console.error(`test group "${g.name}" (${g.tsconfig ?? "tsconfig.json"}) matches no file: a renamed file or convention would drop its tests. Fix the names or the group in scripts/test.mjs.`);
+if (empty.length) process.exit(1);
+if (process.argv.includes("--list")) process.exit(0);
 
 for (const g of groups) {
-  if (g.files.length === 0) continue;
   const args = [...(g.tsconfig ? ["--tsconfig", g.tsconfig] : []), "--test", ...g.files];
   const run = spawnSync(process.execPath, [tsx, ...args], { cwd: root, stdio: "inherit" });
   if (run.error) throw run.error;
