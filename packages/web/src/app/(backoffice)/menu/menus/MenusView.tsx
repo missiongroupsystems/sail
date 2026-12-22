@@ -5,13 +5,12 @@ import { unsavedChanges } from "@/lib/unsaved";
 import type { SyntheticListenerMap } from "@dnd-kit/core/dist/hooks/utilities";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Badge, Button, Dialog, EmptyState, Icon, InlineError, Menu as ActionMenu, MenuItem, MenuTrigger, Money, Select, Skeleton, Switch, TextField, useLocale, Pill } from "@sail/ui";
+import { Badge, Button, Dialog, EmptyState, Icon, InlineError, Menu as ActionMenu, MenuItem, MenuSeparator, MenuTrigger, Money, Select, Skeleton, Switch, TextField, useLocale, Pill } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, GripVertical, Pencil, Plus, X } from "lucide-react";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { BrandChoice } from "@/components/backoffice/OutletChoice";
-import { ProductSearch } from "@/components/backoffice/ProductSearch";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { useAllProducts } from "@/components/backoffice/products";
 import { req, type ApiError } from "@/lib/api";
@@ -27,6 +26,7 @@ import { SectionCourseSelect } from "@/components/backoffice/CourseList";
 import { coursePick, defaultCoursePatch, inheritedCourseName } from "@/components/backoffice/courses";
 import { useCourseNames } from "@/components/backoffice/use-course-names";
 import { ProductSheet, type ProductSheetState } from "../products/ProductSheet";
+import { applyPlan, FromCategories, menuProducts, planFromCategories, ProductPicker } from "./AddProducts";
 
 /**
  * Local editing shape: one level of sub-sections, items in order. `stored_course` is the default course as read;
@@ -179,6 +179,10 @@ export const archiveItem = (archived: boolean) =>
     </MenuItem>
   );
 
+/** Stable empties for the closed picker, so its memoised lists are not worked out again on every render. */
+const NONE: readonly string[] = [];
+const NOWHERE = new Map<string, string>();
+
 function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; brands: Brand[]; categories: Category[] }) {
   // A role below Admin reads the menu; what it cannot save is turned off with the reason (R new 1).
   const mayEdit = useCan("menus.update");
@@ -227,6 +231,19 @@ function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; bra
   }, [menu.data, dirty, locale]);
 
   const products = useAllProducts({ brand_id: undefined, include_archived: "true" });
+  // What this menu's brand may list, for the picker and for sections from categories.
+  const candidates = useMemo(() => menuProducts(products.data ?? [], summary.brand_id), [products.data, summary.brand_id]);
+  const [picking, setPicking] = useState<string | null>(null);
+  const [fromCategories, setFromCategories] = useState(false);
+  // Categories read fresh as either is opened, archived ones too, so one made since the page loaded is offered and an
+  // archived one is known as such; the page's own list stands in until they come.
+  const freshCategories = useQuery({
+    queryKey: keys.categories,
+    queryFn: () => req(api.GET("/v1/categories", { params: { query: { include_archived: "true" } } })).then((r) => r.data),
+    enabled: picking !== null || fromCategories,
+  });
+  const allCategories = freshCategories.data ?? categories;
+  const liveCategories = useMemo(() => allCategories.filter((c) => !c.archived), [allCategories]);
   // A product opens in its own sheet over the menu; the menu's draft and its unsaved question stay as they are.
   const canEditProduct = useCan("products.update");
   const [productSheet, setProductSheet] = useState<ProductSheetState>(null);
@@ -315,7 +332,9 @@ function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; bra
   };
   const rename = (id: string, name: string) => edit((prev) => prev.map((s) => (s.id === id ? { ...s, name } : s)));
   const setCourse = (id: string, course: string) => edit((prev) => withCourse(prev, id, course));
-  const addItem = (id: string, product_id: string) => edit((prev) => prev.map((s) => (s.id === id && !s.items.includes(product_id) ? { ...s, items: [...s.items, product_id] } : s)));
+  const addItems = (id: string, ids: string[]) => edit((prev) => prev.map((s) => (s.id === id ? { ...s, items: [...s.items, ...ids.filter((p, i) => !s.items.includes(p) && ids.indexOf(p) === i)] } : s)));
+  const pickingSection = sections.find((s) => s.id === picking) ?? null;
+  const plan = fromCategories ? planFromCategories(sections, candidates, allCategories, locale) : { rows: [], skipped: 0 };
   const removeItem = (id: string, product_id: string) => edit((prev) => prev.map((s) => (s.id === id ? { ...s, items: s.items.filter((p) => p !== product_id) } : s)));
 
   if (menu.isPending) return <Skeleton lines={6} />;
@@ -374,6 +393,7 @@ function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; bra
             <ActionMenu
               minWidth={200}
               onAction={(key) => {
+                if (key === "from-categories") setFromCategories(true);
                 if (key === "restore") patchMenu.mutate({ archived: false });
                 if (key === "archive")
                   confirm.ask({
@@ -385,6 +405,10 @@ function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; bra
                   });
               }}
             >
+              <MenuItem key="from-categories" id="from-categories">
+                Add sections from categories
+              </MenuItem>
+              <MenuSeparator />
               {archiveItem(summary.archived)}
             </ActionMenu>
           </MenuTrigger>
@@ -412,12 +436,11 @@ function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; bra
                       section={s}
                       handle={handle}
                       byId={products.byId}
-                      placedIn={placedIn(s.id)}
                       courseNames={courseNames}
                       onCourse={(k) => setCourse(s.id, k)}
                       onRename={(n) => rename(s.id, n)}
                       onRemove={() => removeSection(s.id)}
-                      onAddItem={(pid) => addItem(s.id, pid)}
+                      onAddProducts={() => setPicking(s.id)}
                       onRemoveItem={(pid) => removeItem(s.id, pid)}
                       onAddSub={() => addSection(s.id)}
                     >
@@ -431,14 +454,13 @@ function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; bra
                                     section={c}
                                     handle={h}
                                     byId={products.byId}
-                                    placedIn={placedIn(c.id)}
                                     sub
                                     courseNames={courseNames}
                                     inheritedCourse={inheritedCourseName(coursePickOf(c, courseNames), coursePickOf(s, courseNames), courseNames)}
                                     onCourse={(k) => setCourse(c.id, k)}
                                     onRename={(n) => rename(c.id, n)}
                                     onRemove={() => removeSection(c.id)}
-                                    onAddItem={(pid) => addItem(c.id, pid)}
+                                    onAddProducts={() => setPicking(c.id)}
                                     onRemoveItem={(pid) => removeItem(c.id, pid)}
                                   />
                                 )}
@@ -457,6 +479,28 @@ function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; bra
       )}
       </EditProduct.Provider>
       </ReadOnly.Provider>
+      <ProductPicker
+        isOpen={pickingSection !== null}
+        onClose={() => setPicking(null)}
+        sectionName={pickingSection?.name ?? ""}
+        candidates={candidates}
+        isPending={products.isPending}
+        error={products.error}
+        onRetry={() => void products.refetch()}
+        exclude={pickingSection?.items ?? NONE}
+        elsewhere={picking ? placedIn(picking) : NOWHERE}
+        categories={liveCategories}
+        onAdd={(ids) => pickingSection && addItems(pickingSection.id, ids)}
+      />
+      <FromCategories
+        isOpen={fromCategories}
+        onClose={() => setFromCategories(false)}
+        plan={plan}
+        isPending={products.isPending}
+        error={products.error}
+        onRetry={() => void products.refetch()}
+        onApply={(ticked) => edit((prev) => applyPlan(prev, plan.rows, ticked, (name, items) => ({ id: crypto.randomUUID(), name, parent_id: null, items, stored_course: null })))}
+      />
       <ProductSheet state={productSheet} onClose={() => setProductSheet(null)} categories={categories} brands={brands} />
     </div>
   );
@@ -542,14 +586,13 @@ function SectionBlock({
   section,
   handle,
   byId,
-  placedIn,
   sub,
   courseNames,
   inheritedCourse,
   onCourse,
   onRename,
   onRemove,
-  onAddItem,
+  onAddProducts,
   onRemoveItem,
   onAddSub,
   children,
@@ -557,8 +600,6 @@ function SectionBlock({
   section: Draft;
   handle: Handle;
   byId: ReturnType<typeof useAllProducts>["byId"];
-  /** Products already in another section of this menu, with that section's name. */
-  placedIn: Map<string, string>;
   sub?: boolean;
   courseNames: string[];
   /** For a sub-section: the parent's course it takes while it has none of its own. */
@@ -566,13 +607,12 @@ function SectionBlock({
   onCourse: (pick: string) => void;
   onRename: (name: string) => void;
   onRemove: () => void;
-  onAddItem: (productId: string) => void;
+  onAddProducts: () => void;
   onRemoveItem: (productId: string) => void;
   onAddSub?: () => void;
   children?: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
-  const [adding, setAdding] = useState(false);
   const [name, setName] = useState(section.name);
   const readOnly = useContext(ReadOnly);
   const editProduct = useContext(EditProduct);
@@ -621,7 +661,7 @@ function SectionBlock({
               <Icon icon={Plus} size={16} /> Sub-section
             </Button>
           ) : null}
-          <Button variant="quiet" onPress={() => setAdding((v) => !v)}>
+          <Button variant="quiet" onPress={onAddProducts}>
             <Icon icon={Plus} size={16} /> Products
           </Button>
           <Button variant="quiet" iconOnly aria-label={`Remove ${section.name}`} onPress={onRemove} className="max-sm:ml-auto">
@@ -668,7 +708,6 @@ function SectionBlock({
         </SortList>
       ) : null}
 
-      {adding ? <ProductSearch autoFocus exclude={section.items} elsewhere={placedIn} onPick={(p) => onAddItem(p.id)} className="w-full max-w-[520px]" /> : null}
       {children}
     </div>
   );
