@@ -17,7 +17,7 @@ The tests start their own embedded PostgreSQL, so you need no database or Docker
 
 ## Checks
 
-Run these before you open a pull request. CI (`.github/workflows/ci.yml`) runs the typecheck, lint, the shared, server and relay tests, the spec, tool-list and migration checks, a forbidden-term scan (`pnpm check:no-other-pos`, which skips itself unless `SAIL_FORBIDDEN_TERMS_FILE` is set) and the server and web builds, and the end-to-end suite in separate jobs: two shards, each on its own fresh stack, for one time-zone and language pairing on a pull request and for two on a push to `main`.
+Run these before you open a pull request. CI (`.github/workflows/ci.yml`) runs the typecheck, lint, the shared, server and relay tests, the spec, tool-list and migration checks, a forbidden-term scan (`pnpm check:no-other-pos`, which skips itself unless `SAIL_FORBIDDEN_TERMS_FILE` is set) and the server and web builds, and the end-to-end suite in separate jobs: four shards, each on its own fresh stack and database (so a spec makes the shift, table or settings it needs itself, rather than rely on an earlier file), for one time-zone and language pairing on a pull request and for two on a push to `main`.
 
 | Check | Command |
 |-|-|

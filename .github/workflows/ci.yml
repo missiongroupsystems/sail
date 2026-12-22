@@ -6,8 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# One group per ref and event: a new push to a pull request cancels its older run, and a push to main and a manual run on
+# main no longer cancel each other.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -74,19 +76,21 @@ jobs:
     # de-DE, behind UTC); a push to main and a manual run add the second (server Tokyo, browser Kolkata ja-JP, ahead of
     # UTC), so a zone or language regression only the second pairing catches is found on main, after the merge. The
     # matrix leaves the second pairing out of a pull request's run altogether (no job is made for it, so no check waits).
-    # Each pairing runs in two shards on their own runners, each on its own fresh stack and database. Playwright cuts the
-    # serial file order in two (whole files, project by project), so shard 1 runs exactly the first half of the old single
-    # run, and shard 2 the rest from a fresh database; the specs of shard 2 do not need anything shard 1 leaves behind.
-    # Not more shards: ux-panel.spec.ts takes cash on the demo station without opening a shift, and passes because
-    # pos.spec.ts left that station's shift open earlier in shard 2. A cut between the two (any count above 2) fails it.
-    name: End-to-end (Playwright, ${{ matrix.pairing.name }}) (${{ matrix.shard }}/2)
+    # Each pairing runs in four shards on their own runners, each on its own fresh stack and database. Playwright cuts the
+    # serial file order in four by test count (whole files, the Chromium project's files then the WebKit project's), so
+    # each shard runs a quarter of the old single run in its order, from a fresh database with the demo seed. No spec
+    # needs anything a file in another shard leaves behind: ux-panel.spec.ts, which takes cash on the demo station, opens
+    # that station's shift itself when none is open (and closes it after), rather than rely on pos.spec.ts before it.
+    # A spec that needs a shift, a seated table, a setting or another file's records makes them itself.
+    name: End-to-end (Playwright, ${{ matrix.pairing.name }}) (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    # The unsharded run took 34 to 41 minutes (450+ tests, one worker), so a shard about half; 75 leaves room for a slow runner.
-    timeout-minutes: 75
+    # The unsharded run took 34 to 41 minutes (480+ tests, one worker), so a shard's tests take about 10, and setup, the
+    # browsers and the build about 8 more; 45 leaves room for a slow runner.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
         # One object per pairing: the first alone on a pull request, both otherwise.
         pairing: >-
           ${{ fromJSON(github.event_name == 'pull_request'
@@ -113,7 +117,7 @@ jobs:
         env:
           E2E_SERVER_TZ: ${{ matrix.pairing.server_tz }}
       - name: Back office, POS and guest app in a browser
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/2
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/4
         env:
           E2E_SERVERS: production
           E2E_SERVER_TZ: ${{ matrix.pairing.server_tz }}
@@ -135,7 +139,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure() || cancelled()
         with:
-          name: playwright-results-${{ matrix.pairing.id }}-${{ matrix.shard }}-of-2
+          name: playwright-results-${{ matrix.pairing.id }}-${{ matrix.shard }}-of-4
           path: packages/e2e/test-results
           retention-days: 7
 
