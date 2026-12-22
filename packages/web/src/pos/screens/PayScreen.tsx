@@ -145,20 +145,18 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
     setWaitingId(pendingId);
     if (pendingTenderId) setTenderId(pendingTenderId);
   }, [pendingId, pendingTenderId, waitingId]);
-  // The balance moved underneath (a payment at another station, an item added) while the amount typed is above the old or
-  // the new balance: the split between amount and tip would shift by itself, so the amount goes back to the new full
-  // balance and is typed again, as the paid screen starts afresh when its bill changes (below).
-  const balanceSeen = useRef(balance);
+  // The balance moved underneath (a payment at another station, an item added) while the amount typed was read as the
+  // balance and a tip: the split between amount and tip would shift by itself, so the amount goes back to the new full
+  // balance and is typed again, as the paid screen starts afresh when its bill changes (below). Any other amount stays
+  // as typed and is checked against the new balance as before.
+  const overTipSeen = useRef({ balance, overTip });
   useEffect(() => {
-    const before = balanceSeen.current;
-    balanceSeen.current = balance;
-    if (before === balance || digits === null) return;
-    const now = Number(digits || "0");
-    if (now > before || now > balance) {
-      setDigits(null);
-      setPad({ target: "amount", fresh: true });
-    }
-  }, [balance, digits]);
+    const before = overTipSeen.current;
+    overTipSeen.current = { balance, overTip };
+    if (before.balance === balance || !before.overTip) return;
+    setDigits(null);
+    setPad({ target: "amount", fresh: true });
+  }, [balance, overTip]);
   // Inputs changed: this is a new attempt, so a new idempotency key.
   useEffect(() => {
     paymentId.current = idempotencyKey();
@@ -576,7 +574,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                   <span className="text-[14.5px] text-ink-2">Paying now</span>
                   <AriaButton
                     onPress={() => padTo("amount")}
-                    aria-label={`Amount ${money(typedAmount)}${overTip ? `, including a ${tipText ?? money(overTip)} tip` : ""}, tap to edit`}
+                    aria-label={`Amount ${money(typedAmount)}${overTip && figures?.tip_cents != null ? `, including a ${money(figures.tip_cents)} tip` : ""}, tap to edit`}
                     aria-pressed={padTarget === "amount"}
                     className={
                       "press pos-touch flex min-h-14 min-w-[200px] items-center justify-end rounded-tile bg-surface-2 px-4 font-heading text-[24px] font-medium tabular text-ink outline-none transition-colors duration-[120ms] data-[pressed]:scale-[0.98] data-[pressed]:bg-surface-3 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus"
