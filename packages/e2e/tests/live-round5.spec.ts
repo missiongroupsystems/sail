@@ -141,7 +141,7 @@ test("M4, M5: after a tipped card payment the receipt sheet shows Tip and Charge
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Card", exact: true }).click();
     await page.getByRole("button", { name: "Type the tip" }).click();
     await page.getByRole("group", { name: "Tip" }).getByRole("button", { name: "Tip 15%" }).click();
-    const take = page.getByRole("button", { name: /^Take \$[\d.]+ by Card/ });
+    const take = page.getByRole("button", { name: /^Charge \$[\d.]+ by Card/ });
     await expect(take).toBeEnabled();
     await take.click();
     const paidLine = page.getByText(/^Tip \$[\d.,]+ · Charged \$[\d.,]+$/);

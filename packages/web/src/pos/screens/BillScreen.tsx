@@ -416,7 +416,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
                     ) : (
                       <>
                         <Button size="lg" variant="quiet" isDisabled={offline || busy} onPress={() => void actions.prebill(check.id)} className={GREY_PILL}>
-                          Pre-bill
+                          Print bill
                         </Button>
                         {/* One primary on the screen: the next bill to pay; the other bills' Pay is secondary (review 3, S7). */}
                         <Button size="lg" variant={check.id === nextToPay ? "primary" : "secondary"} isDisabled={offline || busy || check.balance <= 0 || live.length === 0} isPending={payWaiting === check.id} onPress={() => void payFor(check)} className="flex-1">

@@ -175,7 +175,7 @@ test("'3 bills' then Pre-bill inside the 250 ms: the split goes first, then the 
     const register = stubRegister();
     await render(order(1, 2));
     await tap(button("3 bills"));
-    await tap(button("Pre-bill"));
+    await tap(button("Print bill"));
     // The window passes while the first write is still on its way.
     await clock(300);
     await until("the split sent", () => register.calls.some((c) => c.method === "POST"));
@@ -266,7 +266,7 @@ test("a count of bills the register refuses stops the Pre-bill and the payment b
     register.server.splitRefusal = "Bill 1 has tax invoice INV-1";
     await render(order(1, 2));
     await tap(button("3 bills"));
-    await tap(button("Pre-bill"));
+    await tap(button("Print bill"));
     await quiet(register);
     await tap(button("4 bills"));
     let paid!: ReturnType<typeof actions.pay>;
@@ -292,7 +292,7 @@ test("a conflict whose newer version this station's own write left is sent once 
     await act(() => actions.splitEven(3));
     // The screen still holds the version before this station's own split (a read that came back late).
     qc.setQueryData(posKeys.order(ORDER), order(1, 2));
-    await tap(button("Pre-bill"));
+    await tap(button("Print bill"));
     await quiet(register);
     assert.deepEqual(register.writes(), [
       { path: "/checks/split-even", expected: 1, status: 200 },
@@ -367,7 +367,7 @@ test("the version read after issuing an invoice is not taken for this station's 
     assert.ok(await act(() => actions.issueInvoice("check-1")));
     qc.setQueryData(posKeys.order(ORDER), order(2, 2));
     useUiStore.setState({ notices: [] });
-    await tap(button("Pre-bill"));
+    await tap(button("Print bill"));
     await quiet(register);
     assert.deepEqual(register.writes(), [
       { path: "check/invoice", expected: undefined, status: 200 },
@@ -396,7 +396,7 @@ for (const [what, write] of [
       const left = register.server.version;
       qc.setQueryData(posKeys.order(ORDER), order(1, 2, 0));
       useUiStore.setState({ notices: [] });
-      await tap(button("Pre-bill"));
+      await tap(button("Print bill"));
       await quiet(register);
       assert.deepEqual(register.writes().slice(-2), [
         { path: "/prebill", expected: 1, status: 409 },
@@ -502,7 +502,7 @@ test("a second tap on Pay while it waits does nothing: the controls are busy, an
     await tap(payButton("Bill 1"));
     await until("the split sent", () => register.calls.some((c) => c.method === "POST"));
     assert.ok(payButton("Bill 1").hasAttribute("data-disabled"), "Pay is busy");
-    assert.ok(button("Pre-bill").hasAttribute("data-disabled"), "Pre-bill is busy");
+    assert.ok(button("Print bill").hasAttribute("data-disabled"), "Print bill is busy");
     const opened = screensOpened();
     await tap(payButton("Bill 1"));
     register.release();
