@@ -286,7 +286,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
     try {
       await previewInFlight.current?.catch(() => undefined);
       if (tipCents === null) return;
-      const res = await actions.pay(check, { payment_id: id, tender_type_id: tender.id, amount, ...(tender.is_cash && tendered != null ? { tendered } : {}), ...(tipCents ? { tip_cents: tipCents } : {}), ...(reference.trim() ? { reference: reference.trim() } : {}) }, tender.name, { onRefused: (e) => (tipRefused(e) ? backToTip() : undefined), dueCents: fresh?.figures.due_cents ?? null });
+      const res = await actions.pay(check, { payment_id: id, tender_type_id: tender.id, amount, ...(tender.is_cash && tendered != null ? { tendered } : {}), ...(tipCents ? { tip_cents: tipCents } : {}), ...(reference.trim() ? { reference: reference.trim() } : {}) }, tender, { onRefused: (e) => (tipRefused(e) ? backToTip() : undefined), dueCents: fresh?.figures.due_cents ?? null });
       if (res) {
         const after = res.data.checks.find((c) => c.id === check.id) ?? check;
         setDone({ check: after, order: res.data, figures: res.payment });
@@ -402,7 +402,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   const left = fresh?.left ?? null;
   // What the guest hands over: the amount, cash rounding and tip, as the register's dry run returned it.
   const due = figures?.due_cents ?? amount;
-  const verb = tender.is_cash ? `Take ${money(tendered ?? due)} cash` : onTerminal ? `Send ${money(due)} to the terminal` : `Take ${money(due)} by ${tender.name}`;
+  const verb = tender.is_cash ? `Take ${money(tendered ?? due)} cash` : onTerminal ? `Send ${money(due)} to the terminal` : `Charge ${money(due)} by ${tender.name}`;
   // A tip still being checked has no confirmed total yet: the button never shows the amount without it (D notes, B WebKit).
   const label = tipping && !figures && !localStop ? "Checking the tip…" : `${verb}${part && left != null ? ` · ${money(left)} left` : ""}`;
   // Too little cash for the rounded amount comes back from the dry run as a validation error, which blocks the button with its remedy.
@@ -617,13 +617,11 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                         </p>
                       ) : null}
                     </div>
-                  ) : tender.is_terminal ? (
-                    <p className="rounded-tile bg-surface-2 px-4 py-3 text-[15px] text-ink">
-                      Take <span className="font-semibold tabular">{money(due)}</span> by {tender.name}
-                      {tipText ? `, including a ${tipText} tip` : ""}, then tap Take.
-                    </p>
                   ) : (
-                    <p className="rounded-tile bg-surface-2 px-4 py-3 text-[15px] text-ink">Record {money(amount)} to {tender.name}.</p>
+                    <p className="rounded-tile bg-surface-2 px-4 py-3 text-[15px] text-ink">
+                      Charge <span className="font-semibold tabular">{money(due)}</span> by {tender.name}
+                      {tipText ? `, including a ${tipText} tip` : ""}, then tap Charge.
+                    </p>
                   )}
                   {tipping && !figures && !previewError ? (
                     <p className="text-body text-ink-2" role="status" aria-live="polite">

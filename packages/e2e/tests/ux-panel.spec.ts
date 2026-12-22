@@ -169,7 +169,7 @@ test.describe("iPad landscape 1180×820", () => {
         await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Card", exact: true }).click();
         await page.getByRole("button", { name: "Type the tip" }).click();
         await page.getByRole("group", { name: "Tip" }).getByRole("button", { name: "Tip 18%" }).click();
-        const take = page.getByRole("button", { name: /^Take \$[\d.]+ by Card/ });
+        const take = page.getByRole("button", { name: /^Charge \$[\d.]+ by Card/ });
         await expect(take).toBeEnabled();
         shown = cents((await pay.getByText(/including a \$[\d.]+ tip/).innerText()).match(/including a (\$[\d.]+) tip/)![1]!);
         expect(shown).toBe(Math.round((preTax * 18) / 100));

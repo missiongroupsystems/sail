@@ -43,7 +43,7 @@ test("a part payment says what is left on the bill, and counts no other bills", 
   // The first key replaces the prefilled balance: 1, 0, 0 is $1.00.
   await keypad(page, "100");
   await expect(page.getByRole("button", { name: /^Amount \$1\.00, tap to edit/ })).toBeVisible();
-  await page.getByRole("button", { name: /^Take \$1\.00 by Card/ }).click();
+  await page.getByRole("button", { name: /^Charge \$1\.00 by Card/ }).click();
   await expect(page.getByRole("region", { name: "Paid · Bill 1 · $1.00" })).toBeVisible();
   await expect(page.getByText(/^\$[\d,.]+ left to pay on Bill 1\.$/)).toBeVisible();
   await expect(page.getByText(/more bills? to pay on this order/)).toHaveCount(0);
@@ -70,7 +70,7 @@ test("a tip the register refuses keeps the pay screen open on the tip, with the 
       await expect(page.getByRole("button", { name: "Type the tip" })).toBeFocused();
       await expect(pay).toBeVisible();
     } else {
-      await expect(page.getByRole("button", { name: /^Take \$[\d,.]+ by Card/ })).toBeEnabled();
+      await expect(page.getByRole("button", { name: /^Charge \$[\d,.]+ by Card/ })).toBeEnabled();
     }
   } finally {
     await register("PATCH", "/v1/merchant/settings", { tips_enabled: false });
@@ -86,7 +86,7 @@ test("refunds show the register's tip figures: a whole-bill refund gives the tip
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Card", exact: true }).click();
     await page.getByRole("button", { name: "Type the tip" }).click();
     await page.getByRole("group", { name: "Tip" }).getByRole("button", { name: "Tip 15%" }).click();
-    const take = page.getByRole("button", { name: /^Take \$[\d.]+ by Card/ });
+    const take = page.getByRole("button", { name: /^Charge \$[\d.]+ by Card/ });
     await expect(take).toBeEnabled();
     await take.click();
     await expect(page.getByText(/^Paid · Bill 1 · /)).toBeVisible();

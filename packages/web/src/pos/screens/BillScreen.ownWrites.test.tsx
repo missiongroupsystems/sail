@@ -175,7 +175,7 @@ test("'3 bills' then Pre-bill inside the 250 ms: the split goes first, then the 
     const register = stubRegister();
     await render(order(1, 2));
     await tap(button("3 bills"));
-    await tap(button("Pre-bill"));
+    await tap(button("Print bill"));
     // The window passes while the first write is still on its way.
     await clock(300);
     await until("the split sent", () => register.calls.some((c) => c.method === "POST"));
@@ -196,7 +196,7 @@ test("'3 bills' then a payment inside the 250 ms: the split goes first, then the
     await tap(button("3 bills"));
     let paid!: ReturnType<typeof actions.pay>;
     await act(async () => {
-      paid = actions.pay(bills(2)[0]!, { payment_id: "00000000-0000-4000-8000-0000000000f2", tender_type_id: "cash", amount: 800 }, "Cash");
+      paid = actions.pay(bills(2)[0]!, { payment_id: "00000000-0000-4000-8000-0000000000f2", tender_type_id: "cash", amount: 800 }, { name: "Cash", is_cash: true });
     });
     await clock(300);
     register.release();
@@ -266,12 +266,12 @@ test("a count of bills the register refuses stops the Pre-bill and the payment b
     register.server.splitRefusal = "Bill 1 has tax invoice INV-1";
     await render(order(1, 2));
     await tap(button("3 bills"));
-    await tap(button("Pre-bill"));
+    await tap(button("Print bill"));
     await quiet(register);
     await tap(button("4 bills"));
     let paid!: ReturnType<typeof actions.pay>;
     await act(async () => {
-      paid = actions.pay(bills(2)[0]!, { payment_id: "00000000-0000-4000-8000-0000000000f4", tender_type_id: "cash", amount: 1200 }, "Cash");
+      paid = actions.pay(bills(2)[0]!, { payment_id: "00000000-0000-4000-8000-0000000000f4", tender_type_id: "cash", amount: 1200 }, { name: "Cash", is_cash: true });
     });
     await quiet(register);
     assert.equal(await paid, null);
@@ -292,7 +292,7 @@ test("a conflict whose newer version this station's own write left is sent once 
     await act(() => actions.splitEven(3));
     // The screen still holds the version before this station's own split (a read that came back late).
     qc.setQueryData(posKeys.order(ORDER), order(1, 2));
-    await tap(button("Pre-bill"));
+    await tap(button("Print bill"));
     await quiet(register);
     assert.deepEqual(register.writes(), [
       { path: "/checks/split-even", expected: 1, status: 200 },
@@ -310,7 +310,7 @@ test("the payment sent once more after its own conflict keeps its Idempotency-Ke
     await act(() => actions.splitEven(3));
     qc.setQueryData(posKeys.order(ORDER), order(1, 2));
     const id = "00000000-0000-4000-8000-0000000000f5";
-    const res = await act(() => actions.pay(bills(3)[0]!, { payment_id: id, tender_type_id: "cash", amount: 800 }, "Cash"));
+    const res = await act(() => actions.pay(bills(3)[0]!, { payment_id: id, tender_type_id: "cash", amount: 800 }, { name: "Cash", is_cash: true }));
     assert.ok(res);
     const payments = register.calls.filter((c) => c.path.endsWith("/payments"));
     assert.deepEqual(payments.map((c) => ({ expected: c.body.expected_version, status: c.status, key: c.key })), [
@@ -330,7 +330,7 @@ test("another station's write between this station's own conflict and its retry 
     register.hooks.afterConflict = () => {
       register.server.version = 3;
     };
-    const res = await act(() => actions.pay(bills(3)[0]!, { payment_id: "00000000-0000-4000-8000-0000000000f6", tender_type_id: "cash", amount: 800 }, "Cash"));
+    const res = await act(() => actions.pay(bills(3)[0]!, { payment_id: "00000000-0000-4000-8000-0000000000f6", tender_type_id: "cash", amount: 800 }, { name: "Cash", is_cash: true }));
     await quiet(register);
     assert.equal(res, null);
     assert.deepEqual(register.writes(), [
@@ -348,7 +348,7 @@ test("another station's change still says the order changed on another station, 
     await render(order(1, 2));
     // Another station moves the order on; this station has not heard yet.
     register.server.version = 7;
-    const res = await act(() => actions.pay(bills(2)[0]!, { payment_id: "00000000-0000-4000-8000-0000000000f3", tender_type_id: "cash", amount: 1200 }, "Cash"));
+    const res = await act(() => actions.pay(bills(2)[0]!, { payment_id: "00000000-0000-4000-8000-0000000000f3", tender_type_id: "cash", amount: 1200 }, { name: "Cash", is_cash: true }));
     await quiet(register);
     assert.equal(res, null);
     assert.deepEqual(register.writes(), [{ path: "check/payments", expected: 1, status: 409 }]);
@@ -367,7 +367,7 @@ test("the version read after issuing an invoice is not taken for this station's 
     assert.ok(await act(() => actions.issueInvoice("check-1")));
     qc.setQueryData(posKeys.order(ORDER), order(2, 2));
     useUiStore.setState({ notices: [] });
-    await tap(button("Pre-bill"));
+    await tap(button("Print bill"));
     await quiet(register);
     assert.deepEqual(register.writes(), [
       { path: "check/invoice", expected: undefined, status: 200 },
@@ -396,7 +396,7 @@ for (const [what, write] of [
       const left = register.server.version;
       qc.setQueryData(posKeys.order(ORDER), order(1, 2, 0));
       useUiStore.setState({ notices: [] });
-      await tap(button("Pre-bill"));
+      await tap(button("Print bill"));
       await quiet(register);
       assert.deepEqual(register.writes().slice(-2), [
         { path: "/prebill", expected: 1, status: 409 },
@@ -502,7 +502,7 @@ test("a second tap on Pay while it waits does nothing: the controls are busy, an
     await tap(payButton("Bill 1"));
     await until("the split sent", () => register.calls.some((c) => c.method === "POST"));
     assert.ok(payButton("Bill 1").hasAttribute("data-disabled"), "Pay is busy");
-    assert.ok(button("Pre-bill").hasAttribute("data-disabled"), "Pre-bill is busy");
+    assert.ok(button("Print bill").hasAttribute("data-disabled"), "Print bill is busy");
     const opened = screensOpened();
     await tap(payButton("Bill 1"));
     register.release();
@@ -653,4 +653,17 @@ test("a card payment waiting on the terminal locks the count of bills: a tap on 
     await clock(300);
     await quiet(register);
     assert.deepEqual(register.writes().map((w) => [w.path, w.status]), [["/checks/split-even", 200]]);
+  }));
+
+test("'Print all bills' shows only when more than one bill can print; one bill prints from its own button", LIMIT, () =>
+  withClock(async () => {
+    stubRegister();
+    const one = await render(order(1, 1));
+    const labels = () => [...one.root.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    assert.ok(labels().includes("Print bill"));
+    assert.ok(!labels().includes("Print all bills"), "no footer button with one bill");
+    await one.leave();
+    const two = await render(order(1, 2));
+    const all = [...two.root.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    assert.deepEqual(all.filter((t) => t === "Print all bills"), ["Print all bills"], `the footer button with two bills: ${all.join("|")}`);
   }));
