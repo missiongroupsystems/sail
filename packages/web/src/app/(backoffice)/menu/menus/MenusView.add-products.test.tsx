@@ -168,7 +168,7 @@ test("sections from categories: one per ticked category, an existing one gains o
   await settle(20);
   assert.ok(dialog()?.textContent?.includes("Add sections from categories"));
   const counts = rows("Categories").map((li) => li.textContent);
-  assert.deepEqual(counts, ["Coffee3", "Bakes1", "Tea1"], "Latte and Muffin are on the menu already: only what is not is placed");
+  assert.deepEqual(counts, ["Coffee3 products", "Bakes1 product", "Tea1 product"], "Latte and Muffin are on the menu already: only what is not is placed");
   assert.ok(dialog()!.textContent!.includes("1 product has no active category and is skipped."));
   await tick("Categories", "Tea");
   await press(button("Add sections"));
@@ -226,7 +226,7 @@ const key = (k: string) =>
 test("sections from categories: a product in a sub-section of the same-named section is not added again", async () => {
   const { sent } = await open({ sections: [sec("s-coffee", "Coffee", []), sec("s-hot", "Hot", ["p-latte"], "s-coffee")] });
   await fromCategories();
-  assert.deepEqual(categoryRows(), ["Coffee3", "Bakes2", "Tea1"], "Latte is on the menu, in Hot");
+  assert.deepEqual(categoryRows(), ["Coffee3 products", "Bakes2 products", "Tea1 product"], "Latte is on the menu, in Hot");
   await press(button("Add sections"));
   await settle(20);
   const sections = await saved(sent);
@@ -255,7 +255,7 @@ test("sections from categories: categories of one name (nested, case, spacing, a
   const list = [product("p-a", "Espresso", "c-cafe-1"), product("p-b", "Cortado", "c-cafe-2"), product("p-c", "Lungo", "c-cafe-3")];
   const { sent } = await open({ sections: [], products: list, categories: cats });
   await fromCategories();
-  assert.deepEqual(categoryRows(), ["Café3"]);
+  assert.deepEqual(categoryRows(), ["Café3 products"]);
   await press(button("Add sections"));
   await settle(20);
   const sections = await saved(sent);
@@ -277,14 +277,18 @@ test("sections from categories: an existing section matches across accents and d
 });
 
 test("sections from categories: categories are read fresh; an archived category's products are not said to have no category", async () => {
-  const cats = [category("c-coffee", "Coffee", 0), category("c-new", "Juices", 1), { ...category("c-gone", "Winter", 2), archived: true }];
+  const cats = [category("c-coffee", "Coffee", 0), category("c-new", "  Fresh \t  juices ", 1), { ...category("c-gone", "Winter", 2), archived: true }];
   const list = [product("p-latte", "Latte", "c-coffee"), product("p-juice", "Orange juice", "c-new"), product("p-mulled", "Mulled cider", "c-gone"), product("p-water", "Still water", null)];
-  await open({ sections: [], products: list, categories: cats });
+  const { sent } = await open({ sections: [], products: list, categories: cats });
   await fromCategories();
-  assert.deepEqual(categoryRows(), ["Coffee1", "Juices1"], "a category made after the page loaded is offered");
+  assert.deepEqual(categoryRows(), ["Coffee1 product", "Fresh juices1 product"], "a category made after the page loaded is offered, its name tidied");
   const text = dialog()!.textContent!;
   assert.ok(text.includes("2 products have no active category and are skipped."), text);
   assert.ok(!text.includes("no category"), "nothing claims the cider has no category");
+  await press(button("Add sections"));
+  await settle(20);
+  const sections = await saved(sent);
+  assert.deepEqual(sections.map((s) => s.name), ["Coffee", "Fresh juices"], "the new section's name is trimmed, its inner spaces made one");
 });
 
 test("a failed product load shows the error with Try again in both dialogs, not an empty list", async () => {
@@ -300,7 +304,7 @@ test("a failed product load shows the error with Try again in both dialogs, not 
   await press(button("Try again", dialog()!));
   await settle(50);
   assert.equal(dialog()!.querySelector('[role="alert"]'), null);
-  assert.deepEqual(categoryRows(), ["Coffee3", "Bakes1", "Tea1"]);
+  assert.deepEqual(categoryRows(), ["Coffee3 products", "Bakes1 product", "Tea1 product"]);
 });
 
 test("the arrow keys move a highlight the field announces and keeps in view; Enter adds that row", async () => {
@@ -377,4 +381,59 @@ test("the picker opened on a sub-section adds to that sub-section", async () => 
   assert.deepEqual(itemsOf(sections, "Iced"), [["p-mocha", 0]]);
   assert.deepEqual(itemsOf(sections, "Coffee"), [["p-latte", 0]]);
   assert.equal(sections.find((s) => s.name === "Iced")!.parent_id, "s-coffee");
+});
+
+/**
+ * The test DOM runs no CSS, so a dialog would go at once. This gives every element a running fade-out, as the browser
+ * does while the dialog's exit animation plays, until `end` finishes it.
+ */
+function fadeOut() {
+  const proto = HTMLElement.prototype as unknown as { getAnimations?: () => unknown[] };
+  const had = proto.getAnimations;
+  let end = () => {};
+  const finished = new Promise<void>((r) => (end = r));
+  proto.getAnimations = () => [{ playState: "running", timeline: typeof DocumentTimeline === "undefined" ? null : document.timeline, finished }];
+  return async () => {
+    proto.getAnimations = had;
+    end();
+    await settle(20);
+  };
+}
+
+test("closing keeps each dialog as it was until it is gone: the section's name, its rows and its button stay", async () => {
+  await open();
+  await addProductsTo("Snacks");
+  await tick("Products", "Scone");
+  let finish = fadeOut();
+  await press(button("Cancel", dialog()!));
+  const closing = dialog();
+  assert.ok(closing, "the picker is still fading out");
+  assert.equal(closing.querySelector("h2")?.textContent, "Add products to Snacks");
+  assert.ok(!/already in this section|No products/.test(closing.textContent!), closing.textContent!);
+  assert.ok(rowNames("Products").includes("Scone"));
+  assert.ok(button("Add 1 product", closing));
+  await finish();
+  assert.equal(dialog(), null, "then it is gone");
+
+  await fromCategories();
+  finish = fadeOut();
+  await press(button("Cancel", dialog()!));
+  const closing2 = dialog();
+  assert.ok(closing2, "sections from categories is still fading out");
+  assert.ok(!closing2.textContent!.includes("already on this menu"), closing2.textContent!);
+  assert.deepEqual(categoryRows(), ["Coffee3 products", "Bakes1 product", "Tea1 product"]);
+  await finish();
+  assert.equal(dialog(), null);
+});
+
+test("a product removed from the draft earlier in the session is offered again by the picker and by sections from categories", async () => {
+  await open();
+  await press(button("Remove Muffin from Snacks"));
+  await settle(20);
+  await addProductsTo("Snacks");
+  assert.ok(rowNames("Products").includes("Muffin"), rowNames("Products").join(", "));
+  await press(button("Cancel", dialog()!));
+  await settle(20);
+  await fromCategories();
+  assert.deepEqual(categoryRows(), ["Coffee3 products", "Bakes2 products", "Tea1 product"], "Muffin counts again under Bakes");
 });
