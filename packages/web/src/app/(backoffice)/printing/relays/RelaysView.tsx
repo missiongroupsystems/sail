@@ -173,7 +173,7 @@ function RelaySheet({ relay, printers, canEdit, canPair, onClose }: { relay: Rel
           <FormSection>
             <TextField label="Name" value={name} onChange={setName} isDisabled={!canEdit} />
           </FormSection>
-          <FormSection variant="label" title="Pairing" hint="The relay enters the code on its first start. Codes expire in 15 minutes and work once.">
+          <FormSection variant="label" title="Pairing" hint="The relay takes the code on its first start. Codes expire in 15 minutes and work once.">
             <RelayPairingPanel relay={relay} canPair={canPair && !relay.archived} />
           </FormSection>
           <FormSection variant="label" title="Printers" hint="Whether the relay could reach each printer when it last reported (every 30 s).">
