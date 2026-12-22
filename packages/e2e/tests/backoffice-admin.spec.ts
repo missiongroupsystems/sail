@@ -69,8 +69,8 @@ test.describe("back office, as an Admin", () => {
     await keepScopeCookie(page);
     try {
       await signIn(page, TWIN_ADMIN, "/settings/stations");
-      const trigger = page.getByRole("button", { name: /^Scope:/ }).first();
-      const picker = page.getByRole("dialog", { name: "Change scope" });
+      const trigger = page.getByRole("button", { name: /^Brand and outlet:/ }).first();
+      const picker = page.getByRole("dialog", { name: "Choose brand and outlet" });
       await openWith(trigger, picker);
       await picker.getByRole("button", { name: /Brand/ }).click();
       await page.getByRole("option", { name: "Quay Coffee" }).click();
@@ -91,7 +91,7 @@ test.describe("back office, as an Admin", () => {
       // The page still shows one outlet's stations, but the scope is all of the brand's: the trigger names the scope,
       // and says on a quiet second line which outlet this page shows, the one its outlet row marks.
       const shown = (await page.getByRole("navigation", { name: "Outlets" }).locator('[aria-current="true"]').innerText()).trim();
-      await expect(trigger).toHaveAccessibleName(`Scope: Twin Group ▸ Quay Coffee ▸ All outlets, showing Quay Coffee · ${shown} on this page`);
+      await expect(trigger).toHaveAccessibleName(`Brand and outlet: Twin Group ▸ Quay Coffee ▸ All outlets, showing Quay Coffee · ${shown} on this page`);
       await expect(trigger).toContainText(`showing ${shown} on this page`);
       await snap(page, "scope-trigger-all-outlets");
       await openWith(trigger, picker);
@@ -201,8 +201,8 @@ test.describe("back office, as an Admin", () => {
       await snap(page, "team-added-outside");
       await expect(page.getByRole("rowheader", { name: new RegExp(name) })).toHaveCount(0);
       // Another scope lists other people: the note about the last one goes, and the person is listed under all outlets.
-      const trigger = page.getByRole("button", { name: /^Scope:/ }).first();
-      const picker = page.getByRole("dialog", { name: "Change scope" });
+      const trigger = page.getByRole("button", { name: /^Brand and outlet:/ }).first();
+      const picker = page.getByRole("dialog", { name: "Choose brand and outlet" });
       await openWith(trigger, picker);
       await picker.getByRole("button", { name: /Outlet/ }).click();
       await page.getByRole("option", { name: "All outlets of Quay Coffee" }).click();
@@ -276,7 +276,7 @@ test.describe("back office, as an Admin", () => {
       await expect(page.getByRole("option", { name: /^Open/ })).toBeVisible();
       await page.keyboard.press("Escape");
       await sheet.getByRole("textbox", { name: "Percentage" }).fill("10");
-      await sheet.getByRole("button", { name: /Scope/ }).click();
+      await sheet.getByRole("button", { name: /^.+ Which items$/ }).click();
       await page.getByRole("option", { name: "Products with a tag" }).click();
       const tags = sheet.getByRole("textbox", { name: "Tags" });
       await tags.fill("vegan");

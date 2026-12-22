@@ -138,9 +138,9 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
     // Tables are on the floor and the rest in Orders: the line says how many are where, and View opens Orders when
     // anything is there (the floor otherwise), so it never opens an empty list.
     mk("orders", ordersRead, { subject: `open orders${ordersFrom}`, clear: `No open orders${ordersFrom}`, one: `open order${ordersFrom}`, many: `open orders${ordersFrom}` }, openOrdersDetail, () => go({ kind: openElsewhere > 0 ? "orders" : "floor" })),
-    mk("rounds", roundsRead, { subject: "QR orders waiting at this outlet", clear: "No QR orders waiting at this outlet", one: "QR order waiting at this outlet", many: "QR orders waiting at this outlet" }, "Accept or reject them from the Now rail.", () => go({ kind: "floor" })),
+    mk("rounds", roundsRead, { subject: "QR orders waiting at this outlet", clear: "No QR orders waiting at this outlet", one: "QR order waiting at this outlet", many: "QR orders waiting at this outlet" }, "Accept or reject them on the Floor screen, under Now.", () => go({ kind: "floor" })),
     mk("late", lateRead, { subject: "ticket printing at this outlet", clear: "Every ticket printed at this outlet", one: "ticket not printed at this outlet", many: "tickets not printed at this outlet" }, "Send them to the backup printer or retry from the banner.", () => go({ kind: "floor" })),
-    mk("requests", requestsRead, { subject: "table requests open at this outlet", clear: "No table requests open at this outlet", one: "table request open at this outlet", many: "table requests open at this outlet" }, "Mark them done from the Now rail.", () => go({ kind: "floor" })),
+    mk("requests", requestsRead, { subject: "table requests open at this outlet", clear: "No table requests open at this outlet", one: "table request open at this outlet", many: "table requests open at this outlet" }, "Mark them done on the Floor screen, under Now.", () => go({ kind: "floor" })),
   ];
   const checklistDone = allDone(checklist);
   const checking = checklist.some((c) => c.status === "checking");

@@ -298,7 +298,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
             <RhfSelect
               control={form.control}
               name="scope_type"
-              label="Scope"
+              label="Which items"
               items={[
                 { id: "all", label: "Everything" },
                 { id: "categories", label: "Categories", description: "Includes their sub-categories." },
@@ -308,8 +308,8 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
               ]}
               className="sm:max-w-[360px]"
             />
-            {scopeType === "categories" ? <RhfCheckboxGroup control={form.control} name="scope_category_ids" aria-label="Categories in scope" options={categoryOptions} columns={2} emptyHint="No categories yet. Add them under Menu › Categories." /> : null}
-            {scopeType === "products" ? <ProductList control={form} name="scope_product_ids" byId={byId} label="Products in scope" /> : null}
+            {scopeType === "categories" ? <RhfCheckboxGroup control={form.control} name="scope_category_ids" aria-label="Categories" options={categoryOptions} columns={2} emptyHint="No categories yet. Add them under Menu › Categories." /> : null}
+            {scopeType === "products" ? <ProductList control={form} name="scope_product_ids" byId={byId} label="Products" /> : null}
             {scopeType === "tags" ? (
               <div className="grid items-start gap-4 sm:grid-cols-[1fr_220px]">
                 <Controller control={form.control} name="scope_tags" render={({ field, fieldState }) => <TagsField label="Tags" value={field.value} onChange={field.onChange} isInvalid={!!fieldState.error} errorMessage={fieldState.error?.message} />} />
@@ -356,7 +356,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
                 label="Minimum spend counts"
                 items={[
                   { id: "order", label: "The whole order" },
-                  { id: "scoped", label: "Only lines in scope" },
+                  { id: "scoped", label: "Only the items it applies to" },
                 ]}
               />
               <RhfTextField control={form.control} name="active_from" label="Active from" type="datetime-local" numeric description="Empty: no start." />

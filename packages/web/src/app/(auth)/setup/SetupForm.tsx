@@ -92,7 +92,7 @@ export function SetupForm({ withPassword }: { withPassword: boolean }) {
           description="Sets up tax, payment methods and cash for the region."
           items={PRESETS.map((p) => ({ id: p.key, label: p.name }))}
         />
-        <RhfTextField control={form.control} name="time_zone" label="Time zone" description="An IANA zone, for example Asia/Singapore or Europe/London." />
+        <RhfTextField control={form.control} name="time_zone" label="Time zone" description="For example Asia/Singapore or Europe/London." />
         {preset === "blank" ? (
           <div className="grid gap-4 sm:grid-cols-2">
             <RhfTextField control={form.control} name="currency" label="Currency" placeholder="GBP" maxLength={3} />

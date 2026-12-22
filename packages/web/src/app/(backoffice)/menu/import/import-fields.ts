@@ -44,7 +44,7 @@ export const FIELDS: Record<ImportEntity, ImportField[]> = {
   categories: [{ name: "name", required: true }, id(), { name: "parent_legacy_id", hint: "Parents must appear first" }, { name: "sort" }],
   products: [
     { name: "name", required: true },
-    { name: "price", required: true, hint: "In the currency's decimals (16.00) or in minor units (1600c)" },
+    { name: "price", required: true, hint: "In the currency's decimals (16.00) or in its smallest unit, such as cents (1600c)" },
     { name: "sku", hint: "Made up when blank" },
     id(),
     { name: "sail_id", hint: "The product's id in Sail's own export" },

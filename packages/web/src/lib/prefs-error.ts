@@ -6,5 +6,5 @@ import { ApiError } from "./api";
  */
 export function prefsErrorResponse(e: unknown): Response {
   if (e instanceof ApiError) return Response.json({ code: e.code, message: e.message, remedy: e.remedy }, { status: e.status || 503 });
-  return Response.json({ code: "unavailable", message: "The scope was not saved for your next sign-in", remedy: "Try again." }, { status: 503 });
+  return Response.json({ code: "unavailable", message: "Your brand and outlet choice was not saved for your next sign-in", remedy: "Try again." }, { status: 503 });
 }

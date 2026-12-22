@@ -237,7 +237,7 @@ export function TodayView({ outlets, scope, initialOutletId, initialDescription 
                     </span>
                     {canAck ? (
                       <Button variant="quiet" className="min-h-9 max-sm:min-h-11 px-2.5 text-caption" onPress={() => acknowledge.mutate(r)} isPending={acknowledge.isPending && acknowledge.variables?.id === r.id}>
-                        Acknowledge
+                        Done
                       </Button>
                     ) : null}
                   </li>
@@ -315,7 +315,7 @@ export function TodayView({ outlets, scope, initialOutletId, initialDescription 
                   </li>
                 ))}
               </ul>
-              {offline.length ? <p className="border-t border-rule-subtle px-5 py-3 text-caption text-ink-2">Check the print box is powered and on the network. Tickets stay queued until it returns.</p> : null}
+              {offline.length ? <p className="border-t border-rule-subtle px-5 py-3 text-caption text-ink-2">Check the relay is powered and on the network. Tickets stay queued until it returns.</p> : null}
             </Panel>
 
             <Panel

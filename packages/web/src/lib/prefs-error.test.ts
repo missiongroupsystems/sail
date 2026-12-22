@@ -15,5 +15,5 @@ test("a register that cannot be reached, or anything else that goes wrong, is a 
   assert.equal(((await network.json()) as { code: string }).code, "unavailable");
   const other = prefsErrorResponse(new TypeError("fetch failed"));
   assert.equal(other.status, 503);
-  assert.deepEqual(await other.json(), { code: "unavailable", message: "The scope was not saved for your next sign-in", remedy: "Try again." });
+  assert.deepEqual(await other.json(), { code: "unavailable", message: "Your brand and outlet choice was not saved for your next sign-in", remedy: "Try again." });
 });
