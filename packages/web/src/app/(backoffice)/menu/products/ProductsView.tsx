@@ -61,48 +61,57 @@ export type CategorySelection = {
 };
 
 /**
- * The category filter as a tree of checkboxes. `chosen` is the last `ids`; `toggle` is a row just pressed. Ticking a
- * parent ticks all its sub-categories, unticking one leaves the parent partly ticked, ticking the last one makes it
- * whole again; nothing is ever swapped for something else. Ids no longer in the tree (archived) drop out.
+ * The category filter as a tree of checkboxes. `chosen` is the last `ids`, kept as asked for; `toggle` is a row just
+ * pressed. Only a press changes what is asked for: ticking a parent asks for it whole (its own id), unticking one of
+ * its sub-categories asks for the rest, and ticking the last unticked one asks for the parent again. A new list of
+ * categories never does: ids no longer in it (archived) drop out, nothing else changes. So a parent is shown ticked
+ * only while its own id is asked for; its sub-categories all ticked one by one (one archived since) show the dash.
  */
 export function categorySelection(tree: CategoryNode[], chosen: readonly string[], toggle?: string): CategorySelection {
-  // The ticked boxes without a parent's: a whole parent stands for every sub-category under it.
-  const on = new Set<string>();
-  for (const top of tree) {
-    const kids = top.children.map((c) => c.id);
-    if (chosen.includes(top.id)) for (const id of kids.length ? kids : [top.id]) on.add(id);
-    else for (const id of kids) if (chosen.includes(id)) on.add(id);
-  }
+  const on = new Set(chosen);
   if (toggle) {
-    const parent = tree.find((t) => t.id === toggle && t.children.length);
-    const ids = parent ? parent.children.map((c) => c.id) : [toggle];
-    const tick = !ids.every((id) => on.has(id));
-    for (const id of ids) if (tick) on.add(id); else on.delete(id);
+    const parent = tree.find((t) => t.id === toggle);
+    const top = parent ?? tree.find((t) => t.children.some((c) => c.id === toggle));
+    const kids = top ? top.children.map((c) => c.id) : [];
+    if (parent) {
+      // A parent pressed: whole if it was not (partly ticked or not at all), else nothing under it.
+      const whole = on.has(parent.id);
+      for (const id of kids) on.delete(id);
+      if (whole) on.delete(parent.id);
+      else on.add(parent.id);
+    } else if (top && on.has(top.id)) {
+      // A sub-category of a whole parent unticked: the rest of it, one by one.
+      on.delete(top.id);
+      for (const id of kids) if (id !== toggle) on.add(id);
+    } else if (on.has(toggle)) {
+      on.delete(toggle);
+    } else {
+      on.add(toggle);
+      // The user ticked the last unticked one: the parent whole.
+      if (top && kids.every((id) => on.has(id))) {
+        for (const id of kids) on.delete(id);
+        on.add(top.id);
+      }
+    }
   }
   const ids: string[] = [];
   const checked = new Map<string, boolean | "mixed">();
   const names: string[] = [];
   for (const top of tree) {
-    if (!top.children.length) {
-      checked.set(top.id, on.has(top.id));
-      if (on.has(top.id)) {
-        ids.push(top.id);
-        names.push(top.name);
-      }
+    if (on.has(top.id)) {
+      // Whole: every sub-category under it ticked, those added since too.
+      checked.set(top.id, true);
+      for (const c of top.children) checked.set(c.id, true);
+      ids.push(top.id);
+      names.push(top.name);
       continue;
     }
     const ticked = top.children.filter((c) => on.has(c.id));
+    checked.set(top.id, ticked.length ? "mixed" : false);
     for (const c of top.children) checked.set(c.id, on.has(c.id));
-    if (ticked.length === top.children.length) {
-      checked.set(top.id, true);
-      ids.push(top.id);
-      names.push(top.name);
-    } else {
-      checked.set(top.id, ticked.length ? "mixed" : false);
-      for (const c of ticked) {
-        ids.push(c.id);
-        names.push(`${top.name} › ${c.name}`);
-      }
+    for (const c of ticked) {
+      ids.push(c.id);
+      names.push(`${top.name} › ${c.name}`);
     }
   }
   const label = ids.length === 0 ? "All categories" : ids.length === 1 ? names[0]! : plural(ids.length, "category", "categories");

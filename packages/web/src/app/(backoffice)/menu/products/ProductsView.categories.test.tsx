@@ -29,26 +29,32 @@ const categories = [
 const empty = { data: [], total: 0, next_cursor: null } as unknown as ProductPage;
 const router = { refresh: () => {}, push: () => {}, replace: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} };
 
-async function render() {
+async function render(list: Category[] = categories) {
   const sent = stubRegister((_m, path) => (path.startsWith("/api/prefs") || path.startsWith("/prefs") ? {} : empty));
   const scope: Scope = { brandId: null, outletId: null };
   const session = { me: { role: "admin" }, merchant: { settings }, scope, brands: [] } as unknown as Session;
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  await mount(
+  const view = (cats: Category[]) => (
     <AppRouterContext.Provider value={router as never}>
       <QueryClientProvider client={qc}>
         <SessionProvider value={session}>
           <LocaleProvider settings={merchantLocale(settings)}>
             <ScopeStateProvider scope={scope} chosenAt={0} followed={false}>
-              <ProductsView initialPage={empty} categories={categories} brands={[]} scope={scope} />
+              <ProductsView initialPage={empty} categories={cats} brands={[]} scope={scope} />
             </ScopeStateProvider>
           </LocaleProvider>
         </SessionProvider>
       </QueryClientProvider>
-    </AppRouterContext.Provider>,
+    </AppRouterContext.Provider>
   );
+  const { rerender } = await mount(view(list));
   await settle(20);
-  return sent;
+  /** The categories come back from the register (one archived or added elsewhere). */
+  const refresh = async (cats: Category[]) => {
+    await rerender(view(cats));
+    await settle(20);
+  };
+  return Object.assign(sent, { refresh });
 }
 
 const trigger = () => {
@@ -142,10 +148,69 @@ test("two parents and one sub-category of a third count as the user counts them"
   assert.equal(categorySelection(tree, pick("cakes")).label, "Cakes");
 });
 
-test("ids no longer in the list drop out of the request and the count", () => {
+test("ids no longer in the list drop out of the request and the count, and nothing else changes", () => {
   const archived = categoryTreeOf(categories.map((c) => (c.id === "rice" || c.id === "cakes" ? { ...c, archived: true } : c)));
-  // Rice gone: Noodles and Sides were the rest of Food, so Food is now whole.
-  assert.deepEqual(categorySelection(archived, ["noodles", "sides", "cakes", "gone"]).ids, ["food"]);
+  // Rice gone: Noodles and Sides are all that is left of Food, but Food itself was never asked for, so it is not now.
+  const s = categorySelection(archived, ["noodles", "sides", "cakes", "gone"]);
+  assert.deepEqual(s.ids, ["noodles", "sides"]);
+  assert.equal(s.checked.get("food"), "mixed");
+  assert.equal(s.label, "2 categories");
   assert.deepEqual(categorySelection(archived, ["sides", "cakes"]).ids, ["sides"]);
   assert.equal(categorySelection(archived, ["cakes"]).label, "All categories");
+});
+
+test("the user ticking the last unticked sub-category asks for the parent", () => {
+  const s = categorySelection(tree, pick("noodles", "rice"), "sides");
+  assert.deepEqual(s.ids, ["food"]);
+  assert.equal(s.label, "Food");
+  assert.equal(s.checked.get("food"), true);
+});
+
+test("a new sub-category under a whole parent is in; under a partly ticked parent it is not, and the request stays", () => {
+  const added = categoryTreeOf([...categories, cat("soups", "Soups", "food")]);
+  const whole = categorySelection(added, pick("food"));
+  assert.deepEqual(whole.ids, ["food"]);
+  assert.equal(whole.checked.get("soups"), true);
+  const part = categorySelection(added, pick("food", "noodles"));
+  assert.deepEqual(part.ids, ["rice", "sides"]);
+  assert.equal(part.checked.get("soups"), false);
+  assert.equal(part.checked.get("food"), "mixed");
+});
+
+const withMains = [...categories, cat("mains", "Mains", "food")];
+const archiveMains = withMains.map((c) => (c.id === "mains" ? { ...c, archived: true } : c));
+
+test("Food partly ticked, then Mains archived elsewhere: the request is still the three sub-categories, never Food", async () => {
+  const sent = await render(withMains);
+  await press(trigger());
+  await press(option("Food"));
+  await settle(20);
+  await press(option("Mains"));
+  await settle(20);
+  assert.equal(lastCategory(sent), "noodles,rice,sides");
+  const before = sent.filter((x) => x.path.includes("/v1/products")).length;
+
+  await sent.refresh(archiveMains);
+  assert.equal(lastCategory(sent), "noodles,rice,sides");
+  // No new request at all: the same filter is the same query.
+  assert.equal(sent.filter((x) => x.path.includes("/v1/products")).length, before);
+  assert.equal(trigger().textContent?.trim(), "3 categories");
+  assert.equal(option("Food").getAttribute("aria-checked"), "mixed");
+  for (const name of ["Noodles", "Rice", "Sides"]) assert.equal(option(name).getAttribute("aria-checked"), "true", name);
+
+  // Food pressed by the user: asked for whole.
+  await press(option("Food"));
+  await settle(20);
+  assert.equal(lastCategory(sent), "food");
+  assert.equal(trigger().textContent?.trim(), "Food");
+});
+
+test("a new sub-category appearing under a whole Food is ticked and the request stays Food", async () => {
+  const sent = await render(categories);
+  await press(trigger());
+  await press(option("Food"));
+  await settle(20);
+  await sent.refresh(withMains);
+  assert.equal(lastCategory(sent), "food");
+  assert.equal(option("Mains").getAttribute("aria-checked"), "true");
 });
