@@ -258,8 +258,10 @@ test.describe("back office, as an Admin", () => {
     }
   });
 
-  test("pricing: two discounts swapped with the keyboard keep the new order after a reload", async ({ page }) => {
+  test("pricing: two discounts swapped with the keyboard keep the new order after a reload", async ({ page, watch }) => {
     test.setTimeout(300_000);
+    // Another spec may save a discount between this page's load and the drop: the register refuses the stale order once.
+    watch.allow({ status: 409, url: /\/v1\/pricing-rules\/order$/, why: "a discount saved meanwhile makes the first drop stale; it is made again" });
     const tag = stamp();
     const first = `Order first ${tag}`;
     const second = `Order second ${tag}`;
@@ -277,10 +279,20 @@ test.describe("back office, as an Admin", () => {
       await expect(page.getByText("Applied from the top down. Drag to reorder.")).toBeVisible();
       // The grid hands focus to its own row first; the second focus lands on the handle.
       const handle = discounts.getByRole("button", { name: `Reorder ${second}` });
-      await handle.focus();
-      await handle.focus();
-      await expect(handle).toBeFocused();
-      await page.keyboard.press("Enter");
+      const pickUp = async () => {
+        await handle.focus();
+        await handle.focus();
+        await expect(handle).toBeFocused();
+        await page.keyboard.press("Enter");
+      };
+      const gridOfFocus = () => page.evaluate(() => document.activeElement?.closest("[role=grid]")?.getAttribute("aria-label") ?? null);
+      // A drag finds places only in its own list: Tab walks every place it can land, and never reaches the other list.
+      await pickUp();
+      for (let i = 0; i < 6; i++) {
+        await page.keyboard.press("Tab");
+        expect(await gridOfFocus()).toBe("Discounts: Each line");
+      }
+      await page.keyboard.press("Escape");
       // The arrow keys walk the places it can land (named in the browser's language); stop on the one just above the
       // first discount: the row after the focused place is that discount.
       const rowAfterPlace = () =>
@@ -289,16 +301,69 @@ test.describe("back office, as an Admin", () => {
           while (next && !next.getAttribute("data-key")) next = next.nextElementSibling;
           return next?.getAttribute("data-key") ?? null;
         });
-      for (let i = 0; i < 40 && (await rowAfterPlace()) !== `order_a_${tag}`; i++) await page.keyboard.press("ArrowUp");
-      expect(await rowAfterPlace()).toBe(`order_a_${tag}`);
-      const saved = page.waitForResponse((r) => r.url().endsWith("/v1/pricing-rules/order") && r.request().method() === "POST");
-      await page.keyboard.press("Enter");
-      expect((await saved).status()).toBe(200);
+      const move = async () => {
+        await pickUp();
+        for (let i = 0; i < 40 && (await rowAfterPlace()) !== `order_a_${tag}`; i++) await page.keyboard.press("ArrowUp");
+        expect(await rowAfterPlace()).toBe(`order_a_${tag}`);
+        const saved = page.waitForResponse((r) => r.url().endsWith("/v1/pricing-rules/order") && r.request().method() === "POST");
+        await page.keyboard.press("Enter");
+        // The moved rule's handle keeps the focus while the order saves, so the keyboard goes on from there.
+        await expect(handle).toBeFocused();
+        return (await saved).status();
+      };
+      let status = await move();
+      if (status === 409) {
+        // Another spec saved a discount between this page's load and the drop: the list reloads as the register has it,
+        // and the same move is made again once.
+        await expect(page.getByText("Someone else changed these rules. The list is up to date; drag again.")).toBeVisible();
+        await expect.poll(names).toEqual([first, second]);
+        status = await move();
+      }
+      expect(status).toBe(200);
       await expect.poll(names).toEqual([second, first]);
+      await expect(handle).toBeFocused();
       await page.reload();
       await expect.poll(names).toEqual([second, first]);
     } finally {
       for (const key of [`order_a_${tag}`, `order_b_${tag}`]) await register("POST", `/v1/pricing-rules/${key}/archive`, {}).catch(() => {});
+    }
+  });
+
+  test("pricing: a drag handle takes a touch and a screen reader's tap itself, never opening its row", async ({ browser, browserName }) => {
+    test.skip(browserName !== "chromium", "touches are sent through the Chrome DevTools Protocol");
+    test.setTimeout(300_000);
+    const tag = stamp();
+    const names = [`Touch first ${tag}`, `Touch second ${tag}`];
+    for (const [i, name] of names.entries()) {
+      await register("POST", "/v1/pricing-rules", { rule_key: `touch_${i}_${tag}`, body: { kind: "discount", name, calc: "percent", value: { type: "fixed", amount: 500 }, scope: { type: "all" }, application: "manual", min_role: "manager", report_class: "promo" } });
+    }
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: true, timezoneId: test.info().project.use.timezoneId, locale: test.info().project.use.locale });
+    try {
+      const page = await ctx.newPage();
+      await signIn(page, SG_ADMIN, "/pricing/rules");
+      const handle = page.getByRole("grid", { name: "Discounts: Each line" }).getByRole("button", { name: `Reorder ${names[1]}` });
+      await expect(handle).toBeVisible();
+      const box = (await handle.boundingBox())!;
+      const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      // A screen reader's double tap (a touch with no contact area at the control's centre, as VoiceOver sends) picks the rule up.
+      const cdp = await ctx.newCDPSession(page);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...at, radiusX: 0, radiusY: 0, force: 1 }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect(page.locator(`tr[data-key="touch_1_${tag}"][data-dragging]`)).toHaveCount(1);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("tr[data-dragging]")).toHaveCount(0);
+      // A finger on the handle lands on the handle (the table lets pointers through a drag button; only a mouse should be), so the
+      // row under it does not take the tap: the rule's sheet does not open.
+      const now = (await handle.boundingBox())!;
+      const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label") ?? null, { x: now.x + now.width / 2, y: now.y + now.height / 2 });
+      expect(hit).toBe(`Reorder ${names[1]}`);
+      await page.touchscreen.tap(now.x + now.width / 2, now.y + now.height / 2);
+      // The sheet opens a frame after a row's tap; give it time to, then check it did not.
+      await page.waitForTimeout(500);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    } finally {
+      await ctx.close();
+      for (const i of [0, 1]) await register("POST", `/v1/pricing-rules/touch_${i}_${tag}/archive`, {}).catch(() => {});
     }
   });
 

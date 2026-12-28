@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronUp, GripVertical } from "lucide-react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Button as AriaButton,
   Cell,
@@ -12,6 +12,7 @@ import {
   TableBody,
   TableHeader,
   type ColumnProps,
+  type DropTarget,
   type Key,
   type SortDescriptor,
   useDragAndDrop,
@@ -91,8 +92,30 @@ export type DataTableProps<RowT> = {
   rowLabel?: (row: RowT) => string;
   /** Whether a row takes part in the order (default: every row). One that does not has no handle and is no place to drop. */
   canReorderRow?: (row: RowT) => boolean;
-  /** Rows cannot be dragged for now, e.g. while the last drop is being saved: the handles are disabled. */
+  /**
+   * Rows cannot be dragged for now, e.g. while the last drop is being saved. The handles ignore every press and say they
+   * are unavailable, but stay focusable: the one a keyboard just dropped keeps the focus.
+   */
   reorderDisabled?: boolean;
+};
+
+/**
+ * Where a dragged row may land: nowhere while the last drop saves, and never on or beside a row outside the order
+ * (`canReorderRow`). Pure, for tests.
+ */
+export function reorderDropOperation(target: DropTarget, s: { movable: (key: Key) => boolean; disabled: boolean }): "move" | "cancel" {
+  if (s.disabled) return "cancel";
+  return target.type === "item" && !s.movable(target.key) ? "cancel" : "move";
+}
+
+/** A press on a handle while a drop saves goes nowhere: not to the handle, not to its row. */
+const ignore = (e: { preventDefault: () => void; stopPropagation: () => void }) => {
+  e.preventDefault();
+  e.stopPropagation();
+};
+/** Tab still moves on from a handle while a drop saves; every other key is ignored. */
+const ignoreKey = (e: { key: string; preventDefault: () => void; stopPropagation: () => void }) => {
+  if (e.key !== "Tab") ignore(e);
 };
 
 /** Text sorts in the merchant's locale, not the runtime's default, so the server render and the browser agree. */
@@ -159,11 +182,37 @@ export function DataTable<RowT>({
     return !!row && (canReorderRow?.(row) ?? true);
   };
   const dragged = useRef<Key | null>(null);
-  // A mouse is pressed on a drag handle (see the handle's cell).
-  const [pressing, setPressing] = useState(false);
+  // The row whose handle a mouse is pressing (see the handle's cell), and whether the pointer over the handles is a mouse.
+  const [pressing, setPressing] = useState<Key | null>(null);
+  const [mouse, setMouse] = useState(false);
+  // The row just dropped: its handle takes the focus back once the row is in its new place (a keyboard move goes on
+  // from where it ended).
+  const landed = useRef<Key | null>(null);
+  useEffect(() => {
+    const key = landed.current;
+    const root = scroller.current;
+    if (key == null || !root) return;
+    let frame = 0;
+    let tries = 0;
+    const settle = () => {
+      const active = document.activeElement;
+      // Only while the focus is still in this table (on the row or a drop place) or fell to the page, for a second or so.
+      if ((active && active !== document.body && !root.contains(active)) || ++tries > 90) {
+        landed.current = null;
+        return;
+      }
+      const handle = root.querySelector<HTMLElement>(`tr[data-key="${CSS.escape(String(key))}"] [data-reorder-handle]`);
+      if (handle && active !== handle) handle.focus();
+      // Done once the save is over and the handle has the focus; until then the rows may be drawn again.
+      if (handle && document.activeElement === handle && !reorderDisabled) landed.current = null;
+      else frame = requestAnimationFrame(settle);
+    };
+    frame = requestAnimationFrame(settle);
+    return () => cancelAnimationFrame(frame);
+  });
   const { dragAndDropHooks } = useDragAndDrop({
     // Not `isDisabled` while a drop saves: that would take the dragged row's own drag-end handler away mid-drop and
-    // leave it marked as dragged. The handles are disabled instead, and nothing can be dropped.
+    // leave it marked as dragged. The handles ignore presses instead, and nothing can be dropped.
     getItems: (keys) => [...keys].map((key) => ({ "text/plain": String(key) })),
     onDragStart: (e) => {
       dragged.current = [...e.keys][0] ?? null;
@@ -173,11 +222,14 @@ export function DataTable<RowT>({
     },
     // A row outside the order goes nowhere, and nothing lands next to it.
     getAllowedDropOperations: () => (movable(dragged.current) && !reorderDisabled ? ["move"] : []),
-    getDropOperation: (target) => ((target.type === "item" && !movable(target.key)) || reorderDisabled ? "cancel" : "move"),
+    getDropOperation: (target) => reorderDropOperation(target, { movable, disabled: !!reorderDisabled }),
     onReorder: (e) => {
       const moved = byKey.get(String([...e.keys][0]));
       const target = byKey.get(String(e.target.key));
-      if (moved && target && moved !== target && e.target.dropPosition !== "on") onReorder?.(moved, { row: target, position: e.target.dropPosition });
+      if (moved && target && moved !== target && e.target.dropPosition !== "on") {
+        landed.current = rowKey(moved);
+        onReorder?.(moved, { row: target, position: e.target.dropPosition });
+      }
     },
     // A thin line where the row will land, in the focus colour.
     renderDropIndicator: (target) => <DropIndicator target={target} className={({ isDropTarget }) => cx("outline-none [&>td]:p-0", isDropTarget && "[&>td]:h-0.5 [&>td]:bg-focus")} />,
@@ -250,7 +302,7 @@ export function DataTable<RowT>({
           // React Aria keeps each row's render until its item changes; a column that reads data arriving later (a
           // product's name looked up by id) must redraw the rows when the columns change.
           // The handles too: whether a drop is being saved, and whether a handle is being pressed.
-          dependencies={[columns, reorderDisabled, pressing]}
+          dependencies={[columns, reorderDisabled, pressing, mouse]}
           renderEmptyState={() =>
             isLoading ? (
               <div className="px-3 py-4">
@@ -280,27 +332,41 @@ export function DataTable<RowT>({
                   {/* The menu editor's handle: quiet until the row is hovered or the handle focused. */}
                   {canReorderRow?.(row) ?? true ? (
                     // A mouse drags the row from here. The grid moves focus into the button a frame after a press,
-                    // and a focus change stops the browser's drag from starting, so the button is out of reach for
-                    // the press (the pointer passes through it to this span) and takes the keyboard otherwise.
+                    // and a focus change stops the browser's drag from starting, so under a mouse the button is out of
+                    // reach for the press (the pointer passes through it to this span, and the pressed button cannot
+                    // take focus) and takes the keyboard otherwise. A touch, a screen reader's double tap or a click
+                    // sent by assistive technology reaches the button, which starts a drag the arrow keys or the
+                    // screen reader move. While a drop saves, every press is ignored here, before it reaches the
+                    // button or the row, and the button stays focusable.
                     <span
-                      onPointerDown={(e) => {
-                        if (e.pointerType !== "mouse" || reorderDisabled) return;
-                        setPressing(true);
+                      onPointerOver={(e) => setMouse(e.pointerType === "mouse")}
+                      onPointerDownCapture={(e) => {
+                        if (reorderDisabled) return ignore(e);
+                        if (e.pointerType !== "mouse") return;
+                        const key = rowKey(row);
+                        setPressing(key);
                         const done = new AbortController();
                         const release = () => {
-                          setPressing(false);
+                          setPressing(null);
                           done.abort();
                         };
                         for (const type of ["pointerup", "pointercancel", "dragend"]) window.addEventListener(type, release, { signal: done.signal });
                       }}
+                      onKeyDownCapture={reorderDisabled ? ignoreKey : undefined}
+                      onKeyUpCapture={reorderDisabled ? ignoreKey : undefined}
+                      onClickCapture={reorderDisabled ? ignore : undefined}
                       className={cx("inline-flex rounded-full", !reorderDisabled && "cursor-grab active:cursor-grabbing")}
                     >
                       <AriaButton
                         slot="drag"
-                        isDisabled={reorderDisabled || pressing}
+                        data-reorder-handle=""
+                        isDisabled={pressing === rowKey(row)}
+                        aria-disabled={reorderDisabled || undefined}
                         aria-label={rowLabel ? `Reorder ${rowLabel(row)}` : "Reorder"}
+                        // The table gives its drag buttons no pointer events at all; only a mouse should pass through.
+                        style={{ pointerEvents: mouse ? "none" : "auto" }}
                         className={cx(
-                          "pointer-events-none inline-flex size-9 max-sm:size-11 items-center justify-center rounded-full text-ink-3 outline-none group-data-[hovered]:text-ink data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus",
+                          "inline-flex size-9 max-sm:size-11 items-center justify-center rounded-full text-ink-3 outline-none group-data-[hovered]:text-ink data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus",
                           reorderDisabled && "opacity-40",
                         )}
                       >
