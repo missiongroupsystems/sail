@@ -185,6 +185,22 @@ describe("atStoredPlace", () => {
     expect(atStoredPlace(versions[2]!.body, undefined, versions, FROZEN_AT)).toEqual(rule(1, 80));
   });
 
+  it("a rule key archived before the payment and made again after it runs at its new place, under its new version", () => {
+    // One $100 line, 9% tax; A 10% off and B 30% off, both exclusive. B was at 5 (ahead of A at 10), archived before the
+    // payment; made again after it with the same key, last (30). The order priced with A alone: 10000 - 1000 = 9000 + 9%.
+    const pct = (id: string, version: number, priority: number, amount: number) =>
+      PricingRuleSchema.parse({ id, version, kind: "discount", name: id, calc: "percent", value: { type: "fixed", amount }, scope: { type: "all" }, application: "auto", report_class: "promo", stacking: "exclusive", priority });
+    const a = pct("a10", 1, 10, 1000);
+    const bOld: StoredRuleVersion = { version: 1, effective_from: T0, archived_at: minutes(-10), created_at: T0, body: pct("b30", 1, 5, 3000) };
+    const bNew: StoredRuleVersion = { version: 2, effective_from: minutes(5), archived_at: null, created_at: minutes(5), body: pct("b30", 2, 30, 3000) };
+    const order = { order_type: "dine_in" as const, channel: "pos" as const, outlet_id: "o", brand_id: "b", lines: [{ line_id: "l", product_id: "p", tax_class_id: "standard", quantity: 1, prices: { base: 10000 }, tags: [] }] };
+    expect(price(order, [a, bNew.body], ctx).totals.total).toBe(9810);
+    const placed = atStoredPlace(bNew.body, undefined, [bOld, bNew], FROZEN_AT);
+    expect(placed).toEqual(bNew.body);
+    const frozenCtx = { ...ctx, frozen: { frozen_at: FROZEN_AT.toISOString(), adjustments: [] } };
+    expect(price(order, [atStoredPlace(a, { rule_id: "a10", priority: 10, version: 1 }, [], FROZEN_AT), placed], frozenCtx).totals.total).toBe(9810);
+  });
+
   it("a rule scheduled at the payment runs at the place of its newest version written by then", () => {
     const versions = [v(1, minutes(-60), 80, {}, minutes(30)), v(2, minutes(-10), 7, {}, minutes(30)), v(3, minutes(5), 40, {}, minutes(30))];
     expect(atStoredPlace(versions[2]!.body, undefined, versions, FROZEN_AT)).toEqual(rule(2, 7));

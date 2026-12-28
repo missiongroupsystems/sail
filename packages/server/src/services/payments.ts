@@ -66,9 +66,11 @@ export async function recordPayment(order: typeof orders.$inferSelect, input: Re
     // Each of those rules' places is stored from the same set, so no version written later moves a rule on this order.
     const rules = await activeRules(order.merchantId, now);
     const result = await repriceOrder(order.id, now, rules);
-    await db().update(orders).set({ pricingFrozenAt: now, frozenAdjustments: freezeFrom(result, rules), frozenRulePlaces: frozenPlacesOf(rules) }).where(eq(orders.id, order.id));
-    // Re-price under the frozen context so stored adjustments carry frozen=true (totals are unchanged by construction).
-    await repriceOrder(order.id, now);
+    // The places carry the freeze time, so places left by an earlier freeze are never read as this one's.
+    await db().update(orders).set({ pricingFrozenAt: now, frozenAdjustments: freezeFrom(result, rules), frozenRulePlaces: { frozen_at: now.toISOString(), places: frozenPlacesOf(rules) } }).where(eq(orders.id, order.id));
+    // Re-price under the frozen context so stored adjustments carry frozen=true. It prices with the same rule set, so a
+    // rule saved between the two reads is in neither; with the same rules at their stored places the totals are unchanged.
+    await repriceOrder(order.id, now, rules);
     // The bill may have been rebuilt by the re-price: validate the payment against its current balance, never a stale one.
     check = await loadCheck();
   }

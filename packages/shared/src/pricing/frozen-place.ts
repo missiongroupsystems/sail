@@ -29,6 +29,11 @@ function sameTermsVersion(rule: PricingRule, versions: readonly StoredRuleVersio
   return versions.filter((v) => v.version >= from && v.version <= rule.version && terms(v.body) === now).sort((a, b) => a.version - b.version)[0]?.version ?? rule.version;
 }
 
+/** The versions that still stood at `t`: an archive at or before then ends a rule (a rule key made again later starts anew). */
+function standingAt(versions: readonly StoredRuleVersion[], t: number): StoredRuleVersion[] {
+  return versions.filter((v) => v.archived_at === null || v.archived_at.getTime() > t);
+}
+
 /** Of the versions written by `t`, the newest; else the first version. */
 function writtenBy(versions: readonly StoredRuleVersion[], t: number): StoredRuleVersion | undefined {
   const byNumber = versions.slice().sort((a, b) => a.version - b.version);
@@ -41,16 +46,21 @@ function writtenBy(versions: readonly StoredRuleVersion[], t: number): StoredRul
  *
  * - **a rule that priced the payment** (`place` given): the stored priority. No version written since moves it.
  * - **any other rule** (written, or first in effect, after the payment): the priority of its newest version written by
- *   then, else of its first version. No version written later moves it either.
+ *   then, else of its first version, of the versions not archived by then (a rule key archived before the payment and
+ *   made again after it is a new rule). A version written after the payment does not move it; a version written before
+ *   the payment but committed after it (a save or a reorder still in flight when the payment was taken) can, once: it
+ *   is not in the stored places, and its write time is before the payment.
  *
  * Its row keeps the version it had while the terms are the same (`sameTermsVersion`). `versions` are the rule's stored
  * versions; they are needed only when the rule has a version other than the stored one.
  */
 export function atStoredPlace(rule: PricingRule, place: FrozenRulePlace | undefined, versions: readonly StoredRuleVersion[], frozenAt: Date): PricingRule {
   if (place) return { ...rule, priority: place.priority, version: place.version === rule.version ? rule.version : sameTermsVersion(rule, versions, place.version) };
-  const base = writtenBy(versions, frozenAt.getTime());
+  const t = frozenAt.getTime();
+  const known = standingAt(versions, t);
+  const base = writtenBy(known, t);
   if (!base) return rule;
-  return { ...rule, priority: base.body.priority, version: sameTermsVersion(rule, versions, base.version) };
+  return { ...rule, priority: base.body.priority, version: sameTermsVersion(rule, known, base.version) };
 }
 
 /**
@@ -67,7 +77,7 @@ export function atStoredPlace(rule: PricingRule, place: FrozenRulePlace | undefi
  */
 export function atFrozenPlace(rule: PricingRule, versions: readonly StoredRuleVersion[], frozenAt: Date): PricingRule {
   const t = frozenAt.getTime();
-  const known = versions.filter((v) => v.archived_at === null || v.archived_at.getTime() > t);
+  const known = standingAt(versions, t);
   const inEffect = known
     .filter((v) => v.effective_from.getTime() <= t)
     .sort((a, b) => b.effective_from.getTime() - a.effective_from.getTime() || b.version - a.version)[0];

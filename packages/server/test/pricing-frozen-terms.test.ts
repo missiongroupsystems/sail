@@ -252,8 +252,9 @@ describe.each([{ legacy: false }, { legacy: true }])("a reorder after the first 
   /** Freeze an order with `rules`, reorder the line discounts to `order`, and read the order before and after. */
   const reorder = async (name: string, rules: Record<string, Record<string, unknown>>, order: string[]) => {
     const o = await partPaid(`${name}${legacy ? "Legacy" : ""}`, rules, { prices: [2000, 4000], live: ["promo:e"] });
-    const [places] = await db.sql<{ p: unknown[] | null }[]>`select frozen_rule_places as p from orders where id = ${o.orderId}`;
-    expect(places!.p).toHaveLength(Object.keys(rules).length);
+    const [places] = await db.sql<{ p: { frozen_at: string; places: unknown[] } | null; at: Date }[]>`select frozen_rule_places as p, pricing_frozen_at as at from orders where id = ${o.orderId}`;
+    expect(places!.p!.places).toHaveLength(Object.keys(rules).length);
+    expect(Date.parse(places!.p!.frozen_at)).toBe(places!.at.getTime());
     if (legacy) await db.sql`update orders set frozen_rule_places = null where id = ${o.orderId}`;
     const before = await o.reprice();
     const wasRows = await o.stored();
@@ -353,7 +354,7 @@ describe("a version dated before the first payment but written after it", () => 
     const r = await call("POST", "/v1/pricing-rules/order", { token: t, body: { kind: "discount", order, seen } });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
   };
-  const places = async (orderId: string) => (await db.sql<{ p: unknown[] | null; a: unknown[] | null }[]>`select frozen_rule_places as p, frozen_adjustments as a from orders where id = ${orderId}`)[0]!;
+  const places = async (orderId: string) => (await db.sql<{ p: { frozen_at: string; places: unknown[] } | null; a: unknown[] | null }[]>`select frozen_rule_places as p, frozen_adjustments as a from orders where id = ${orderId}`)[0]!;
 
   it("two reorders in a row: the order is unchanged", async () => {
     const o = await partPaid("TwoMoves", rules, opts);
@@ -402,7 +403,7 @@ describe("a version dated before the first payment but written after it", () => 
 
   it("a void of the only payment, and a reopen, clear the stored places with the rest of the freeze", async () => {
     const o = await partPaid("VoidPlaces", rules, opts);
-    expect((await places(o.orderId)).p).toEqual(expect.arrayContaining([expect.objectContaining({ rule_id: "promo:a10" }), expect.objectContaining({ rule_id: "promo:b30" })]));
+    expect((await places(o.orderId)).p!.places).toEqual(expect.arrayContaining([expect.objectContaining({ rule_id: "promo:a10" }), expect.objectContaining({ rule_id: "promo:b30" })]));
     const [pay] = await db.sql<{ id: string }[]>`select id from payments where order_id = ${o.orderId}`;
     const v = await call("POST", `/v1/payments/${pay!.id}/void`, { token: o.t, body: { reason: "wrong bill" } });
     expect(v.status, JSON.stringify(v.body)).toBe(200);
@@ -451,5 +452,56 @@ describe("a version dated before the first payment but written after it", () => 
     expect(unpaid(after)).toBe(9810);
     expect(whole(after)).toEqual(whole(before));
     expect(await o.stored()).toEqual(rows);
+  });
+
+  it("a rule key archived before the payment and made again after it: it runs at its new place, under its new version", async () => {
+    const o = await partPaid("Remade", { "promo:a10": pct("A10", 1000, { priority: 10 }) }, opts);
+    // B was ahead of A (5) and archived before the payment, so it priced nothing then and has no stored place.
+    const at = (await frozenAt(o.orderId)).getTime();
+    const [t1, t2] = [new Date(at - 3_600_000), new Date(at - 60_000)];
+    await db.sql`insert into pricing_rules (merchant_id, rule_key, version, status, effective_from, created_at, archived_at, body, note) values (${o.M.merchantId}, 'promo:b30', 1, 'archived', ${t1}, ${t1}, ${t2}, ${db.sql.json({ ...pct("B30", 3000), priority: 5, id: "promo:b30", version: 1 })}, 'seed')`;
+    // Made again after the payment with the same key: the create route numbers it 2 and puts it last.
+    expect((await call("POST", "/v1/pricing-rules", { token: o.t, body: { rule_key: "promo:b30", body: pct("B30", 3000) } })).status).toBe(201);
+    const [made] = await db.sql<{ version: number; priority: number }[]>`select version, (body->>'priority')::int as priority from pricing_rules where merchant_id = ${o.M.merchantId} and rule_key = 'promo:b30' and archived_at is null`;
+    expect(made!.version).toBe(2);
+    expect(made!.priority).toBeGreaterThan(10);
+    // A still comes first: 10000 - 1000 = 9000 + 9% = 9810 (B ahead at its archived place would make it 7630).
+    const after = await o.reprice();
+    expect(unpaid(after)).toBe(9810);
+    expect(after.adjustments.filter((a) => a.rule_key === "promo:b30")).toEqual([]);
+  });
+
+  it("places left by an earlier freeze (an older server voided and froze the order again) are not read", async () => {
+    const o = await partPaid("Stale", rules, opts);
+    expect(unpaid(await o.reprice())).toBe(9810);
+    const first = (await places(o.orderId)).p;
+    const [pay] = await db.sql<{ id: string }[]>`select id from payments where order_id = ${o.orderId}`;
+    expect((await call("POST", `/v1/payments/${pay!.id}/void`, { token: o.t, body: { reason: "wrong bill" } })).status).toBe(200);
+    await reorder(o.t, ["promo:b30", "promo:a10"]);
+    // The second payment prices with B first: 10000 - 3000 = 7000 + 9% = 7630.
+    const card = (await db.sql<{ id: string }[]>`select id from tender_types where merchant_id = ${o.M.merchantId} and name = 'Card'`)[0]!.id;
+    const bill1 = (await o.must<{ data: { checks: { id: string }[] } }>("GET", `/v1/orders/${o.orderId}`)).data.checks[0]!.id;
+    await o.must("POST", `/v1/checks/${bill1}/payments`, { payment_id: randomUUID(), tender_type_id: card, amount: 500 });
+    const second = await o.reprice();
+    expect(unpaid(second)).toBe(7630);
+    // An older server, which does not know the column, leaves the first freeze's places with the second freeze.
+    await db.sql`update orders set frozen_rule_places = ${db.sql.json(first as unknown as Parameters<typeof db.sql.json>[0])} where id = ${o.orderId}`;
+    const after = await o.reprice();
+    expect(unpaid(after)).toBe(7630);
+    expect(whole(after)).toEqual(whole(second));
+  });
+
+  it("stored places that do not read are logged for the server, and the order prices as an older order does", async () => {
+    const o = await partPaid("BadPlaces", rules, opts);
+    const before = await o.reprice();
+    await db.sql`update orders set frozen_rule_places = ${db.sql.json({ unreadable: true })} where id = ${o.orderId}`;
+    const warn = vi.spyOn(logger, "warn");
+    try {
+      const result = await withTransaction(() => repriceOrder(o.orderId));
+      expect(warn).toHaveBeenCalledWith({ order_id: o.orderId }, expect.stringMatching(/could not be read/));
+      expect(result.totals.total).toBe(before.totals.total);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { atFrozenPlace, atStoredPlace, MAX_AMOUNT, price, PricingContextSchema, PricingRuleSchema, sumCents, sumTaxBreakdowns, type Adjustment, type ManualApplication, type OrderType, type PricedLine, type PricingContext, type PricingLineInput, type PricingResult, type PricingRule, type StoredRuleVersion, type TaxBreakdown, type TaxRate, ORDER_NUMBER_PREFIX, type ChannelType, type OrderCoursesFields } from "@sail/shared";
+import { atFrozenPlace, atStoredPlace, MAX_AMOUNT, price, PricingContextSchema, PricingRuleSchema, sumCents, sumTaxBreakdowns, type Adjustment, type ManualApplication, type OrderType, type PricedLine, type PricingContext, type PricingLineInput, type PricingResult, type PricingRule, type StoredRuleVersion, type FrozenRulePlace, type TaxBreakdown, type TaxRate, ORDER_NUMBER_PREFIX, type ChannelType, type OrderCoursesFields } from "@sail/shared";
 import { assertNotSettled, db, maybeTx, tx } from "../db/client.js";
 import { type LineModifier, checkAllocations, checks, customerGroupMembers, kitchenTicketLines, kitchenTickets, orderAdjustmentLines, orderAdjustments, orderLines, orderManualApplications, orders, pricingRules, tables } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -205,7 +205,24 @@ const RulePriority = z.object({ priority: z.number() });
 const adjKey = (ruleKey: string, version: number, appId: string | null) => `${ruleKey}@${version}|${appId ?? ""}`;
 
 const FrozenVersions = z.array(z.object({ rule_id: z.string(), rule_version: z.number().int() }).loose());
-const FrozenPlaces = z.array(z.object({ rule_id: z.string(), priority: z.number(), version: z.number().int() }).loose());
+/** `orders.frozen_rule_places`: the places, with the freeze they were stored at. */
+const FrozenPlaces = z.object({ frozen_at: z.string(), places: z.array(z.object({ rule_id: z.string(), priority: z.number(), version: z.number().int() }).loose()) }).loose();
+
+/**
+ * The places stored at the order's first payment, or null for the older-order path (`atFrozenPlace`): on an order frozen
+ * before they were stored, on places from an earlier freeze (an older server, which does not know the column, voided or
+ * reopened the order and froze it again), or on a value that does not read (logged; the order stays payable).
+ */
+function storedPlaces(order: typeof orders.$inferSelect, frozenAt: Date): Map<string, FrozenRulePlace> | null {
+  if (order.frozenRulePlaces == null) return null;
+  const parsed = FrozenPlaces.safeParse(order.frozenRulePlaces);
+  if (!parsed.success) {
+    logger.warn({ order_id: order.id }, "the stored rule places of a frozen order could not be read; its rules run at the places their versions' times give");
+    return null;
+  }
+  if (Date.parse(parsed.data.frozen_at) !== frozenAt.getTime()) return null;
+  return new Map(parsed.data.places.map((p) => [p.rule_id, p]));
+}
 
 /**
  * On an order whose pricing is frozen, every rule runs at the place it had at the first payment, so no reorder (no
@@ -213,8 +230,9 @@ const FrozenPlaces = z.array(z.object({ rule_id: z.string(), priority: z.number(
  * rows or bills. A rule with a frozen result is applied with the terms it had then as well (the version's stored
  * snapshot: kind, level, stacking, tax class, report class, name, scope and priority). A rule without one keeps its
  * current terms, so an edit does reach the unpaid lines, at the place stored for it at the first payment
- * (`atStoredPlace`). An order frozen before places were stored has none: its rules run at the place their versions'
- * times give (`atFrozenPlace`), which a version dated before the payment but written after it can still move.
+ * (`atStoredPlace`). An order frozen before places were stored has none, and places from an earlier freeze are not read
+ * (`storedPlaces`): its rules run at the place their versions' times give (`atFrozenPlace`), which a version dated
+ * before the payment but written after it can still move.
  * Returns the rules to price with, and for each rule put back to its frozen terms that version as stored.
  */
 async function withFrozenTerms(order: typeof orders.$inferSelect, rules: PricingRule[], stored: (typeof orderAdjustments.$inferSelect)[]): Promise<{ rules: PricingRule[]; snapshots: Map<string, PricingRule> }> {
@@ -222,8 +240,8 @@ async function withFrozenTerms(order: typeof orders.$inferSelect, rules: Pricing
   const frozenAt = order.pricingFrozenAt;
   if (!frozenAt || rules.length === 0) return { rules, snapshots };
   const frozenVersion = new Map(FrozenVersions.parse(order.frozenAdjustments ?? []).map((f) => [f.rule_id, f.rule_version]));
-  // Null on an order frozen before places were stored.
-  const places = order.frozenRulePlaces == null ? null : new Map(FrozenPlaces.parse(order.frozenRulePlaces).map((p) => [p.rule_id, p]));
+  // Null on an order frozen before places were stored, or with places that are not this freeze's.
+  const places = storedPlaces(order, frozenAt);
   // Version rows are read only for a rule whose current version is not the one it was frozen or placed under.
   const needed = rules.filter((r) => {
     const v = frozenVersion.get(r.id);
