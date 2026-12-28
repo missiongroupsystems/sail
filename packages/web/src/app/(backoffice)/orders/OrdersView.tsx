@@ -17,6 +17,7 @@ import type { Scope } from "@/lib/cookies";
 import { keys } from "@/lib/query";
 import { StatTile, StatTiles } from "@/components/backoffice/StatTiles";
 import { OrderDrawer } from "./OrderDrawer";
+import { balanceParts } from "@/lib/format";
 import { useUrlState } from "@/lib/url-state";
 import { DateRangeFields } from "../reports/ReportRange";
 import { rangeValid as isRangeValid, shownOrders } from "./orders-range";
@@ -142,7 +143,12 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
     { key: "lines", header: "Items", numeric: true, hideBelow: "xl", render: itemCount },
     { key: "total", header: "Total", numeric: true, sortable: true, sortValue: (o) => o.totals.total, render: (o) => <Money cents={o.totals.total} /> },
         // "Paid" only for money that was paid: a cancelled order, or one with nothing on it yet, has no balance to settle (C-8, E-L12).
-    { key: "balance", header: "Still to pay", numeric: true, render: (o) => (o.status === "cancelled" ? <span className="text-ink-2">Cancelled</span> : o.balance !== 0 ? <Money cents={o.balance} className="font-medium text-status-sent" /> : o.paid_total > 0 ? <span className="text-ink-2">Paid</span> : <span className="text-ink-2">—</span>) },
+    { key: "balance", header: "Still to pay", numeric: true, render: (o) => (o.status === "cancelled" ? <span className="text-ink-2">Cancelled</span> : o.balance < 0 ? (
+          // Taken beyond the total: owed to the guest, never a negative sum still to pay.
+          <span className="whitespace-nowrap text-ink">
+            <Money cents={balanceParts(o.balance).cents} /> owed to guest
+          </span>
+        ) : o.balance !== 0 ? <Money cents={o.balance} className="font-medium text-status-sent" /> : o.paid_total > 0 ? <span className="text-ink-2">Paid</span> : <span className="text-ink-2">—</span>) },
   ];
 
   // One more than is shown, so the cap line says so only when there is an older order.
@@ -161,7 +167,7 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
         <StatTiles className="mb-6">
           <StatTile label="Open" value={list ? openCount : "—"} />
           <StatTile label="Completed" value={list ? completedCount : "—"} />
-          <StatTile label="Covers" value={list ? covers : "—"} />
+          <StatTile label="Guests" value={list ? covers : "—"} />
         </StatTiles>
       ) : null}
       {/* Top-aligned, so a message under To leaves the row's fields in line. */}

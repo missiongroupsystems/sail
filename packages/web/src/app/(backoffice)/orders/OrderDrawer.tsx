@@ -17,7 +17,7 @@ import { useSession } from "@/lib/session-context";
 import { statusIcon, statusTone, whoFor } from "./OrdersView";
 import { RefundSheet, refundableChecks } from "./RefundSheet";
 import { useFreshErrors } from "@/lib/fresh-errors";
-import { auditActionLabel, eventLabel } from "@/lib/format";
+import { auditActionLabel, balanceParts, eventLabel } from "@/lib/format";
 import { lineCourseName } from "@/components/backoffice/courses";
 import { useCourseNames } from "@/components/backoffice/use-course-names";
 
@@ -47,7 +47,7 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
   const canInvoice = !readOnly && can(me, "documents.issue_invoice");
   const canPrint = !readOnly && can(me, "receipts.print");
   const canReprint = !readOnly && can(me, "print_jobs.reprint");
-  // The audit trail is a Manager's (audit.list), as the Changes page is: below, the section is left out and never read.
+  // The audit trail is a Manager's (audit.list), as the Activity page is: below, the section is left out and never read.
   const canAudit = can(me, "audit.list");
 
   const [refund, setRefund] = useState<{ checkId: string | null } | null>(null);
@@ -343,8 +343,9 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
                     rows={[
                       { label: <span className="font-heading text-[15px] font-semibold">Total</span>, value: <Money cents={c.totals.total} size="heading" />, strong: true },
                       ...(c.paid_total === 0 && !c.refunded_total && c.payments.length === 0 ? [] : [{ label: "Paid", value: <Money cents={c.paid_total} /> }]),
+                      // Still to pay is the total less what was paid; a refund does not enter it, so it comes last.
+                      ...(c.balance && c.balance !== c.totals.total ? [{ label: balanceParts(c.balance).owed ? "Owed to the guest" : "Still to pay", value: <Money cents={balanceParts(c.balance).cents} /> }] : []),
                       ...(c.refunded_total ? [{ label: "Refunded", value: <Money cents={-c.refunded_total} /> }] : []),
-                      ...(c.balance && c.balance !== c.totals.total ? [{ label: "Still to pay", value: <Money cents={c.balance} /> }] : []),
                     ]}
                   />
                   {!readOnly && paid ? (
@@ -419,7 +420,7 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
 
           <SheetSection label="Discounts and fees" aside={<span className="text-caption text-ink-3 tabular">{o.adjustments.length}</span>}>
             {o.adjustments.length === 0 ? (
-              <p className="text-ink-2">No fees or discounts on this order.</p>
+              <p className="text-ink-2">No discounts or fees on this order.</p>
             ) : (
               <Group>
                 <ul className="flex flex-col divide-y divide-rule-subtle">

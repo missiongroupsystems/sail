@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { refundableQuantity, refundBlocks, reversedRows, showsCardNet, tenderRows } from "./report-blocks";
+import { reconciliationRows, refundableQuantity, refundBlocks, reversedRows, showsCardNet, tenderRows } from "./report-blocks";
 
 const sales = { gross: 6900, discounts: -1725, fees: 406, taxes: [{ name: "GST 9%", bps: 900, amount: 501 }], net: 4655, total: 6082 };
 
@@ -174,5 +174,20 @@ describe("tender rows (review 4, T3 / A P4)", () => {
   it("a payment taken and reversed is not set under the net: it has its own rows, unsigned and not indented", () => {
     expect(tenderRows(terminal).some((r) => r.key.endsWith(":reversed"))).toBe(false);
     expect(reversedRows([terminal, keyed])).toEqual([{ key: "t:reversed", label: "Card (terminal) taken and reversed", amount: 324 }]);
+  });
+});
+
+describe("reconciliationRows", () => {
+  it("names each row once, the two cross-scope rows as opposites, with the register's amounts in order", () => {
+    const rows = reconciliationRows({ tenders: 10_000, sales_total: 8_000, paid_on_other_orders: 3_000, paid_elsewhere: 1_500, held_on_open_orders: 2_000, paid_for_other_orders: 1_000, beyond_order_totals: 500 })!;
+    expect(rows.map((r) => [r.label, r.amount])).toEqual([
+      ["Total collected on completed orders", 8_000],
+      ["Paid on open orders", 2_000],
+      ["Paid here, completed elsewhere", 1_000],
+      ["Completed here, paid elsewhere", -1_500],
+      ["Overpaid, owed to guests", 500],
+      ["Payments taken", 10_000],
+    ]);
+    expect(new Set(rows.map((r) => r.label)).size).toBe(rows.length);
   });
 });

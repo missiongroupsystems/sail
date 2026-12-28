@@ -163,7 +163,7 @@ const columns: DataTableColumn<AuditEntry>[] = [
   },
   {
     key: "target",
-    header: "On",
+    header: "What",
     // The register's words for the target: "P-0007 · Bill 1", "Product Kopi"; a target that no longer exists by its kind alone.
     render: (a) => (
       <span className="block min-w-0 break-words">

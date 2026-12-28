@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Button, InlineError, TextField } from "@sail/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { ApiError, toApiError } from "@/lib/api";
@@ -29,7 +29,7 @@ function shown(e: ApiError): ApiError {
   const retry = e.details?.retry_after_seconds;
   if (e.code !== "rate_limited" || typeof retry !== "number") return e;
   const minutes = Math.ceil(retry / 60);
-  return new ApiError({ code: e.code, message: "Sign-in is locked after too many failed attempts", remedy: retry < 90 ? `Try again in ${retry} ${retry === 1 ? "second" : "seconds"}, or ask an Admin to reset your password.` : `Try again in ${minutes} minutes, or ask an Admin to reset your password.` /* plural-ok: 90 s or more is at least 2 minutes */, details: e.details }, e.status);
+  return new ApiError({ code: e.code, message: "Sign-in is locked after too many failed attempts", remedy: retry < 90 ? `Try again in ${retry} ${retry === 1 ? "second" : "seconds"}.` : `Try again in ${minutes} minutes.` /* plural-ok: 90 s or more is at least 2 minutes */, details: e.details }, e.status);
 }
 
 export function LoginForm({ mode, nextPath }: { mode: LoginMode; nextPath: string }) {
@@ -60,9 +60,13 @@ export function LoginForm({ mode, nextPath }: { mode: LoginMode; nextPath: strin
     }
   });
 
+  // The fix is for whoever runs the site, so it goes to the console (and docs/self-hosting.md), not on screen; once, after
+  // the page shows, never during a render.
+  useEffect(() => {
+    if (mode.kind === "unconfigured") console.error("Sail sign-in: the API uses an external identity provider; set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY for the web app (docs/self-hosting.md#an-external-identity-provider).");
+  }, [mode.kind]);
+
   if (mode.kind === "unconfigured") {
-    // The fix is for whoever runs the site, so it goes to the console (and docs/self-hosting.md), not on screen.
-    if (typeof window !== "undefined") console.error("Sail sign-in: the API uses an external identity provider; set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY for the web app (docs/self-hosting.md#an-external-identity-provider).");
     return <InlineError error={{ message: "Sign-in isn't set up for this site yet. Tell whoever manages it." }} />;
   }
 

@@ -15,6 +15,28 @@ export function formatFloatCounts(counts: Record<string, number>, money: LocaleF
     .join(", ");
 }
 
+/**
+ * A balance in words, always a positive amount: below zero the order or bill took more than its total, so the rest is
+ * owed to the guest, never "still to pay" a negative sum. Display only: the balance is the register's.
+ */
+export function balanceParts(balance: number): { owed: boolean; cents: number } {
+  return balance < 0 ? { owed: true, cents: -balance } : { owed: false, cents: balance };
+}
+
+/**
+ * A cash difference (counted less expected) as a positive amount and the word that gives its sign: below zero the
+ * drawer is short, above zero it is over; zero has no word. Display only: the difference is the register's.
+ */
+export function cashDifferenceParts(variance: number): { cents: number; word: "short" | "over" | null } {
+  return { cents: Math.abs(variance), word: variance < 0 ? "short" : variance > 0 ? "over" : null };
+}
+
+/** A cash difference as text: -500 -> "$5.00 short", 500 -> "$5.00 over", 0 -> "$0.00". */
+export function formatCashDifference(variance: number, money: LocaleFormat["money"]): string {
+  const { cents, word } = cashDifferenceParts(variance);
+  return word ? `${money(cents)} ${word}` : money(cents);
+}
+
 /** Cash rounding increment in minor units -> "$0.05", "$1", or "Off", in the merchant's currency. Display only. */
 export function formatRounding(increment: number | null, money: LocaleFormat["money"]): string {
   return increment ? money(increment, { dropZeroFraction: true }) : "Off";
@@ -29,7 +51,7 @@ export function shortId(id: string | null | undefined): string {
 const AUDIT_ACTION: Record<string, string> = {
   "auth.sign_in": "Signed in", "auth.sign_out": "Signed out", "auth.change_password": "Changed password", "payments.void": "Voided a payment", "payments.start": "Sent a payment to the card terminal",
   "lines.void_fired": "Voided a sent item", "lines.void": "Removed an unsent item", "lines.add_open_price": "Added an open-price item", "orders.move_table": "Moved table", "orders.change_type": "Changed order type",
-  "documents.issue_invoice": "Issued a tax invoice", "print_jobs.reprint": "Reprinted a ticket or receipt", "print_jobs.reroute": "Rerouted a ticket", "relays.pair": "Paired a print relay", "auth.pin_sign_in": "Signed in with PIN",
+  "documents.issue_invoice": "Issued a tax invoice", "print_jobs.reprint": "Reprinted a ticket or bill", "print_jobs.reroute": "Rerouted a ticket", "relays.pair": "Paired a print relay", "auth.pin_sign_in": "Signed in with PIN",
   "merchants.update_settings": "Changed business settings", "brands.create": "Added brand", "brands.update": "Changed brand",
   "outlets.create": "Added outlet", "outlets.update": "Changed outlet", "stations.create": "Added station", "stations.update": "Changed station",
   "stations.pairing_code": "Made a station pairing code", "stations.pair": "Paired a station", "staff.create": "Added staff", "staff.update": "Changed staff",
@@ -50,7 +72,7 @@ const AUDIT_ACTION: Record<string, string> = {
   "customers.upsert": "Saved a customer", "customer_groups.set_members": "Changed who is in a customer group", "customer_groups.create": "Added a customer group", "customer_groups.update": "Changed a customer group",
   "tax_classes.create": "Added a tax class", "tax_classes.update": "Changed a tax class", "tax_rates.delete": "Deleted tax rates",
   "layouts.create": "Added a POS layout", "layouts.update": "Changed a POS layout", "payment_providers.configure": "Set up card payments",
-  "print_jobs.test": "Printed a test page", "relays.pairing_code": "Made a relay pairing code", "staff.login_linked": "Linked a sign-in to staff",
+  "print_jobs.test": "Printed a test page", "relays.pairing_code": "Made a relay pairing code", "staff.login_linked": "Linked a sign-in to a staff member",
   "agent_identities.create": "Added an assistant", "agent_identities.update": "Changed an assistant", "agent_identities.rotate_credential": "Renewed an assistant's access",
   "proposals.approve": "Approved a proposal", "proposals.reject": "Turned down a proposal", "rounds.accept": "Accepted a QR order", "rounds.reject": "Rejected a QR order",
   "printers.create": "Added a printer", "printers.update": "Changed a printer", "relays.create": "Added a print relay", "relays.update": "Changed a print relay",
@@ -74,7 +96,7 @@ export function auditActionLabel(action: string): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : action;
 }
 /** Target kinds whose words differ from their name: a "report_category" is the menu's category. */
-const AUDIT_TARGET: Record<string, string> = { merchant: "Business", check: "Bill", payment_provider: "Card payments", tender_type: "Payment method", channel_link: "Channel", display_destination: "Display route", customer_group: "Customer group", layout: "POS layout", catalogue: "Catalogue", report_category: "Category", order_line: "Order line", import_job: "Menu import", availability_rule: "Availability rule", agent_identity: "Assistant", print_job: "Print job", business_day: "Business day" };
+const AUDIT_TARGET: Record<string, string> = { merchant: "Business", check: "Bill", payment_provider: "Card payments", tender_type: "Payment method", channel_link: "Channel", display_destination: "Display route", customer_group: "Customer group", layout: "POS layout", catalogue: "Catalogue", report_category: "Category", order_line: "Order line", import_job: "Menu import", availability_rule: "Availability rule", agent_identity: "Assistant", print_job: "Print job", business_day: "Business day", event_consumer: "Connected app", payment_intent: "Card terminal payment", round: "QR order" };
 /** "pricing_rule" reads "Pricing rule". */
 export function auditTargetLabel(kind: string | null | undefined): string {
   if (!kind) return "—";

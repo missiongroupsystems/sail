@@ -123,7 +123,7 @@ for (const merchant of ["sg", "eu"] as const) {
     await page.waitForTimeout(500);
     await bothThemes(page, `T3-${merchant}-office-z-report`, true);
     await page.goto(`${WEB}/reports/sales`);
-    await expect(page.getByText("Collected after refunds", { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText("Total collected after refunds", { exact: true })).toBeVisible({ timeout: 60_000 });
     await page.waitForTimeout(500);
     await bothThemes(page, `T3-${merchant}-office-sales`, true);
   });

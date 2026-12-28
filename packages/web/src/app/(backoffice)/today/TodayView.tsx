@@ -142,7 +142,7 @@ export function TodayView({ outlets, scope, initialOutletId, initialDescription 
         <StatTiles className="mb-6">
           <StatTile label="Net sales" value={zMoney ? <Money cents={zMoney.sales.net} size="title" /> : "—"} caption={z.data && !zMoney ? "Shows once shifts are closed" : undefined} />
           <StatTile label="Orders completed" value={z.data ? z.data.orders.count : "—"} />
-          <StatTile label="Covers" value={z.data ? z.data.orders.covers : "—"} />
+          <StatTile label="Guests" value={z.data ? z.data.orders.covers : "—"} />
           <StatTile label="Open now" value={floor.data ? floor.data.open_orders : "—"} />
         </StatTiles>
       ) : null}

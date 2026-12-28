@@ -11,7 +11,7 @@ import { localIso } from "@/lib/local-iso";
 import { formatFloatCounts } from "@/lib/format";
 import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
 import { boKeys, type Shift } from "@/components/backoffice/register";
-import { ZReportBody } from "@/components/backoffice/ZReportBody";
+import { CashDifference, ZReportBody } from "@/components/backoffice/ZReportBody";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Outlet } from "@/lib/api/types";
@@ -55,7 +55,7 @@ export function ShiftsView({ outlets, scope, initialOutletId, initialStatus, ini
 
   const variance = (s: Shift) => {
     if (s.variance_cents === null) return <span className="text-ink-2">—</span>;
-    return <Money cents={s.variance_cents} signed className={s.variance_cents === 0 ? "text-status-paid" : "text-status-alert"} />;
+    return <CashDifference cents={s.variance_cents} />;
   };
 
   const columns: DataTableColumn<Shift>[] = [

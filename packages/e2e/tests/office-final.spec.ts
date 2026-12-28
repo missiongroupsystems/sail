@@ -79,10 +79,10 @@ test.describe("O1 (A P3): every report downloads as CSV with the screen's figure
     expect(rows).toContainEqual(["Currency", "SGD"]);
     expect(rows).toContainEqual(["Total collected", plain(collected)]);
     const header = rows.findIndex((r) => r[0] === "Payment method");
-    expect(rows[header]).toEqual(expect.arrayContaining(["Payment method", "Payments", "Paid"]));
+    expect(rows[header]).toEqual(expect.arrayContaining(["Payment method", "Payments", "Amount"]));
     const tenderRow = rows.slice(header + 1).find((r) => r[0] === tender)!;
-    expect(tenderRow[rows[header]!.indexOf("Paid")]).toBe(plain(tenderAmount));
-    const byDay = rows.findIndex((r) => r[0] === "Date");
+    expect(tenderRow[rows[header]!.indexOf("Amount")]).toBe(plain(tenderAmount));
+    const byDay = rows.findIndex((r) => r[0] === "Business date");
     expect(rows[byDay + 1]![0]).toBe(from);
 
     // A refresh keeps a range the owner chose (A P14).

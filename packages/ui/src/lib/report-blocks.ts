@@ -25,15 +25,15 @@ export type ReportRefunds = { count: number; amount: number; net?: number; fees?
 
 export type ReportBlocks = {
   /**
-   * Everything as charged, in rows that add up as written. Tax added on top: gross, discounts, net before refunds, fees,
-   * each tax, collected. Tax in prices: gross, discounts, fees as charged, collected, then what collected is made of
-   * (net before refunds, fees before tax, each tax), indented.
+   * Everything as charged, in rows that add up as written. Tax added on top: gross sales, discounts, net sales before
+   * refunds, service charge and fees, each tax, total collected. Tax in prices: gross sales, discounts, service charge and
+   * fees as charged, total collected, then what it is made of (net sales before refunds, fees before tax, each tax), indented.
    */
   before: ReportRow[];
   /** What was given back: net, fees, tax, then the refunded amount; tips given back are `tipsBack`, outside the amount. */
   refunds: ReportRow[];
   tipsBack: ReportRow | null;
-  /** Net sales and what was collected once the refunds are out. */
+  /** Net sales and the total collected once the refunds are out. */
   after: ReportRow[];
   /** The tax due by component (`tax_due`), when the register reports it; empty otherwise. */
   taxDue: ReportRow[];
@@ -49,8 +49,8 @@ export function refundBlocks(sales: ReportSales, refunds: ReportRefunds, taxMode
   const { net_before_refunds: netBefore, total_after_refunds: totalAfter } = sales;
   if (netBefore === undefined || totalAfter === undefined || refunds.net === undefined || refunds.fees === undefined || refunds.tax === undefined || refunds.tips === undefined) return null;
   const tax = taxRows(sales.taxes, taxMode);
-  // With tax in prices the tax is inside what was charged: Collected follows from gross, discounts and fees, and the tax
-  // and net are shown as what Collected is made of. Without the fees as charged (an older stored report), as before.
+  // With tax in prices the tax is inside what was charged: Total collected follows from gross, discounts and fees, and the
+  // tax and net are shown as what it is made of. Without the fees as charged (an older stored report), as before.
   const inclusive = taxMode === "inclusive" && sales.fees_charged !== undefined;
   const before: ReportRow[] = inclusive
     ? [
@@ -86,7 +86,7 @@ export function refundBlocks(sales: ReportSales, refunds: ReportRefunds, taxMode
     tipsBack: { key: "refunds.tips", label: "Tips given back", amount: refunds.tips },
     after: [
       { key: "net", label: "Net sales", amount: sales.net, strong: true },
-      { key: "total_after_refunds", label: "Collected after refunds", amount: totalAfter, strong: true },
+      { key: "total_after_refunds", label: "Total collected after refunds", amount: totalAfter, strong: true },
     ],
     // A name the register reports at more than one rate (a refund at an old rate) carries its rate, so the rows differ.
     taxDue: sortTaxes(taxDue ?? []).map((t, i, all) => ({ key: `tax_due:${i}:${t.name}`, label: all.some((o) => o !== t && o.name === t.name) ? `${t.name} (${t.bps / 100}%) due` : `${t.name} due`, amount: t.amount })),
@@ -138,9 +138,10 @@ export function showsCardNet(tenders: readonly ReportTender[]): boolean {
 export type ReportReconciliation = { tenders: number; sales_total: number; paid_on_other_orders: number; paid_elsewhere: number; held_on_open_orders?: number; paid_for_other_orders?: number; beyond_order_totals?: number };
 
 /**
- * How the payments taken come to the completed sales, one plain row each, so "Total collected" and the payments read together:
- * payments = collected on completed orders + held on open orders + paid for other orders − paid on another day + taken
- * beyond the orders' totals (owed to guests).
+ * How the payments taken come to the completed sales, one plain row each, so the completed orders' total and the payments
+ * read together: payments = total collected on completed orders + paid on open orders + paid here, completed elsewhere
+ * − completed here, paid elsewhere + overpaid (owed to guests). "Elsewhere" is another day, station or shift: the rows
+ * read the same on a day, a station and a shift.
  * Null for a report from before the split, or when there is nothing to explain.
  */
 export function reconciliationRows(r: ReportReconciliation | undefined): ReportRow[] | null {
@@ -148,10 +149,10 @@ export function reconciliationRows(r: ReportReconciliation | undefined): ReportR
   const beyond = r.beyond_order_totals ?? 0;
   if (r.held_on_open_orders === 0 && r.paid_for_other_orders === 0 && r.paid_elsewhere === 0 && beyond === 0) return null;
   return [
-    { key: "rec:sales", label: "Total collected", amount: r.sales_total },
+    { key: "rec:sales", label: "Total collected on completed orders", amount: r.sales_total },
     ...(r.held_on_open_orders ? [{ key: "rec:open", label: "Paid on open orders", amount: r.held_on_open_orders, signed: true }] : []),
-    ...(r.paid_for_other_orders ? [{ key: "rec:other", label: "Paid here, for other days or stations", amount: r.paid_for_other_orders, signed: true }] : []),
-    ...(r.paid_elsewhere ? [{ key: "rec:elsewhere", label: "Paid on other days or stations", amount: -r.paid_elsewhere, signed: true }] : []),
+    ...(r.paid_for_other_orders ? [{ key: "rec:other", label: "Paid here, completed elsewhere", amount: r.paid_for_other_orders, signed: true }] : []),
+    ...(r.paid_elsewhere ? [{ key: "rec:elsewhere", label: "Completed here, paid elsewhere", amount: -r.paid_elsewhere, signed: true }] : []),
     ...(beyond ? [{ key: "rec:beyond", label: "Overpaid, owed to guests", amount: beyond, signed: true }] : []),
     { key: "rec:tenders", label: "Payments taken", amount: r.tenders, strong: true },
   ];

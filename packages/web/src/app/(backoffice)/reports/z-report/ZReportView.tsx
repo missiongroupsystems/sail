@@ -101,14 +101,14 @@ export function ZReportView({ outlets, scope, initialOutletId, today, initialDat
             <ReportExport title="Z-report" scope={exportScope} fileName={`z-report-${date}${stationId ? `-${fileSlug(stationName(stationId))}` : ""}`} target={figures} isDisabled={!report.data || report.isPlaceholderData} />
           <CloseDayButton state={closeState} blocked={!canClose || !outletId || !validDate || stationId !== null || notStarted} onPress={() => setConfirming(true)} />
         </div>
-          <p className="text-caption text-ink-2">{closedAt ? null : !canClose ? rolesFor("business_days.close") : notStarted ? "That business day has not started yet" : stationId ? "Choose All stations to close the day" : "Closes the day once every shift is closed"}</p>
+          <p className="text-caption text-ink-2">{closedAt ? null : !canClose ? rolesFor("business_days.close") : notStarted ? "That business day has not started yet" : stationId ? "Choose All stations to close the day" : "Close the day once every shift and order is closed"}</p>
         </div>
       </div>
 
       {closed ? (
         <div className="mb-6 flex flex-col gap-1 rounded-tile bg-surface-2 px-4 py-3" role="status">
           <p className="text-body text-ink">
-            Business day <BusinessDay value={closed.business_date} /> closed at {dayClock(closed.closed_at)}. The Z-report below is its snapshot.
+            Business day <BusinessDay value={closed.business_date} /> closed at {dayClock(closed.closed_at)}. The figures below are as they stood at the close.
           </p>
         </div>
       ) : null}
@@ -129,7 +129,7 @@ export function ZReportView({ outlets, scope, initialOutletId, today, initialDat
           </>
         }
       >
-        <p>This locks the day's figures. Close every shift first.</p>
+        <p>This locks the day's figures. Close every shift and order first.</p>
         {stillOpen.isPending ? <p className="pt-2">Checking for open orders…</p> : null}
         {stillOpen.data && stillOpen.data.length > 0 ? (
           <div className="pt-3">

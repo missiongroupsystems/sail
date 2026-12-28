@@ -1,6 +1,7 @@
 "use client";
 
 import { BusinessDay, Money, Panel, reconciliationRows, refundBlocks, showsCardNet, taxRows, tenderRows, useLocale, ValueRows, type ReportRow } from "@sail/ui";
+import { cashDifferenceParts } from "@/lib/format";
 import { useSession } from "@/lib/session-context";
 import { label, ORDER_TYPE_LABEL, REPORT_CLASS_LABEL } from "./labels";
 import { plural, type ZReport } from "./register";
@@ -10,6 +11,20 @@ type Tender = ZReport["tenders"][number];
 /** A report block's rows as label/value rows; the amounts are the register's. */
 export function blockRows(rows: ReportRow[]) {
   return rows.map((r) => ({ key: r.key, label: r.label, value: <Money cents={r.amount} signed={r.signed} />, strong: r.strong, indent: r.indent }));
+}
+
+/**
+ * A cash difference (counted less expected) that says its own sign: "$5.00 short" or "$5.00 over"; zero stays "$0.00".
+ * Green at zero, the alert colour otherwise. Used by the Z-report and Shifts.
+ */
+export function CashDifference({ cents }: { cents: number }) {
+  const { cents: amount, word } = cashDifferenceParts(cents);
+  if (!word) return <Money cents={cents} signed className="text-status-paid" />;
+  return (
+    <span className="whitespace-nowrap text-status-alert">
+      <Money cents={amount} /> {word}
+    </span>
+  );
 }
 
 /**
@@ -37,7 +52,7 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
           rows={[
             { label: "Orders completed", value: r.orders.count },
             ...(r.orders.open_count ? [{ label: "Still open", value: r.orders.open_count }] : []),
-            { label: "Covers", value: r.orders.covers },
+            { label: "Guests", value: r.orders.covers },
           ]}
         />
       </Panel>
@@ -64,7 +79,7 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
           ...tax.after.map((t) => ({ key: t.key, label: t.label, value: <Money cents={t.amount} /> })),
           { label: "Orders completed", value: r.orders.count },
           ...(r.orders.open_count ? [{ label: "Still open", value: r.orders.open_count }] : []),
-          { label: "Covers", value: r.orders.covers },
+          { label: "Guests", value: r.orders.covers },
         ]}
       />
     </Panel>
@@ -119,9 +134,9 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
           </Panel>
 
           {r.reversals?.count ? (
-            <Panel title="Payments taken, then cancelled" aside={plural(r.reversals.count, "payment")}>
+            <Panel title="Payments reversed" aside={plural(r.reversals.count, "payment")}>
               <ValueRows rows={r.reversals.items.map((x) => ({ key: x.payment_id, label: `${x.order_no} · ${x.tender}${x.reason ? ` · ${x.reason.replace(/^reopened: /, "reopened, ")}` : ""}`, value: <Money cents={x.amount} /> }))} />
-              <p className="mt-2 text-caption text-ink-2">Not included in any total above.</p>
+              <p className="mt-2 text-caption text-ink-2">Taken, then given back. Not in any total above.</p>
             </Panel>
           ) : null}
 
@@ -137,7 +152,7 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
                 { label: "Counted", value: r.cash.counted === null ? <span className="text-ink-2">Not counted yet</span> : <Money cents={r.cash.counted} /> },
                 {
                   label: "Cash difference",
-                  value: r.cash.variance === null ? <span className="text-ink-2">After the count</span> : <Money cents={r.cash.variance} signed className={r.cash.variance !== 0 ? "text-status-alert" : "text-status-paid"} />,
+                  value: r.cash.variance === null ? <span className="text-ink-2">After the count</span> : <CashDifference cents={r.cash.variance} />,
                 },
               ]}
             />
