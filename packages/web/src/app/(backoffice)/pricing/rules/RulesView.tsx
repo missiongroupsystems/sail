@@ -1,10 +1,10 @@
 "use client";
 
-import { Badge, Button, DataTable, EmptyState, Icon, InlineError, Money, SectionHeading, Select, type DataTableColumn, useLocale } from "@sail/ui";
+import { Badge, Button, DataTable, EmptyState, Eyebrow, Icon, InlineError, Money, SectionHeading, Select, type DataTableColumn, useLocale } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Info } from "lucide-react";
 import { useMemo, useState } from "react";
-import { label, REPORT_CLASS_LABEL, ROLE_LABEL } from "@/components/backoffice/labels";
+import { label, LEVEL_LABEL, REPORT_CLASS_LABEL, ROLE_LABEL } from "@/components/backoffice/labels";
 import { brandLeading } from "@/components/office/parts";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
@@ -13,7 +13,7 @@ import { formatBps } from "@/lib/format";
 import { keys } from "@/lib/query";
 import { RuleSheet, type RuleSheetState } from "./RuleSheet";
 import type { RuleBody } from "./rule-form";
-import { appliesToBrand, groupVersions, movedOrder, seenVersions, withPending, type RuleRow } from "./rule-order";
+import { appliesToBrand, groupVersions, listOf, orderAfterDrop, seenVersions, withPending, type RuleList, type RuleRow } from "./rule-order";
 import { useCan } from "@/lib/can";
 import { plural } from "@/components/backoffice/register";
 
@@ -76,8 +76,8 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
   const [chosenBrand, setBrandId] = useState<string | null>(null);
   // A choice only counts while there is more than one brand to choose from (the filter shows only then).
   const brandId = liveBrands.length > 1 ? chosenBrand : null;
-  // The order the person just dropped, shown until the register's answer is read back.
-  const [pending, setPending] = useState<{ kind: "fee" | "discount"; order: string[] } | null>(null);
+  // The order the person just dropped (the whole list's), shown until the register's answer is read back.
+  const [pending, setPending] = useState<{ kind: "fee" | "discount"; list: RuleList; order: string[] } | null>(null);
 
   const versions = useQuery({
     queryKey: keys.pricingRules,
@@ -96,7 +96,7 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
   const archivedCount = useMemo(() => groupVersions(versions.data).filter((r) => r.current.status === "archived" && appliesToBrand(r, brandId)).length, [versions.data, brandId]);
   const fees = rows.filter((r) => r.body.kind === "fee").length;
 
-  const reorder = useMutation<unknown, ApiError, { kind: "fee" | "discount"; order: string[] }>({
+  const reorder = useMutation<unknown, ApiError, { kind: "fee" | "discount"; list: RuleList; order: string[] }>({
     mutationFn: ({ kind, order }) => req(api.POST("/v1/pricing-rules/order", { body: { kind, order, seen: seenVersions(versions.data, kind) } })),
     onMutate: (v) => setPending(v),
     onSettled: async () => {
@@ -106,10 +106,36 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
       setPending(null);
     },
   });
-  /** The rows of one kind, in the order just dropped while it is being saved. */
-  const listOf = (kind: "fee" | "discount") => {
-    const list = rows.filter((r) => r.body.kind === kind);
-    return pending?.kind === kind ? withPending(list, pending.order) : list;
+  /** The shown rows of one list, in the order just dropped while it is being saved. */
+  const rowsOf = (list: RuleList) => {
+    const shown = rows.filter((r) => listOf(r.body) === list);
+    return pending?.list === list ? withPending(shown, pending.order) : shown;
+  };
+  const live = (r: RuleRow) => r.current.status !== "archived";
+  /** One list's table: its rows can be dragged within it, never into another list, which the register applies apart. */
+  const table = (list: RuleList, title: string) => {
+    const shown = rowsOf(list);
+    const draggable = canReorder && shown.filter(live).length > 1;
+    return (
+      <DataTable
+        aria-label={title}
+        columns={columns}
+        rows={shown}
+        rowKey={(r) => r.rule_key}
+        steadyColumns
+        onRowAction={(r) => setSheet({ mode: "edit", row: r })}
+        rowClassName={(r) => (live(r) ? undefined : "text-ink-2")}
+        onReorder={draggable ? (moved, target) => {
+          if (reorder.isPending) return;
+          // The whole list's new order, hidden rules included: only the dragged rule moves.
+          const next = orderAfterDrop(versions.data, moved.rule_key, target.row.rule_key, target.position);
+          if (next) reorder.mutate(next);
+        } : undefined}
+        canReorderRow={live}
+        reorderDisabled={reorder.isPending}
+        rowLabel={(r) => r.body.name}
+      />
+    );
   };
 
   const columns: DataTableColumn<RuleRow>[] = [
@@ -229,30 +255,28 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
       ) : (
         <div className="flex flex-col gap-8">
           {(["fee", "discount"] as const).map((kind) => {
-            const list = listOf(kind);
-            if (list.length === 0) return null;
+            const lists: RuleList[] = kind === "fee" ? ["fee"] : ["line", "order"];
+            const present = lists.filter((l) => rowsOf(l).length > 0);
+            if (present.length === 0) return null;
             const title = kind === "fee" ? "Fees" : "Discounts";
-            const draggable = canReorder && list.filter((r) => r.current.status !== "archived").length > 1;
+            const draggable = canReorder && present.some((l) => rowsOf(l).filter(live).length > 1);
             return (
               <section key={kind} className="flex flex-col gap-3">
                 {/* Said once, where the order matters most: discounts taken first can block later ones. */}
                 <SectionHeading title={title} aside={kind === "discount" ? (draggable ? "Applied from the top down. Drag to reorder." : "Applied from the top down.") : undefined} />
-                <DataTable
-                  aria-label={title}
-                  columns={columns}
-                  rows={list}
-                  rowKey={(r) => r.rule_key}
-                  steadyColumns
-                  onRowAction={(r) => setSheet({ mode: "edit", row: r })}
-                  rowClassName={(r) => (r.current.status === "archived" ? "text-ink-2" : undefined)}
-                  onReorder={draggable ? (moved, target) => {
-                    if (reorder.isPending || moved.current.status === "archived") return;
-                    const order = movedOrder(list, moved.rule_key, target.row.rule_key, target.position);
-                    const now = list.filter((r) => r.current.status !== "archived").map((r) => r.rule_key);
-                    if (order.join("\n") !== now.join("\n")) reorder.mutate({ kind, order });
-                  } : undefined}
-                  rowLabel={(r) => r.body.name}
-                />
+                {kind === "discount" && present.length > 1 ? (
+                  // Discounts on each line are all taken before those on the whole order: two lists, each in its own order.
+                  <div className="flex flex-col gap-6">
+                    {present.map((l) => (
+                      <div key={l} className="flex flex-col gap-1">
+                        <Eyebrow>{LEVEL_LABEL[l as "line" | "order"]}</Eyebrow>
+                        {table(l, `${title}: ${LEVEL_LABEL[l as "line" | "order"]}`)}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  table(present[0]!, title)
+                )}
                 {reorder.error && reorder.variables?.kind === kind ? (
                   reorder.error.code === "version_conflict" ? (
                     <p role="alert" className="text-caption text-status-alert">Someone else changed these rules. The list is up to date; drag again.</p>

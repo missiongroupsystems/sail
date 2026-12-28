@@ -1,13 +1,29 @@
+import { ruleLevel, type PricingRule } from "@sail/shared";
 import type { PricingRuleVersion } from "@/lib/api/types";
 import { bodyOf, type RuleBody } from "./rule-form";
 
 export type RuleRow = { rule_key: string; current: PricingRuleVersion; versions: PricingRuleVersion[]; body: RuleBody };
 
+/**
+ * The lists the register applies one after another: discounts on each line, then discounts on the whole order, then
+ * fees. Priority orders rules only inside one of them, so a rule can only be moved within its own list.
+ */
+export type RuleList = "line" | "order" | "fee";
+
+/** A rule's list, by the register's own `ruleLevel`, so this list cannot drift from the order it applies rules in. */
+export function listOf(body: RuleBody): RuleList {
+  return body.kind === "fee" ? "fee" : ruleLevel(body as unknown as PricingRule);
+}
+
+const LIST_ORDER: Record<RuleList, number> = { fee: 0, line: 1, order: 2 };
 const STATUS_ORDER: Record<PricingRuleVersion["status"], number> = { active: 0, scheduled: 1, superseded: 2, archived: 3 };
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const archived = (r: RuleRow) => r.current.status === "archived";
 
 /**
  * One row per rule key: the active version if there is one, else the newest scheduled, else the newest of the rest.
- * Fees first, then each kind in the order the register applies them: by priority, then by key, as `sortRules` does.
+ * Fees first, then discounts on each line, then on the whole order; each list in the order the register applies it
+ * (priority, then key, as `sortRules` does), with archived rules, which apply nowhere, after it.
  */
 export function groupVersions(versions: PricingRuleVersion[]): RuleRow[] {
   const byKey = new Map<string, PricingRuleVersion[]>();
@@ -18,7 +34,7 @@ export function groupVersions(versions: PricingRuleVersion[]): RuleRow[] {
       const current = sorted.slice().sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || b.version - a.version)[0]!;
       return { rule_key, current, versions: sorted, body: bodyOf(current) };
     })
-    .sort((a, b) => (a.body.kind === b.body.kind ? (a.body.priority ?? 0) - (b.body.priority ?? 0) || (a.rule_key < b.rule_key ? -1 : a.rule_key > b.rule_key ? 1 : 0) : a.body.kind === "fee" ? -1 : 1));
+    .sort((a, b) => LIST_ORDER[listOf(a.body)] - LIST_ORDER[listOf(b.body)] || Number(archived(a)) - Number(archived(b)) || (a.body.priority ?? 0) - (b.body.priority ?? 0) || cmp(a.rule_key, b.rule_key));
 }
 
 /** Whether a rule can apply at a brand's outlets: it names no brand, or names this one. */
@@ -28,15 +44,32 @@ export function appliesToBrand(row: RuleRow, brandId: string | null): boolean {
 }
 
 /**
- * The order to send after a drag: the shown rules of the moved row's kind (archived ones left out), with the row
- * moved before or after the target. The register puts them in the places they hold, so rules not shown keep theirs.
+ * The order to send after a drag: every rule of the list that is not archived, shown or not (a brand filter hides
+ * some), with only the dragged rule moved, to just before or after the row it was dropped on. Every other rule keeps
+ * its place relative to the rest, so a drag never moves a rule the person did not touch past a hidden one.
  */
-export function movedOrder(shown: RuleRow[], moved: string, target: string, position: "before" | "after"): string[] {
-  const keys = shown.filter((r) => r.current.status !== "archived").map((r) => r.rule_key).filter((k) => k !== moved);
+export function movedOrder(list: RuleRow[], moved: string, target: string, position: "before" | "after"): string[] {
+  const live = list.filter((r) => !archived(r)).map((r) => r.rule_key);
+  if (moved === target || !live.includes(moved) || !live.includes(target)) return live;
+  const keys = live.filter((k) => k !== moved);
   const at = keys.indexOf(target);
-  if (at < 0 || moved === target) return shown.filter((r) => r.current.status !== "archived").map((r) => r.rule_key);
   keys.splice(position === "before" ? at : at + 1, 0, moved);
   return keys;
+}
+
+/**
+ * What a drop sends: the kind, and the new order of the dragged rule's whole list, worked out from every version read
+ * (not only the rows a brand filter shows). Null when the drop changes nothing.
+ */
+export function orderAfterDrop(versions: PricingRuleVersion[], moved: string, target: string, position: "before" | "after"): { kind: "fee" | "discount"; list: RuleList; order: string[] } | null {
+  const rows = groupVersions(versions);
+  const row = rows.find((r) => r.rule_key === moved);
+  if (!row) return null;
+  const list = listOf(row.body);
+  const all = rows.filter((r) => listOf(r.body) === list);
+  const order = movedOrder(all, moved, target, position);
+  const now = all.filter((r) => !archived(r)).map((r) => r.rule_key);
+  return order.join("\n") === now.join("\n") ? null : { kind: row.body.kind, list, order };
 }
 
 /** Each rule of a kind that is not archived, with the newest version this list has read: the register refuses a reorder made on an older list. */
@@ -49,14 +82,10 @@ export function seenVersions(versions: PricingRuleVersion[], kind: "fee" | "disc
   return seen;
 }
 
-/** The list with `order` (some of its keys) put in the places those rows hold: what the register will make of a drop. */
-export function withPending(list: RuleRow[], order: string[]): RuleRow[] {
-  const at = new Set(order);
-  const slots = list.map((r, i) => (at.has(r.rule_key) ? i : -1)).filter((i) => i >= 0);
-  const out = list.slice();
-  order.forEach((k, i) => {
-    const r = list.find((x) => x.rule_key === k);
-    if (r && slots[i] !== undefined) out[slots[i]!] = r;
-  });
-  return out;
+/** The shown rows as they will read once `order` (the whole list's new order) is saved: the rules not archived take it, archived rows stay. */
+export function withPending(shown: RuleRow[], order: string[]): RuleRow[] {
+  const rank = new Map(order.map((k, i) => [k, i]));
+  const moving = shown.filter((r) => rank.has(r.rule_key)).sort((a, b) => rank.get(a.rule_key)! - rank.get(b.rule_key)!);
+  let next = 0;
+  return shown.map((r) => (rank.has(r.rule_key) ? moving[next++]! : r));
 }

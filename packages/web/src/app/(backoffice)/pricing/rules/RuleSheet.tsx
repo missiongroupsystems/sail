@@ -7,7 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { CHANNELS, CHANNEL_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL, REPORT_CLASSES, REPORT_CLASS_LABEL, ROLES, ROLE_LABEL, slugKey } from "@/components/backoffice/labels";
+import { CHANNELS, CHANNEL_LABEL, LEVEL_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL, REPORT_CLASSES, REPORT_CLASS_LABEL, ROLES, ROLE_LABEL, slugKey } from "@/components/backoffice/labels";
 import { ProductSearch } from "@/components/backoffice/ProductSearch";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { brandLeading, greyPillAlert } from "@/components/office/parts";
@@ -270,8 +270,8 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
                   isDisabled={calc !== "percent"}
                   description={calc === "percent" ? undefined : "Set by the calculation."}
                   items={[
-                    { id: "line", label: "Each line", description: "Each eligible line." },
-                    { id: "order", label: "The whole order", description: "The eligible subtotal, spread across lines." },
+                    { id: "line", label: LEVEL_LABEL.line, description: "Each eligible line." },
+                    { id: "order", label: LEVEL_LABEL.order, description: "The eligible subtotal, spread across lines." },
                   ]}
                 />
               ) : null}

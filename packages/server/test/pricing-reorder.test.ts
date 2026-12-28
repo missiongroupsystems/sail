@@ -83,7 +83,7 @@ describe("pricing rule order", () => {
     expect(audit.body.data[0]).toMatchObject({ action: "pricing_rules.reorder", details: { kind: "discount", changed: r.body.data.changed } });
   });
 
-  it("a reorder of the rules a filter shows leaves the others in their places", async () => {
+  it("a reorder that names some of the rules (one list of discounts) leaves the others in their places", async () => {
     const { order, seen } = await discounts();
     const shown = order.filter((_, i) => i % 2 === 0);
     const wanted = shown.toReversed();

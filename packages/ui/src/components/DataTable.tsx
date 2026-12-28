@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronUp, GripVertical } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Button as AriaButton,
   Cell,
@@ -89,6 +89,10 @@ export type DataTableProps<RowT> = {
   onReorder?: (moved: RowT, target: { row: RowT; position: "before" | "after" }) => void;
   /** The row's name as plain text, e.g. a rule's name: read out while a row is dragged, and the handle says "Reorder <name>". */
   rowLabel?: (row: RowT) => string;
+  /** Whether a row takes part in the order (default: every row). One that does not has no handle and is no place to drop. */
+  canReorderRow?: (row: RowT) => boolean;
+  /** Rows cannot be dragged for now, e.g. while the last drop is being saved: the handles are disabled. */
+  reorderDisabled?: boolean;
 };
 
 /** Text sorts in the merchant's locale, not the runtime's default, so the server render and the browser agree. */
@@ -125,6 +129,8 @@ export function DataTable<RowT>({
   steadyColumns,
   onReorder,
   rowLabel,
+  canReorderRow,
+  reorderDisabled,
   ...rest
 }: DataTableProps<RowT>) {
   const [internalSort, setInternalSort] = useState<DataTableSort | undefined>(defaultSort);
@@ -148,8 +154,26 @@ export function DataTable<RowT>({
   }, [rows, columns, activeSort, locale]);
 
   const byKey = useMemo(() => new Map(sorted.map((row) => [rowKey(row), row] as const)), [sorted, rowKey]);
+  const movable = (key: Key | null | undefined) => {
+    const row = key == null ? undefined : byKey.get(String(key));
+    return !!row && (canReorderRow?.(row) ?? true);
+  };
+  const dragged = useRef<Key | null>(null);
+  // A mouse is pressed on a drag handle (see the handle's cell).
+  const [pressing, setPressing] = useState(false);
   const { dragAndDropHooks } = useDragAndDrop({
+    // Not `isDisabled` while a drop saves: that would take the dragged row's own drag-end handler away mid-drop and
+    // leave it marked as dragged. The handles are disabled instead, and nothing can be dropped.
     getItems: (keys) => [...keys].map((key) => ({ "text/plain": String(key) })),
+    onDragStart: (e) => {
+      dragged.current = [...e.keys][0] ?? null;
+    },
+    onDragEnd: () => {
+      dragged.current = null;
+    },
+    // A row outside the order goes nowhere, and nothing lands next to it.
+    getAllowedDropOperations: () => (movable(dragged.current) && !reorderDisabled ? ["move"] : []),
+    getDropOperation: (target) => ((target.type === "item" && !movable(target.key)) || reorderDisabled ? "cancel" : "move"),
     onReorder: (e) => {
       const moved = byKey.get(String([...e.keys][0]));
       const target = byKey.get(String(e.target.key));
@@ -225,7 +249,8 @@ export function DataTable<RowT>({
           items={isLoading ? [] : sorted}
           // React Aria keeps each row's render until its item changes; a column that reads data arriving later (a
           // product's name looked up by id) must redraw the rows when the columns change.
-          dependencies={[columns]}
+          // The handles too: whether a drop is being saved, and whether a handle is being pressed.
+          dependencies={[columns, reorderDisabled, pressing]}
           renderEmptyState={() =>
             isLoading ? (
               <div className="px-3 py-4">
@@ -252,14 +277,37 @@ export function DataTable<RowT>({
             >
               {onReorder ? (
                 <Cell className="h-11 w-11 py-1 pr-0 align-middle outline-none">
-                  {/* The menu editor's handle: quiet until hovered or focused. */}
-                  <AriaButton
-                    slot="drag"
-                    aria-label={rowLabel ? `Reorder ${rowLabel(row)}` : "Reorder"}
-                    className="press inline-flex size-9 max-sm:size-11 cursor-grab touch-none items-center justify-center rounded-full text-ink-3 outline-none data-[hovered]:bg-surface-2 data-[hovered]:text-ink data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus active:cursor-grabbing"
-                  >
-                    <Icon icon={GripVertical} size={18} />
-                  </AriaButton>
+                  {/* The menu editor's handle: quiet until the row is hovered or the handle focused. */}
+                  {canReorderRow?.(row) ?? true ? (
+                    // A mouse drags the row from here. The grid moves focus into the button a frame after a press,
+                    // and a focus change stops the browser's drag from starting, so the button is out of reach for
+                    // the press (the pointer passes through it to this span) and takes the keyboard otherwise.
+                    <span
+                      onPointerDown={(e) => {
+                        if (e.pointerType !== "mouse" || reorderDisabled) return;
+                        setPressing(true);
+                        const done = new AbortController();
+                        const release = () => {
+                          setPressing(false);
+                          done.abort();
+                        };
+                        for (const type of ["pointerup", "pointercancel", "dragend"]) window.addEventListener(type, release, { signal: done.signal });
+                      }}
+                      className={cx("inline-flex rounded-full", !reorderDisabled && "cursor-grab active:cursor-grabbing")}
+                    >
+                      <AriaButton
+                        slot="drag"
+                        isDisabled={reorderDisabled || pressing}
+                        aria-label={rowLabel ? `Reorder ${rowLabel(row)}` : "Reorder"}
+                        className={cx(
+                          "pointer-events-none inline-flex size-9 max-sm:size-11 items-center justify-center rounded-full text-ink-3 outline-none group-data-[hovered]:text-ink data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus",
+                          reorderDisabled && "opacity-40",
+                        )}
+                      >
+                        <Icon icon={GripVertical} size={18} />
+                      </AriaButton>
+                    </span>
+                  ) : null}
                 </Cell>
               ) : null}
               {columns.map((col, i) => (

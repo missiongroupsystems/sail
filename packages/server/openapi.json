@@ -46243,7 +46243,7 @@
           "pricing"
         ],
         "operationId": "pricing_rules.reorder",
-        "description": "Puts some of one kind's rules (all of them, or those a brand filter shows) in a new order among the places they hold; the register applies rules in that order, first to last. A rule whose place changes gets a new version effective now, and any version still scheduled is copied with the new place. Refused if a rule of that kind was saved, added or archived since the list was read. Admin only.",
+        "description": "Puts some of one kind's rules (all of them, or one list of discounts: those on each line, or those on the whole order) in a new order among the places they hold; the register applies rules in that order, first to last, each list of discounts apart. A rule whose place changes gets a new version effective now, and any version still scheduled is copied with the new place. Refused if a rule of that kind was saved, added or archived since the list was read. Admin only.",
         "summary": "Set the order of pricing rules",
         "x-sail": {
           "op": "pricing_rules.reorder",
