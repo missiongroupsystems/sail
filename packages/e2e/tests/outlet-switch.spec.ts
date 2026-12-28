@@ -395,6 +395,16 @@ test.describe("outlet switch", () => {
     await expect(tab(page, "North")).toHaveAttribute("aria-current", "true", { timeout: 60_000 });
   }
   const rail = (page: Page, name: string) => page.getByRole("complementary").getByRole("link", { name, exact: true });
+  /**
+   * Settings by the rail, then its Stations tab. The rail's Settings goes to Outlets, the first section, so the tab is
+   * pressed once that page is shown: until then the page on screen is the previous one, and Today's setup checklist has a
+   * "Stations" link of its own.
+   */
+  async function railToStations(page: Page) {
+    await rail(page, "Settings").click();
+    await expect(page).toHaveURL(`${WEB}/settings/outlets`);
+    await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "Stations", exact: true }).click();
+  }
 
   /** One person who works only at North and one only at South: the Team list says whose outlet it is showing. */
   async function northAndSouthStaff() {
@@ -416,10 +426,7 @@ test.describe("outlet switch", () => {
       await reopenOnNorth(page);
       // Client navigation to the page (the router keeps it for Back), shown for North.
       if (link) await rail(page, link).click();
-      else {
-        await rail(page, "Settings").click();
-        await page.getByRole("link", { name: "Stations", exact: true }).click();
-      }
+      else await railToStations(page);
       await expect(page).toHaveURL(`${WEB}${path}`);
       if (path === "/team") await listsOnly(page, staff, "North");
       else await expect(tab(page, "North")).toHaveAttribute("aria-current", "true");
@@ -454,10 +461,7 @@ test.describe("outlet switch", () => {
       await holdSaves(page, 2500);
       await tab(page, "South").click();
       if (link) await rail(page, link).click();
-      else {
-        await rail(page, "Settings").click();
-        await page.getByRole("link", { name: "Stations", exact: true }).click();
-      }
+      else await railToStations(page);
       await expect(page).toHaveURL(`${WEB}${path}`);
       await expect(picker(page)).toHaveAccessibleName(/· South$/);
       if (path === "/team") await listsOnly(page, staff, "South");
