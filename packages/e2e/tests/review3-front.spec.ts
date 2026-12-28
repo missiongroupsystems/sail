@@ -314,15 +314,15 @@ test("S6: the kitchen display's clock and online state fit at 1024 with both pag
         await expect(board.getByRole("button", { name: /R3 26/ })).toBeAttached();
         // One bump and its Recall, so the bar holds its longest content.
         await board.getByRole("button", { name: /R3 1\b/ }).first().click().catch(() => undefined);
-        await kds.getByRole("button", { name: /^\d+ more$/ }).click();
+        await kds.getByRole("button", { name: /^\d+ newer$/ }).click();
         await kds.waitForTimeout(700);
-        const before = kds.getByRole("button", { name: /^\d+ before$/ });
-        const more = kds.getByRole("button", { name: /^\d+ more$/ });
+        const before = kds.getByRole("button", { name: /^\d+ older$/ });
+        const more = kds.getByRole("button", { name: /^\d+ newer$/ });
         await expect(before).toBeVisible();
         await expect(more).toBeVisible();
         // The words show, not a bare count and chevron ("‹ 4", "3 ›").
         const wordShown = (b: typeof before, word: string) => b.evaluate((el, w) => Array.from(el.querySelectorAll("span")).some((s) => s.textContent?.trim() === w && s.getBoundingClientRect().width > 10), word);
-        const words = [await wordShown(before, "before"), await wordShown(more, "more")];
+        const words = [await wordShown(before, "older"), await wordShown(more, "newer")];
         const header = kds.locator("main > header");
         const overflow = await header.evaluate((el) => {
           const w = window.innerWidth;

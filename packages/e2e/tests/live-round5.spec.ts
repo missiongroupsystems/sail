@@ -178,11 +178,11 @@ test("M4, M5: after a tipped card payment the receipt sheet shows Tip and Charge
   }
 });
 
-test("M6, round 8 S-8: in a read-only form the chips are in the disabled ink with no ×, in the Day and Service themes", async ({ page }) => {
+test("M6, round 8 S-8: in a read-only form the chips are in the disabled ink with no ×, in the Light and Dark themes", async ({ page }) => {
   test.setTimeout(300_000);
   const who = await loginFor("manager");
   await officeSignIn(page, who.email, who.password);
-  // The back office's dark theme is "Service" (`data-theme="service"`), switched from the user menu.
+  // The back office's Dark theme (`data-theme="service"`), switched from the user menu.
   for (const scheme of ["light", "dark"] as const) {
     await page.goto(`${WEB}/settings/merchant`);
     await page.evaluate((dark) => {

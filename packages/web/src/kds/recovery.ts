@@ -13,6 +13,15 @@ export function registerUnreachable(e: unknown): boolean {
   return e.status === 408 || e.status === 429 || e.status >= 500;
 }
 
+/**
+ * Whether the register's answer means this screen's pairing is gone: a 401 (the station was unpaired or archived, or
+ * paired again on another device). Every other refusal (a 400, 403, 404 or 409) or an error on this screen says
+ * nothing about the pairing, so the screen does not ask for it.
+ */
+export function unpairedBy(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 401;
+}
+
 /** How long the screen waits before its next try, after `failures` failed reads in a row: 1 s, doubling, at most 30 s. */
 export function retryDelay(failures: number): number {
   return Math.min(30_000, 1000 * 2 ** Math.max(0, failures - 1));
