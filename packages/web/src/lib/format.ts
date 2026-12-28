@@ -124,13 +124,15 @@ export const EVENT_LABEL: Record<string, string> = {
   "course.held": "Course held", "course.released": "Course released", "invoice.issued": "Tax invoice created", "receipt.sent": "Receipt sent",
   "service_request.created": "Guest asked for service", "service_request.acknowledged": "Service request answered", "guest_session.started": "Guest opened the menu",
 };
-/** What a kitchen step or a status change did, from its payload: "Marked ready", never "Status changed". */
+/** What a kitchen step or a status change did, from its payload: "Ready", never "Status changed". */
 const KITCHEN_STEP: Record<string, string> = { start: "Started in the kitchen", bump: "Bumped on the kitchen display", recall: "Recalled on the kitchen display" };
-const STATUS_TO: Record<string, string> = { ready: "Marked ready", out_for_delivery: "Out for delivery", fired: "Sent to the kitchen", completed: "Order completed", cancelled: "Order cancelled", open: "Order reopened" };
+const STATUS_TO: Record<string, string> = { ready: "Ready", out_for_delivery: "Out for delivery", fired: "Sent to the kitchen", completed: "Order completed", cancelled: "Order cancelled", open: "Order reopened" };
 export function eventLabel(type: string, payload?: unknown): string {
   // A line taken off before it was sent is removed, not voided: only a sent line is a void (L2).
   if (type === "line.voided" && payload && typeof payload === "object" && (payload as { after_firing?: unknown }).after_firing === false) return "Item removed";
-  const p = payload && typeof payload === "object" ? (payload as { action?: unknown; to?: unknown }) : {};
+  const p = payload && typeof payload === "object" ? (payload as { action?: unknown; to?: unknown; status_to?: unknown }) : {};
+  // A bump that finished the order made it ready: the history says so, with how.
+  if (type === "order.kitchen_progress" && p.action === "bump" && p.status_to === "ready") return "Ready (bumped on the kitchen display)";
   if (type === "order.kitchen_progress" && typeof p.action === "string" && KITCHEN_STEP[p.action]) return KITCHEN_STEP[p.action]!;
   if (type === "order.status_changed" && typeof p.to === "string" && STATUS_TO[p.to]) return STATUS_TO[p.to]!;
   if (EVENT_LABEL[type]) return EVENT_LABEL[type]!;

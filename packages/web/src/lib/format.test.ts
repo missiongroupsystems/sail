@@ -30,7 +30,9 @@ test("every event an order's history can show reads as words, never the register
   const orderish = /^(order|line|payment|payment_intent|check|checks|refund|kitchen_ticket|course|round|adjustment|invoice|receipt|service_request|guest_session)\./;
   // Each has words of its own: none falls through to the key with its dot and underscores swapped for spaces.
   for (const type of EVENT_TYPES.filter((t) => orderish.test(t))) assert.ok(EVENT_LABEL[type], type);
-  assert.equal(eventLabel("order.status_changed", { from: "fired", to: "ready" }), "Marked ready");
+  assert.equal(eventLabel("order.status_changed", { from: "fired", to: "ready" }), "Ready");
+  assert.equal(eventLabel("order.kitchen_progress", { action: "bump", status_from: "fired", status_to: "ready" }), "Ready (bumped on the kitchen display)");
+  assert.equal(eventLabel("order.kitchen_progress", { action: "bump" }), "Bumped on the kitchen display");
   assert.equal(eventLabel("order.kitchen_progress", { action: "start" }), "Started in the kitchen");
   assert.equal(eventLabel("payment_intent.voided_not_applied"), "Card voided on the terminal only");
 });
