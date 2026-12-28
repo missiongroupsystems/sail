@@ -27,6 +27,8 @@ export type MenuItemRowProps = {
   state: MenuItemState;
   /** The register's reason when unavailable ("Lunch only, 11:30 am to 2:30 pm"). */
   reason?: string | null;
+  /** What a screen reader hears on an unavailable dish shown with no reason (its section's line says it): the app's own wording. */
+  unavailableLabel?: string;
   /** "2 left today" when a daily cap is nearly reached. */
   note?: string | null;
   /** How many of this item are already in the basket. */
@@ -45,7 +47,7 @@ const shell = "flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-left";
  * the order). Sold-out items stay listed, greyed, with "Sold out" in place of the
  * price. The parent draws the hairline between rows.
  */
-export function MenuItemRow({ name, description, price, priceFrom, state, reason, note, inBasket, image, onPress, className }: MenuItemRowProps) {
+export function MenuItemRow({ name, description, price, priceFrom, state, reason, unavailableLabel = "Not available right now", note, inBasket, image, onPress, className }: MenuItemRowProps) {
   const { money } = useLocale();
   const dim = state === "sold_out" || state === "unavailable";
   const body = (
@@ -54,7 +56,7 @@ export function MenuItemRow({ name, description, price, priceFrom, state, reason
         <span className={cx("font-display text-[16px] leading-snug font-medium break-words", dim ? "text-ink-3" : "text-ink")}>{name}</span>
         {description ? <span className="line-clamp-2 text-[13.5px] leading-snug text-ink-3">{description}</span> : null}
         {/* With no reason shown (the section's line says it), a screen reader still hears it on the dish. */}
-        {state === "unavailable" ? reason ? <span className="text-caption text-ink-3">{reason}</span> : <span className="sr-only">Not available right now</span> : null}
+        {state === "unavailable" ? reason ? <span className="text-caption text-ink-3">{reason}</span> : <span className="sr-only">{unavailableLabel}</span> : null}
         {note && !dim ? <span className="text-caption font-medium text-status-sent">{note}</span> : null}
         {state === "sold_out" ? null : priceFrom ? (
           <span className={cx("mt-0.5 text-[15px]", dim ? "text-ink-3" : "text-ink-2")}>

@@ -206,7 +206,7 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
       .map((p) => {
         const { state, reason } = itemState(p, section, canOrder);
         const note = p.cap_remaining != null && p.cap_remaining > 0 && p.cap_remaining <= 5 ? `Only ${p.cap_remaining} left today` : null;
-        return <MenuItemRow key={p.id} name={p.name} description={p.description} {...listedPrice(menu, p)} state={state} reason={reason} note={note} inBasket={inBasket.get(p.id)} image={thumb(p)} onPress={() => onOpenItem(p.id)} />;
+        return <MenuItemRow key={p.id} name={p.name} description={p.description} {...listedPrice(menu, p)} state={state} reason={reason} unavailableLabel={NOT_AVAILABLE} note={note} inBasket={inBasket.get(p.id)} image={thumb(p)} onPress={() => onOpenItem(p.id)} />;
       });
 
   const brandRow = (
@@ -310,7 +310,7 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
             <div className="flex flex-col divide-y divide-rule-subtle">
               {found.map(({ p, section }) => {
                 const { state, reason } = itemState(p, section, canOrder, true);
-                return <MenuItemRow key={p.id} name={p.name} description={p.description} {...listedPrice(menu, p)} state={state} reason={reason} inBasket={inBasket.get(p.id)} image={thumb(p)} onPress={() => onOpenItem(p.id)} />;
+                return <MenuItemRow key={p.id} name={p.name} description={p.description} {...listedPrice(menu, p)} state={state} reason={reason} unavailableLabel={NOT_AVAILABLE} inBasket={inBasket.get(p.id)} image={thumb(p)} onPress={() => onOpenItem(p.id)} />;
               })}
             </div>
           </section>
