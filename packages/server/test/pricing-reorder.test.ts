@@ -78,9 +78,11 @@ describe("pricing rule order", () => {
     const live = await withTransaction(() => activeRules(A.merchantId, new Date()));
     expect(sortRules(live.filter((x) => x.kind === "discount")).map((x) => x.id)).toEqual(wanted);
 
-    const audit = await call<{ data: { action: string; details: { kind: string; changed: unknown[] } }[] }>("GET", "/v1/audit?action=pricing_rules.reorder", { token: A.admin.token });
+    const audit = await call<{ data: { action: string; details: Record<string, unknown> }[] }>("GET", "/v1/audit?action=pricing_rules.reorder", { token: A.admin.token });
     expect(audit.status).toBe(200);
-    expect(audit.body.data[0]).toMatchObject({ action: "pricing_rules.reorder", details: { kind: "discount", changed: r.body.data.changed } });
+    // Plain words where the Activity page shows them (the list and the rule moved, by name); the kind and keys under keys it leaves out.
+    const movedName = (await versions()).find((v) => v.rule_key === order.at(-1) && v.status === "active")!.body.name;
+    expect(audit.body.data[0]).toEqual(expect.objectContaining({ action: "pricing_rules.reorder", details: { rule_name: "Discounts", moved: movedName, rule_kind: "discount", rule_ids: wanted, moved_ids: [order.at(-1)] } }));
   });
 
   it("a reorder that names some of the rules (one list of discounts) leaves the others in their places", async () => {

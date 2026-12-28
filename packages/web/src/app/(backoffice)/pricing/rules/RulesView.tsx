@@ -250,7 +250,14 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
           columns={columns}
           rows={rows}
           rowKey={(r) => r.rule_key}
-          emptyState={<EmptyState variant="centred" title="No pricing rules" hint="Select Add fee or Add discount. A service charge or a deposit usually comes first." />}
+          emptyState={
+            // A brand filter can hide every rule: that is not a business with no rules.
+            brandId !== null && groupVersions(versions.data).some((r) => showArchived || r.current.status !== "archived") ? (
+              <EmptyState variant="centred" title="No rules for this brand" />
+            ) : (
+              <EmptyState variant="centred" title="No pricing rules" hint="Select Add fee or Add discount. A service charge or a deposit usually comes first." />
+            )
+          }
         />
       ) : (
         <div className="flex flex-col gap-8">
