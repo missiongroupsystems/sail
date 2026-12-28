@@ -41,8 +41,23 @@ describe("reorderPriorities", () => {
     }
   });
 
-  it("with some rules hidden (a brand filter), the shown ones swap the places they hold and the hidden keep theirs", () => {
-    // h1 and h2 are another brand's: the filtered list shows a, b and c only.
+  it("rules left out of the order (the other list of discounts) keep their places; the named ones fill the places they hold", () => {
+    // o1 and o2 are discounts on the whole order: a reorder of the discounts on each line names a, b and c only.
+    const rules: RankedRule[] = [
+      { id: "a", priority: 10 },
+      { id: "o1", priority: 20 },
+      { id: "b", priority: 30 },
+      { id: "o2", priority: 40 },
+      { id: "c", priority: 50 },
+    ];
+    const changes = reorderPriorities(rules, ["c", "a", "b"]);
+    expect(changes.has("o1")).toBe(false);
+    expect(changes.has("o2")).toBe(false);
+    expect(apply(rules, changes)).toEqual(["c", "o1", "a", "o2", "b"]);
+  });
+
+  it("with a brand filter the whole list is sent with only the dragged rule moved: that rule alone changes", () => {
+    // The list is a, h1, b, h2, c; the filter shows a, b and c, and c is dragged above a.
     const rules: RankedRule[] = [
       { id: "a", priority: 10 },
       { id: "h1", priority: 20 },
@@ -50,11 +65,9 @@ describe("reorderPriorities", () => {
       { id: "h2", priority: 40 },
       { id: "c", priority: 50 },
     ];
-    const changes = reorderPriorities(rules, ["c", "a", "b"]);
-    expect(changes.has("h1")).toBe(false);
-    expect(changes.has("h2")).toBe(false);
-    // c takes a's place at the top; a takes b's, after h1; b takes c's, after h2.
-    expect(apply(rules, changes)).toEqual(["c", "h1", "a", "h2", "b"]);
+    const changes = reorderPriorities(rules, ["c", "a", "h1", "b", "h2"]);
+    expect([...changes.keys()]).toEqual(["c"]);
+    expect(apply(rules, changes)).toEqual(["c", "a", "h1", "b", "h2"]);
   });
 
   it("a hidden rule keeps its number when changing it would cost no more than changing the shown ones", () => {
@@ -108,5 +121,30 @@ describe("lastPriority", () => {
     expect(lastPriority([10, 70, 20], "discount")).toBe(80);
     expect(lastPriority([], "discount")).toBe(50);
     expect(lastPriority([], "fee")).toBe(100);
+  });
+
+  it("goes last whatever number an API caller stored, past the usual range too", () => {
+    expect(lastPriority([10, 2_000_000_000], "discount")).toBe(2_000_000_010);
+    expect(lastPriority([-5_000_000_000], "fee")).toBe(-4_999_999_990);
+    expect(lastPriority([Number.MAX_SAFE_INTEGER - 3], "fee")).toBe(Number.MAX_SAFE_INTEGER);
+  });
+});
+
+describe("reorderPriorities with numbers past the usual range", () => {
+  it("a rule stored past either end keeps its number when it does not move", () => {
+    const rules: RankedRule[] = [
+      { id: "low", priority: -3_000_000_000 },
+      { id: "a", priority: 10 },
+      { id: "b", priority: 20 },
+      { id: "high", priority: 5_000_000_000 },
+    ];
+    const changes = reorderPriorities(rules, ["b", "a"]);
+    expect(changes.size).toBe(1);
+    expect(changes.has("low") || changes.has("high")).toBe(false);
+    expect(apply(rules, changes)).toEqual(["low", "b", "a", "high"]);
+    // Moved to the end, past the stored high number: placed after it, still a safe integer.
+    const last = reorderPriorities(rules, ["low", "b", "high", "a"]);
+    expect(apply(rules, last)).toEqual(["low", "b", "high", "a"]);
+    expect([...last.values()].every((c) => Number.isSafeInteger(c.to))).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import { sortRules } from "./engine.js";
 
-/** The lowest and highest priority a reorder hands out. */
+/** The lowest and highest priority a reorder hands out, unless a stored rule is already beyond them (an API caller's). */
 export const PRIORITY_MIN = -1_000_000_000;
 export const PRIORITY_MAX = 1_000_000_000;
 /** The gap a reorder leaves between numbers it chooses freely, so a later move usually fits between two rules. */
@@ -26,6 +26,10 @@ export function reorderPriorities(rules: readonly RankedRule[], order: readonly 
   const target = sorted.map((r) => (moving.has(r.id) ? byId.get(order[next++]!)! : r));
   const n = target.length;
   const p = target.map((r) => r.priority);
+  // The range numbers are chosen in: the usual one, widened to any stored number beyond it, so such a rule can keep its
+  // number and nothing handed out is past the furthest number already stored (every one is a safe integer).
+  const floor = Math.min(PRIORITY_MIN, ...p);
+  const ceiling = Math.max(PRIORITY_MAX, ...p);
 
   // Keep the heaviest set of rules at their numbers such that the numbers left between them can be filled: a rule not
   // in `order` weighs more than all the named ones together, so it changes only when nothing else works.
@@ -38,7 +42,7 @@ export function reorderPriorities(rules: readonly RankedRule[], order: readonly 
   const best: number[] = [];
   const prev: number[] = [];
   for (let j = 0; j < n; j++) {
-    best[j] = p[j]! - PRIORITY_MIN >= j ? weight[j]! : -Infinity;
+    best[j] = p[j]! - floor >= j ? weight[j]! : -Infinity;
     prev[j] = -1;
     for (let i = 0; i < j; i++) {
       if (best[i]! === -Infinity || !fits(i, j)) continue;
@@ -50,7 +54,7 @@ export function reorderPriorities(rules: readonly RankedRule[], order: readonly 
   }
   let last = -1;
   let total = 0;
-  for (let j = 0; j < n; j++) if (best[j]! > total && PRIORITY_MAX - p[j]! >= n - 1 - j) [last, total] = [j, best[j]!];
+  for (let j = 0; j < n; j++) if (best[j]! > total && ceiling - p[j]! >= n - 1 - j) [last, total] = [j, best[j]!];
   const kept = new Set<number>();
   for (let j = last; j >= 0; j = prev[j]!) kept.add(j);
 
@@ -64,8 +68,8 @@ export function reorderPriorities(rules: readonly RankedRule[], order: readonly 
     for (let t = 1; t <= m; t++) {
       const at = from + t;
       if (lo !== null && hi !== null) value[at] = lo + Math.floor(((hi - lo) * t) / (m + 1));
-      else if (hi !== null) value[at] = hi - (hi - PRIORITY_STEP * m >= PRIORITY_MIN ? PRIORITY_STEP : 1) * (m + 1 - t);
-      else if (lo !== null) value[at] = lo + (lo + PRIORITY_STEP * m <= PRIORITY_MAX ? PRIORITY_STEP : 1) * t;
+      else if (hi !== null) value[at] = hi - (hi - PRIORITY_STEP * m >= floor ? PRIORITY_STEP : 1) * (m + 1 - t);
+      else if (lo !== null) value[at] = lo + (lo + PRIORITY_STEP * m <= ceiling ? PRIORITY_STEP : 1) * t;
       else value[at] = PRIORITY_STEP * t;
     }
   };
@@ -85,8 +89,12 @@ export function reorderPriorities(rules: readonly RankedRule[], order: readonly 
   return changes;
 }
 
-/** The priority a new rule takes: after every rule of its kind, or the kind's usual number when it is the first. */
+/**
+ * The priority a new rule takes: after every rule of its kind, or the kind's usual number when it is the first. Past
+ * the usual range when a stored rule is already there; only a rule at the largest safe integer cannot be passed.
+ */
 export function lastPriority(priorities: readonly number[], kind: "fee" | "discount"): number {
   if (priorities.length === 0) return kind === "fee" ? 100 : 50;
-  return Math.min(PRIORITY_MAX, Math.max(...priorities) + PRIORITY_STEP);
+  const max = Math.max(...priorities);
+  return Math.min(Number.MAX_SAFE_INTEGER, max + PRIORITY_STEP);
 }
