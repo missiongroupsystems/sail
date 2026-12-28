@@ -4,7 +4,7 @@ import { SEED_RULE_IDS, sortRules } from "@sail/shared";
 import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
-import { activeRules, seedRulesForMerchant } from "../src/services/pricing-rules.js";
+import { activateDueRules, activeRules, reorderRules, seedRulesForMerchant } from "../src/services/pricing-rules.js";
 import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb, sgSeedRules } from "./helpers.js";
 
 /** The order of pricing rules: set by dragging in the back office, stored as each rule's priority. */
@@ -124,6 +124,22 @@ describe("pricing rule order", () => {
     expect(after.order).toEqual(won);
   });
 
+  it("another merchant's Admin sending this merchant's rule keys and versions is refused, and this merchant's rules do not change", async () => {
+    const B = await seedMerchant(db.sql, "Beta");
+    await withTransaction(() => seedRulesForMerchant(B.merchantId, sgSeedRules(B)));
+    const before = await versions();
+    const { order, seen } = await discounts();
+    expect(order).toContain("promo:last");
+    // A's own list, word for word: B has other rules, so it is a stale list there.
+    const asIs = await reorder(B.admin.token, { kind: "discount", order: order.toReversed(), seen });
+    expect(asIs.status).toBe(409);
+    // B's own versions, with a key only A has in the order: not one of B's rules.
+    const bSeen = Object.fromEntries((await call<{ data: Version[] }>("GET", "/v1/pricing-rules", { token: B.admin.token })).body.data.filter((v) => v.body.kind === "discount").map((v) => [v.rule_key, v.version]));
+    const named = await reorder(B.admin.token, { kind: "discount", order: ["promo:last", ...Object.keys(bSeen)], seen: bSeen });
+    expect(named.status).toBe(400);
+    expect(await versions()).toEqual(before);
+  });
+
   it("refuses a rule of the other kind, or one named twice", async () => {
     const { order, seen } = await discounts();
     const fee = (await versions()).find((v) => v.body.kind === "fee")!.rule_key;
@@ -218,5 +234,66 @@ describe("a reorder and an order part paid", () => {
     }
     const added = more.lines.find((l) => !paid.lines.some((x) => x.id === l.id))!;
     expect(more.balance).toBe(paid.balance + added.amounts.total);
+  });
+});
+
+describe("a reorder and a version falling due", () => {
+  /** A merchant with the seed rules, and the newest discount moved to a version that starts in `ms`. */
+  async function withDueSoon(name: string, ms: number) {
+    const M = await seedMerchant(db.sql, name);
+    await withTransaction(() => seedRulesForMerchant(M.merchantId, sgSeedRules(M)));
+    const list = async () => (await call<{ data: Version[] }>("GET", "/v1/pricing-rules", { token: M.admin.token })).body.data;
+    const all = await list();
+    const discounts = all.filter((v) => v.body.kind === "discount");
+    const order = sortRules(discounts.map((v) => ({ id: v.rule_key, priority: v.body.priority }))).map((r) => r.id);
+    const key = order.at(-1)!;
+    const { priority: _p, ...rest } = discounts.find((v) => v.rule_key === key)!.body;
+    const at = new Date(Date.now() + ms);
+    const r = await call<{ data: Version }>("POST", "/v1/pricing-rules", { token: M.admin.token, body: { rule_key: key, body: { ...rest, name: "Renamed" }, effective_from: at.toISOString() } });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    const seen = Object.fromEntries(order.map((k) => [k, k === key ? 2 : 1]));
+    return { M, key, at, order, seen, list };
+  }
+  const sleepUntil = async (t: Date) => {
+    while (Date.now() <= t.getTime() + 5) await new Promise((r) => setTimeout(r, 20));
+  };
+
+  it("a version that falls due while a reorder runs does not make the reorder fail: one instant for every check", async () => {
+    const { M, key, at, order, seen, list } = await withDueSoon("Delta", 400);
+    await sleepUntil(at);
+    // The reorder took its time just before the version was due; by the time it writes, the version is due.
+    const now = new Date(at.getTime() - 1);
+    await withTransaction(() => reorderRules(M.merchantId, { kind: "discount", order: [key, ...order.filter((k) => k !== key)], seen, created_by: null }, now));
+    const mine = (await list()).filter((v) => v.rule_key === key);
+    // The version in effect at `now` moved now; the one due at `at` was copied at its own time with the new place.
+    expect(mine.find((v) => v.version === 3)).toMatchObject({ status: "active", effective_from: now.toISOString() });
+    expect(mine.find((v) => v.version === 4)).toMatchObject({ effective_from: at.toISOString(), body: { name: "Renamed" } });
+    expect(mine.find((v) => v.version === 2)!.status).toBe("superseded");
+  });
+
+  it("the worker waits for a reorder under the rules lock and never undoes it: one active version, at the new place", async () => {
+    const { M, key, at, order, seen, list } = await withDueSoon("Epsilon", 300);
+    await sleepUntil(at);
+    let wrote!: () => void;
+    let commit!: () => void;
+    const written = new Promise<void>((r) => (wrote = r));
+    const release = new Promise<void>((r) => (commit = r));
+    // The reorder supersedes the due version and writes its own; it holds the lock until it commits.
+    const reorder = withTransaction(async () => {
+      await reorderRules(M.merchantId, { kind: "discount", order: [key, ...order.filter((k) => k !== key)], seen, created_by: null });
+      wrote();
+      await release;
+    });
+    await written;
+    const worker = withTransaction(() => activateDueRules(new Date()));
+    await new Promise((r) => setTimeout(r, 300));
+    commit();
+    await reorder;
+    const activated = await worker;
+    expect(activated.filter((r) => r.merchant_id === M.merchantId)).toEqual([]);
+    const mine = (await list()).filter((v) => v.rule_key === key);
+    expect(mine.filter((v) => v.status === "active").map((v) => v.version)).toEqual([3]);
+    const priority = mine.find((v) => v.version === 3)!.body.priority;
+    expect(Math.min(...(await list()).filter((v) => v.body.kind === "discount" && v.status === "active").map((v) => v.body.priority))).toBe(priority);
   });
 });
