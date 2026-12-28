@@ -42,7 +42,6 @@ export const RuleFormSchema = z
     active_from: z.string(),
     active_to: z.string(),
     cap: cents.nullable(),
-    priority: z.string().regex(/^-?\d+$/, "A whole number; lowest runs first"),
     stacking: z.enum(["exclusive", "stackable"]),
     application: z.enum(["auto", "manual"]),
     min_role: z.string(),
@@ -101,7 +100,8 @@ export type RuleBody = {
     active_to?: string;
   };
   cap?: number | null;
-  priority: number;
+  /** Where the rule sits in the order the register applies rules. Set by dragging in the list, never typed: a save leaves it out and the register keeps the rule's place, or puts a new rule last. */
+  priority?: number;
   stacking?: "exclusive" | "stackable";
   application: "auto" | "manual";
   min_role?: string;
@@ -148,7 +148,6 @@ export function emptyForm(kind: "fee" | "discount"): RuleForm {
     active_from: "",
     active_to: "",
     cap: null,
-    priority: kind === "fee" ? "100" : "50",
     stacking: "stackable",
     application: "auto",
     min_role: NONE,
@@ -198,7 +197,6 @@ export function formFrom(version: PricingRuleVersion, timeZone: string): RuleFor
     active_from: isoToZonedInput(c.active_from, timeZone),
     active_to: isoToZonedInput(c.active_to, timeZone),
     cap: b.cap ?? null,
-    priority: String(b.priority),
     stacking: b.stacking ?? "stackable",
     application: b.application,
     min_role: b.min_role ?? NONE,
@@ -245,7 +243,6 @@ export function toBody(v: RuleForm, timeZone: string): RuleBody {
     exclusions: { product_ids: v.excl_product_ids, category_ids: v.excl_category_ids, tags: v.excl_tags },
     conditions,
     cap: v.cap,
-    priority: Number(v.priority),
     stacking: v.stacking,
     application: v.application,
     override_allowed: v.override_allowed,

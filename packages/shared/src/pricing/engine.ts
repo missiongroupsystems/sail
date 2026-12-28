@@ -112,7 +112,7 @@ export function price(orderIn: PricingOrderInput, rulesIn: readonly PricingRuleI
 
   const frozen = context.frozen;
   const frozenByKey = new Map<string, FrozenAdjustment>();
-  if (frozen) for (const f of frozen.adjustments) frozenByKey.set(frozenKey(f.rule_id, f.rule_version, f.manual_application_id), f);
+  if (frozen) for (const f of frozen.adjustments) frozenByKey.set(frozenKey(f.rule_id, f.manual_application_id), f);
 
   const adjustments: Adjustment[] = [];
 
@@ -133,7 +133,7 @@ export function price(orderIn: PricingOrderInput, rulesIn: readonly PricingRuleI
     }
     for (const app of applications) {
       if (frozen && freezable) {
-        const f = frozenByKey.get(frozenKey(rule.id, rule.version, app?.application_id ?? null));
+        const f = frozenByKey.get(frozenKey(rule.id, app?.application_id ?? null));
         if (!f) {
           stepEntries.push({ rule_id: rule.id, rule_name: rule.name, outcome: "skipped", detail: "frozen at first payment: was not applied then" });
           continue;
@@ -286,8 +286,13 @@ function assertUniqueLineIds(lines: readonly PricingLine[]) {
   }
 }
 
-function frozenKey(ruleId: string, version: number, appId: string | null): string {
-  return `${ruleId}@${version}|${appId ?? ""}`;
+/**
+ * A frozen result is found by its rule and manual application, whatever the rule's version is now: a later version
+ * (a new place in the order, a new name) must not drop what the first payment fixed. The adjustment keeps the version
+ * it was frozen under (`applyFrozen`).
+ */
+function frozenKey(ruleId: string, appId: string | null): string {
+  return `${ruleId}|${appId ?? ""}`;
 }
 
 /**
@@ -606,7 +611,8 @@ function applyFrozen(rule: PricingRule, app: ManualApplication | null, f: Frozen
   const present = f.lines.filter((l) => byLine.has(l.line_id));
   const eligible = present.map((l) => byLine.get(l.line_id)!);
   const magnitudes = present.map((l, i) => (rule.kind !== "discount" ? Math.abs(l.amount) : eligible[i]!.blocked ? 0 : Math.min(Math.abs(l.amount), eligible[i]!.running)));
-  const adj = buildAdjustment(rule, app, eligible, magnitudes, false, true);
+  // The version whose terms gave these amounts, for the audit trail, even when the rule has a newer one now.
+  const adj = { ...buildAdjustment(rule, app, eligible, magnitudes, false, true), rule_version: f.rule_version };
   applyToStates(rule, eligible, magnitudes);
   return adj;
 }

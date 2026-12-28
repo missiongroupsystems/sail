@@ -85,7 +85,7 @@ test.describe("controls a role may not use", () => {
     }
   });
 
-  test("Pricing: the Simulator tab is left out below Manager; a Manager has it", async ({ page }) => {
+  test("Pricing: the Simulator tab is left out below Manager; a Manager has it, without drag handles", async ({ page }) => {
     await signInAs(page, "cashier", "/pricing/rules");
     const tabs = page.getByRole("navigation", { name: "Pricing sections" });
     await expect(tabs.getByRole("link", { name: "Rules" })).toBeVisible();
@@ -95,6 +95,9 @@ test.describe("controls a role may not use", () => {
 
     await page.context().clearCookies();
     await signInAs(page, "manager", "/pricing/rules");
+    // Only a role that may save rules may set their order: a Manager sees the list without drag handles.
+    await expect(page.getByRole("grid", { name: "Discounts: Each line" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Reorder / })).toHaveCount(0);
     await page.getByRole("navigation", { name: "Pricing sections" }).getByRole("link", { name: "Simulator" }).click();
     await expect(page).toHaveURL(`${WEB}/pricing/simulator`);
     await expect(page.getByRole("heading", { name: "This page needs a higher role" })).toHaveCount(0);

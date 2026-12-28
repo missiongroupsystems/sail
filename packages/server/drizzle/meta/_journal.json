@@ -554,6 +554,13 @@
       "when": 1797330990417,
       "tag": "0078_pos_layout_show_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1798477476913,
+      "tag": "0079_order_frozen_rule_places",
+      "breakpoints": true
     }
   ]
 }

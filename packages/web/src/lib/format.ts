@@ -58,7 +58,7 @@ const AUDIT_ACTION: Record<string, string> = {
   "staff.invite": "Invited staff", "staff.reset_password": "Reset a password", "staff.revoke_access": "Revoked access",
   "products.create": "Added product", "products.update": "Changed product", "products.set_pos_price": "Changed a price on the POS", "products.bulk_price": "Changed prices", "products.bulk_archive": "Archived products", "modifier_groups.create": "Added modifier group",
   "modifier_groups.update": "Changed modifier group", "menus.create": "Added menu", "menus.update": "Changed menu",
-  "pricing_rules.create_version": "Saved a pricing rule", "pricing_rules.archive": "Archived a pricing rule", "tax_rates.set": "Set tax rates",
+  "pricing_rules.create_version": "Saved a pricing rule", "pricing_rules.reorder": "Changed the order of pricing rules", "pricing_rules.archive": "Archived a pricing rule", "tax_rates.set": "Set tax rates",
   "stock.mark_sold_out": "Marked sold out", "stock.restore": "Restored stock", "tables.rotate_qr_token": "Replaced a table's QR code",
   "orders.open": "Opened order", "orders.cancel": "Cancelled order", "orders.reopen": "Reopened order", "orders.send": "Sent to the kitchen",
   "adjustments.apply_manual": "Applied a discount or fee", "adjustments.remove": "Removed a discount or fee", "payments.record": "Took a payment",

@@ -7,7 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { CHANNELS, CHANNEL_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL, REPORT_CLASSES, REPORT_CLASS_LABEL, ROLES, ROLE_LABEL, slugKey } from "@/components/backoffice/labels";
+import { CHANNELS, CHANNEL_LABEL, LEVEL_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL, REPORT_CLASSES, REPORT_CLASS_LABEL, ROLES, ROLE_LABEL, slugKey } from "@/components/backoffice/labels";
 import { ProductSearch } from "@/components/backoffice/ProductSearch";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { brandLeading, greyPillAlert } from "@/components/office/parts";
@@ -270,8 +270,8 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
                   isDisabled={calc !== "percent"}
                   description={calc === "percent" ? undefined : "Set by the calculation."}
                   items={[
-                    { id: "line", label: "Each line", description: "Each eligible line." },
-                    { id: "order", label: "The whole order", description: "The eligible subtotal, spread across lines." },
+                    { id: "line", label: LEVEL_LABEL.line, description: "Each eligible line." },
+                    { id: "order", label: LEVEL_LABEL.order, description: "The eligible subtotal, spread across lines." },
                   ]}
                 />
               ) : null}
@@ -365,19 +365,18 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
           </FormSection>
 
           <FormSection variant="label" title="How it is applied">
-            <RhfSelect
-              control={form.control}
-              name="application"
-              label="Application"
-              items={[
-                { id: "auto", label: "Automatic", description: "Applied by the register whenever the conditions hold." },
-                { id: "manual", label: "Manual", description: "Staff apply it to an order, with the controls below." },
-              ]}
-              className="sm:max-w-[360px]"
-            />
-            {/* Stacking is about discounts: a fee's form leaves it out (live-test E-L21). */}
+            {/* The order rules run in is set by dragging them in the list, so the form has no number for it. Stacking is
+                about discounts: a fee's form leaves it out (live-test E-L21). */}
             <div className="grid gap-4 sm:grid-cols-2">
-              <RhfTextField control={form.control} name="priority" label="Runs in order (lowest first)" numeric inputMode="numeric" />
+              <RhfSelect
+                control={form.control}
+                name="application"
+                label="Application"
+                items={[
+                  { id: "auto", label: "Automatic", description: "Applied by the register whenever the conditions hold." },
+                  { id: "manual", label: "Manual", description: "Staff apply it to an order, with the controls below." },
+                ]}
+              />
               {kind === "fee" ? null : (
                 <RhfSelect
                   control={form.control}

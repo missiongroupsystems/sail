@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { formatMoney, freezeFrom, percentOfCents, PERMISSIONS, roleAtLeast, roundCash, type Role } from "@sail/shared";
+import { formatMoney, freezeFrom, frozenPlacesOf, percentOfCents, PERMISSIONS, roleAtLeast, roundCash, type Role } from "@sail/shared";
 import { db, tx } from "../db/client.js";
 import { businessDayCloses, checks, merchantSettings, orderLines, orders, paymentIntents, payments, refunds, shifts, tenderTypes } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -63,11 +63,14 @@ export async function recordPayment(order: typeof orders.$inferSelect, input: Re
   if (firstPayment && !order.pricingFrozenAt) {
     // Freeze order-level and minimum-spend results. The re-price runs with the rules
     // active now, so a scheduled rule that switched on since the last edit is reflected on the bill.
-    const result = await repriceOrder(order.id, now);
+    // Each of those rules' places is stored from the same set, so no version written later moves a rule on this order.
     const rules = await activeRules(order.merchantId, now);
-    await db().update(orders).set({ pricingFrozenAt: now, frozenAdjustments: freezeFrom(result, rules) }).where(eq(orders.id, order.id));
-    // Re-price under the frozen context so stored adjustments carry frozen=true (totals are unchanged by construction).
-    await repriceOrder(order.id, now);
+    const result = await repriceOrder(order.id, now, rules);
+    // The places carry the freeze time, so places left by an earlier freeze are never read as this one's.
+    await db().update(orders).set({ pricingFrozenAt: now, frozenAdjustments: freezeFrom(result, rules), frozenRulePlaces: { frozen_at: now.toISOString(), places: frozenPlacesOf(rules) } }).where(eq(orders.id, order.id));
+    // Re-price under the frozen context so stored adjustments carry frozen=true. It prices with the same rule set, so a
+    // rule saved between the two reads is in neither; with the same rules at their stored places the totals are unchanged.
+    await repriceOrder(order.id, now, rules);
     // The bill may have been rebuilt by the re-price: validate the payment against its current balance, never a stale one.
     check = await loadCheck();
   }
@@ -277,7 +280,7 @@ export async function reversePayment(order: typeof orders.$inferSelect, payment:
   const status = order.status === "completed" ? ((hasFired?.n ?? 0) > 0 ? "fired" : "open") : order.status;
   if ((left?.n ?? 0) === 0) {
     await db().update(checks).set({ paidTotal: 0, roundingTotal: 0, status: "open", paidAt: null, lockedAt: null, updatedAt: now }).where(eq(checks.orderId, order.id));
-    await db().update(orders).set({ status, completedAt: null, pricingFrozenAt: null, frozenAdjustments: null, updatedAt: now }).where(eq(orders.id, order.id));
+    await db().update(orders).set({ status, completedAt: null, pricingFrozenAt: null, frozenAdjustments: null, frozenRulePlaces: null, updatedAt: now }).where(eq(orders.id, order.id));
     await repriceOrder(order.id, now);
     await syncAllocations(order.id);
     await cancelInvoicesOfReversedBills(order.id, `Payment voided: ${reason}`, by, now);
@@ -321,7 +324,7 @@ export async function reopenOrder(order: typeof orders.$inferSelect, principal: 
     .returning({ id: payments.id, amount: payments.amount, tender: payments.tenderName });
   await db().update(checks).set({ paidTotal: 0, roundingTotal: 0, status: "open", paidAt: null, lockedAt: null, updatedAt: now }).where(eq(checks.orderId, order.id));
   const [hasFired] = await db().select({ n: sql<number>`count(*)::int` }).from(orderLines).where(and(eq(orderLines.orderId, order.id), eq(orderLines.status, "fired")));
-  await db().update(orders).set({ status: (hasFired?.n ?? 0) > 0 ? "fired" : "open", completedAt: null, pricingFrozenAt: null, frozenAdjustments: null, updatedAt: now }).where(eq(orders.id, order.id));
+  await db().update(orders).set({ status: (hasFired?.n ?? 0) > 0 ? "fired" : "open", completedAt: null, pricingFrozenAt: null, frozenAdjustments: null, frozenRulePlaces: null, updatedAt: now }).where(eq(orders.id, order.id));
   await repriceOrder(order.id, now);
   await syncAllocations(order.id);
   const cancelled = await cancelInvoicesOfReversedBills(order.id, `Order reopened: ${reason}`, principal, now);

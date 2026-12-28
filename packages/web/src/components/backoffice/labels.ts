@@ -31,6 +31,9 @@ export const WEEKDAYS = [
   { id: 0, label: "Sun" },
 ] as const;
 
+/** Where a discount is taken: the rule sheet's "Applied at", and the two lists of discounts, in the order the register takes them. */
+export const LEVEL_LABEL: Record<"line" | "order", string> = { line: "Each line", order: "The whole order" };
+
 export const REPORT_CLASS_LABEL: Record<string, string> = {
   service_charge: "Service charge",
   deposit: "Deposit",

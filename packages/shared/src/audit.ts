@@ -16,7 +16,7 @@ export const AUDIT_ACTIONS = [
   "categories.create", "categories.update", "availability.create", "availability.update", "availability.delete", "layouts.create", "layouts.update",
   "imports.create", "imports.apply", "imports.applied", "stock.mark_sold_out", "stock.restore", "stock.set_daily_cap",
   // Pricing, tax and customers
-  "pricing_rules.create_version", "pricing_rules.archive", "tax_classes.create", "tax_classes.update", "tax_rates.set", "tax_rates.delete",
+  "pricing_rules.create_version", "pricing_rules.reorder", "pricing_rules.archive", "tax_classes.create", "tax_classes.update", "tax_rates.set", "tax_rates.delete",
   "customers.upsert", "customer_groups.create", "customer_groups.update", "customer_groups.set_members",
   // Floor, payment methods and channels
   "areas.create", "areas.update", "tables.create", "tables.update", "tables.rotate_qr_token", "tables.rotate_all_qr_tokens", "tables.qr_sheet", "decor.create", "decor.update",
