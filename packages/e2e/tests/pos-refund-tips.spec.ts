@@ -111,8 +111,9 @@ test("refunds show the register's tip figures: a whole-bill refund gives the tip
     const token = await signInToken(API, SG_ADMIN, devLocal().admin_password);
     const quoted = (await (await fetch(`${API}/v1/checks/${checkId}/refunds/quote`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ request: { kind: "full" } }) })).json()) as { data: { totals: { total: number }; tip?: number } };
     const summary = sheet.getByRole("complementary", { name: "Refund summary" });
+    // The Refund row itself: not "Refund summary", nor "Refunded in all" under it (which adds the tip given back).
     await expect(summary.getByText("Checking…")).toHaveCount(0);
-    expect(cents(await summary.locator("div").filter({ hasText: /^Refund/ }).last().innerText())).toBe(quoted.data.totals.total);
+    expect(cents(await summary.locator("div").filter({ hasText: /^Refund\s*[^a-z\s]/ }).last().innerText())).toBe(quoted.data.totals.total);
     if (quoted.data.tip) await expect(summary.getByText("Tip given back")).toBeVisible();
     else await expect(summary.getByText("Tip given back")).toHaveCount(0);
   } finally {
