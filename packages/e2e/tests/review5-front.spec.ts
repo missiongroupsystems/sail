@@ -86,7 +86,7 @@ test("W1: two phones, one reloaded on the paid screen, follow every void and reo
     phones.push({ ctx, page, refused, open });
   }
   const [live, reloaded] = phones as [(typeof phones)[number], (typeof phones)[number]];
-  const paid = (p: Page) => p.getByText("Your bill is paid.");
+  const paid = (p: Page) => p.getByText("Your bill is paid");
   // Back on the order: the menu's items are tappable again.
   const ordering = (p: Page) => p.getByRole("button", { name: /^Kopi,/ });
   const both = async (check: (p: Page) => Promise<void>) => Promise.all(phones.map((x) => check(x.page)));
@@ -160,7 +160,7 @@ test("W1: two phones, one reloaded on the paid screen, follow every void and reo
     await expect(paid(reloaded.page)).toBeVisible({ timeout: 60_000 });
     await reloaded.page.waitForTimeout(1500);
     const rotated = await register<{ data: { url: string } }>("POST", `/v1/tables/${table.id}/qr/rotate`, {});
-    await both((p) => expect(p.getByText("This table has a new QR code.")).toBeVisible({ timeout: 15_000 }));
+    await both((p) => expect(p.getByText("This table has a new QR code")).toBeVisible({ timeout: 15_000 }));
     // 5. The new code: Order again from a paid screen opens the menu on a fresh session.
     const fresh = rotated.data.url.split("/t/")[1]!;
     await live.page.goto(`${GUEST}/t/${fresh}`);

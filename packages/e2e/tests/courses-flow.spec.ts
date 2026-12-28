@@ -248,7 +248,7 @@ test.describe("courses from the back office to the bill", () => {
         await sheet.getByRole("button", { name: /^Add (to order|·)/ }).click();
         await expect(sheet).toBeHidden();
       }
-      await phone.getByRole("button", { name: /^View your order, 2 items/ }).click();
+      await phone.getByRole("button", { name: /^Review order, 2 items/ }).click();
       await phone.getByRole("button", { name: /^Send/ }).first().click();
       await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();
     });
@@ -269,14 +269,14 @@ test.describe("courses from the back office to the bill", () => {
       await expect(tickets.getByText("Held: Desserts 2", { exact: true })).toBeVisible();
     });
 
-    await test.step("guest's phone: the held Dessert reads Accepted, not Waiting for staff", async () => {
+    await test.step("guest's phone: the held Dessert reads Confirmed, not Waiting to be confirmed", async () => {
       await phone.goto(`${GUEST}/t/${token}`);
       // This phone sent the round: the menu leads to its own order, and from there to the whole table's, line by line.
       await phone.getByRole("button", { name: /^Your order/ }).click();
-      await phone.getByRole("button", { name: /^See the whole table/ }).click();
+      await phone.getByRole("button", { name: /^See table orders/ }).click();
       const round = phone.getByRole("region", { name: /^Order sent / });
-      await expect(round.getByRole("listitem").filter({ hasText: PRODUCTS.dessert })).toContainText("Accepted");
-      await expect(round).not.toContainText("Waiting for staff");
+      await expect(round.getByRole("listitem").filter({ hasText: PRODUCTS.dessert })).toContainText("Confirmed");
+      await expect(round).not.toContainText("Waiting to be confirmed");
     });
 
     await test.step("POS: Fire on the held Desserts sends them; the display shows them with nothing held", async () => {

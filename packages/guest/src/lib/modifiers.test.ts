@@ -15,6 +15,11 @@ describe("a group that allows an option several times", () => {
     expect(unmetRequirement(menu, box, {})?.short).toBe("Choose 4");
     expect(unmetRequirement(menu, box, { g: [{ id: "ondeh", quantity: 3 }, { id: "pandan", quantity: 1 }] })).toBeNull();
   });
+  it("asks for a single required choice as an option to choose, not a count", () => {
+    const one = { modifier_groups: { p: { id: "p", name: "Protein", min_select: 1, max_select: 1, max_per_modifier: 1, options: [option("chicken", "Chicken")] } } } as unknown as CompiledMenu;
+    const bowl = { id: "bowl", name: "Rice bowl", modifier_groups: ["p"] } as unknown as CompiledProduct;
+    expect(unmetRequirement(one, bowl, {})).toMatchObject({ short: "Choose an option", message: "Choose an option: Protein" });
+  });
   it("sends each option with its count", () => {
     expect(toModifiers(menu, box, { g: [{ id: "ondeh", quantity: 3 }, { id: "pandan", quantity: 1 }] }).map((m) => [m.product_id, m.quantity])).toEqual([["ondeh", 3], ["pandan", 1]]);
   });

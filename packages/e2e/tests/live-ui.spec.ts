@@ -229,7 +229,7 @@ test("C-2: a kitchen ticket wraps a long note and keeps the order number", async
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test("guest-sizes 5–7: Check again opens a just-seated table, Send counts the items, a staff request stays confirmed", async ({ browser, watch }) => {
+test("guest-sizes 5–7: Try again opens a just-seated table, Send counts the items, a staff request stays confirmed", async ({ browser, watch }) => {
   test.setTimeout(300_000);
   watch.allow({ status: 409, url: /\/v1\/guest\/stream/, why: "the table has no open order until staff seat it (D-14)" });
   const { outletId, brandId } = devLocal();
@@ -239,25 +239,26 @@ test("guest-sizes 5–7: Check again opens a just-seated table, Send counts the 
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   watch.attach(phone);
   await phone.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
-  await expect(phone.getByText(/isn.t ready for ordering yet/)).toBeVisible();
+  await expect(phone.getByText(/Ordering isn.t open at this table yet/)).toBeVisible();
   await register("POST", "/v1/orders", { order_id: orderId, order_type: "dine_in", table_id: table.id, pax: 2, outlet_id: outletId, brand_id: brandId });
   try {
-    await phone.getByRole("button", { name: "Check again" }).click();
-    await expect(phone.getByText(/isn.t ready for ordering yet/)).toHaveCount(0);
+    await phone.getByRole("button", { name: "Try again" }).click();
+    await expect(phone.getByText(/Ordering isn.t open at this table yet/)).toHaveCount(0);
 
     await phone.getByRole("button", { name: /^Kopi,/ }).click();
     await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
-    await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
+    await phone.getByRole("button", { name: /^Review order, 1 item/ }).click();
     await expect(phone.getByRole("button", { name: "Send 1 item to the kitchen" })).toBeVisible();
     await phone.getByRole("button", { name: /^Back|Menu/ }).first().click();
 
     await phone.getByRole("button", { name: /Call staff/ }).first().click();
     const sheet = phone.getByRole("dialog", { name: "Call staff" });
     await sheet.getByRole("button", { name: /Ask for the bill/ }).click();
-    await expect(sheet.getByText(/^Sent\./)).toBeVisible();
+    await expect(sheet.getByText("Sent", { exact: true })).toBeVisible();
     await phone.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
-    await expect(phone.getByRole("status").filter({ hasText: /sent\. Someone will be with you shortly/ })).toBeVisible();
+    // The row said Sent while the sheet was open: no toast says it again.
+    await expect(phone.locator("p[role=status].fixed")).toHaveCount(0);
     // Leave the outlet as found: the shift close in pos.spec lists open table requests.
     const open = await register<{ data: { id: string; status?: string }[] }>("GET", `/v1/outlets/${outletId}/service-requests`);
     for (const r of open.data.filter((x) => x.status !== "acknowledged")) await register("POST", `/v1/service-requests/${r.id}/acknowledge`, {}).catch(() => undefined);

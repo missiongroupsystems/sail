@@ -157,7 +157,7 @@ test("M10: a paid table thanks the guest; the menu banner follows the round's re
   await phone.goto(`${GUEST}/t/${token}`);
   await phone.getByRole("button", { name: /^Kopi,/ }).click({ timeout: 120_000 });
   await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
-  await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
+  await phone.getByRole("button", { name: /^Review order, 1 item/ }).click();
   await phone.getByRole("button", { name: /^Send/ }).first().click();
   await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();
   await phone.getByRole("button", { name: /^Back to the menu|^Menu/ }).first().click().catch(() => undefined);
@@ -171,7 +171,7 @@ test("M10: a paid table thanks the guest; the menu banner follows the round's re
   const byHand = tenders.data.find((t) => !t.is_cash && !t.provider)!;
   const o = await register<{ data: { balance: number; checks: { id: string }[] } }>("GET", `/v1/orders/${order.id}`);
   await register("POST", `/v1/checks/${o.data.checks[0]!.id}/payments`, { payment_id: crypto.randomUUID(), tender_type_id: byHand.id, amount: o.data.balance });
-  await expect(phone.getByText("Your bill is paid.")).toBeVisible({ timeout: 30_000 });
+  await expect(phone.getByText("Your bill is paid")).toBeVisible({ timeout: 30_000 });
   await shot(phone, out("M10-guest-paid.png"));
   await phone.close();
   await settle(order.id);

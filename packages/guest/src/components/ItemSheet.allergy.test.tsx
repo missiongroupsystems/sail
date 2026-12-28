@@ -11,7 +11,7 @@ import { ItemSheet } from "./ItemSheet";
 import { roundLines } from "./useQuote";
 
 /**
- * A guest flags an allergy on the dish: the allergen pills under "Allergy", none chosen; a tap on each, then Add, and
+ * A guest flags an allergy on the dish: the allergen pills under "Allergies", none chosen; a tap on each, then Add, and
  * the basket item carries the codes, which go with the round. A basket item without any sends none.
  */
 
@@ -43,7 +43,7 @@ function open(editing: BasketItem | null = null) {
   const group = document.querySelector<HTMLElement>('[role="dialog"] [role="toolbar"]')!;
   const pill = (name: string) => [...group.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === name)!;
   const pressed = () => [...group.querySelectorAll<HTMLButtonElement>('button[aria-pressed="true"]')].map((b) => b.textContent);
-  const add = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => /^(Add|Update)/.test(b.getAttribute("aria-label") ?? b.textContent ?? ""))!;
+  const add = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => /^(Add|Save)/.test(b.getAttribute("aria-label") ?? b.textContent ?? ""))!;
   return { group, pill, pressed, add, added };
 }
 
@@ -55,9 +55,9 @@ const click = (el: HTMLElement) =>
   });
 
 describe("the item sheet's Allergy pills", () => {
-  it("offers every allergen under Allergy, none chosen", () => {
+  it("offers every allergen under the allergy row, none chosen", () => {
     const s = open();
-    expect(document.getElementById(s.group.getAttribute("aria-labelledby")!)?.textContent).toBe("Allergy");
+    expect(document.getElementById(s.group.getAttribute("aria-labelledby")!)?.textContent).toBe("Allergies");
     expect(s.group.querySelectorAll("button")).toHaveLength(14);
     expect(s.pressed()).toEqual([]);
   });

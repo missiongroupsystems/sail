@@ -1,7 +1,7 @@
 import { devLocal, expect, freeTable, GUEST, register, settleOrder, shot, test } from "./fixtures";
 
 /**
- * Paying the table ends its guest sessions. The phone already said "This table session has ended.", but it learned
+ * Paying the table ends its guest sessions. The phone already said "This visit has ended", but it learned
  * so by refetching the order with the ended session and being refused (live check: a 401 on `GET /v1/guest/order`
  * in the console). The register's stream now tells the phone the session ended, so it sends nothing more with it.
  * The watch fixture fails the test on any 401 and on any console error.
@@ -33,7 +33,7 @@ test("paying the table ends the phone's session without a refused request", asyn
     await phone.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
     await phone.getByRole("button", { name: /^Kopi,/ }).click();
     await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
-    await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
+    await phone.getByRole("button", { name: /^Review order, 1 item/ }).click();
     await phone.getByRole("button", { name: /^Send/ }).first().click();
     await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();
 
@@ -59,7 +59,7 @@ test("paying the table ends the phone's session without a refused request", asyn
     expect(after.data.status).toBe("completed");
 
     // The session ended because the bill was paid: the phone thanks the guest instead of reading like a timeout (final review M10).
-    await expect(phone.getByText("Your bill is paid.")).toBeVisible({ timeout: 30_000 });
+    await expect(phone.getByText("Your bill is paid")).toBeVisible({ timeout: 30_000 });
     await shot(phone, test.info().outputPath("phone-ended.png"));
     // Long enough for any poll or refetch that was still going to run with the ended session.
     await phone.waitForTimeout(5_000);
