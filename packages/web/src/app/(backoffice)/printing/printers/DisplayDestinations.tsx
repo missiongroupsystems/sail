@@ -89,13 +89,13 @@ export function DisplayDestinations({ outletId, stations, canEdit }: { outletId:
     { key: "is_default", header: "Default", sortable: true, render: (d) =>
       // A default with no tags already reads "Everything else" in Tags; the pill marks a default that has tags.
       d.is_default && (d.include_tags.length > 0 || d.exclude_tags.length > 0) ? <Badge>Default</Badge> : <span className="text-ink-2">—</span> },
-    { key: "shown", header: "Shown on", render: (d) => <span className="text-ink-2">{shownOn.get(d.id)?.join(", ") ?? "No station yet"}</span> },
+    { key: "shown", header: "Shown on", render: (d) => <span className="text-ink-2">{shownOn.get(d.id)?.join(", ") ?? "No kitchen screen yet"}</span> },
   ];
 
   return (
-    <section className="mt-10" aria-label="Kitchen screens">
+    <section className="mt-10" aria-label="Kitchen views">
       <SectionHead
-        title="Kitchen screens"
+        title="Kitchen views"
         className="mb-2"
         actions={
           <div className="flex items-center gap-4">
@@ -103,13 +103,13 @@ export function DisplayDestinations({ outletId, stations, canEdit }: { outletId:
               Show archived
             </Switch>
             <Button size="sm" variant="secondary" onPress={() => setSheet({ mode: "create" })} isDisabled={!canEdit}>
-              Add kitchen screen
+              Add kitchen view
             </Button>
           </div>
         }
       />
       <DataTable
-        aria-label="Kitchen screens"
+        aria-label="Kitchen views"
         columns={columns}
         rows={rows}
         rowKey={(d) => d.id}
@@ -117,7 +117,7 @@ export function DisplayDestinations({ outletId, stations, canEdit }: { outletId:
         isLoading={destinations.isPending}
         defaultSort={{ column: "name", direction: "ascending" }}
         onRowAction={(d) => setSheet({ mode: "edit", destination: d })}
-        emptyState={<EmptyState variant="centred" title="No kitchen screens at this outlet" hint="Without one, kitchen tickets only print." />}
+        emptyState={<EmptyState variant="centred" title="No kitchen views at this outlet" hint="Without one, kitchen tickets only print." />}
       />
       <InlineError error={destinations.error} className="mt-4" />
       <DestinationSheet state={sheet} outletId={outletId} canEdit={canEdit} onClose={() => setSheet(null)} />
@@ -130,6 +130,7 @@ function DestinationSheet({ state, outletId, canEdit, onClose }: { state: SheetS
   const qc = useQueryClient();
   const destination = state?.mode === "edit" ? state.destination : null;
   const form = useForm<Values>({ resolver: zodResolver(Schema), defaultValues: defaults(destination) });
+  const isDefault = form.watch("is_default");
   const reset = form.reset;
   useEffect(() => {
     if (state) reset(defaults(state.mode === "edit" ? state.destination : null));
@@ -157,13 +158,13 @@ function DestinationSheet({ state, outletId, canEdit, onClose }: { state: SheetS
       isOpen={state !== null}
       onOpenChange={(open) => !open && onClose()}
       isDismissable={!busy}
-      title={destination ? destination.name : "New kitchen screen"}
+      title={destination ? destination.name : "New kitchen view"}
       description="Routed like a kitchen printer."
       footer={
         <>
           {destination && canEdit ? (
-            <Button variant="secondary" onPress={() => (destination.archived ? archive.mutate(false) : confirm.ask({ title: `Archive ${destination.name}?`, body: "Tickets stop going to it. You can restore it later.", confirmLabel: "Archive screen", cancelLabel: "Keep the screen", onConfirm: () => archive.mutate(true) }))} isPending={archive.isPending} isDisabled={save.isPending} className={`mr-auto ${destination.archived ? greyPill : greyPillAlert}`}>
-              {destination.archived ? "Restore screen" : "Archive screen…"}
+            <Button variant="secondary" onPress={() => (destination.archived ? archive.mutate(false) : confirm.ask({ title: `Archive ${destination.name}?`, body: "Tickets stop going to it. You can restore it later.", confirmLabel: "Archive view", cancelLabel: "Keep the view", onConfirm: () => archive.mutate(true) }))} isPending={archive.isPending} isDisabled={save.isPending} className={`mr-auto ${destination.archived ? greyPill : greyPillAlert}`}>
+              {destination.archived ? "Restore view" : "Archive view…"}
             </Button>
           ) : null}
           <Button variant="secondary" className={greyPill} onPress={onClose} isDisabled={busy}>
@@ -171,7 +172,7 @@ function DestinationSheet({ state, outletId, canEdit, onClose }: { state: SheetS
           </Button>
           {canEdit ? (
             <Button variant="primary" type="submit" form="destination-form" isPending={save.isPending} isDisabled={archive.isPending}>
-              {destination ? "Save changes" : "Add kitchen screen"}
+              {destination ? "Save changes" : "Add kitchen view"}
             </Button>
           ) : null}
         </>
@@ -183,13 +184,13 @@ function DestinationSheet({ state, outletId, canEdit, onClose }: { state: SheetS
           <FormSection>
             <RhfTextField control={form.control} name="name" label="Name" placeholder="Hot line" autoFocus={!destination} />
           </FormSection>
-          <FormSection variant="label" title="What shows here" hint="Blank means everything.">
-            <Controller control={form.control} name="include_tags" render={({ field }) => <TagsField label="Items tagged" value={field.value} onChange={field.onChange} placeholder="kitchen, grill, bar…" isDisabled={!canEdit} />} />
+          <FormSection variant="label" title="What shows here" hint={isDefault ? undefined : "Blank means everything."}>
+            <Controller control={form.control} name="include_tags" render={({ field }) => <TagsField label="Items tagged" value={field.value} onChange={field.onChange} placeholder={isDefault ? "Items no other kitchen view takes" : "kitchen, grill, bar…"} isDisabled={!canEdit} />} />
             <Controller control={form.control} name="exclude_tags" render={({ field }) => <TagsField label="Except items tagged" value={field.value} onChange={field.onChange} placeholder="drinks…" isDisabled={!canEdit} />} />
             <RhfCheckboxGroup control={form.control} name="order_types" label="Order types" columns={2} options={ORDER_TYPES.map((t) => ({ id: t, label: ORDER_TYPE_LABEL[t]! }))} />
             <RhfCheckboxGroup control={form.control} name="sources" label="Ordered on" columns={2} options={(["pos", "guest"] as const).map((s) => ({ id: s, label: SOURCE_LABEL[s]! }))} />
-            <RhfSwitch control={form.control} name="is_default" description="Gets items no other kitchen screen takes.">
-              Default kitchen screen
+            <RhfSwitch control={form.control} name="is_default" description="Gets items no other kitchen view takes.">
+              Default kitchen view
             </RhfSwitch>
           </FormSection>
         </FieldsLocked>

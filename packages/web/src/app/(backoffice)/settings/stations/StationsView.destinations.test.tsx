@@ -61,7 +61,7 @@ async function stationSheet(qc: QueryClient) {
   return offered;
 }
 
-/** Printing › Printers' Kitchen screens, with Show archived on: the names it lists. */
+/** Printing › Printers' Kitchen views, with Show archived on: the names it lists. */
 async function printersList(qc: QueryClient) {
   const view = await mount(wrap(qc, <DisplayDestinations outletId="o-1" stations={[station]} canEdit />));
   await settle(50);

@@ -3,7 +3,8 @@
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PRINTER_HOST, PRINTER_HOST_HINT } from "@sail/shared";
-import { Button, InlineError, Sheet, TagsField, FieldsLocked } from "@sail/ui";
+import { Button, Icon, InlineError, Sheet, TagsField, FieldsLocked } from "@sail/ui";
+import { ChevronRight } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -96,14 +97,21 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
   const form = useForm<Values>({ resolver: zodResolver(Schema), defaultValues: defaults(printer) });
   const [warnings, setWarnings] = useState<string[]>([]);
   const [testNote, setTestNote] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const reset = form.reset;
   useEffect(() => {
     if (state) {
       reset(defaults(state.mode === "edit" ? state.printer : null));
       setWarnings([]);
       setTestNote(null);
+      setAdvancedOpen(false);
     }
   }, [state, reset]);
+  // A field in Advanced with an error opens it, so the error shows and the focus can land on it.
+  const advancedInvalid = !!(form.formState.errors.port || form.formState.errors.supports_status);
+  useEffect(() => {
+    if (advancedInvalid) setAdvancedOpen(true);
+  }, [advancedInvalid]);
 
   const role = form.watch("role");
   const stationId = form.watch("station_id");
@@ -165,7 +173,7 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
         </>
       }
     >
-      <form id="printer-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} className="flex flex-col gap-8">
+      <form id="printer-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v), (errors) => (errors.port || errors.supports_status) && setAdvancedOpen(true))} className="flex flex-col gap-8">
         <fieldset disabled={!canEdit} className="contents">
         <FieldsLocked locked={!canEdit}>
           <FormSection>
@@ -202,7 +210,7 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
           </FormSection>
 
           {role === "kitchen" ? (
-            <FormSection variant="label" title="What prints here" hint="Blank means everything.">
+            <FormSection variant="label" title="What prints here" hint={isDefaultKitchen ? undefined : "Blank means everything."}>
               <Controller
                 control={form.control}
                 name="include_tags"
@@ -237,9 +245,12 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
               Beep on kitchen tickets
             </RhfSwitch>
             {/* Rarely changed: the port and the status check, out of the way as the pricing rule's Exclusions are. */}
-            <details className="group">
-              <summary className="cursor-default text-body text-ink-2 underline-offset-4 hover:underline">Advanced</summary>
-              <div className="mt-3 flex flex-col gap-4">
+            <details className="group" open={advancedOpen} onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
+              <summary className="inline-flex min-h-8 cursor-default list-none items-center gap-1 rounded-[6px] text-[13px] text-ink-2 outline-none select-none hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
+                <Icon icon={ChevronRight} size={14} className="transition-transform duration-[120ms] group-open:rotate-90" />
+                Advanced
+              </summary>
+              <div className="flex flex-col gap-4 pt-2">
                 <RhfTextField control={form.control} name="port" label="Port" numeric inputMode="numeric" className="sm:max-w-[160px]" />
                 <RhfSwitch control={form.control} name="supports_status">
                   Check paper and cover before printing

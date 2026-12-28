@@ -46,18 +46,18 @@ type Done = (message: string, warnings: string[]) => void;
 /** Reprint and reroute mutations for one outlet's jobs; both invalidate every print-job query. */
 export function useJobMutations(onDone?: Done) {
   const qc = useQueryClient();
-  const settle = async (created: CreatedJob[], verb: string, warnings: string[]) => {
+  const settle = async (created: CreatedJob[], say: (tickets: string, printers: string) => string, warnings: string[]) => {
     await qc.invalidateQueries({ queryKey: ["print-jobs"] });
     const names = Array.from(new Set(created.map((j) => j.printer_name)));
-    onDone?.(`${verb} ${plural(created.length, "ticket")} on ${names.join(", ") || "the printer"}`, warnings);
+    onDone?.(say(plural(created.length, "ticket"), names.join(", ") || "the printer"), warnings);
   };
   const reprint = useMutation<{ data: CreatedJob[]; warnings: string[] }, ApiError, string>({
     mutationFn: (id) => req(api.POST("/v1/print-jobs/{id}/reprint", { params: { path: { id } }, body: {} })),
-    onSuccess: (r) => settle(r.data, "Queued a reprint of", r.warnings),
+    onSuccess: (r) => settle(r.data, (t, p) => `Queued a reprint of ${t} on ${p}`, r.warnings),
   });
   const reroute = useMutation<{ data: CreatedJob[]; warnings: string[] }, ApiError, { jobIds: string[]; printerId: string | null }>({
     mutationFn: ({ jobIds, printerId }) => req(api.POST("/v1/print-jobs/reroute", { body: { job_ids: jobIds, printer_id: printerId } })),
-    onSuccess: (r) => settle(r.data, "Rerouted", r.warnings),
+    onSuccess: (r) => settle(r.data, (t, p) => `Sent ${t} to ${p}`, r.warnings),
   });
   return { reprint, reroute };
 }

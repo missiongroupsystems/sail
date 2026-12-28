@@ -3,7 +3,7 @@
 import { zonedInputToIso } from "@sail/shared";
 import { Badge, Button, Checkbox, CheckboxGroup, EmptyState, Icon, InlineError, Money, MoneyField, Panel, PercentField, Select, taxRows, TextField, useLocale, ValueRows, kindTone, DateField } from "@sail/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Minus, Plus, X } from "lucide-react";
+import { ChevronRight, Minus, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CHANNELS, CHANNEL_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL, REPORT_CLASS_LABEL, label } from "@/components/backoffice/labels";
 import { ProductSearch } from "@/components/backoffice/ProductSearch";
@@ -283,8 +283,11 @@ export function SimulatorView({ outlets, brands, groups, activeRules, rulesError
 
             {/* Closed: the figures above are the answer; the steps are there for whoever wants to check them. */}
             <details className="group">
-              <summary className="cursor-default text-body text-ink-2 underline-offset-4 hover:underline">How it was worked out</summary>
-              <Panel className="mt-3">
+              <summary className="inline-flex min-h-8 cursor-default list-none items-center gap-1 rounded-[6px] text-[13px] text-ink-2 outline-none select-none hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
+                <Icon icon={ChevronRight} size={14} className="transition-transform duration-[120ms] group-open:rotate-90" />
+                How it was worked out
+              </summary>
+              <Panel className="mt-2">
               <ol className="flex flex-col gap-4 py-2">
                 {result.trace.map((step) => (
                   <li key={step.step}>

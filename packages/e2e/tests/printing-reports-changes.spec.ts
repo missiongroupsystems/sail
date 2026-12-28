@@ -197,7 +197,7 @@ test.describe("printing, reports and changes", () => {
     await register("PATCH", `/v1/display-destinations/${d.id}`, { archived: true });
     try {
       await signInAdmin(page, `/printing/printers?outlet=${outletId}`);
-      const displays = page.getByRole("region", { name: "Kitchen screens" });
+      const displays = page.getByRole("region", { name: "Kitchen views" });
       await expect(displays.getByRole("row").first()).toBeVisible();
       await expect(displays.getByRole("row").filter({ hasText: name })).toHaveCount(0);
       await displays.getByText("Show archived").click();
@@ -206,7 +206,7 @@ test.describe("printing, reports and changes", () => {
       await displays.scrollIntoViewIfNeeded();
       await settledShot(page, "displays-archived");
       await row.click();
-      await page.getByRole("dialog").getByRole("button", { name: "Restore screen" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Restore view" }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(row).not.toContainText("Archived");
     } finally {

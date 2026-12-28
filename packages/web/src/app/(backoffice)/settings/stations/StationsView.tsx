@@ -264,7 +264,7 @@ function StationSheet({ state, live, outletId, brand, onClose }: { state: SheetS
         </SheetSection>
         {kind === "display" ? (
           <SheetSection title="Kitchen screen">
-            <RhfCheckboxGroup control={form.control} name="display_destination_ids" label="Shows" options={(destinations.data ?? []).map((d) => ({ id: d.id, label: d.name }))} emptyHint={destinations.isPending ? "Loading…" : "No kitchen screens at this outlet yet. Add one in Printing › Printers."} description={destinationIds.length === 0 ? "Tick at least one, or it shows no tickets." : undefined} />
+            <RhfCheckboxGroup control={form.control} name="display_destination_ids" label="Shows" options={(destinations.data ?? []).map((d) => ({ id: d.id, label: d.name }))} emptyHint={destinations.isPending ? "Loading…" : "No kitchen views at this outlet yet. Add one in Printing › Printers."} description={destinationIds.length === 0 ? "Tick at least one, or it shows no tickets." : undefined} />
           </SheetSection>
         ) : (
           <>
