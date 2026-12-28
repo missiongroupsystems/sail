@@ -235,7 +235,8 @@ describe("a frozen rule dragged past a live one", () => {
  * The unpaid item is the $40 one (9% tax). F: $5 off each item on an order of $30 or more (frozen at the payment). E: 10%
  * off (never frozen). X: a discount whose minimum spend no order here reaches, there only to hold a place.
  */
-describe("a reorder after the first payment never changes the order", () => {
+// `legacy`: the same order with its stored places taken away, as an order frozen before they were stored reads.
+describe.each([{ legacy: false }, { legacy: true }])("a reorder after the first payment never changes the order (legacy: $legacy)", ({ legacy }) => {
   const fiveEach = (extra: Record<string, unknown> = {}) => ({ kind: "discount", name: "Five each", calc: "fixed_per_unit", value: { type: "fixed", amount: 500 }, scope: { type: "all" }, application: "auto", report_class: "promo", conditions: { min_spend: { amount: 3000, basis: "order" } }, ...extra });
   const tenPct = (extra: Record<string, unknown> = {}) => ({ kind: "discount", name: "Ten pct", calc: "percent", value: { type: "fixed", amount: 1000 }, scope: { type: "all" }, application: "auto", report_class: "promo", ...extra });
   const never = (extra: Record<string, unknown> = {}) => fiveEach({ name: "Never", conditions: { min_spend: { amount: 9_000_000, basis: "order" } }, ...extra });
@@ -250,7 +251,10 @@ describe("a reorder after the first payment never changes the order", () => {
 
   /** Freeze an order with `rules`, reorder the line discounts to `order`, and read the order before and after. */
   const reorder = async (name: string, rules: Record<string, Record<string, unknown>>, order: string[]) => {
-    const o = await partPaid(name, rules, { prices: [2000, 4000], live: ["promo:e"] });
+    const o = await partPaid(`${name}${legacy ? "Legacy" : ""}`, rules, { prices: [2000, 4000], live: ["promo:e"] });
+    const [places] = await db.sql<{ p: unknown[] | null }[]>`select frozen_rule_places as p from orders where id = ${o.orderId}`;
+    expect(places!.p).toHaveLength(Object.keys(rules).length);
+    if (legacy) await db.sql`update orders set frozen_rule_places = null where id = ${o.orderId}`;
     const before = await o.reprice();
     const wasRows = await o.stored();
     const all = (await call<{ data: Version[] }>("GET", "/v1/pricing-rules", { token: o.t })).body.data;
@@ -304,5 +308,148 @@ describe("a reorder after the first payment never changes the order", () => {
     expect(unpaid(r.before)).toBe(3379);
     expect(whole(r.after)).toEqual(whole(r.before));
     expect(r.rows).toEqual(r.wasRows);
+  });
+});
+
+/**
+ * The place a rule had at the first payment is stored with the order (`frozen_rule_places`), never worked out again from
+ * the times of its versions: a version that claims to have started before the payment, but was not there when it was
+ * taken, moves nothing. The unpaid item is $100 (9% tax). A: 10% off, B: 30% off, both exclusive; A comes first, so the
+ * unpaid item is 10000 - 1000 = 9000 + 9% = 9810. B first would make it 7000 + 9% = 7630.
+ */
+describe("a version dated before the first payment but written after it", () => {
+  const pct = (name: string, amount: number, extra: Record<string, unknown> = {}) => ({ kind: "discount", name, calc: "percent", value: { type: "fixed", amount }, scope: { type: "all" }, application: "auto", report_class: "promo", stacking: "exclusive", ...extra });
+  type Full = Snap & { lines: { id: string; amounts: { total: number }; taxes: unknown }[]; checks: unknown[] };
+  const whole = (s: Snap) => {
+    const f = s as Full;
+    return { ...bill(s), totals: f.totals, lines: f.lines.map((l) => ({ id: l.id, amounts: l.amounts, taxes: l.taxes })), checks: f.checks };
+  };
+  const unpaid = (s: Snap) => (s as Full).lines[1]!.amounts.total;
+  const frozenAt = async (orderId: string) => (await db.sql<{ at: Date }[]>`select pricing_frozen_at as at from orders where id = ${orderId}`)[0]!.at;
+
+  it("a reorder that took its time before the payment and committed after it (its version starts before the payment): the order is unchanged", async () => {
+    const o = await partPaid("Race", { "promo:a10": pct("A10", 1000), "promo:b30": pct("B30", 3000) }, { prices: [2000, 10000], live: ["promo:a10", "promo:b30"] });
+    const before = await o.reprice();
+    expect(unpaid(before)).toBe(9810);
+    const rows = await o.stored();
+    // What the late reorder leaves: B moved ahead of A, effective from a moment before the payment.
+    const at = new Date((await frozenAt(o.orderId)).getTime() - 1);
+    const [b] = await db.sql<{ version: number; body: Record<string, unknown> }[]>`select version, body from pricing_rules where merchant_id = ${o.M.merchantId} and rule_key = 'promo:b30' order by version desc limit 1`;
+    await db.sql`update pricing_rules set status = 'superseded' where merchant_id = ${o.M.merchantId} and rule_key = 'promo:b30'`;
+    await db.sql`insert into pricing_rules (merchant_id, rule_key, version, status, effective_from, created_at, body, note) values (${o.M.merchantId}, 'promo:b30', ${b!.version + 1}, 'active', ${at}, ${at}, ${db.sql.json({ ...b!.body, priority: -100, version: b!.version + 1 })}, 'Order changed')`;
+    const after = await o.reprice();
+    expect(unpaid(after)).toBe(9810);
+    expect(whole(after)).toEqual(whole(before));
+    expect(await o.stored()).toEqual(rows);
+  });
+
+  const rules = { "promo:a10": pct("A10", 1000), "promo:b30": pct("B30", 3000) };
+  const opts = { prices: [2000, 10000] as [number, number], live: ["promo:a10", "promo:b30"] };
+  /** Put the discounts in `order` through the back office's route. */
+  const reorder = async (t: string, order: string[]) => {
+    const all = (await call<{ data: Version[] }>("GET", "/v1/pricing-rules", { token: t })).body.data;
+    const seen: Record<string, number> = {};
+    for (const v of all.filter((x) => x.body.kind === "discount" && !x.archived)) seen[v.rule_key] = Math.max(seen[v.rule_key] ?? 0, v.version);
+    const r = await call("POST", "/v1/pricing-rules/order", { token: t, body: { kind: "discount", order, seen } });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+  };
+  const places = async (orderId: string) => (await db.sql<{ p: unknown[] | null; a: unknown[] | null }[]>`select frozen_rule_places as p, frozen_adjustments as a from orders where id = ${orderId}`)[0]!;
+
+  it("two reorders in a row: the order is unchanged", async () => {
+    const o = await partPaid("TwoMoves", rules, opts);
+    const before = await o.reprice();
+    const rows = await o.stored();
+    await reorder(o.t, ["promo:b30", "promo:a10"]);
+    expect(whole(await o.reprice())).toEqual(whole(before));
+    await reorder(o.t, ["promo:a10", "promo:b30"]);
+    await reorder(o.t, ["promo:b30", "promo:a10"]);
+    const after = await o.reprice();
+    expect(unpaid(after)).toBe(9810);
+    expect(whole(after)).toEqual(whole(before));
+    expect(await o.stored()).toEqual(rows);
+  });
+
+  it("a reorder, then an edit: the edit reaches the unpaid item at the place stored at the payment; a move after it changes nothing", async () => {
+    const o = await partPaid("MoveEdit", rules, opts);
+    await reorder(o.t, ["promo:b30", "promo:a10"]);
+    expect((await o.edit("promo:a10", { value: { type: "fixed", amount: 2000 } })).status).toBe(201);
+    const edited = await o.reprice();
+    // A is still first, now 20% off: 10000 - 2000 = 8000 + 9% = 8720.
+    expect(unpaid(edited)).toBe(8720);
+    const latest = Math.max(...(await db.sql<{ version: number }[]>`select version from pricing_rules where merchant_id = ${o.M.merchantId} and rule_key = 'promo:a10'`).map((r) => r.version));
+    // The paid bill keeps its row under version 1; the unpaid item's row is the edit's.
+    expect(edited.adjustments.filter((a) => a.rule_key === "promo:a10").map((a) => a.rule_version)).toEqual([1, latest]);
+    const rows = await o.stored();
+    // A save that only moves A, after the edit, keeps the edit's row.
+    expect((await o.edit("promo:a10", { priority: 9999 })).status).toBe(201);
+    const after = await o.reprice();
+    expect(whole(after)).toEqual(whole(edited));
+    expect(await o.stored()).toEqual(rows);
+  });
+
+  it("a rule written after the payment, then dragged to the top: it keeps the place it was written at", async () => {
+    const o = await partPaid("NewAfter", rules, opts);
+    expect((await call("POST", "/v1/pricing-rules", { token: o.t, body: { rule_key: "promo:c50", body: pct("C50", 5000) } })).status).toBe(201);
+    const before = await o.reprice();
+    // Written last among the discounts: A, first, still blocks it.
+    expect(unpaid(before)).toBe(9810);
+    const rows = await o.stored();
+    await reorder(o.t, ["promo:c50", "promo:a10", "promo:b30"]);
+    const after = await o.reprice();
+    expect(whole(after)).toEqual(whole(before));
+    expect(await o.stored()).toEqual(rows);
+  });
+
+  it("a void of the only payment, and a reopen, clear the stored places with the rest of the freeze", async () => {
+    const o = await partPaid("VoidPlaces", rules, opts);
+    expect((await places(o.orderId)).p).toEqual(expect.arrayContaining([expect.objectContaining({ rule_id: "promo:a10" }), expect.objectContaining({ rule_id: "promo:b30" })]));
+    const [pay] = await db.sql<{ id: string }[]>`select id from payments where order_id = ${o.orderId}`;
+    const v = await call("POST", `/v1/payments/${pay!.id}/void`, { token: o.t, body: { reason: "wrong bill" } });
+    expect(v.status, JSON.stringify(v.body)).toBe(200);
+    expect(await places(o.orderId)).toEqual({ p: null, a: null });
+
+    // Paid in full (it completes), then reopened.
+    const card = (await db.sql<{ id: string }[]>`select id from tender_types where merchant_id = ${o.M.merchantId} and name = 'Card'`)[0]!.id;
+    for (const c of (await o.must<{ data: { checks: { id: string; balance: number }[] } }>("GET", `/v1/orders/${o.orderId}`)).data.checks) {
+      if (c.balance > 0) await o.must("POST", `/v1/checks/${c.id}/payments`, { payment_id: randomUUID(), tender_type_id: card, amount: c.balance });
+    }
+    expect((await places(o.orderId)).p).not.toBeNull();
+    const r = await call("POST", `/v1/orders/${o.orderId}/reopen`, { token: o.t, body: { reason: "wrong table" } });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(await places(o.orderId)).toEqual({ p: null, a: null });
+  });
+
+  it("a stored version of a live rule that does not read is logged for the server, and the order still prices", async () => {
+    const o = await partPaid("BadVersion", rules, opts);
+    const before = await o.reprice();
+    await reorder(o.t, ["promo:b30", "promo:a10"]);
+    // The version the reorder replaced (version 1 of the rule it moved): a trigger refuses the edit, as in the test above.
+    const [moved] = await db.sql<{ k: string }[]>`select rule_key as k from pricing_rules where merchant_id = ${o.M.merchantId} and version = 2`;
+    await db.sql.begin(async (q) => {
+      await q`set local session_replication_role = replica`;
+      await q`update pricing_rules set body = ${q.json({ unreadable: true })} where merchant_id = ${o.M.merchantId} and rule_key = ${moved!.k} and version = 1`;
+    });
+    const warn = vi.spyOn(logger, "warn");
+    try {
+      const result = await withTransaction(() => repriceOrder(o.orderId));
+      expect(warn).toHaveBeenCalledWith({ order_id: o.orderId, rule_id: moved!.k, version: 1 }, expect.stringMatching(/could not be read/));
+      expect(result.totals.total).toBe(before.totals.total);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("a save through the API with its own priority, dated back before the payment: the order is unchanged", async () => {
+    const o = await partPaid("Backdated", { "promo:a10": pct("A10", 1000), "promo:b30": pct("B30", 3000) }, { prices: [2000, 10000], live: ["promo:a10", "promo:b30"] });
+    const before = await o.reprice();
+    expect(unpaid(before)).toBe(9810);
+    const rows = await o.stored();
+    const at = new Date((await frozenAt(o.orderId)).getTime() - 1);
+    const r = await call("POST", "/v1/pricing-rules", { token: o.t, body: { rule_key: "promo:b30", body: { ...pct("B30", 3000), priority: -100 }, effective_from: at.toISOString() } });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    const after = await o.reprice();
+    expect(unpaid(after)).toBe(9810);
+    expect(whole(after)).toEqual(whole(before));
+    expect(await o.stored()).toEqual(rows);
   });
 });

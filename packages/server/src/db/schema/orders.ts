@@ -66,6 +66,8 @@ export const orders = pgTable(
     pricingFrozenAt: timestamp("pricing_frozen_at", { withTimezone: true }),
     /** Frozen order-level results, stored at the first payment (v0.6). */
     frozenAdjustments: jsonb("frozen_adjustments").$type<unknown[] | null>(),
+    /** Each rule active at the first payment and its place then: [{ rule_id, priority, version }]. Null on an order frozen before it was stored. */
+    frozenRulePlaces: jsonb("frozen_rule_places").$type<unknown[] | null>(),
     /** Set when a pre-bill was printed (table status "bill requested"). */
     billRequestedAt: timestamp("bill_requested_at", { withTimezone: true }),
     /** Number of fire rounds so far. */

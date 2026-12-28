@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { atFrozenPlace, MAX_AMOUNT, price, PricingContextSchema, PricingRuleSchema, sumCents, sumTaxBreakdowns, type Adjustment, type ManualApplication, type OrderType, type PricedLine, type PricingContext, type PricingLineInput, type PricingResult, type PricingRule, type StoredRuleVersion, type TaxBreakdown, type TaxRate, ORDER_NUMBER_PREFIX, type ChannelType, type OrderCoursesFields } from "@sail/shared";
+import { atFrozenPlace, atStoredPlace, MAX_AMOUNT, price, PricingContextSchema, PricingRuleSchema, sumCents, sumTaxBreakdowns, type Adjustment, type ManualApplication, type OrderType, type PricedLine, type PricingContext, type PricingLineInput, type PricingResult, type PricingRule, type StoredRuleVersion, type TaxBreakdown, type TaxRate, ORDER_NUMBER_PREFIX, type ChannelType, type OrderCoursesFields } from "@sail/shared";
 import { assertNotSettled, db, maybeTx, tx } from "../db/client.js";
 import { type LineModifier, checkAllocations, checks, customerGroupMembers, kitchenTicketLines, kitchenTickets, orderAdjustmentLines, orderAdjustments, orderLines, orderManualApplications, orders, pricingRules, tables } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -205,30 +205,43 @@ const RulePriority = z.object({ priority: z.number() });
 const adjKey = (ruleKey: string, version: number, appId: string | null) => `${ruleKey}@${version}|${appId ?? ""}`;
 
 const FrozenVersions = z.array(z.object({ rule_id: z.string(), rule_version: z.number().int() }).loose());
+const FrozenPlaces = z.array(z.object({ rule_id: z.string(), priority: z.number(), version: z.number().int() }).loose());
 
 /**
- * On an order whose pricing is frozen, every rule runs at the place it had at the first payment, so no reorder made
- * since (a reorder only writes versions with a new priority) can change the order: not its totals, tax, adjustment rows
- * or bills. A rule with a frozen result is applied with the terms it had then as well (the version's stored snapshot:
- * kind, level, stacking, tax class, report class, name, scope and priority). A rule without one keeps its current terms,
- * so an edit still reaches the unpaid lines, at its place then (`atFrozenPlace`). Returns the rules to price with, and
- * for each rule put back to its frozen terms that version as stored.
+ * On an order whose pricing is frozen, every rule runs at the place it had at the first payment, so no reorder (no
+ * version that only moves a rule, a save with a priority included) changes the order: not its totals, tax, adjustment
+ * rows or bills. A rule with a frozen result is applied with the terms it had then as well (the version's stored
+ * snapshot: kind, level, stacking, tax class, report class, name, scope and priority). A rule without one keeps its
+ * current terms, so an edit does reach the unpaid lines, at the place stored for it at the first payment
+ * (`atStoredPlace`). An order frozen before places were stored has none: its rules run at the place their versions'
+ * times give (`atFrozenPlace`), which a version dated before the payment but written after it can still move.
+ * Returns the rules to price with, and for each rule put back to its frozen terms that version as stored.
  */
 async function withFrozenTerms(order: typeof orders.$inferSelect, rules: PricingRule[], stored: (typeof orderAdjustments.$inferSelect)[]): Promise<{ rules: PricingRule[]; snapshots: Map<string, PricingRule> }> {
   const snapshots = new Map<string, PricingRule>();
   const frozenAt = order.pricingFrozenAt;
   if (!frozenAt || rules.length === 0) return { rules, snapshots };
   const frozenVersion = new Map(FrozenVersions.parse(order.frozenAdjustments ?? []).map((f) => [f.rule_id, f.rule_version]));
-  // Every stored version of these rules, in one read (every version row is kept).
-  const rows = await db()
-    .select({ ruleKey: pricingRules.ruleKey, version: pricingRules.version, effectiveFrom: pricingRules.effectiveFrom, archivedAt: pricingRules.archivedAt, body: pricingRules.body })
-    .from(pricingRules)
-    .where(and(eq(pricingRules.merchantId, order.merchantId), inArray(pricingRules.ruleKey, rules.map((r) => r.id))));
+  // Null on an order frozen before places were stored.
+  const places = order.frozenRulePlaces == null ? null : new Map(FrozenPlaces.parse(order.frozenRulePlaces).map((p) => [p.rule_id, p]));
+  // Version rows are read only for a rule whose current version is not the one it was frozen or placed under.
+  const needed = rules.filter((r) => {
+    const v = frozenVersion.get(r.id);
+    return v !== undefined ? v !== r.version : places === null || places.get(r.id)?.version !== r.version;
+  });
+  const rows = needed.length
+    ? await db()
+        .select({ ruleKey: pricingRules.ruleKey, version: pricingRules.version, effectiveFrom: pricingRules.effectiveFrom, archivedAt: pricingRules.archivedAt, createdAt: pricingRules.createdAt, body: pricingRules.body })
+        .from(pricingRules)
+        .where(and(eq(pricingRules.merchantId, order.merchantId), inArray(pricingRules.ruleKey, needed.map((r) => r.id))))
+    : [];
   const asRule = (body: unknown, id: string, version: number) => (body && typeof body === "object" ? PricingRuleSchema.safeParse({ ...(body as Record<string, unknown>), id, version }) : null);
   const versions = new Map<string, StoredRuleVersion[]>();
   for (const r of rows) {
     const body = asRule(r.body, r.ruleKey, r.version);
-    if (body?.success) versions.set(r.ruleKey, [...(versions.get(r.ruleKey) ?? []), { version: r.version, effective_from: r.effectiveFrom, archived_at: r.archivedAt, body: body.data }]);
+    if (body?.success) versions.set(r.ruleKey, [...(versions.get(r.ruleKey) ?? []), { version: r.version, effective_from: r.effectiveFrom, archived_at: r.archivedAt, created_at: r.createdAt, body: body.data }]);
+    // Left out, the rule may run at another place on this order. For the logs only.
+    else logger.warn({ order_id: order.id, rule_id: r.ruleKey, version: r.version }, "a stored version of a pricing rule could not be read; left out of its place on a frozen order");
   }
   const out: PricingRule[] = [];
   for (const rule of rules) {
@@ -250,7 +263,7 @@ async function withFrozenTerms(order: typeof orders.$inferSelect, rules: Pricing
       // Neither reads: the rule as it is now still prices the order (an old order stays payable). For the logs only.
       logger.warn({ order_id: order.id, rule_id: rule.id, frozen_version: v, current_version: rule.version }, "frozen terms of a pricing rule could not be read; priced with its current terms");
     }
-    out.push(atFrozenPlace(rule, versions.get(rule.id) ?? [], frozenAt));
+    out.push(places ? atStoredPlace(rule, places.get(rule.id), versions.get(rule.id) ?? [], frozenAt) : atFrozenPlace(rule, versions.get(rule.id) ?? [], frozenAt));
   }
   return { rules: out, snapshots };
 }
@@ -264,8 +277,11 @@ async function withFrozenTerms(order: typeof orders.$inferSelect, rules: Pricing
  * keeps "a paid bill never changes" true whatever happens to the rest of the
  * order (lines added, a customer attached, a scheduled rule switching on), while
  * the engine itself stays a pure function of its inputs.
+ *
+ * `activeAt` is the rule set active at `at` when the caller has already read it (the first payment stores those rules'
+ * places from the very set that priced it).
  */
-export async function repriceOrder(orderId: string, at = new Date()): Promise<PricingResult> {
+export async function repriceOrder(orderId: string, at = new Date(), activeAt?: PricingRule[]): Promise<PricingResult> {
   assertNotSettled("repriceOrder");
   const order = await getOrderRow(orderId);
   // Independent reads are issued together so postgres.js pipelines them on the transaction's connection.
@@ -273,7 +289,7 @@ export async function repriceOrder(orderId: string, at = new Date()): Promise<Pr
     db().select().from(orderLines).where(and(eq(orderLines.orderId, orderId), sql`${orderLines.status} <> 'voided'`)).orderBy(asc(orderLines.sort), asc(orderLines.createdAt)),
     db().select().from(orderManualApplications).where(and(eq(orderManualApplications.orderId, orderId), isNull(orderManualApplications.removedAt))),
     order.customerId ? db().select({ g: customerGroupMembers.groupId }).from(customerGroupMembers).where(eq(customerGroupMembers.customerId, order.customerId)) : Promise.resolve([] as { g: string }[]),
-    activeRules(order.merchantId, at),
+    activeAt ?? activeRules(order.merchantId, at),
     lockedLineIds(orderId),
     db().select().from(orderAdjustments).where(eq(orderAdjustments.orderId, orderId)).orderBy(asc(orderAdjustments.sort)),
     waitingLineIds(orderId),
