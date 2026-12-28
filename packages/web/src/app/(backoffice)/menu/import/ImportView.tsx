@@ -22,6 +22,11 @@ const ANY = "__any__";
 const RUNNING = new Set(["queued", "running"]);
 /** An import the server refused over renames (error_code renames_not_confirmed), in this page's words; the server's own sentence speaks of a dry run and apply. */
 const RENAMES_REFUSED = { message: "Nothing was imported: the products to rename are not the ones you confirmed.", remedy: "Check again, tick the renames to confirm them, then import." };
+/** The renames a refusal lists, read out of the server's message: `(file row N: "old" → "new"; …; and N more)`. */
+function refusedRenames(error: string): { renames: { file: string | null; row: number; old_name: string; new_name: string }[]; more: number } {
+  const renames = [...error.matchAll(/(?:\(|; )(?:(.+?) )?row (\d+): "(.*?)" → "(.*?)"(?=; |\))/g)].map((m) => ({ file: m[1] ?? null, row: Number(m[2]), old_name: m[3] ?? "", new_name: m[4] ?? "" }));
+  return { renames, more: Number(/; and (\d+) more\)/.exec(error)?.[1] ?? 0) };
+}
 
 const STATUS_LABEL: Record<ImportJob["status"], string> = { queued: "Queued", running: "Running", dry_run_complete: "Checked", applied: "Imported", failed: "Failed" };
 
@@ -361,6 +366,26 @@ function summarise(report: ImportReport): string {
   return `${c} new · ${u} updated · ${r} rejected`;
 }
 
+function RefusedRenames({ error }: { error: string }) {
+  const { renames, more } = refusedRenames(error);
+  if (!renames.length) return null;
+  return (
+    <ul aria-label="Refused renames" className="flex max-h-60 w-full flex-col overflow-y-auto text-[14px]">
+      {renames.map((r, i) => (
+        <li key={`${i}:${r.file ?? ""}:${r.row}`} className="flex flex-wrap gap-x-2 border-b border-rule-subtle py-1.5 last:border-b-0">
+          <span className="min-w-14 shrink-0 text-ink-3 tabular">
+            {r.file ? `${r.file} · ` : ""}Row {r.row}
+          </span>
+          <span className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{r.old_name}</span>
+          <span aria-hidden className="text-ink-3">→</span>
+          <span className="min-w-0 text-ink [overflow-wrap:anywhere]">{r.new_name}</span>
+        </li>
+      ))}
+      {more ? <li className="py-1.5 text-ink-3">and {more} more</li> : null}
+    </ul>
+  );
+}
+
 function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, applyError }: { job: ImportJob; canApply: boolean; onApply: (confirmRenames: boolean) => void; onDryRun?: () => void; dryRunning: boolean; applying: boolean; applyError: ApiError | null }) {
   const { dayClock } = useLocale();
   const [entityFilter, setEntityFilter] = useState<string>(ANY);
@@ -427,6 +452,7 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
         // Said in this page's words (Check, Import); a fresh check lists the renames as they are now.
         <div className="flex flex-col items-start gap-3">
           <InlineError error={RENAMES_REFUSED} />
+          <RefusedRenames error={job.error} />
           {onDryRun ? <Button isPending={dryRunning} isDisabled={dryRunning} onPress={onDryRun}>Check again</Button> : <p className="text-[13px] text-ink-2">Choose the files again to check them again.</p>}
         </div>
       ) : job.error ? (

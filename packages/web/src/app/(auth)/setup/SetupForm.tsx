@@ -29,29 +29,9 @@ const Schema = z
   .superRefine((v, ctx) => {
     if (v.withPassword && v.password.length < 12) ctx.addIssue({ code: "custom", path: ["password"], message: "Use at least 12 characters" });
     if (v.preset === "blank" && !/^[A-Za-z]{3}$/.test(v.currency)) ctx.addIssue({ code: "custom", path: ["currency"], message: "Enter a three-letter currency code" });
-    if (v.preset === "blank" && !v.locale) ctx.addIssue({ code: "custom", path: ["locale"], message: "Enter a code like en-SG" });
+    if (v.preset === "blank" && !v.locale) ctx.addIssue({ code: "custom", path: ["locale"], message: "Enter a code like en-GB" });
   });
 type Values = z.infer<typeof Schema>;
-
-/**
- * What the currency and language fields suggest with no region chosen, from what the device itself says: its language
- * and number format when that names a country, and the currency of the region preset in that country, or in the
- * preset whose time zone is the device's. A language alone (plain "en") names no country, so it suggests none:
- * the fields then stay blank rather than guess one. Known only in the browser.
- */
-function deviceSuggestion(zone: string): { locale: string; currency: string } {
-  const locale = new Intl.DateTimeFormat().resolvedOptions().locale;
-  let country: string | undefined;
-  try {
-    country = new Intl.Locale(locale).region;
-  } catch {
-    country = undefined;
-  }
-  const byCountry = country ? PRESETS.find((p) => p.locale && p.currency && new Intl.Locale(p.locale).region === country) : undefined;
-  const byZone = PRESETS.find((p) => p.locale && p.currency && p.time_zone_suggestion === zone);
-  if (country) return { locale, currency: byCountry?.currency ?? "" };
-  return { locale: byZone?.locale ?? "", currency: byZone?.currency ?? "" };
-}
 
 export function SetupForm({ withPassword }: { withPassword: boolean }) {
   const router = useRouter();
@@ -61,7 +41,6 @@ export function SetupForm({ withPassword }: { withPassword: boolean }) {
     defaultValues: { business_name: "", preset: "blank", time_zone: "", currency: "", locale: "", outlet_name: "", name: "", email: "", password: "", withPassword },
   });
   useRecheckErrors(form);
-  const [suggested, setSuggested] = useState({ locale: "", currency: "" });
   const preset = form.watch("preset");
   const setValue = form.setValue;
   // The device's zone is known only in the browser, so the suggestion comes after the server render: the region whose
@@ -70,7 +49,6 @@ export function SetupForm({ withPassword }: { withPassword: boolean }) {
     const zone = deviceTimeZone();
     setValue("time_zone", zone);
     setValue("preset", PRESETS.find((p) => p.time_zone_suggestion === zone)?.key ?? "blank");
-    setSuggested(deviceSuggestion(zone));
   }, [setValue]);
   // A region suggests its time zone; the field stays editable.
   useEffect(() => {
@@ -117,8 +95,8 @@ export function SetupForm({ withPassword }: { withPassword: boolean }) {
         <RhfTextField control={form.control} name="time_zone" label="Time zone" />
         {preset === "blank" ? (
           <div className="grid gap-4 sm:grid-cols-2">
-            <RhfTextField control={form.control} name="currency" label="Currency" placeholder={suggested.currency || undefined} maxLength={3} />
-            <RhfTextField control={form.control} name="locale" label="Language and number format" placeholder={suggested.locale || undefined} />
+            <RhfTextField control={form.control} name="currency" label="Currency" placeholder="GBP" maxLength={3} />
+            <RhfTextField control={form.control} name="locale" label="Language and number format" placeholder="en-GB" />
           </div>
         ) : null}
         <RhfTextField control={form.control} name="outlet_name" label="First outlet" />
