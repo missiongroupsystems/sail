@@ -9,7 +9,7 @@ describe("roundStage", () => {
     expect(roundStage({ status: "accepted", kitchen_done: false }, order)).toBe("accepted");
   });
 
-  it("is Done by the round's own bump, or once the order is completed", () => {
+  it("is Ready by the round's own bump, or once the order is completed", () => {
     expect(roundStage({ status: "fired", kitchen_done: true }, { status: "fired" })).toBe("done");
     expect(roundStage({ status: "fired", kitchen_done: false }, { status: "completed" })).toBe("done");
     expect(roundStage({ status: "fired", kitchen_done: false }, { status: "fired" })).toBe("preparing");
@@ -26,9 +26,9 @@ describe("line status", () => {
     const order = { status: "ready" as const };
     expect(lineStatusLabel({ status: "fired", kitchen_done: false }, order)).toBe("Preparing");
     expect(lineStatusTone({ status: "fired", kitchen_done: false }, order)).toBe("sent");
-    expect(lineStatusLabel({ status: "fired", kitchen_done: true }, order)).toBe("Done");
+    expect(lineStatusLabel({ status: "fired", kitchen_done: true }, order)).toBe("Ready");
     expect(lineStatusTone({ status: "fired", kitchen_done: true }, order)).toBe("paid");
-    expect(lineStatusLabel({ status: "fired" }, { status: "completed" })).toBe("Done");
+    expect(lineStatusLabel({ status: "fired" }, { status: "completed" })).toBe("Ready");
   });
 });
 
@@ -42,18 +42,18 @@ describe("a held line", () => {
 
   it("waits for staff only while its round does", () => {
     expect(shownStatus({ status: "held", round_id: "waiting" }, rounds)).toBe("held");
-    expect(label("waiting")).toBe("Waiting for staff");
+    expect(label("waiting")).toBe("Waiting to be confirmed");
   });
 
   it("reads as accepted and not yet sent once staff took its round and kept it for a later course", () => {
     expect(shownStatus({ status: "held", round_id: "taken" }, rounds)).toBe("pending");
-    expect(label("taken")).toBe("Accepted");
-    expect(label("kept")).toBe("Accepted");
+    expect(label("taken")).toBe("Confirmed");
+    expect(label("kept")).toBe("Confirmed");
     expect(lineStatusTone({ status: shownStatus({ status: "held", round_id: "taken" }, rounds) }, { status: "fired" })).toBe("seated");
   });
 
   it("held by staff, in no guest round, is accepted too", () => {
-    expect(label(null)).toBe("Accepted");
+    expect(label(null)).toBe("Confirmed");
   });
 
   it("leaves every other status as the register gives it", () => {
@@ -62,7 +62,7 @@ describe("a held line", () => {
 });
 
 describe("a round accepted with a later course held", () => {
-  it("is not Done while the register says something of it is still to send", () => {
+  it("is not Ready while the register says something of it is still to send", () => {
     // The register's kitchen_done stays false while a line of the round is held; the phone follows it.
     expect(roundStage({ status: "fired", kitchen_done: false }, { status: "ready" })).toBe("preparing");
     expect(roundStage({ status: "accepted", kitchen_done: false }, { status: "open" })).toBe("accepted");

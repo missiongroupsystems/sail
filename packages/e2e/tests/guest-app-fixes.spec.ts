@@ -34,7 +34,7 @@ async function freeTableToken(): Promise<string> {
 async function sendKopi(page: Page, items = 1) {
   await page.getByRole("button", { name: /^Kopi,/ }).click({ timeout: 120_000 });
   await page.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
-  await page.getByRole("button", { name: new RegExp(`^View your order, ${items} item`) }).click();
+  await page.getByRole("button", { name: new RegExp(`^Review order, ${items} item`) }).click();
   await page.getByRole("button", { name: /^Send/ }).first().click();
 }
 
@@ -80,7 +80,7 @@ test("B1: Our table keeps a round whose only item staff removed after accepting 
     const latest = page.getByRole("region", { name: "Latest order" });
     await expect(latest.getByText("Staff removed this item.")).toBeVisible({ timeout: 30_000 });
 
-    await page.getByRole("button", { name: /^See the whole table/ }).click();
+    await page.getByRole("button", { name: /^See table orders/ }).click();
     const round = page.getByRole("region", { name: /^Order sent / });
     await expect(round).toHaveCount(1);
     await expect(round.getByText("Your order")).toBeVisible();
@@ -90,7 +90,7 @@ test("B1: Our table keeps a round whose only item staff removed after accepting 
     // Every item removed and the order still open: the register's total is zero, so there is nothing to pay (the phone
     // shows this only when the register's totals say so).
     await expect(page.getByText("Nothing to pay.", { exact: true })).toBeVisible();
-    await expect(page.getByText("Pay at the counter or ask your server for the bill.")).toHaveCount(0);
+    await expect(page.getByText("Pay at the counter, or ask for the bill.")).toHaveCount(0);
     await shot(page, shots("our-table-removed"));
   } finally {
     // Off the guest page first: settling ends the table's session, and a read of the order the page queued on a change
@@ -110,7 +110,7 @@ test("B1 look: a round staff turned down says so once on Our table, without call
     const rounds = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${outletId}/rounds?status=pending`);
     for (const r of rounds.data.filter((x) => x.order_id === orderId)) await register("POST", `/v1/rounds/${r.id}/reject`, { reason: "Kitchen closing" });
     await expect(page.getByRole("heading", { name: "Order not accepted" })).toBeVisible({ timeout: 30_000 });
-    await page.getByRole("button", { name: /^See the whole table/ }).click();
+    await page.getByRole("button", { name: /^See table orders/ }).click();
     const round = page.getByRole("region", { name: /^Order sent / });
     await expect(round.getByText("Not accepted", { exact: true })).toBeVisible();
     await expect(round.getByText("Kitchen closing")).toBeVisible();
@@ -270,7 +270,7 @@ async function buttonOnOneLine(page: Page, name: RegExp) {
 
 test("B4: at 390 wide the item sheet's button fits one line, an unmet choice and Add to order with its price", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  // A required choice with no default and a long name, as a real menu has ("Choose 1: Choice of protein…" was cut).
+  // A required choice with no default and a long name, as a real menu has ("Choose an option: Choice of protein…" was cut).
   await page.route("**/v1/channel-links/*/menu", async (route) => {
     const res = await route.fetch();
     const body = await res.json();
@@ -286,7 +286,7 @@ test("B4: at 390 wide the item sheet's button fits one line, an unmet choice and
   try {
     await page.goto(`${GUEST}/t/${token}`);
     await page.getByRole("button", { name: /^Laksa,/ }).click({ timeout: 120_000 });
-    await buttonOnOneLine(page, /^Choose 1: Choice of protein for the broth$/);
+    await buttonOnOneLine(page, /^Choose an option: Choice of protein for the broth$/);
     await shot(page, shots("item-unmet"));
     await page.getByRole("dialog").getByText("Chicken", { exact: true }).click();
     // The register's price for the line is on the button.
@@ -310,7 +310,7 @@ test("menu error: a plain heading, with the register's words under it", async ({
   watch.allow({ status: 503, url: /\/menu$/, why: "the menu read is answered 503 on purpose" });
   await page.route("**/v1/channel-links/*/menu", (route) => route.fulfill({ status: 503, json: { code: "internal", message: "The register replied with status 503", remedy: "Try again in a moment." } }));
   await page.goto(`${GUEST}/t/${await freeTableToken()}`);
-  await expect(page.getByRole("heading", { level: 1, name: "The menu didn't load." })).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByRole("heading", { level: 1, name: "The menu didn't load" })).toBeVisible({ timeout: 120_000 });
   await expect(page.getByText(/The register replied with status 503\. Try again in a moment\./)).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   await shot(page, shots("menu-error"));
@@ -328,7 +328,7 @@ test("a second round within the phone's ten seconds: Send waits and says for how
     await page.clock.install();
     await page.getByRole("button", { name: /^Kopi,/ }).click();
     await page.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
-    await page.getByRole("button", { name: /^View your order, 1 item/ }).click();
+    await page.getByRole("button", { name: /^Review order, 1 item/ }).click();
     await page.clock.pauseAt(Date.now() + 60_000);
     const refused = page.waitForResponse((r) => r.url().endsWith("/v1/guest/rounds") && r.status() === 429);
     await page.getByRole("button", { name: /^Send/ }).first().click();
@@ -391,10 +391,10 @@ test("a refused staff request and a sold-out line show in the inline notice, not
       const caughtUp = page.waitForResponse((r) => r.url() === `${API}/v1/guest/stream`, { timeout: 20_000 }).then(() => page.waitForResponse((r) => r.url() === `${API}/v1/guest/order`, { timeout: 20_000 }));
       caughtUp.catch(() => undefined);
       await page.goto(`${GUEST}/t/${token}`);
-      await page.getByRole("button", { name: /^View your order, 1 item/ }).click({ timeout: 20_000 });
+      await page.getByRole("button", { name: /^Review order, 1 item/ }).click({ timeout: 20_000 });
       await caughtUp;
     }).toPass({ timeout: 90_000 });
-    const gone = page.getByRole("alert").filter({ hasText: "Sold out." });
+    const gone = page.getByRole("alert").filter({ hasText: "No longer available." });
     await expect(gone).toContainText("Remove it to send the rest.");
     expect(await gone.evaluate((n) => getComputedStyle(n).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
     await shot(page, shots("review-sold-out"));
@@ -414,7 +414,7 @@ test("an unmet choice the guest pressed Add on keeps its rule on a tint", async 
   try {
     await page.goto(`${GUEST}/t/${token}`);
     await page.getByRole("button", { name: /^Laksa,/ }).click({ timeout: 120_000 });
-    await page.getByRole("dialog").getByRole("button", { name: /^Choose 1/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Choose an option/ }).click();
     const rule = page.getByRole("dialog").getByRole("alert");
     await expect(rule).toBeVisible();
     expect(await rule.evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(await tokenColour(page, "--status-alert-tint"));
@@ -426,7 +426,7 @@ test("an unmet choice the guest pressed Add on keeps its rule on a tint", async 
 
 /*
  * A second phone at a table that has ordered: the menu and the table's order are read at once, and the order's bar
- * ("See what the table has ordered") goes above the dishes. When the bar came after the dishes, it pushed every dish
+ * ("See table orders") goes above the dishes. When the bar came after the dishes, it pushed every dish
  * down under the guest's tap; WebKit keeps no scroll anchor, so the tap opened another dish or none (the requests and
  * pairing check's second phone, whose Kopi sheet never opened). Here the order's first read is held until the menu's
  * has finished, and Kopi's place on the page is the same before the bar shows as after.
@@ -456,7 +456,7 @@ test("a dish stays where it is when the table's order is read after the menu", a
     await expect(kopi).toBeVisible();
     const before = await top();
     measured();
-    await expect(page.getByRole("button", { name: "See what the table has ordered" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "See table orders" })).toBeVisible();
     expect(held).toBe(true);
     expect(await top(), "Kopi's place on the page once the table's order is in").toBe(before);
   } finally {
@@ -476,7 +476,7 @@ test("a dish stays where it is when the table's order is read after the menu", a
 test("a dish on screen stays where it is when the order's bar comes and goes while the guest is scrolled down", async ({ page }) => {
   const { token, orderId } = await seatedTable();
   const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
-  const bar = page.getByRole("button", { name: "See what the table has ordered" });
+  const bar = page.getByRole("button", { name: "See table orders" });
   await withoutScrollAnchoring(page);
   try {
     await page.goto(`${GUEST}/t/${token}`);
@@ -528,7 +528,7 @@ test("a dish on screen stays where it is when the order's bar comes and goes whi
 test("a dish under the finger stays with it when the order's bar comes and goes while the guest scrolls mid-menu", async ({ page }) => {
   const { token, orderId } = await seatedTable();
   const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
-  const bar = page.getByRole("button", { name: "See what the table has ordered" });
+  const bar = page.getByRole("button", { name: "See table orders" });
   await withoutScrollAnchoring(page);
   try {
     await page.goto(`${GUEST}/t/${token}`);
@@ -587,7 +587,7 @@ test("a dish under the finger stays with it when the order's bar comes and goes 
 test("a dish stays where it is when a sheet closes after the order's bar came or went behind it", async ({ page }) => {
   const { token, orderId } = await seatedTable();
   const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
-  const bar = page.getByRole("button", { name: "See what the table has ordered" });
+  const bar = page.getByRole("button", { name: "See table orders" });
   await withoutScrollAnchoring(page);
   try {
     await page.goto(`${GUEST}/t/${token}`);
@@ -653,11 +653,11 @@ test("a dish stays where it is when a sheet closes after the order's bar came or
  * and moved every dish when the bar came behind it. Only WebKit made new entries so; the result is checked in both, and
  * that a sheet leaves the menu's own mode as it found it.
  */
-for (const via of ["review", "Our table"] as const) {
+for (const via of ["review", "Table orders"] as const) {
   test(`a dish stays where it is when a sheet closes on the menu reached again from ${via}`, async ({ page }) => {
     const { token, orderId } = await seatedTable();
     const [kopiProduct] = (await register<{ data: { id: string; name: string }[] }>("GET", "/v1/products?q=Kopi")).data.filter((p) => p.name === "Kopi");
-    const bar = page.getByRole("button", { name: "See what the table has ordered" });
+    const bar = page.getByRole("button", { name: "See table orders" });
     const mode = () => page.evaluate(() => window.history.scrollRestoration);
     try {
       await page.goto(`${GUEST}/t/${token}`);
@@ -665,7 +665,7 @@ for (const via of ["review", "Our table"] as const) {
       if (via === "review") {
         await page.getByRole("button", { name: /^Kopi,/ }).click();
         await page.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
-        await page.getByRole("button", { name: /^View your order, 1 item/ }).click();
+        await page.getByRole("button", { name: /^Review order, 1 item/ }).click();
         await page.getByRole("button", { name: "Back to the menu" }).first().click();
       } else {
         await page.getByRole("button", { name: /: see everything the table has ordered$/ }).click();
@@ -720,10 +720,10 @@ test("the phone's Back from a long screen returns to the guest's place on the me
     expect(place).toBeGreaterThan(500);
     // The Table button is above the fold now; a click that does not scroll the page to it first.
     await page.getByRole("button", { name: /: see everything the table has ordered$/ }).dispatchEvent("click");
-    await expect(page.getByRole("heading", { name: "Our table" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Table orders" })).toBeVisible();
     await page.evaluate(() => window.scrollTo({ top: 300, behavior: "instant" }));
     await scrollSettled(page);
-    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight), "Our table is longer than the menu's place").toBeGreaterThan(place);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight), "Table orders is longer than the menu's place").toBeGreaterThan(place);
     await page.goBack();
     await expect(page.getByRole("button", { name: /^Kopi,/ })).toHaveCount(1);
     await scrollSettled(page);
@@ -810,7 +810,7 @@ test("the guest's screen stays up when staff seat the table while the guest brow
   let seated = false;
   try {
     await page.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
-    await expect(page.getByText(/isn.t ready for ordering yet/)).toBeVisible();
+    await expect(page.getByText(/Ordering isn.t open at this table yet/)).toBeVisible();
     await page.getByRole("button", { name: /Call staff/ }).first().click();
     const sheet = page.getByRole("dialog", { name: "Call staff" });
     await expect(sheet).toBeVisible();
@@ -836,7 +836,7 @@ test("the guest's screen stays up when staff seat the table while the guest brow
     // Now, not after a wait: the held read ends in an error after its timeout, and the screen would be back by then.
     expect(await sheet.isVisible(), "the Call staff sheet while the new session's order is read").toBe(true);
     release();
-    await expect(page.getByText(/isn.t ready for ordering yet/)).toHaveCount(0);
+    await expect(page.getByText(/Ordering isn.t open at this table yet/)).toHaveCount(0);
     await expect(sheet).toBeVisible();
     expect(await skeletonSeen(), "the loading skeleton came back over the guest's screen").toBe(false);
   } finally {

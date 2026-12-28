@@ -7,7 +7,7 @@ import { lineStatusLabel, lineStatusTone, nothingToPay, roundRemoved, roundStage
 import type { GuestLine, GuestOrder, GuestSession, OrderView } from "@/lib/types";
 import { Dock, PageHeader } from "./Shell";
 import { TotalsPanel } from "./TotalsPanel";
-import { hasBilledLines, hasWaitingRound, LineText, NoLines, removedPill, RoundHead, stagePill, WaitingTotal } from "./StatusView";
+import { hasBilledLines, hasWaitingRound, LineText, NoLines, PayLine, removedPill, RoundHead, stagePill, WaitingTotal } from "./StatusView";
 
 export type OurTableViewProps = {
   session: GuestSession;
@@ -31,7 +31,7 @@ function lineStage(line: GuestLine, order: GuestOrder | null): RoundStage | null
   return null;
 }
 
-/** "Our table": everything the table has ordered, a card per round with its stage, statuses on each line, this guest's items marked. */
+/** "Table orders": everything the table has ordered, a card per round with its stage, statuses on each line, this guest's items marked. */
 export function OurTableView({ session, orderView, loading, error, onBack, onCallStaff, onOrderMore }: OurTableViewProps) {
   const { clock } = useLocale();
   const order = orderView?.order ?? null;
@@ -67,10 +67,10 @@ export function OurTableView({ session, orderView, loading, error, onBack, onCal
 
   return (
     <>
-      <PageHeader title="Our table" subtitle={`Table ${session.table.name}${order ? ` · Order ${order.order_no}` : ""}`} onBack={onBack} backLabel="Back" />
+      <PageHeader title="Table orders" subtitle={`Table ${session.table.name}${order ? ` · Order ${order.order_no}` : ""}`} onBack={onBack} backLabel="Back" />
 
       <main className="flex w-full min-w-0 flex-col gap-3 px-4 pb-44 pt-4">
-        {!orderView && loading ? <p className="text-[15px] text-ink-2">Checking with the kitchen…</p> : null}
+        {!orderView && loading ? <p className="text-[15px] text-ink-2">Loading…</p> : null}
         {!orderView && error ? <InlineError error={{ message: error.message, remedy: error.remedy ?? "Try again in a moment." }} /> : null}
         {/* Nothing ordered: no line and no round (a round staff removed every item of has no line left, but was ordered). */}
         {orderView && lines.length === 0 && rounds.length === 0 ? (
@@ -98,9 +98,9 @@ export function OurTableView({ session, orderView, loading, error, onBack, onCal
           return (
             <section key={r.id} aria-label={`Order sent ${clock(r.submitted_at)}`} className="flex flex-col rounded-sheet border border-rule bg-surface">
               <RoundHead
-                title={r.guest_name ?? (r.mine ? "Your order" : "Order")}
+                title={r.guest_name ?? (r.mine ? "Your order" : "Another guest")}
                 at={`Sent ${clock(r.submitted_at)}`}
-                pill={removed ? removedPill : stagePill(stage, session.hold_orders)}
+                pill={removed ? removedPill : stagePill(stage)}
                 extra={r.mine && r.guest_name ? yours : null}
               />
               {/* The Not accepted pill says it once; the reason follows in plain words, as on the status screen. */}
@@ -132,7 +132,9 @@ export function OurTableView({ session, orderView, loading, error, onBack, onCal
         {nothingToPay(orderView) ? (
           <p className="px-1 pt-1 text-[14px] leading-snug text-ink-2">Nothing to pay.</p>
         ) : showsPayPrompt(orderView) ? (
-          <p className="px-1 pt-1 text-[14px] leading-snug text-ink-2">Pay at the counter or ask your server for the bill.</p>
+          <div className="pt-1">
+            <PayLine onAskForBill={onCallStaff} />
+          </div>
         ) : null}
       </main>
 

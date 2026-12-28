@@ -2,12 +2,12 @@ import type { RoundStage } from "@sail/ui";
 import type { GuestLine, GuestOrder, GuestRound, LineStatus, OrderView } from "./types";
 
 /**
- * Where a round is: Sent → Accepted → Preparing → Done.
- * pending = Sent; accepted = Accepted, and Preparing once its items are sent to the kitchen; Done when nothing of the
+ * Where a round is: Sent → Confirmed → Preparing → Ready.
+ * pending = Sent; accepted = Confirmed, and Preparing once its items are sent to the kitchen; Ready when nothing of the
  * round is left to send and the kitchen has bumped every ticket of it, at every station (the register's `kitchen_done`:
  * never while a line is held for a later course), or the order is completed;
  * rejected shows "Not accepted" with staff's reason. Each round follows its own tickets, so a second round still being
- * made does not hold back the first, and a first round already bumped does not make the next one Done: the order's
+ * made does not hold back the first, and a first round already bumped does not make the next one Ready: the order's
  * "ready" status speaks for the whole order, not for a round (live-test final2 C-1).
  */
 export function roundStage(round: Pick<GuestRound, "status"> & { kitchen_done?: boolean }, order: Pick<GuestOrder, "status"> | null | undefined): RoundStage {
@@ -40,7 +40,7 @@ export function showsPayPrompt(view: Pick<OrderView, "order" | "rounds"> | null 
 
 /**
  * Staff removed every item and the order is still open: no line is left on it, none waits for staff, and the register's
- * totals say nothing is due. Our table then says there is nothing to pay instead of how to pay. Only the register's total
+ * totals say nothing is due. Table orders then says there is nothing to pay instead of how to pay. Only the register's total
  * decides; with no totals the pay prompt stays.
  */
 export function nothingToPay(view: Pick<OrderView, "order" | "rounds" | "lines" | "totals"> | null | undefined): boolean {
@@ -52,7 +52,7 @@ export function nothingToPay(view: Pick<OrderView, "order" | "rounds" | "lines" 
 
 /**
  * The status a line reads as on the phone. The register stores a guest's lines held while their round waits for staff,
- * and also holds lines staff keep back for a later course. Only the first is "Waiting for staff": once staff accept the
+ * and also holds lines staff keep back for a later course. Only the first is "Waiting to be confirmed": once staff accept the
  * round (a send-and-hold keeps its Main held, say), or when staff held a line of their own, the line is accepted and not
  * yet sent, and reads as a pending line does.
  */
@@ -61,15 +61,15 @@ export function shownStatus(line: Pick<GuestLine, "status" | "round_id">, rounds
   return line.round_id != null && rounds.find((r) => r.id === line.round_id)?.status === "pending" ? "held" : "pending";
 }
 
-/** A word for each line on the "Our table" list (never colour alone), from its `shownStatus`. */
+/** A word for each line on the "Table orders" list (never colour alone), from its `shownStatus`. */
 export function lineStatusLabel(line: Pick<GuestLine, "status"> & { kitchen_done?: boolean }, order: Pick<GuestOrder, "status"> | null | undefined): string {
   switch (line.status) {
     case "held":
-      return "Waiting for staff";
+      return "Waiting to be confirmed";
     case "pending":
-      return "Accepted";
+      return "Confirmed";
     case "fired":
-      return lineDone(line, order) ? "Done" : "Preparing";
+      return lineDone(line, order) ? "Ready" : "Preparing";
     case "voided":
       return "Removed";
   }
@@ -82,7 +82,7 @@ export function lineStatusTone(line: Pick<GuestLine, "status"> & { kitchen_done?
   return "ink-2";
 }
 
-/** A sent line is Done once the kitchen bumped its own ticket (the register's `kitchen_done`) or the order is completed. */
+/** A sent line is Ready once the kitchen bumped its own ticket (the register's `kitchen_done`) or the order is completed. */
 function lineDone(line: { kitchen_done?: boolean }, order: Pick<GuestOrder, "status"> | null | undefined): boolean {
   return !!line.kitchen_done || order?.status === "completed";
 }

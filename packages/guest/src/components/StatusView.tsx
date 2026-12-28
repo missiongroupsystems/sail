@@ -49,16 +49,16 @@ function LineWords({ line, struck }: { line: GuestLine; struck: boolean }) {
 }
 
 /** The word, tone and icon for a round's stage, as a status pill. */
-export function stagePill(stage: RoundStage, holdOrders: boolean): { label: string; tone: PillTone; icon: LucideIcon } {
+export function stagePill(stage: RoundStage): { label: string; tone: PillTone; icon: LucideIcon } {
   switch (stage) {
     case "sent":
       return { label: "Sent", tone: "seated", icon: Send };
     case "accepted":
-      return { label: holdOrders ? "Accepted" : "Received", tone: "seated", icon: Check };
+      return { label: "Confirmed", tone: "seated", icon: Check };
     case "preparing":
       return { label: "Preparing", tone: "sent", icon: ChefHat };
     case "done":
-      return { label: "Done", tone: "paid", icon: CheckCheck };
+      return { label: "Ready", tone: "paid", icon: CheckCheck };
     case "rejected":
       return { label: "Not accepted", tone: "alert", icon: Ban };
   }
@@ -79,10 +79,10 @@ export function StatusView({ session, orderView, loading, error, lastRoundId, st
       <PageHeader title={`Table ${session.table.name}`} subtitle={order ? `Order ${order.order_no}` : undefined} onBack={onOrderMore} backLabel="Back to the menu" />
 
       <main className="flex w-full min-w-0 flex-col gap-4 px-4 pb-44 pt-4">
-        {highlighted && !removed(highlighted) ? <SentBanner stage={roundStage(highlighted, order)} holdOrders={session.hold_orders} at={clock(highlighted.submitted_at)} guestName={highlighted.guest_name} /> : null}
-        {!orderView && loading ? <p className="text-[15px] text-ink-2">Checking with the kitchen…</p> : null}
+        {highlighted && !removed(highlighted) ? <SentBanner stage={roundStage(highlighted, order)} at={clock(highlighted.submitted_at)} guestName={highlighted.guest_name} /> : null}
+        {!orderView && loading ? <p className="text-[15px] text-ink-2">Loading…</p> : null}
         {!orderView && error ? <InlineError error={{ message: error.message, remedy: error.remedy ?? "Try again in a moment." }} /> : null}
-        {orderView && !highlighted ? <p className="py-8 text-center text-[15px] text-ink-2">No orders have been sent from this phone yet.</p> : null}
+        {orderView && !highlighted ? <p className="py-8 text-center text-[15px] text-ink-2">You haven&rsquo;t ordered yet.</p> : null}
 
         {highlighted ? (
           <section aria-label="Latest order" className="flex flex-col rounded-sheet border border-rule bg-surface">
@@ -106,7 +106,7 @@ export function StatusView({ session, orderView, loading, error, lastRoundId, st
               const stage = roundStage(r, order);
               return (
                 <div key={r.id} className="flex flex-col rounded-sheet border border-rule bg-surface">
-                  <RoundHead title={r.guest_name ?? "Your order"} at={`Sent ${clock(r.submitted_at)}`} pill={removed(r) ? removedPill : stagePill(stage, session.hold_orders)} />
+                  <RoundHead title={r.guest_name ?? "Your order"} at={`Sent ${clock(r.submitted_at)}`} pill={removed(r) ? removedPill : stagePill(stage)} />
                   {stage === "rejected" && r.reject_reason ? <p className="px-4 pb-2 text-[13.5px] text-ink-2 wrap-anywhere">{r.reject_reason}</p> : null}
                   <div className="border-t border-rule-subtle px-4">
                     <RoundLines round={r} lines={linesOf(r)} />
@@ -118,13 +118,13 @@ export function StatusView({ session, orderView, loading, error, lastRoundId, st
         ) : null}
 
         {orderView?.totals && hasBilledLines(orderView) ? <TotalsPanel totals={orderView.totals} soFar={hasWaitingRound(orderView)} /> : null}
-        {showsPayPrompt(orderView) ? <p className="px-1 text-[14px] leading-snug text-ink-2">Pay at the counter or ask your server for the bill.</p> : null}
+        {showsPayPrompt(orderView) ? <PayLine onAskForBill={onCallStaff} /> : null}
         <AriaButton
           onPress={onOurTable}
           className="press flex min-h-14 w-full items-center gap-3 rounded-sheet border border-rule px-4 py-3 text-left outline-none transition-colors duration-[120ms] data-[hovered]:bg-surface-2 data-[pressed]:bg-surface-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus"
         >
           <Icon icon={ReceiptText} size={20} className="text-ink-2" />
-          <span className="min-w-0 flex-1 text-[15.5px] font-medium text-ink">See the whole table&rsquo;s order</span>
+          <span className="min-w-0 flex-1 text-[15.5px] font-medium text-ink">See table orders</span>
           <Icon icon={ChevronRight} size={20} className="text-ink-3" />
         </AriaButton>
         {streamStatus === "reconnecting" ? (
@@ -151,14 +151,14 @@ export function StatusView({ session, orderView, loading, error, lastRoundId, st
 
 /**
  * The banner under the header after a send. It follows the round's stage, as the pill and the timeline do: "Order sent"
- * while staff accept it, "Order accepted" until the kitchen has it, "Order not accepted" when staff turned it down. Once
- * the kitchen is done the banner goes: the pill and the timeline say Done (live-test final2 C-4).
+ * while staff confirm it, "Order confirmed" until the kitchen has it, "Order not accepted" when staff turned it down. Once
+ * the kitchen is done the banner goes: the pill and the timeline say Ready (live-test final2 C-4).
  */
-function SentBanner({ stage, holdOrders, at, guestName }: { stage: RoundStage; holdOrders: boolean; at: string; guestName: string | null }) {
+function SentBanner({ stage, at, guestName }: { stage: RoundStage; at: string; guestName: string | null }) {
   if (stage === "done") return null;
   const rejected = stage === "rejected";
-  const title = rejected ? "Order not accepted" : stage === "sent" ? "Order sent" : holdOrders ? "Order accepted" : "Order received";
-  const sub = rejected ? "Staff could not accept it. Ask them, or order again." : stage === "sent" ? "Staff will accept it in a moment." : stage === "preparing" ? "The kitchen is preparing it." : "It goes to the kitchen next.";
+  const title = rejected ? "Order not accepted" : stage === "sent" ? "Order sent" : "Order confirmed";
+  const sub = rejected ? "Staff could not accept it. Ask them, or order again." : stage === "sent" ? "Waiting for staff to confirm." : stage === "preparing" ? "The kitchen is preparing it." : "It goes to the kitchen next.";
   return (
     <div role="status" className={cx("flex items-start gap-3 rounded-sheet px-4 py-3.5", rejected ? "bg-status-alert-tint" : "bg-status-paid-tint")}>
       <Icon icon={rejected ? CircleAlert : Check} size={20} className={cx("mt-0.5 shrink-0", rejected ? "text-status-alert" : "text-status-paid")} />
@@ -174,6 +174,19 @@ function SentBanner({ stage, holdOrders, at, guestName }: { stage: RoundStage; h
         </p>
       </div>
     </div>
+  );
+}
+
+/** How to pay, once there is something to pay for; "ask for the bill" opens Call staff, where the bill comes first. */
+export function PayLine({ onAskForBill }: { onAskForBill: () => void }) {
+  return (
+    <p className="px-1 text-[14px] leading-snug text-ink-2">
+      Pay at the counter, or{" "}
+      <AriaButton onPress={onAskForBill} className="rounded-chip font-medium text-ink underline underline-offset-2 outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus">
+        ask for the bill
+      </AriaButton>
+      .
+    </p>
   );
 }
 
@@ -219,12 +232,12 @@ function RoundLines({ round, lines }: { round: GuestRound; lines: GuestLine[] })
   );
 }
 
-/** Under a waiting round's lines: its own total as the register added it, and that it is not on the bill until staff accept it. */
+/** Under a waiting round's lines: its own total as the register added it, and that it is not on the bill until staff confirm it. */
 export function WaitingTotal({ round }: { round: GuestRound }) {
   if (round.status !== "pending" || round.waiting_total == null) return null;
   return (
     <p className="flex items-baseline justify-between gap-4 border-t border-rule-subtle py-3 text-[13.5px] text-ink-2">
-      <span className="min-w-0">Not on the bill until staff accept it</span>
+      <span className="min-w-0">Not on the bill until staff confirm it</span>
       <Money cents={round.waiting_total} size="body" className="shrink-0 text-[13.5px] text-ink-2" />
     </p>
   );

@@ -60,12 +60,6 @@ function GuestAppInner({ token }: { token: string }) {
   const queryClient = useQueryClient();
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [session, setSession] = useState<GuestSession | null>(null);
-  const [requestSent, setRequestSent] = useState<string | null>(null);
-  useEffect(() => {
-    if (!requestSent) return;
-    const t = setTimeout(() => setRequestSent(null), 6000);
-    return () => clearTimeout(t);
-  }, [requestSent]);
   const sessionRef = useRef<GuestSession | null>(null);
   sessionRef.current = session;
   // The café and table this phone was at, kept after its session ends so the notice can name them.
@@ -225,7 +219,7 @@ function GuestAppInner({ token }: { token: string }) {
     window.scrollTo({ top: 0 });
   }, []);
   /**
-   * "Order again" and "Start again" after a session ended: a new session that opens on the menu, with no sheet left open
+   * "Order again" after a session ended: a new session that opens on the menu, with no sheet left open
    * and nothing of the last session's screen (live-test final2 C-5). The hash is replaced, not pushed, so Back does not
    * return to the ended session's status page.
    */
@@ -234,7 +228,6 @@ function GuestAppInner({ token }: { token: string }) {
     setItemSheet(null);
     setStaffSheet(false);
     setSendError(null);
-    setRequestSent(null);
     basketStore.setState({ lastRoundId: null });
     if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
     setView("menu");
@@ -321,7 +314,7 @@ function GuestAppInner({ token }: { token: string }) {
 
   /* ---- Not ready to order: re-check so the menu opens up when staff seat the table. ---- */
   const canOrder = session?.can_order ?? false;
-  /** "Check again" on the not-ready banner: the next check now, instead of at the back-off's next step. */
+  /** "Try again" on the not-ready banner: the next check now, instead of at the back-off's next step. */
   const checkNow = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!session || canOrder) return;
@@ -435,13 +428,13 @@ function GuestAppInner({ token }: { token: string }) {
   }, [session, menu, basket.items, basketLines, basket.guestName, sending, basketStore, api, queryClient, applySession, navigate, menuQuery]);
 
   /* ---- Screens ---- */
-  if (phase.kind === "invalid") return <Notice icon={QrCode} tone="warning" title="This code isn't valid." body="Ask a member of staff." />;
-  if (phase.kind === "rotated") return <Notice place={placeRef.current} icon={QrCode} title="This table has a new QR code." body="Scan the code on the table again to keep ordering." />;
+  if (phase.kind === "invalid") return <Notice icon={QrCode} tone="warning" title="This QR code isn't working" body="Please ask a member of staff." />;
+  if (phase.kind === "rotated") return <Notice place={placeRef.current} icon={QrCode} title="This table has a new QR code" body="Scan the code on the table again to keep ordering." />;
   if (phase.kind === "ended" && phase.paid) {
     // Ended because the table's bill was paid: a thank-you, not a timeout.
     return (
-      <Notice place={placeRef.current} icon={CheckCheck} title="Your bill is paid." body="Thank you for coming.">
-        {/* The same action as Start again on the other ended screens, at the same weight (review 3, S8). */}
+      <Notice place={placeRef.current} icon={CheckCheck} title="Your bill is paid" body="Thank you for coming.">
+        {/* The same action as on the other ended screens, at the same weight (review 3, S8). */}
         <BrandButton variant="accent" onPress={startAgain}>
           Order again
         </BrandButton>
@@ -451,18 +444,18 @@ function GuestAppInner({ token }: { token: string }) {
   if (phase.kind === "ended" && phase.cancelled) {
     // Ended because staff cancelled the order (and turned down any round still waiting): say so, not a timeout.
     return (
-      <Notice place={placeRef.current} icon={Ban} title="The restaurant cancelled this order." body="Anything still waiting was not sent to the kitchen. Ask a member of staff, or start again here.">
+      <Notice place={placeRef.current} icon={Ban} title="This order was cancelled" body="Nothing waiting was sent to the kitchen. Please ask a member of staff.">
         <BrandButton variant="accent" onPress={startAgain}>
-          Start again
+          Order again
         </BrandButton>
       </Notice>
     );
   }
   if (phase.kind === "ended") {
     return (
-      <Notice place={placeRef.current} icon={Clock} title="This table session has ended." body="Scan the QR code on the table again, or start again here.">
+      <Notice place={placeRef.current} icon={Clock} title="This visit has ended" body="Scan the QR code on your table to order again.">
         <BrandButton variant="accent" onPress={startAgain}>
-          Start again
+          Order again
         </BrandButton>
       </Notice>
     );
@@ -479,7 +472,7 @@ function GuestAppInner({ token }: { token: string }) {
     const err = toApiError(menuQuery.error);
     // A plain heading, with the register's words under it, as on the other notices (T10).
     return (
-      <Notice place={placeRef.current} icon={AlertTriangle} title="The menu didn't load." body={`${err.message.replace(/([^.!?])$/, "$1.")} ${err.remedy ?? "Try again in a moment."}`}>
+      <Notice place={placeRef.current} icon={AlertTriangle} title="The menu didn't load" body={`${err.message.replace(/([^.!?])$/, "$1.")} ${err.remedy ?? "Try again in a moment."}`}>
         <RetryButton onPress={() => menuQuery.refetch()} />
       </Notice>
     );
@@ -583,13 +576,7 @@ function GuestAppInner({ token }: { token: string }) {
             }}
           />
         ) : null}
-        <CallStaffSheet isOpen={staffSheet} onOpenChange={setStaffSheet} api={api} requests={session.service_requests} guestName={basket.guestName} onSent={setRequestSent} />
-        {/* After the sheet closes, the page still says the request went (it confirmed under its row while open). */}
-        {requestSent && !staffSheet ? (
-          <p role="status" className="fixed inset-x-4 bottom-24 z-40 mx-auto max-w-[480px] rounded-panel bg-(--toast) px-4 py-3 text-[15px] font-medium text-(--on-toast) shadow-float">
-            {requestSent}: sent. Someone will be with you shortly.
-          </p>
-        ) : null}
+        <CallStaffSheet isOpen={staffSheet} onOpenChange={setStaffSheet} api={api} requests={session.service_requests} guestName={basket.guestName} />
       </div>
     </LocaleProvider>
   );

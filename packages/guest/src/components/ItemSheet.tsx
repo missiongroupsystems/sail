@@ -119,7 +119,7 @@ export function ItemSheet({ isOpen, onOpenChange, menu, product, editing, groupE
   // Until the register has answered, the button carries the sentence alone. While the register prices a change, the old
   // amount is not shown at all: a greyed €8.50 for a line that is now €19.00 read as the price (final2 C Low).
   const priceLine = lineTotal != null && !quote.updating ? money(lineTotal) : null;
-  // On the button itself "Add · €19.00", "Add 2 · €19.00", "Update · €19.00", "Choose 1": the sentence wrapped onto two
+  // On the button itself "Add · €19.00", "Add 2 · €19.00", "Save · €19.00", "Choose an option": the sentence wrapped onto two
   // lines at 390 wide (review 4 U7, T10 B4). The accessible name starts with exactly that; the sentence is its description.
   const button = itemButtonText({ unmet, editing: Boolean(editing), quantity, price: priceLine });
   const buttonDescription = useId();
@@ -156,7 +156,7 @@ export function ItemSheet({ isOpen, onOpenChange, menu, product, editing, groupE
           <BrandButton variant={unmet ? "secondary" : "accent"} onPress={commit} aria-label={button.name} aria-describedby={button.description ? buttonDescription : undefined} className={cx("min-h-14 min-w-0 flex-1 px-4 py-1.5 text-[16px] leading-tight", unmet && "text-ink-3")}>
             {/* Each part keeps to one line; a wrap only ever falls between the verb and the price, the dot staying with the verb. */}
             {unmet ? (
-              // The rule alone ("Choose 1"): the group's name did not fit at 390 wide (T10 B4); pressing goes to the group.
+              // The rule alone ("Choose an option"): the group's name did not fit at 390 wide (T10 B4); pressing goes to the group.
               <span className="max-w-full truncate whitespace-nowrap">{button.shown}</span>
             ) : (
               <span className="flex max-w-full flex-wrap items-baseline justify-center gap-x-1.5 text-center">
@@ -177,7 +177,7 @@ export function ItemSheet({ isOpen, onOpenChange, menu, product, editing, groupE
       <div className="flex flex-col gap-6">
         <Money cents={product.price} size="heading" className="font-heading text-[18px] font-semibold text-ink" />
         {groups.map((g) => renderGroup(g))}
-        <TogglePills label="Allergy" labelClassName="font-display text-[16px] font-semibold text-ink" options={ALLERGEN_OPTIONS} value={allergies} onChange={setAllergies} />
+        <TogglePills label="Tell the kitchen about an allergy" labelClassName="font-display text-[16px] font-semibold text-ink" options={ALLERGEN_OPTIONS} value={allergies} onChange={setAllergies} />
         <AriaTextField value={notes} onChange={setNotes} maxLength={200} className="flex flex-col gap-2">
           <Label className="flex items-baseline justify-between gap-3">
             <span className="font-display text-[16px] font-semibold text-ink">Note for the kitchen</span>

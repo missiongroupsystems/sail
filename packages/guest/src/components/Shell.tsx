@@ -50,16 +50,17 @@ export function useOnline(): boolean {
 
 /**
  * The bottom bar that keeps a screen's actions under the thumb, clear of the home bar, in the column's width. Offline,
- * it says so above them, before a send has to fail to tell the guest (final review C Low).
+ * it says so above them, before a send has to fail to tell the guest (final review C Low); `keeps` when the screen has
+ * items not sent yet, which stay on the phone.
  */
-export function Dock({ children }: { children: ReactNode }) {
+export function Dock({ children, keeps = false }: { children: ReactNode; keeps?: boolean }) {
   const online = useOnline();
   return (
     <div className="fixed inset-x-0 bottom-0 z-30">
       <div className="mx-auto w-full max-w-[480px] border-t border-rule-subtle bg-surface px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
         {online ? null : (
           <p role="status" className="pb-2.5 text-center text-[13.5px] leading-snug text-ink-2">
-            No connection. Your order stays here until you are back online.
+            {keeps ? "No connection. Your items are kept." : "No connection."}
           </p>
         )}
         {children}

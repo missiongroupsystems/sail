@@ -151,7 +151,7 @@ export function BillDocumentView({ document: doc, className }: BillDocumentViewP
               {p.reference ? <p className="font-mono text-caption text-ink-2">Ref {p.reference}</p> : null}
               {p.rounding_cents ? <Row label="Cash rounding" cents={p.rounding_cents} muted signed /> : null}
               {p.tip ? <Row label="Tip" cents={p.tip} muted /> : null}
-              {p.charged ? <Row label="Charged" cents={p.charged} /> : null}
+              {p.charged ? <Row label="Paid" cents={p.charged} /> : null}
               {p.change ? <Row label="Change" cents={p.change} muted /> : null}
             </div>
           ))}

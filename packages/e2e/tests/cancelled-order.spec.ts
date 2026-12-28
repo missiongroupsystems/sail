@@ -32,11 +32,11 @@ test("a QR round rejected on the order it opened: the phone asks for no payment,
     await phone.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
     await phone.getByRole("button", { name: /^Kopi,/ }).click();
     await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
-    await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
+    await phone.getByRole("button", { name: /^Review order, 1 item/ }).click();
     await phone.getByRole("button", { name: /^Send/ }).first().click();
     await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();
     // Before the rejection something is owed, and the phone says how to pay.
-    await expect(phone.getByText("Pay at the counter or ask your server for the bill.")).toBeVisible();
+    await expect(phone.getByText("Pay at the counter, or ask for the bill.")).toBeVisible();
 
     const rounds = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${outletId}/rounds?status=pending`);
     const seated = await register<{ data: { tables: { id: string; order: { id: string; order_no: string } | null }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
@@ -49,13 +49,13 @@ test("a QR round rejected on the order it opened: the phone asks for no payment,
     await test.step("the phone: not accepted, Order more, and no pay prompt", async () => {
       await expect(phone.getByRole("heading", { name: "Order not accepted" })).toBeVisible();
       await expect(phone.getByRole("button", { name: /Order more/ }).first()).toBeVisible();
-      await expect(phone.getByText("Pay at the counter or ask your server for the bill.")).toHaveCount(0);
+      await expect(phone.getByText("Pay at the counter, or ask for the bill.")).toHaveCount(0);
       await shot(phone, test.info().outputPath("phone-status.png"));
       await phone.reload();
       await expect(phone.getByRole("heading", { name: "Order not accepted" })).toBeVisible();
-      await expect(phone.getByText("Pay at the counter or ask your server for the bill.")).toHaveCount(0);
-      await phone.getByRole("button", { name: /^See the whole table/ }).click();
-      await expect(phone.getByText("Pay at the counter or ask your server for the bill.")).toHaveCount(0);
+      await expect(phone.getByText("Pay at the counter, or ask for the bill.")).toHaveCount(0);
+      await phone.getByRole("button", { name: /^See table orders/ }).click();
+      await expect(phone.getByText("Pay at the counter, or ask for the bill.")).toHaveCount(0);
       await shot(phone, test.info().outputPath("phone-our-table.png"));
     });
   } finally {

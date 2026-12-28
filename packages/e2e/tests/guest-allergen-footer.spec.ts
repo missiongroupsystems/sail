@@ -3,9 +3,9 @@ import type { Page } from "@playwright/test";
 import { devLocal, expect, freeTable, GUEST, register, settleOrder, shot, test } from "./fixtures";
 
 /**
- * The foot of the guest menu: one quiet line, "Allergens are shown where listed. Please tell staff about any
- * allergy.", once, after the last dish, and never under the order bar. Shots of the foot with and without the bar, in a
- * phone set to light and to dark.
+ * The top of the guest menu: one quiet caption under the header, with the price note, says "Allergens are shown where
+ * listed. Please tell staff about any allergy." once, before the first dish; the foot of the menu has no card or line
+ * after the last dish, and the last dish clears the order bar. Shots in a phone set to light and to dark.
  */
 const LINE = "Allergens are shown where listed. Please tell staff about any allergy.";
 const SHOTS = resolve(import.meta.dirname, "..", "screenshots", "guest-allergen-footer");
@@ -19,7 +19,7 @@ async function toFoot(page: Page) {
 }
 
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`the allergen line closes the guest menu, clear of the order bar (${colorScheme})`, async ({ browser, watch }) => {
+  test(`the allergen line opens the guest menu, with the price note (${colorScheme})`, async ({ browser, watch }) => {
     const { outletId, brandId } = devLocal();
     const table = await freeTable();
     const orderId = crypto.randomUUID();
@@ -32,25 +32,25 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
       await expect(page.getByRole("button", { name: /^Kopi,/ })).toBeVisible({ timeout: 120_000 });
 
-      const line = page.getByText(LINE, { exact: true });
+      const line = page.getByText(LINE);
       await expect(line).toHaveCount(1);
-      // Last in the menu, after the price note: nothing follows it.
-      expect(await line.evaluate((el) => el.parentElement?.tagName === "MAIN" && el.nextElementSibling === null)).toBe(true);
-
-      await toFoot(page);
+      // In view on arrival, before the menu's list, with the price note.
       await expect(line).toBeInViewport({ ratio: 1 });
-      await shot(page, resolve(SHOTS, `foot-${colorScheme}.png`));
+      await expect(line).toContainText(/service charge/);
+      expect(await line.evaluate((el) => !el.closest("main"))).toBe(true);
+      await shot(page, resolve(SHOTS, `top-${colorScheme}.png`));
 
       await page.getByRole("button", { name: /^Kopi,/ }).click();
       await page.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
-      const bar = page.getByRole("button", { name: /^View your order, 1 item/ });
+      const bar = page.getByRole("button", { name: /^Review order, 1 item/ });
       await expect(bar).toBeVisible();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await toFoot(page);
-      // The order bar's dock floats over the page: at the foot, the line ends above the dock's top edge.
-      const lineBox = (await line.boundingBox())!;
+      // The order bar's dock floats over the page: at the foot, the last dish ends above the dock's top edge.
+      const last = page.locator("main section").last().getByRole("button").last();
+      const lastBox = (await last.boundingBox())!;
       const dockTop = await bar.evaluate((el) => el.closest(".fixed")!.getBoundingClientRect().top);
-      expect(lineBox.y + lineBox.height).toBeLessThanOrEqual(dockTop);
+      expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(dockTop);
       await expect(line).toHaveCount(1);
       await shot(page, resolve(SHOTS, `foot-order-bar-${colorScheme}.png`));
     } finally {

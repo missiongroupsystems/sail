@@ -42,13 +42,13 @@ test("guest: the register's totals before sending, and the tax note from the fir
   });
 
   await test.step("the cart bar and the review show the register's total; the review each line's amount", async () => {
-    const bar = phone.getByRole("button", { name: "View your order, 3 items, $37.80" });
+    const bar = phone.getByRole("button", { name: "Review order, 3 items, $37.80" });
     await expect(bar).toBeVisible();
     await bar.click();
     const items = phone.getByRole("list", { name: "Your items" });
     await expect(items.getByRole("listitem").filter({ hasText: "Laksa" }).first()).toContainText("$36.00");
     await expect(items.getByRole("listitem").filter({ hasText: "Kopi" }).first()).toContainText("$1.80");
-    await expect(phone.getByText("Subtotal", { exact: true })).toBeVisible();
+    await expect(phone.getByText("This order", { exact: true })).toBeVisible();
     await expect(phone.locator("main")).toContainText("$37.80");
     await expect(phone.getByText("GST is added to your bill, with any service charge.")).toBeVisible();
   });
@@ -56,7 +56,7 @@ test("guest: the register's totals before sending, and the tax note from the fir
   await test.step("after sending, the table shows the same amounts for those lines", async () => {
     await phone.getByRole("button", { name: /^Send 3 items/ }).click();
     await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();
-    await phone.getByRole("button", { name: /^See the whole table/ }).click();
+    await phone.getByRole("button", { name: /^See table orders/ }).click();
     const round = phone.getByRole("region", { name: /^Order sent / });
     await expect(round).toContainText("$36.00");
     await expect(round).toContainText("$1.80");
@@ -85,14 +85,14 @@ test("guest: browser Back closes an open sheet and nothing else (C-10)", async (
     await phone.getByRole("button", { name: /^Kopi,/ }).click();
     await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
     await expect(phone.getByRole("dialog", { name: "Kopi" })).toBeHidden();
-    await phone.getByRole("button", { name: /^View your order/ }).click();
-    await expect(phone.getByRole("heading", { name: "Your order" })).toBeVisible();
+    await phone.getByRole("button", { name: /^Review order/ }).click();
+    await expect(phone.getByRole("heading", { name: "Review order" })).toBeVisible();
     // On the review, changing an item opens its sheet; Back closes it and stays on the review.
     await phone.getByRole("button", { name: "Edit Kopi" }).click();
     await expect(phone.getByRole("dialog", { name: "Kopi" })).toBeVisible();
     await phone.goBack();
     await expect(phone.getByRole("dialog", { name: "Kopi" })).toBeHidden();
-    await expect(phone.getByRole("heading", { name: "Your order" })).toBeVisible();
+    await expect(phone.getByRole("heading", { name: "Review order" })).toBeVisible();
     // Back again leaves the review for the menu, as before.
     await phone.goBack();
     await expect(phone.getByRole("button", { name: /^Kopi,/ })).toBeVisible();
@@ -128,7 +128,7 @@ test("guest: sticky bars are opaque on the page background, so scrolled text nev
   await phone.getByRole("button", { name: /^Kopi,/ }).click();
   await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
   await opaque("div.fixed.bottom-0 > div");
-  await phone.getByRole("button", { name: /^View your order/ }).click();
+  await phone.getByRole("button", { name: /^Review order/ }).click();
   await opaque("header.sticky");
 });
 
@@ -260,7 +260,7 @@ test("guest: a fresh table orders, a long kitchen note shows whole, and the phon
   await expect(sheet).toBeHidden();
 
   await ctx.setOffline(true);
-  await expect(phone.getByRole("status").filter({ hasText: "No connection. Your order stays here until you are back online." })).toBeVisible();
+  await expect(phone.getByRole("status").filter({ hasText: "No connection. Your items are kept." })).toBeVisible();
   await ctx.setOffline(false);
   await expect(phone.getByText("No connection.")).toHaveCount(0);
   await ctx.close();

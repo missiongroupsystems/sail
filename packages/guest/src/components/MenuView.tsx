@@ -30,7 +30,7 @@ export type MenuViewProps = {
   onReview: () => void;
   onCallStaff: () => void;
   onStatus: () => void;
-  /** The table pill in the header: "Our table", what the whole table has ordered. */
+  /** The table pill in the header: "Table orders", what the whole table has ordered. */
   onOurTable: () => void;
 };
 
@@ -58,9 +58,20 @@ function pageScrollBehaviour(): ScrollBehavior {
 
 function itemState(product: CompiledProduct, section: CompiledSection, canOrder: boolean): { state: MenuItemState; reason: string | null } {
   if (product.sold_out) return { state: "sold_out", reason: null };
-  if (!section.available_now) return { state: "unavailable", reason: "Not available right now" };
+  // A closed section says so once, on its heading: its dishes are dimmed without a line each.
+  if (!section.available_now) return { state: "unavailable", reason: null };
   if (!product.available_now) return { state: "unavailable", reason: product.unavailable_reason ?? "Not available right now" };
   return { state: canOrder ? "orderable" : "browse", reason: null };
+}
+
+/**
+ * The one line under a closed section's heading: the reason its dishes give when they all give the same one
+ * ("Available from 11:00"), otherwise that it is not available right now.
+ */
+function closedReason(section: CompiledSection, menu: CompiledMenu): string {
+  const reasons = new Set(section.items.map((i) => menu.products[i.product_id]).filter(guestOrderable).map((p) => p.unavailable_reason));
+  const [only] = [...reasons];
+  return reasons.size === 1 && only ? only : "Not available right now";
 }
 
 /** A row's photo, when the dish has one. */
@@ -241,10 +252,16 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
     <>
       <div ref={aboveRef}>
       {brandRow}
+      {/* How prices read and how allergens are shown, said once, quietly, before the first dish. */}
+      {groups.length > 0 ? (
+        <p className="-mt-1 mb-3 px-4 text-caption text-pretty text-ink-3">
+          {priceNote(orderView?.tax)} Allergens are shown where listed. Please tell staff about any allergy.
+        </p>
+      ) : null}
       {!canOrder ? <StaffBanner className="mx-4 mb-3" onCheck={onCheckAgain} /> : null}
       {latest || tableHasLines ? (
         <button type="button" onClick={onStatus} className="press mx-4 mb-3 flex min-h-12 w-[calc(100%-32px)] items-center justify-between gap-3 rounded-sheet bg-surface-2 px-4 text-left text-[15px] font-medium text-ink transition-colors duration-[120ms] active:bg-surface-3">
-          <span className="min-w-0 truncate">{latest ? `Your order · ${stagePill(roundStage(latest, orderView?.order), session.hold_orders).label}` : "See what the table has ordered"}</span>
+          <span className="min-w-0 truncate">{latest ? `Your order · ${stagePill(roundStage(latest, orderView?.order)).label}` : "See table orders"}</span>
           <ChevronRight size={20} className="shrink-0 text-ink-2" aria-hidden />
         </button>
       ) : null}
@@ -321,23 +338,19 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
             <h2 id={`heading-${section.id}`} className="px-4 pt-6 pb-1 font-display text-[19px] font-semibold tracking-tight text-ink">
               {section.name}
             </h2>
-            {!section.available_now ? <p className="px-4 text-caption text-ink-3">Not available right now</p> : null}
+            {!section.available_now ? <p className="px-4 text-caption text-ink-3">{closedReason(section, menu)}</p> : null}
             <div className="flex flex-col divide-y divide-rule-subtle">{renderItems(section)}</div>
             {children.map((sub) => (
               <div key={sub.id} aria-labelledby={`heading-${sub.id}`} role="group">
                 <h3 id={`heading-${sub.id}`} className="px-4 pt-5 pb-1 font-display text-[16px] font-semibold tracking-tight text-ink">
                   {sub.name}
                 </h3>
-                {!sub.available_now ? <p className="px-4 text-caption text-ink-3">Not available right now</p> : null}
+                {!sub.available_now ? <p className="px-4 text-caption text-ink-3">{closedReason(sub, menu)}</p> : null}
                 <div className="flex flex-col divide-y divide-rule-subtle">{renderItems(sub)}</div>
               </div>
             ))}
           </section>
         ))}
-        {/* How paying works is said on the order status and Our table, once there is something to pay for. */}
-        <p className="mx-4 mt-8 rounded-sheet bg-surface-2 px-4 py-3.5 text-[13.5px] leading-relaxed text-ink-2">{priceNote(orderView?.tax)}</p>
-        {/* A dish shows "Contains" only where the kitchen listed allergens, so one with none listed is not a promise. */}
-        {groups.length > 0 ? <p className="mt-4 px-8 text-caption text-ink-3">Allergens are shown where listed. Please tell staff about any allergy.</p> : null}
       </main>
 
       {canOrder && basketCount > 0 ? <BasketBar count={basketCount} quote={basketQuote} onPress={onReview} /> : null}

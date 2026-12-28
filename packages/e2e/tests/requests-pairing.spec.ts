@@ -31,7 +31,7 @@ async function guestPhone(browser: Browser, url: string) {
 async function guestSends(phone: Page) {
   await phone.getByRole("button", { name: /^Kopi,/ }).first().click();
   await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add to order/ }).click();
-  await phone.getByRole("button", { name: /^View your order/ }).click();
+  await phone.getByRole("button", { name: /^Review order/ }).click();
   const send = phone.getByRole("button", { name: /^Send \d+ items? to the kitchen$/ });
   await expect(send).toBeEnabled();
   await send.click();
@@ -138,7 +138,7 @@ test("a table request's Done takes its card off the Now rail, after QR rounds we
     await test.step("Call staff on the first phone; Done on the Now rail takes the card off", async () => {
       await phone1.page.goto(url);
       await phone1.page.getByRole("button", { name: "Call staff", exact: true }).click();
-      await phone1.page.getByRole("dialog", { name: "Call staff" }).getByRole("list", { name: "Table requests" }).getByRole("button").first().click();
+      await phone1.page.getByRole("dialog", { name: "Call staff" }).getByRole("list", { name: "Table requests" }).getByRole("button", { name: /Water/ }).click();
       const card = now.getByRole("listitem").filter({ hasText: new RegExp(`^Table ${table.name} · Water`) });
       await expect(card).toBeVisible();
       const acked = page.waitForResponse((r) => /\/v1\/service-requests\/[^/]+\/acknowledge$/.test(r.url()));
@@ -176,7 +176,7 @@ test("a guest's call shows on the locked iPad within its 10 s poll, newest first
     const guest = await guestPhone(browser, url);
     phone = guest.context;
     await guest.page.getByRole("button", { name: "Call staff", exact: true }).click();
-    await guest.page.getByRole("dialog", { name: "Call staff" }).getByRole("list", { name: "Table requests" }).getByRole("button").first().click();
+    await guest.page.getByRole("dialog", { name: "Call staff" }).getByRole("list", { name: "Table requests" }).getByRole("button", { name: /Water/ }).click();
     // No reload and no sign-in: the locked screen's own poll brings it.
     await expect(row).toBeVisible({ timeout: 15_000 });
     await expect(list.getByRole("listitem").first()).toHaveText(new RegExp(`^Table ${table.name} · `));
