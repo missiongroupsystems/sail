@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApiError, toApiError } from "@/lib/api";
-import { registerUnreachable, retryDelay } from "./recovery";
+import { registerUnreachable, retryDelay, unpairedBy } from "./recovery";
 
 const answer = (status: number) => ApiError.from(status, { code: "x", message: "m" });
 
@@ -27,4 +27,11 @@ test("an error on the screen itself, or an ended session, is not an outage: it i
 
 test("the screen tries again after 1 s, then backs off to every 30 s", () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 50].map(retryDelay), [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000, 30_000]);
+});
+
+test("only a 401 says the pairing is gone; any other refusal or a screen error does not", () => {
+  assert.equal(unpairedBy(answer(401)), true);
+  for (const s of [400, 403, 404, 409, 500, 503]) assert.equal(unpairedBy(answer(s)), false, `status ${s}`);
+  assert.equal(unpairedBy(new TypeError("x")), false, "a screen error");
+  assert.equal(unpairedBy(ApiError.network(new TypeError("Failed to fetch"))), false, "no reply");
 });

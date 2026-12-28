@@ -97,8 +97,12 @@ export const KitchenTicketSchema = z.object({
   lines: z.array(KitchenLineSchema).min(1),
   /** Banner text for void and reprint tickets. Defaults to "VOID" / "REPRINT" by kind. */
   banner: z.string().optional(),
-  /** The order's courses still held for this printer when the ticket was made, in course order ("Held: Mains, Desserts"). Absent when none. */
-  held_courses: z.array(z.string().min(1)).min(1).optional(),
+  /**
+   * The order's courses still held for this printer when the ticket was made, in course order, each with the items it
+   * holds there, as the kitchen display counts them ("Held: Mains 2, Desserts 1"). A job written before the counts
+   * carries the names alone and still prints as it did ("Held: Mains, Desserts"). Absent when none.
+   */
+  held_courses: z.array(z.union([z.string().min(1), z.object({ name: z.string().min(1), quantity: z.number().int().min(0) })])).min(1).optional(),
   copy_no: z.number().int().min(1).optional(),
   copies: z.number().int().min(1).optional(),
 });
