@@ -207,11 +207,11 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
             isDisabled={offline || busy || quoting || !quote || total <= 0}
             isPending={busy}
             onPress={submit}
-            aria-label={offline ? undefined : canRefund ? undefined : `Refund ${money(total)}, Manager approval`}
+            aria-label={canRefund ? undefined : `Refund ${money(total)}, Manager approval`}
           >
             {/* The amount is the label; a needed approval follows it on the same line as a light key chip, as on the order dock. */}
-            <span>{offline ? "Offline" : `Refund ${money(total)}`}</span>
-            {!canRefund && !offline ? (
+            <span>{`Refund ${money(total)}`}</span>
+            {!canRefund ? (
               <span className="inline-flex items-center gap-1 rounded-chip bg-on-primary/15 px-1.5 text-[12px] leading-[20px] font-medium text-on-primary">
                 <Icon icon={KeyRound} size={12} />
                 Manager
@@ -322,7 +322,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
                     <AmountPad digits={digits} onChange={setDigits} mode="cents" hint={`Paid ${money(check.paid_total)}${check.refunded_total > 0 ? ` · ${money(check.refunded_total)} already refunded` : ""} · goodwill, spread across the bill`} />
                   </div>
                 ) : null}
-                {what === "full" ? <p className="text-body text-ink-2">Everything paid on {check.label} goes back, including service charge, tax, cash rounding{hasTip ? " and the tip" : ""}, as the register works them out.</p> : hasTip ? <p className="text-body text-ink-2">The tip stays with the bill unless you choose Whole bill.</p> : null}
+                {what === "full" ? <p className="text-body text-ink-2">Everything paid on {check.label} goes back, including service charge, tax, cash rounding{hasTip ? " and the tip" : ""}.</p> : hasTip ? <p className="text-body text-ink-2">The tip stays with the bill unless you choose Whole bill.</p> : null}
               </div>
             ) : null}
 
@@ -344,7 +344,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
 
             {step === "backto" && check ? (
               <div className="flex flex-col gap-3">
-                <p className="text-body text-ink-2">Filled in by the register: the refund goes back to the original payments, within what each one took. Tap an amount to change it.</p>
+                <p className="text-body text-ink-2">The refund goes back to the original payments, within what each one took. Tap an amount to change it.</p>
                 <InlineError error={quoteError} />
                 <ul className="flex flex-col gap-2">
                   {(quote?.payments ?? check.payments.filter((p) => p.status === "recorded").map((p) => ({ payment_id: p.id, tender: p.tender, is_cash: p.is_cash, amount: p.amount, refunded: 0 }))).map((p) => {
@@ -397,7 +397,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
                 </ul>
                 {split ? (
                   <Button size="md" variant="quiet" onPress={() => setSplit(null)} className="self-start">
-                    Use the register's amounts
+                    Reset amounts
                   </Button>
                 ) : null}
                 {(quote?.tenders ?? []).some((t) => !t.is_cash) ? <TextField label="Terminal reference (optional)" value={reference} onChange={setReference} inputClassName="min-h-14 text-line" className="max-w-[360px]" maxLength={80} mono /> : null}

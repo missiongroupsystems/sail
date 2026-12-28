@@ -66,7 +66,7 @@ export function DiscountSheet({ isOpen, onClose, order, rules, actions }: Discou
       isOpen={isOpen}
       onOpenChange={(o) => (!o ? onClose() : undefined)}
       title={rule ? rule.name : "Discount"}
-      description={rule ? describeRuleValue(rule, money) : "Manual rules the register allows on this order"}
+      description={rule ? describeRuleValue(rule, money) : undefined}
       isDismissable={!busy}
       footer={
         rule ? (
@@ -86,7 +86,7 @@ export function DiscountSheet({ isOpen, onClose, order, rules, actions }: Discou
         <Skeleton lines={4} />
       ) : !rule ? (
         rules.length === 0 ? (
-          <p className="text-body text-ink-2">No manual discounts are set up. Add pricing rules in the back office.</p>
+          <p className="text-body text-ink-2">No discounts set up. Ask a manager.</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {rules.map((r) => (
@@ -106,7 +106,7 @@ export function DiscountSheet({ isOpen, onClose, order, rules, actions }: Discou
                     <span className="block text-caption text-ink-2 tabular">
                       {describeRuleValue(r, money)}
                       {r.kind === "fee" ? " · fee" : ""}
-                      {r.reason_required ? " · reason required" : ""}
+                      {r.reason_required ? " · needs a reason" : ""}
                     </span>
                     {signedInOnly(r) ? <span className="block text-caption text-ink-2">{needsSignedIn(r.min_role)}</span> : null}
                   </span>

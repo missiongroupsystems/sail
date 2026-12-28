@@ -186,7 +186,7 @@ test("G4, G5: Order again opens the menu; a cancelled order says the restaurant 
       await pairAndSignIn(page, MANAGER_PIN);
       await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Floor", exact: true }).click();
       await page.getByRole("button", { name: new RegExp(`^Table ${table.name},`) }).first().click();
-      await page.getByRole("button", { name: "Order", exact: true }).click();
+      await page.getByRole("button", { name: "More", exact: true }).click();
       await page.getByRole("menuitem", { name: "Cancel order" }).click();
       const sheet = page.getByRole("dialog", { name: "Cancel order" });
       await expect(sheet).toContainText("The QR order waiting on it is turned down, and the guest is told.");
@@ -219,7 +219,7 @@ test("G6: rejecting a two-item QR order as Sold out from the Now card asks which
       { product_id: ids["Popiah"]!, quantity: 1 },
     ]);
     await pairAndSignIn(page, MANAGER_PIN);
-    const rail = page.getByRole("complementary", { name: "Now" });
+    const rail = page.getByRole("complementary", { name: "Waiting" });
     const item = rail.getByRole("listitem").filter({ hasText: `Table ${table.name} · QR order` }).first();
     await item.getByRole("button", { name: "Reject" }).click();
     const sheet = page.getByRole("dialog", { name: "Reject QR order" });

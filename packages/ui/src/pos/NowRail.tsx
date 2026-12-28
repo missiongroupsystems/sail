@@ -28,20 +28,19 @@ export type NowRailProps = {
   className?: string;
 };
 
-/** The "Now" rail: everything waiting for a person, oldest first; "Nothing waiting" when empty. */
+/** The "Waiting" rail: everything waiting for a person, oldest first; "Nothing waiting" when empty. */
 export function NowRail({ items, footer, className }: NowRailProps) {
   return (
-    <aside className={cx("flex h-full w-[300px] shrink-0 flex-col overflow-hidden rounded-panel border border-rule bg-surface max-[1100px]:w-[260px]", className)} aria-label="Now">
+    <aside className={cx("flex h-full w-[300px] shrink-0 flex-col overflow-hidden rounded-panel border border-rule bg-surface max-[1100px]:w-[260px]", className)} aria-label="Waiting">
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-rule px-4">
-        <h2 className="font-heading text-[16px] font-semibold text-ink">Now</h2>
-        {items.length ? <span className="text-[13px] text-ink-3 tabular">{items.length} waiting</span> : null}
+        <h2 className="font-heading text-[16px] font-semibold text-ink">Waiting</h2>
+        {items.length ? <span className="text-[13px] text-ink-3 tabular">{items.length}</span> : null}
       </header>
       <div className={cx("min-h-0 flex-1 overflow-y-auto p-2", items.length === 0 && "flex flex-col items-center justify-center")}>
         {items.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-6 text-center">
             <Icon icon={Check} size={20} className="text-ink-2" />
             <p className="text-[15px] text-ink-2">Nothing waiting</p>
-            <p className="text-[13.5px] text-ink-3">QR orders, table requests and pickups appear here.</p>
           </div>
         ) : (
           <ul className="flex flex-col gap-2">

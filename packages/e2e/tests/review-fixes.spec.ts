@@ -65,8 +65,8 @@ test.describe("iPad pairing", () => {
       await expect(p.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible({ timeout: 180_000 });
       return p;
     };
-    const field = (p: Page) => p.getByRole("textbox", { name: "Pairing code from the back office" });
-    const paired = (p: Page) => expect(p.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+    const field = (p: Page) => p.getByRole("textbox", { name: "Pairing code" });
+    const paired = (p: Page) => expect(p.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
     try {
       await test.step("typed: six digits wait for the button; the button pairs once", async () => {
         const p = await ipad();
@@ -385,8 +385,8 @@ test.describe("POS", () => {
         const pickup = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: new RegExp(`^Pickup .*Ready check ${stamp}`) }) });
         await expect(dineIn).toHaveCount(1);
         await expect(pickup).toHaveCount(1);
-        await expect(dineIn.getByRole("button", { name: "Ready", exact: true })).toHaveCount(0);
-        await expect(pickup.getByRole("button", { name: "Ready", exact: true })).toBeVisible();
+        await expect(dineIn.getByRole("button", { name: "Mark ready", exact: true })).toHaveCount(0);
+        await expect(pickup.getByRole("button", { name: "Mark ready", exact: true })).toBeVisible();
       });
     } finally {
       // Both were sent, so neither can be cancelled: they are paid and closed.

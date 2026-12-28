@@ -69,7 +69,7 @@ test("1: from Even, By item puts every line whole on Bill 1 and a tap moves one 
     const bill2 = page.getByRole("region", { name: "Bill 2" });
     const lines = page.getByRole("region", { name: "Lines" });
 
-    await mode(page, "Even").click();
+    await mode(page, "Split equally").click();
     await expect(bill2).toContainText("½ share");
     await mode(page, "By item").click();
     // Every line is whole on Bill 1; Bill 2 waits, empty.
@@ -115,7 +115,7 @@ test("1: a count of bills chosen on Even and then By item at once: the bills sta
     await page.clock.install();
     await pairAndSignIn(page, MANAGER_PIN);
     await openBill(page, table.name);
-    await mode(page, "Even").click();
+    await mode(page, "Split equally").click();
     await expect(page.getByRole("region", { name: "Bill 2" })).toContainText("½ share");
     await page.clock.pauseAt(Date.now() + 2000);
     // 3 bills is sent a moment after the tap (the clock is stopped); By item comes first.

@@ -35,8 +35,11 @@ export function ReopenSheet({ isOpen, onClose, onReopen, payments = [], invoices
           reversal it would not make (review 2, N3). */}
       {refusal === null && payments.length ? (
         <div role="note" className="mb-4 rounded-tile bg-status-bill-tint px-4 py-3 text-body text-ink">
-          <p className="font-medium">Reopening reverses {payments.length === 1 ? "its payment" : `its ${payments.length} payments`}.</p>
-          <p className="text-ink-2">{payments.join(" · ")}. The bill is then open for its full balance and is paid again.{invoices.length ? ` ${invoices.length === 1 ? `Invoice ${invoices[0]} is` : `Invoices ${invoices.join(", ")} are`} cancelled by a credit note.` : ""}</p>
+          <p className="font-medium">{payments.length === 1 ? `Reopening cancels the ${payments[0]} payment.` : `Reopening cancels ${payments.length} payments: ${payments.join(", ")}.`}</p>
+          <p className="text-ink-2">
+            Charge the guest again when done.
+            {invoices.length ? ` ${invoices.length === 1 ? `The tax invoice ${invoices[0]} is` : `The tax invoices ${invoices.join(", ")} are`} cancelled.` : ""}
+          </p>
         </div>
       ) : null}
       {refusal === undefined ? <Skeleton lines={3} /> : null}

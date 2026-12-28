@@ -101,7 +101,7 @@ async function sentToPay(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
   await expect(page.getByRole("region", { name: "Order" }).getByText(/^Sent /)).toBeVisible();
   await page.getByRole("button", { name: /^Pay \$/ }).click();
-  await expect(page.getByRole("heading", { name: "Take payment" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Payment\b/ })).toBeVisible();
   const floor = await register<{ data: { tables: { name: string; order: { id: string } | null }[] } }>("GET", `/v1/outlets/${devLocal().outletId}/floor`);
   return floor.data.tables.find((t) => t.name === name)!.order!.id;
 }
@@ -127,7 +127,7 @@ test.describe("POS paid screen", () => {
       await page.getByRole("button", { name: "Wrong payment method", exact: true }).click();
       // The terminal gives the money back; the register reverses the payment and the bill owes it again.
       await expect(page.getByText("Every bill is paid. The order is done.")).toHaveCount(0, { timeout: 30_000 });
-      await expect(page.getByRole("heading", { name: "Take payment" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: /^Payment\b/ })).toBeVisible();
       await expect(page.getByRole("button", { name: "Void payment", exact: true })).toHaveCount(0);
       const o = await register<{ data: { checks: { balance: number }[] } }>("GET", `/v1/orders/${orderId}`);
       expect(o.data.checks[0]!.balance).toBeGreaterThan(0);
@@ -145,11 +145,11 @@ test.describe("POS paid screen", () => {
       await payOnTerminal(page);
       await page.getByRole("button", { name: /Open user menu$/ }).click();
       await page.getByRole("menuitem", { name: "Switch user" }).click();
-      await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
       await keyIn(page, "PIN keys", MANAGER_PIN);
       await expect(page.getByRole("navigation", { name: "Destinations" })).toBeVisible();
-      await expect(page.getByRole("heading", { name: "Take payment" })).toHaveCount(0);
-      await expect(page.getByText("Checking with the register…")).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: /^Payment\b/ })).toHaveCount(0);
+      await expect(page.getByText("Checking…", { exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /^Table \d+, Free/ }).first()).toBeVisible();
       await shot(page, out("S2-after-switch-user.png"));
     } finally {
@@ -164,11 +164,11 @@ test.describe("POS paid screen", () => {
     try {
       await payOnTerminal(page);
       const download = page.waitForEvent("download", { timeout: 20_000 });
-      await page.getByRole("button", { name: "Get invoice", exact: true }).click();
+      await page.getByRole("button", { name: "Create tax invoice", exact: true }).click();
       const pdf = await download;
       expect(pdf.suggestedFilename()).toMatch(/^INV-\d+\.pdf$/);
       // Issued: the control now names the invoice and opens it again.
-      await expect(page.getByRole("button", { name: /^Invoice INV-\d+ · PDF$/ })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Invoice INV-\d+$/ })).toBeVisible();
       await bothThemes(page, "S3-paid-screen-invoice");
     } finally {
       await settle(orderId);
@@ -195,8 +195,8 @@ test("S4: the next shift's prefilled open form replaces a count on a tap and a d
       await page.getByRole("button", { name: "One total" }).tap();
       await page.getByRole("textbox", { name: "Cash counted in the drawer" }).fill("0.00");
       await page.getByRole("button", { name: /^Close shift · counted/ }).tap();
-      // A Cashier sees "Count outside the allowed variance"; a Manager sees the variance itself.
-      const variance = page.getByRole("heading", { name: /^(Count outside the allowed variance|Variance )/ });
+      // A Cashier sees "The count is off by more than allowed"; a Manager sees the cash difference itself.
+      const variance = page.getByRole("heading", { name: /^(The count is off by more than allowed|Cash difference )/ });
       await expect(variance.or(page.getByRole("heading", { name: "Shift closed" }))).toBeVisible();
       if (await variance.isVisible()) {
         await page.getByRole("button", { name: "Change given wrongly", exact: true }).tap();
@@ -236,7 +236,7 @@ test("S4: the next shift's prefilled open form replaces a count on a tap and a d
 
     // The single total, prefilled the same way, replaces too.
     await page.getByRole("button", { name: "One total" }).tap();
-    const total = page.getByRole("textbox", { name: "Opening float" });
+    const total = page.getByRole("textbox", { name: "Opening cash" });
     await total.fill("150.00");
     await total.blur();
     await total.tap();
@@ -279,7 +279,7 @@ test("S5: the line sheet's preview is the register's figure for the size and qua
   await expect(sheet.getByLabel("Line total")).not.toContainText("36.00");
   await page.keyboard.press("Escape");
   // Leave nothing open: the takeaway was never sent, so it is cancelled.
-  await page.getByRole("button", { name: "Order", exact: true }).click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Cancel order" }).click();
   await page.getByRole("dialog", { name: /Cancel/ }).getByRole("button").filter({ hasText: /changed mind|mistake/i }).first().click();
 });

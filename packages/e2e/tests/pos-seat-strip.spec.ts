@@ -31,7 +31,7 @@ async function openTable(page: Page, name: string) {
 
 /** Shared is at least as wide as its word and padding, each number chip and + is square, and nothing leaves the page. */
 async function holdsItsShape(page: Page, strip: Locator, label: string) {
-  const shared = strip.getByRole("button", { name: "Shared", exact: true });
+  const shared = strip.getByRole("button", { name: "Table", exact: true });
   const fit = await shared.evaluate((b) => {
     const range = document.createRange();
     range.selectNode(document.createTreeWalker(b, NodeFilter.SHOW_TEXT).nextNode()!);
@@ -40,7 +40,7 @@ async function holdsItsShape(page: Page, strip: Locator, label: string) {
   });
   expect(fit.width, `${label}: Shared fits its word and padding`).toBeGreaterThanOrEqual(fit.text + fit.padding - 0.5);
   expect(fit.lines, `${label}: Shared on one line`).toBe(1);
-  const chips = await strip.getByRole("button").evaluateAll((bs) => bs.filter((b) => b.textContent !== "Shared").map((b) => ({ name: b.getAttribute("aria-label") ?? b.textContent, ...b.getBoundingClientRect().toJSON() as DOMRect })));
+  const chips = await strip.getByRole("button").evaluateAll((bs) => bs.filter((b) => b.textContent !== "Table").map((b) => ({ name: b.getAttribute("aria-label") ?? b.textContent, ...b.getBoundingClientRect().toJSON() as DOMRect })));
   for (const c of chips) {
     expect(Math.abs(c.width - c.height), `${label}: ${c.name} is round (${c.width}×${c.height})`).toBeLessThanOrEqual(0.5);
     expect(c.width, `${label}: ${c.name} keeps its 44px`).toBeGreaterThanOrEqual(44);
@@ -81,7 +81,7 @@ for (const pax of [8, 12]) {
       }
       // Choosing the last seat (by keyboard, as a screen reader or a keyboard does) scrolls it into view; Shared too.
       await page.setViewportSize({ width: 820, height: 1180 });
-      await strip.getByRole("button", { name: "Shared", exact: true }).focus();
+      await strip.getByRole("button", { name: "Table", exact: true }).focus();
       for (let i = 0; i < pax; i++) await page.keyboard.press("Tab");
       await expect(last).toBeFocused();
       await page.keyboard.press("Enter");
@@ -92,8 +92,8 @@ for (const pax of [8, 12]) {
       const added = strip.getByRole("button", { name: String(pax + 1), exact: true });
       await expect(added).toHaveAttribute("aria-pressed", "true");
       await expect.poll(() => inside(page, strip, added), "a seat added is in view").toBe(true);
-      await strip.getByRole("button", { name: "Shared", exact: true }).click();
-      await expect.poll(() => inside(page, strip, strip.getByRole("button", { name: "Shared", exact: true })), "Shared is in view again").toBe(true);
+      await strip.getByRole("button", { name: "Table", exact: true }).click();
+      await expect.poll(() => inside(page, strip, strip.getByRole("button", { name: "Table", exact: true })), "Table is in view again").toBe(true);
       await holdsItsShape(page, strip, `${pax + 1} seats at 820×1180`);
     } finally {
       await page.setViewportSize({ width: 1180, height: 820 });
@@ -108,7 +108,7 @@ const atEnd = (strip: Locator) => strip.evaluate((el) => Math.abs(el.scrollLeft 
 const nextFrame = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
 async function chooseByKeyboard(page: Page, strip: Locator, seat: number) {
-  await strip.getByRole("button", { name: "Shared", exact: true }).focus();
+  await strip.getByRole("button", { name: "Table", exact: true }).focus();
   for (let i = 0; i < seat; i++) await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(strip.getByRole("button", { name: String(seat), exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -151,7 +151,7 @@ test("a table of 12 with reduced motion: the strip jumps to the seat chosen, to 
     await chooseByKeyboard(page, strip, 12);
     await nextFrame(page);
     expect(await atEnd(strip), "the last seat brings the end of the row at once").toBe(true);
-    await strip.getByRole("button", { name: "Shared", exact: true }).click();
+    await strip.getByRole("button", { name: "Table", exact: true }).click();
     await nextFrame(page);
     expect(await strip.evaluate((el) => el.scrollLeft), "Shared brings the start of the row at once").toBe(0);
   } finally {
@@ -203,19 +203,19 @@ for (const { pax, sizes } of FITS) {
         await page.setViewportSize(size);
         await expect.poll(() => strip.evaluate((el) => el.scrollWidth - el.clientWidth), `${label}: nothing to scroll`).toBe(0);
         const boxes = await strip.getByRole("button").evaluateAll((bs) => bs.map((b) => ({ name: b.getAttribute("aria-label") ?? b.textContent, ...(b.getBoundingClientRect().toJSON() as DOMRect) })));
-        expect(boxes.map((b) => b.name)).toEqual(["Shared", ...Array.from({ length: pax }, (_, i) => String(i + 1)), "Add a seat"]);
+        expect(boxes.map((b) => b.name)).toEqual(["Table", ...Array.from({ length: pax }, (_, i) => String(i + 1)), "Add a seat"]);
         // Main's Shared: its word and 12px a side, at most the row's inner width less the label, the other chips and the gaps.
         const shared = await strip.evaluate((el) => {
           const s = getComputedStyle(el);
           const kids = Array.from(el.children) as HTMLElement[];
-          const others = kids.filter((k) => k.textContent !== "Shared").reduce((w, k) => w + k.getBoundingClientRect().width, 0);
+          const others = kids.filter((k) => k.textContent !== "Table").reduce((w, k) => w + k.getBoundingClientRect().width, 0);
           const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - others - parseFloat(s.columnGap) * (kids.length - 1);
           const range = document.createRange();
-          range.selectNode(document.createTreeWalker(kids.find((k) => k.textContent === "Shared")!, NodeFilter.SHOW_TEXT).nextNode()!);
+          range.selectNode(document.createTreeWalker(kids.find((k) => k.textContent === "Table")!, NodeFilter.SHOW_TEXT).nextNode()!);
           return Math.min(range.getBoundingClientRect().width + 24, room);
         });
         for (const b of boxes) {
-          expect(b.width, `${label}: ${b.name} width`).toBeCloseTo(b.name === "Shared" ? shared : 44, 1);
+          expect(b.width, `${label}: ${b.name} width`).toBeCloseTo(b.name === "Table" ? shared : 44, 1);
           expect(b.height, `${label}: ${b.name} height`).toBeCloseTo(44, 1);
         }
       }

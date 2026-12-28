@@ -250,7 +250,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   const noShift = Boolean(tender?.is_cash) && openShifts.isSuccess && !shiftOpen;
   const step = merchant.data?.settings.cash_rounding_increment ?? 0;
   const shortCash = Boolean(tender?.is_cash) && tendered != null && tendered + step < amount;
-  const localStop = noShift ? "No shift is open here to take cash into. Open a shift (with its float) first, or take the payment by card." : shortCash ? "The cash handed over is less than the amount. Enter the cash given, or lower the amount for a part payment." : null;
+  const localStop = noShift ? "Open a shift to take cash." : shortCash ? "The cash received is less than the amount. Enter the cash received, or lower the amount for a part payment." : null;
   // Only the answer for what is on screen now: a cash note tapped a moment ago must not show the last answer's
   // change (it read $0.00 for an instant, live-test A-10) while its own dry run is on the wire.
   const currentKey = tender ? previewKey(tender.id, amount, tender.is_cash ? tendered : null, tipKey ? (JSON.parse(tipKey) as { tip_bps?: number; tip_cents?: number }) : {}) : "";
@@ -408,7 +408,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
       <Frame>
         <VoidPaymentSheet label={voiding ? `${money(voiding.amount)} by ${voiding.tender}` : null} onTerminal={voiding ? mine.some((i) => i.payment_id === voiding.id) : false} isOpen={voiding !== null} onClose={() => setVoiding(null)} onVoid={voidPayment} />
         {/* The paid screen stays until the cashier leaves it, for every tender and every bill (review 4 U2): its receipt
-            choice, Void payment and Get invoice must still be there when the guest asks. It leaves by itself only when the
+            choice, Void payment and the tax invoice must still be there when the guest asks. It leaves by itself only when the
             bill stops being paid (the effect above). */}
         <ReceiptChooser
           order={done.order}
@@ -454,7 +454,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   const left = fresh?.left ?? null;
   // What the guest hands over: the amount, cash rounding and tip, as the register's dry run returned it.
   const due = figures?.due_cents ?? amount;
-  const verb = tender.is_cash ? `Take ${money(tendered ?? due)} cash` : onTerminal ? `Send ${money(due)} to the terminal` : `Charge ${money(due)} by ${tender.name}`;
+  const verb = tender.is_cash ? `Charge ${money(tendered ?? due)} cash` : onTerminal ? `Send ${money(due)} to the terminal` : `Charge ${money(due)} by ${tender.name}`;
   // A tip still being checked has no confirmed total yet: the button never shows the amount without it (D notes, B WebKit).
   const label = tipping && !figures && !localStop ? "Checking the tip…" : `${verb}${part && left != null ? ` · ${money(left)} left` : ""}`;
   // Too little cash for the rounded amount comes back from the dry run as a validation error, which blocks the button with its remedy.
@@ -498,12 +498,12 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
     }
   };
   // The balance needs no caption (the figure stands alone); a part payment, cash and the tip say what is typed.
-  const padHint = padTarget === "amount" ? (part ? "Part payment" : null) : padTarget === "cash" ? (tendered == null ? "Exact" : "Cash handed over") : tip.kind === "percent" ? `${formatBpsText(tip.bps)} tip${tipText ? ` · ${tipText}` : ""}` : (tip.kind === "amount" && Number(tip.digits || "0") > 0) || overTip > 0 ? "The tip" : "No tip · type an amount or pick one";
+  const padHint = padTarget === "amount" ? (part ? "Part payment" : null) : padTarget === "cash" ? (tendered == null ? "Exact" : "Cash received") : tip.kind === "percent" ? `${formatBpsText(tip.bps)} tip${tipText ? ` · ${tipText}` : ""}` : (tip.kind === "amount" && Number(tip.digits || "0") > 0) || overTip > 0 ? "The tip" : "No tip";
   const pill = (on: boolean) => (on ? "" : GREY_PILL);
   const noTip = tip.kind === "none" && !overTip;
 
   return (
-    <Frame sub={{ back: { label: screen.kind === "pay" && screen.returnTo === "bill" ? "Bills" : where, onPress: back }, title: "Take payment", meta: `${billLabel(check)} · ${where}` }}>
+    <Frame sub={{ back: { label: screen.kind === "pay" && screen.returnTo === "bill" ? "Bills" : where, onPress: back }, title: "Payment", meta: `${billLabel(check)} · ${where}` }}>
       {/* Portrait: the bill sits above the payment panel at a fixed height, so the methods, keypad and take button keep their width. */}
       <div className="flex min-h-0 flex-1 gap-4 px-4 pb-4 max-[960px]:flex-col">
         <section className={PANEL + " flex w-[340px] shrink-0 flex-col overflow-hidden max-[1100px]:w-[280px] max-[960px]:max-h-[380px] max-[960px]:w-auto"} aria-label="Bill">
@@ -545,7 +545,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                     </span>
                     <Money cents={p.amount} size="body" className="text-ink" />
                     {voidWaiting(p.id) ? (
-                      <Badge tone="bill">Voiding on terminal</Badge>
+                      <Badge tone="bill">Cancelling on terminal</Badge>
                     ) : check.refunded_total === 0 ? (
                       <Button size="md" variant="quiet" onPress={() => setVoiding(p)} isDisabled={offline} aria-label={`Void ${money(p.amount)} by ${p.tender}`}>
                         Void
@@ -610,7 +610,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
               <TenderGrid tenders={list} selectedId={tender.id} onSelect={selectTender} isDisabled={busy} className="mt-4" />
               {watched?.state === "pending" && !onTerminal ? (
                 <div className="mt-3 flex flex-wrap items-center gap-3 rounded-tile bg-surface-2 px-4 py-3" role="status">
-                  <p className="min-w-0 flex-1 text-body text-ink">A terminal payment of {money(watched.due_cents)} is waiting for the guest. Another payment can be taken once it is paid or cancelled.</p>
+                  <p className="min-w-0 flex-1 text-body text-ink">A card payment of {money(watched.due_cents)} is waiting on the terminal. Finish or cancel it first.</p>
                   <Button size="md" variant="secondary" onPress={() => selectTender(watched.tender_type_id)}>
                     Show the terminal payment
                   </Button>
@@ -619,8 +619,8 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
 
               {tender.is_cash ? (
                 <div className="mt-4 flex flex-col gap-3">
-                  <div role="group" aria-label="Cash given">
-                    <p className="mb-2 text-[14px] text-ink-2">Cash handed over</p>
+                  <div role="group" aria-label="Cash received">
+                    <p className="mb-2 text-[14px] text-ink-2">Cash received</p>
                     <div className="flex flex-wrap gap-2">
                       <Button size="md" variant={tendered === null ? "primary" : "quiet"} onPress={() => {
                         setTendered(null);
@@ -643,16 +643,16 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                       <span className="text-status-alert">{localStop}</span>
                     ) : figures ? (
                       <dl className="flex flex-col gap-0.5">
-                        {tendered != null ? <SummaryRow label="Cash handed over" cents={tendered} /> : null}
-                        <SummaryRow label={part ? "Part payment the register will record" : "The register will record"} cents={amount} />
+                        {tendered != null ? <SummaryRow label="Cash received" cents={tendered} /> : null}
+                        <SummaryRow label="Paying" cents={amount} />
                         {rounding !== 0 ? <SummaryRow label="Cash rounding" cents={rounding} /> : null}
                         {tipping ? <SummaryRow label="Tip" cents={figures.tip_cents ?? 0} /> : null}
-                        {change != null && tendered != null ? <SummaryRow label="Change to give" cents={change} strong /> : null}
+                        {change != null && tendered != null ? <SummaryRow label="Change" cents={change} strong /> : null}
                       </dl>
                     ) : previewError ? (
                       <span className="text-status-alert">{previewError}</span>
                     ) : (
-                      <span className="text-ink-2">Checking with the register…</span>
+                      <span className="text-ink-2">Checking…</span>
                     )}
                   </div>
                 </div>
@@ -686,7 +686,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                   )}
                   {tipping && !figures && !previewError ? (
                     <p className="text-body text-ink-2" role="status" aria-live="polite">
-                      Checking the tip with the register…
+                      Checking the tip…
                     </p>
                   ) : null}
                   {onTerminal ? null : <TextField label={tender.requires_reference ? "Reference" : "Reference (optional)"} isRequired={tender.requires_reference} value={reference} onChange={setReference} inputClassName="min-h-14 text-line" maxLength={80} />}
@@ -703,7 +703,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
               {/* A tender marked as needing approval asks a Manager (the register's paymentRole), whoever is signed in below that. */}
               {tender.requires_approval && !roleAtLeast(staff.role, "manager") ? <Badge tone="bill">Manager approval</Badge> : !canPay ? <Badge tone="bill">Cashier approval</Badge> : null}
               <Button size="lg" variant="primary" isDisabled={blocked} isPending={busy} onPress={onTerminal ? sendToTerminal : pay} className="min-h-14 flex-1 px-6 text-[17px]">
-                {offline ? "Offline" : label}
+                {label}
               </Button>
             </div>
           </section>
@@ -714,7 +714,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                 {(
                   [
                     { id: "amount", label: "Amount", show: true },
-                    { id: "cash", label: "Cash given", show: tender.is_cash },
+                    { id: "cash", label: "Cash received", show: tender.is_cash },
                     { id: "tip", label: "Tip", show: tipsOffered },
                   ] as const
                 )

@@ -182,14 +182,14 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
       footer={
         removing ? (
           <>
-            <span className="mr-auto text-body text-ink-2">{`Sent · round ${line.fire_round}. Tap a reason to void it.`}</span>
+            <span className="mr-auto text-body text-ink-2">Sent. Tap a reason to void it.</span>
             <Button variant="quiet" size="lg" onPress={() => setRemoving(false)} isDisabled={busy} className={GREY_PILL}>
               Keep the line
             </Button>
           </>
         ) : (
           <>
-            <span className="mr-auto text-body text-ink-2">{sent ? `Sent · round ${line.fire_round}.` : line.status === "held" ? "Held." : "Not sent yet."}</span>
+            <span className="mr-auto text-body text-ink-2">{sent ? "Sent" : line.status === "held" ? "Held" : "Not sent"}</span>
             {!offline ? (
               <Button variant="quiet" size="lg" isDisabled={busy} onPress={() => (sent ? setRemoving(true) : void remove())} className={GREY_PILL + (sent && !["manager", "finance", "admin"].includes(actions.role ?? "") ? " flex-col gap-0! py-1" : "")}>
                 <span>{sent ? "Void item" : "Remove item"}</span>
@@ -198,7 +198,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
             ) : null}
             {!sent ? (
               <Button variant="secondary" size="lg" isDisabled={busy || offline} onPress={holdOrFire}>
-                {line.status === "held" ? "Fire" : "Hold"}
+                {line.status === "held" ? "Send now" : "Hold"}
               </Button>
             ) : null}
             {!sent ? (
@@ -240,7 +240,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
             </>
           ) : (
             <p className="rounded-tile border border-rule px-4 py-3 text-body text-ink-2" role="status">
-              {quantity} × {line.name} · {pricedFailed || unmet ? "the register gives the total once saved." : "checking the price with the register…"}
+              {quantity} × {line.name} · {pricedFailed || unmet ? "the total shows once saved." : "checking the price…"}
             </p>
           )}
           {station.seats_enabled && order.order_type === "dine_in" && !sent ? (
@@ -249,7 +249,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
               <div className="flex flex-wrap gap-2">
                 {[null, ...Array.from({ length: seats }, (_, i) => i + 1)].map((s) => (
                   <Button key={s ?? "shared"} size="lg" variant={s === seat ? "primary" : "quiet"} onPress={() => setSeat(s)} className={"min-w-14" + (s === seat ? "" : " " + GREY_PILL)}>
-                    {s ?? "Shared"}
+                    {s ?? "Table"}
                   </Button>
                 ))}
                 <Button size="lg" variant="quiet" onPress={() => setSeat(seats + 1)} className="rounded-chip">

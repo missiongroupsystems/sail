@@ -19,7 +19,7 @@ import { useUiStore } from "../state/ui";
 
 type Mode = "one" | "even" | "seat" | "item";
 
-const MODE_LABEL: Record<Mode, string> = { one: "One bill", even: "Even", seat: "By seat", item: "By item" };
+const MODE_LABEL: Record<Mode, string> = { one: "One bill", even: "Split equally", seat: "By seat", item: "By item" };
 const FRACTIONS: Record<string, string> = { "1/2": "½", "1/3": "⅓", "1/4": "¼", "1/5": "⅕", "1/6": "⅙", "1/8": "⅛" };
 
 /** How the bills are currently split, read from the register's allocations. */
@@ -74,9 +74,9 @@ function splitLock(o: OrderSnapshot, intents: readonly PaymentIntent[] | undefin
   if (o.status === "completed" || o.status === "cancelled") return "The order is closed.";
   const held = scope !== "lines" && o.checks.find(holdsSplit);
   if (held) return `${held.label} is paid. Refund it to change the split.`;
-  if (intents?.some((i) => i.state === "pending")) return "A card payment is waiting on the terminal. Cancel it or wait for it to finish, then split the bill.";
+  if (intents?.some((i) => i.state === "pending")) return "Finish or cancel the card payment first.";
   const invoiced = scope === "bills" && o.checks.find((c) => c.invoice_no);
-  if (invoiced) return `${invoiced.label} has tax invoice ${invoiced.invoice_no}. Keep the bills as they are: the invoice records this split.`;
+  if (invoiced) return `${invoiced.label} already has an invoice, so the split can't change.`;
   return null;
 }
 
@@ -369,7 +369,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
           {mode === "seat" ? (
             <div className="flex items-center gap-4 px-4 pt-1">
               <span className="text-line text-ink">Shared lines</span>
-              <SegmentedControl aria-label="Shared lines" options={[{ id: "even", label: "Split evenly", isDisabled: Boolean(billsLock), reason: billsLock }, { id: "manual", label: "Assign by hand", isDisabled: Boolean(billsLock), reason: billsLock }]} selectedId={shared} onSelect={(id) => void changeShared(id as "even" | "manual")} onDisabledPress={() => notify({ text: billsLock ?? "", tone: "info", orderId }, 5000)} />
+              <SegmentedControl aria-label="Shared lines" options={[{ id: "even", label: "Split equally", isDisabled: Boolean(billsLock), reason: billsLock }, { id: "manual", label: "Assign by hand", isDisabled: Boolean(billsLock), reason: billsLock }]} selectedId={shared} onSelect={(id) => void changeShared(id as "even" | "manual")} onDisabledPress={() => notify({ text: billsLock ?? "", tone: "info", orderId }, 5000)} />
             </div>
           ) : null}
           {/* Landscape: bills side by side, scrolling sideways. Portrait: they wrap and scroll down, so no Pay is hidden off the edge. */}
@@ -398,7 +398,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
                     paid ? (
                       <>
                         <Button size="md" variant="quiet" isDisabled={offline} onPress={() => void actions.printReceipt(check.id)}>
-                          Receipt
+                          Print receipt
                         </Button>
                         <Button
                           size="md"
@@ -407,7 +407,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
                           // The invoice opens wherever it is shown: issued first when the bill has none yet (M19).
                           onPress={() => void actions.getInvoice(check.id, check.invoice_no)}
                         >
-                          {check.invoice_no ? `Invoice ${check.invoice_no} · PDF` : "Get invoice"}
+                          {check.invoice_no ? `Invoice ${check.invoice_no}` : "Create tax invoice"}
                         </Button>
                         <Button size="md" variant="secondary" isDisabled={offline || check.status === "refunded"} onPress={() => setRefundCheck(check)}>
                           Refund
@@ -477,7 +477,7 @@ function EvenChips({ value, min, isDisabled, onChange }: { value: number; min: n
   const counts = Array.from({ length: top - 1 }, (_, i) => i + 2).filter((n) => n >= min);
   return (
     <div role="group" aria-label="Number of bills" className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-1 text-body text-ink-2">Even</span>
+      <span className="mr-1 text-body text-ink-2">Bills</span>
       {counts.map((n) => (
         <AriaButton
           key={n}
@@ -509,7 +509,7 @@ function ShareSheet({ line, checks, onClose, onShare }: { line: SnapshotLine | n
       isOpen={Boolean(line)}
       onOpenChange={(o) => (!o ? onClose() : undefined)}
       title={line ? `Share ${line.name}` : ""}
-      description="Equal shares between the bills you pick. The register works out each share."
+      description="Equal shares between the bills you pick."
       footer={
         <Button variant="primary" size="lg" isDisabled={!line || picked.size === 0} onPress={() => line && onShare(line, [...picked])}>
           {picked.size <= 1 ? (picked.size === 1 ? `Move to ${checks.find((c) => picked.has(c.id))?.label ?? "the bill"}` : "Pick at least one bill") : `Share between ${picked.size} bills`}

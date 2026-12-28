@@ -55,7 +55,7 @@ test("a table request's Done takes its card off the Now rail, after QR rounds we
   const ipad = await device(browser, { width: 1180, height: 820 });
   const page = ipad.page;
   const phones: BrowserContext[] = [];
-  const now = page.getByRole("complementary", { name: "Now" });
+  const now = page.getByRole("complementary", { name: "Waiting" });
   const nav = page.getByRole("navigation", { name: "Destinations" });
   const floor = () => nav.getByRole("button", { name: "Floor", exact: true }).click();
   // This table's cards only: an earlier spec can leave another table's QR order waiting on the same rail.
@@ -89,7 +89,7 @@ test("a table request's Done takes its card off the Now rail, after QR rounds we
       const n = await pendingRounds();
       if (await wait.isVisible()) await wait.getByRole("button", { name: "Accept", exact: true }).click();
       await expect.poll(pendingRounds).toBe(n - 1);
-      await expect(wait.or(page.getByRole("heading", { name: /^Take payment/ }))).toBeVisible();
+      await expect(wait.or(page.getByRole("heading", { name: /^Payment/ }))).toBeVisible();
       if (await wait.isVisible()) await wait.getByRole("button", { name: "Close", exact: true }).click();
     });
 
@@ -169,7 +169,7 @@ test("a guest's call shows on the locked iPad within its 10 s poll, newest first
   try {
     await pairAndSignIn(page, SERVER_PIN);
     await page.getByRole("banner").getByRole("button", { name: "Lock", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
     const list = page.getByRole("list", { name: "Table requests" });
     const row = list.getByRole("listitem").filter({ hasText: new RegExp(`^Table ${table.name} · Water · \\d{1,2}:\\d{2}`) });
     await expect(row).toHaveCount(0);
@@ -243,7 +243,7 @@ test("an iPad whose station was paired on another iPad goes to pairing, after an
     await expect(p.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible();
     await p.getByRole("textbox", { name: "Name for this iPad" }).fill(label);
     await enterPairingCode(p, c);
-    await expect(p.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+    await expect(p.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
   };
   try {
     await pair(page, "First");
@@ -251,8 +251,8 @@ test("an iPad whose station was paired on another iPad goes to pairing, after an
     const refused = page.waitForResponse((r) => r.url().includes("/v1/") && r.request().method() === "POST" && r.status() >= 400);
     await keyIn(page, "PIN keys", "000000");
     await refused;
-    const group = page.getByRole("group", { name: "Pair this iPad again" });
-    await page.getByRole("button", { name: "Pair this iPad again" }).click();
+    const group = page.getByRole("group", { name: "Unpair this iPad" });
+    await page.getByRole("button", { name: "Unpair this iPad…" }).click();
     await ipad.context.setOffline(true);
     await group.getByRole("button", { name: "Unpair this iPad" }).click();
     await expect(page.getByText("This iPad is offline, so it is still paired. Unpair it once it is back online.")).toBeVisible();

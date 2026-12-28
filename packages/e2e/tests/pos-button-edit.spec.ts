@@ -99,7 +99,7 @@ test("POS: a manager colours, renames, duplicates and reorders the buttons, and 
     });
 
     await test.step("duplicate it onto Sides", async () => {
-      await page.getByRole("dialog").getByRole("button", { name: "Duplicate to…" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Copy to…" }).click();
       await page.getByRole("menuitem", { name: "Sides" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
       await page.getByRole("navigation", { name: "Menu sections" }).getByRole("button", { name: "Sides" }).click();
@@ -159,7 +159,7 @@ test("POS: a manager colours, renames, duplicates and reorders the buttons, and 
       await page.getByRole("button", { name: "Save" }).click();
       await expect(page.getByText("Someone else changed these buttons. Your changes are not saved.")).toBeVisible();
       await expect(grid(page).getByRole("button").nth(1)).toContainText("Nasi Lemak");
-      await page.getByRole("button", { name: "Load theirs" }).click();
+      await page.getByRole("button", { name: "Use the latest" }).click();
       await expect(first(page)).toContainText("Nasi Lemak");
       await page.getByRole("button", { name: "Cancel" }).click();
       await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);
@@ -201,7 +201,7 @@ test("POS: a manager colours, renames, duplicates and reorders the buttons, and 
       await tileIn(page, /^Laksa bowl/).click();
       // The sheet is named after the button's label, which Reset changes.
       const sheet = page.getByRole("dialog");
-      await sheet.getByRole("button", { name: "Reset" }).click();
+      await sheet.getByRole("button", { name: "Restore name and colour" }).click();
       await expect(sheet.getByRole("textbox", { name: "Label" })).toHaveValue("Laksa");
       await expect(sheet.getByRole("radio", { name: "Stone" })).toBeChecked();
       await sheet.getByRole("button", { name: "Done" }).click();
@@ -286,14 +286,14 @@ test("POS: a station with no buttons of its own makes them with its first save; 
 
     await test.step("offline, Edit buttons cannot be entered", async () => {
       await page.context().setOffline(true);
-      await expect(page.getByText(/^Connection lost · offline/)).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByText(/^Offline( · last update .+)?$/)).toBeVisible({ timeout: 10_000 });
       await page.getByRole("button", { name: /Open user menu/ }).click();
       const item = page.getByRole("menuitem", { name: /Edit buttons/ });
       await expect(item).toBeDisabled();
       await expect(item).toContainText("Offline");
       await page.keyboard.press("Escape");
       await page.context().setOffline(false);
-      await expect(page.getByText(/^Connection lost · offline/)).toHaveCount(0, { timeout: 30_000 });
+      await expect(page.getByText(/^Offline( · last update .+)?$/)).toHaveCount(0, { timeout: 30_000 });
     });
 
     await test.step("a menu that cannot be read is said, with Retry, not placeholders for ever", async () => {

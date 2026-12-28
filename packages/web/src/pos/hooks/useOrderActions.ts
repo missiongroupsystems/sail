@@ -460,7 +460,7 @@ export function useOrderActions(orderId: string) {
                 if (!unreachable(e)) return split(e);
                 b.maybeLanded = true;
                 reportUnreachable();
-                notify({ text: b.bodies.length === 1 ? `Offline · ${b.names[0]} is kept` : `Offline · ${plural(itemsOf(b.bodies), "new item")} are kept`, remedy: "It goes to the register as soon as the connection is back.", tone: "info", orderId }, 8000);
+                notify({ text: b.bodies.length === 1 ? `Offline · ${b.names[0]} is kept` : `Offline · ${plural(itemsOf(b.bodies), "new item")} are kept`, remedy: "It sends when you are back online.", tone: "info", orderId }, 8000);
                 await whenOnline();
               }
             }
@@ -712,7 +712,7 @@ export function useOrderActions(orderId: string) {
           if (step.do === "replay") {
             retry = true;
             reportUnreachable();
-            notify({ text: `Offline · ${what} is kept`, remedy: "It goes to the register as soon as the connection is back.", tone: "info", orderId }, 8000);
+            notify({ text: `Offline · ${what} is kept`, remedy: "It sends when you are back online.", tone: "info", orderId }, 8000);
             await whenOnline();
             continue;
           }
@@ -975,7 +975,8 @@ export function useOrderActions(orderId: string) {
         const res = await inOrderTurn((expected) => reg.printPrebill(api, orderId, checkId, { expectedVersion: expected }));
         applySnapshot(qc, res.data);
         const n = res.jobs?.length ?? 0;
-        notify({ text: n ? `Printing ${n === 1 ? "the bill" : `${n} bills`}` : "Bill requested", remedy: n ? null : "No receipt printer is set up for this station.", tone: n ? "success" : "info", orderId }, 4000);
+        // With no receipt printer the table is still marked as asking for the bill, but nothing prints: said as a failure.
+        notify(n ? { text: `Printing ${n === 1 ? "the bill" : `${n} bills`}`, tone: "success", orderId } : { text: "Can't print", remedy: "No receipt printer is set up for this iPad.", tone: "alert", orderId }, n ? 4000 : 8000);
         for (const w of res.warnings) notify({ text: w, tone: "info", orderId }, 6000);
         return res.data;
       } catch (e) {
@@ -1025,7 +1026,7 @@ export function useOrderActions(orderId: string) {
         const due = opts.dueCents ?? null;
         const res = await withApproval(
           { action: "payments.record", target_kind: "order", target_id: orderId, args: { check_id: check.id, tender_type_id: input.tender_type_id, amount: input.amount, tip_cents: tip, reference: input.reference ?? null } },
-          tender.is_cash ? `Take ${money(due ?? input.amount)} cash` : `Charge ${money(due ?? input.amount)} by ${tender.name}`,
+          tender.is_cash ? `Charge ${money(due ?? input.amount)} cash` : `Charge ${money(due ?? input.amount)} by ${tender.name}`,
           [`${check.label} · balance ${money(check.balance)}`, `Amount ${money(input.amount)}`, tip ? `Tip ${money(tip)}` : null, due != null && due !== input.amount ? `Total charged ${money(due)}` : null].filter(Boolean).join(" · "),
           (overrideId) => inOrderTurn((expected) => reg.recordPayment(api, check.id, input, { key: input.payment_id, expectedVersion: expected, overrideId })),
         );

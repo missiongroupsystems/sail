@@ -77,7 +77,7 @@ export function UserMenu() {
         <MenuSeparator />
         <MenuItem id="switch">Switch user</MenuItem>
         {canEdit ? (
-          <MenuItem id="edit-buttons" isDisabled={offline || sending} detail={offline ? "Offline" : sending ? "Sending" : editAccess(staff.role) === "approval" ? "Manager" : undefined}>
+          <MenuItem id="edit-buttons" isDisabled={offline || sending} detail={offline ? undefined : sending ? "Sending" : editAccess(staff.role) === "approval" ? "Manager" : undefined}>
             Edit buttons
           </MenuItem>
         ) : null}

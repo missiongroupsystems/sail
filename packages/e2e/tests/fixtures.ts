@@ -303,12 +303,13 @@ export async function leaveToday(page: Page) {
 
 /**
  * On the close-shift checklist, leave every open item for the next shift once the register has answered each of its
- * reads (until then the primary button says "Checking the register…"). Each Leave open is found afresh, and each click
+ * reads (until then an item reads "Checking …" and Next: count the cash stays disabled). Each Leave open is found afresh, and each click
  * waits for its button to go: a left item loses its button, so a list of the buttons taken up front points past the end.
  * The checklist has four items, so four clicks at most.
  */
 export async function leaveChecklistOpen(page: Page) {
-  await expect(page.getByRole("button", { name: /^(Next: count the cash|Resolve or leave each item)$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next: count the cash" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Before closing" }).getByText(/^Checking /)).toHaveCount(0, { timeout: 30_000 });
   const leave = page.getByRole("list", { name: "Before closing" }).getByRole("button", { name: "Leave open" });
   for (let i = 0; i < 4; i++) {
     const open = await leave.count();
@@ -330,7 +331,7 @@ export async function keyIn(page: Page, group: string, digits: string) {
  * next screen uses); it pairs on the button, so the iPad can be named first (polish-pilot A6).
  */
 export async function enterPairingCode(page: Page, code: string) {
-  await page.getByRole("textbox", { name: "Pairing code from the back office" }).fill(code);
+  await page.getByRole("textbox", { name: "Pairing code" }).fill(code);
   await page.getByRole("button", { name: "Pair this iPad", exact: true }).click();
 }
 
@@ -343,7 +344,7 @@ export async function pairAndSignIn(page: Page, pin: string, merchant: "sg" | "e
   await expect(page.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible({ timeout: 180_000 });
   await expect(page.getByText("select “Pair a device”")).toBeVisible();
   await enterPairingCode(page, data.code);
-  await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
   await keyIn(page, "PIN keys", pin);
   await expect(page.getByRole("navigation", { name: "Destinations" })).toBeVisible();
 }

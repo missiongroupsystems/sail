@@ -9,7 +9,7 @@ import { formatElapsed } from "../lib/format";
 import { useNavStore } from "../state/nav";
 import { usePos } from "./PosContext";
 
-const KIND_LABEL: Record<string, string> = { kitchen: "ticket", kitchen_ticket: "ticket", void: "void ticket", prebill: "pre-bill", receipt: "receipt", refund_receipt: "refund receipt", service_slip: "table request", test: "test page" };
+const KIND_LABEL: Record<string, string> = { kitchen: "ticket", kitchen_ticket: "ticket", void: "void ticket", prebill: "bill", receipt: "receipt", refund_receipt: "refund receipt", service_slip: "table request", test: "test page" };
 
 /**
  * The print failure banner: one L4 line for the printer with the

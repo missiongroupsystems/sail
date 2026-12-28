@@ -605,8 +605,8 @@ test("an unpaid bill with a tax invoice is never called paid: its lines move as 
     register.release();
     await render(byItem(order(1, 2), { invoice_no: "INV-1" }));
     assert.equal(saysPaid(), false);
-    await tap(button("Even"));
-    assert.deepEqual(told(), ["Bill 1 has tax invoice INV-1. Keep the bills as they are: the invoice records this split."]);
+    await tap(button("Split equally"));
+    assert.deepEqual(told(), ["Bill 1 already has an invoice, so the split can't change."]);
     assert.ok(!lineButton("Dish 1").hasAttribute("data-disabled"), "its lines can be picked");
     await tap(lineButton("Dish 1"));
     await tap(button("Bill 2, move the selected line here"));

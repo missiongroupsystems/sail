@@ -295,7 +295,7 @@ test.describe("the pairing error at the narrowest supported sizes", () => {
       await expect(live).toHaveCount(1);
       await expect(live).toHaveText("");
       if (at.device === "screen") await keyIn(page, "PIN keys", "135790");
-      else await page.getByRole("textbox", { name: "Pairing code from the back office" }).fill("135790");
+      else await page.getByRole("textbox", { name: "Pairing code" }).fill("135790");
       const where = async () => ({ heading: await heading.boundingBox(), name: await name.boundingBox(), button: await button.boundingBox() });
       const before = await where();
       for (const e of pairingErrors) {

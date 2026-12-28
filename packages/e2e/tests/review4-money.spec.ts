@@ -83,7 +83,7 @@ test("T2: one click on Reopen order sends one reopen; the sheet's check is a dry
   try {
     await officeSignIn(page);
     await page.goto(`${WEB}/orders`);
-    await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: /^Today's closed/ }).click().catch(() => undefined);
+    await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: /^Closed today/ }).click().catch(() => undefined);
     await page.getByRole("grid").getByRole("row").filter({ hasText: o.data.order_no }).first().click();
     const drawer = page.getByRole("dialog");
     await drawer.getByRole("button", { name: "Reopen order", exact: true }).click();

@@ -114,7 +114,7 @@ export function PairingScreen({ device = "iPad", hint = "In the back office, ope
   );
   const name = (
     <div data-device-name>
-      <TextField label={`Name for this ${device}`} value={label} onChange={setLabel} placeholder="Bar iPad" inputClassName="min-h-14 text-line" maxLength={80} />
+      <TextField label={`Name for this ${device}`} value={label} onChange={setLabel} placeholder={`Main ${device}`} inputClassName="min-h-14 text-line" maxLength={80} />
     </div>
   );
   // The error once, in the product's inline error, inside a live region that is always in the page (one added with the
@@ -146,7 +146,7 @@ export function PairingScreen({ device = "iPad", hint = "In the back office, ope
           {intro}
           {name}
           <TextField
-            label="Pairing code from the back office"
+            label="Pairing code"
             value={code}
             onChange={enter}
             placeholder="6 digits"
@@ -179,7 +179,6 @@ export function PairingScreen({ device = "iPad", hint = "In the back office, ope
             onChange={enter}
             onComplete={() => void 0}
             onEnter={() => void pair()}
-            unlockHint={false}
             error={error ? error.message : null}
             showErrorText={false}
           />

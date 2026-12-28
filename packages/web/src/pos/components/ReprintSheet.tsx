@@ -7,7 +7,7 @@ import { useOrderPrintJobs } from "../hooks/queries";
 import type { OrderActions } from "../hooks/useOrderActions";
 import { usePos } from "./PosContext";
 
-export const JOB_KIND_LABEL: Record<string, string> = { kitchen: "Kitchen ticket", kitchen_ticket: "Kitchen ticket", void: "Void ticket", prebill: "Pre-bill", receipt: "Receipt", refund_receipt: "Refund receipt", service_slip: "Table request", test: "Test page" };
+export const JOB_KIND_LABEL: Record<string, string> = { kitchen: "Kitchen ticket", kitchen_ticket: "Kitchen ticket", void: "Void ticket", prebill: "Bill", receipt: "Receipt", refund_receipt: "Refund receipt", service_slip: "Table request", test: "Test page" };
 export const JOB_STATUS_LABEL: Record<string, string> = { queued: "waiting", claimed: "printing", printed: "printed", failed: "failed", rerouted: "sent to another printer", expired: "expired, not printed" };
 
 /** Jobs that belong to a sent round: created within a few seconds of its firing time. */
@@ -63,7 +63,7 @@ export function ReprintSheet({ isOpen, onClose, order, actions, round }: Reprint
   );
 
   return (
-    <Sheet labelledClose isOpen={isOpen} onOpenChange={(o) => (!o ? onClose() : undefined)} title="Reprint ticket" description={round ? `Round ${round.number}${round.firedAt ? ` · sent ${clock(round.firedAt)}` : ""}` : "Tickets the register printed for this order"} isDismissable={busy === null}>
+    <Sheet labelledClose isOpen={isOpen} onOpenChange={(o) => (!o ? onClose() : undefined)} title="Reprint ticket" description={round ? `Round ${round.number}${round.firedAt ? ` · sent ${clock(round.firedAt)}` : ""}` : "Tickets printed for this order"} isDismissable={busy === null}>
       {jobs.isLoading && !jobs.data ? <Skeleton lines={3} /> : null}
       {jobs.data && all.length === 0 ? <p className="text-body text-ink-2">No tickets have been printed for this order. Kitchen tickets print when a round is sent and a kitchen printer is set up.</p> : null}
       {forRound.length ? (

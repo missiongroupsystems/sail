@@ -23,7 +23,7 @@ export type OrderMenuAction = "refund" | "reopen" | "reprint";
 
 const CANCEL_REASONS = ["Customer changed mind", "Opened by mistake", "Duplicate order", "Walked out"];
 
-/** The order menu: Change type · Move table · Order note · Customer · Refund · Reopen · Get invoice · Reprint ticket · Cancel. */
+/** The order menu (More): Order type · Move table · Order note · Customer · Refund · Reopen · Tax invoice · Reprint kitchen ticket · Cancel. */
 export function OrderMenu({ order, actions, onOpen, waitingRounds = 0 }: { order: OrderSnapshot; actions: ReturnType<typeof useOrderActions>; onOpen: (action: OrderMenuAction) => void; waitingRounds?: number }) {
   const { offline } = usePos();
   const [open, setOpen] = useState<Open>(null);
@@ -44,12 +44,12 @@ export function OrderMenu({ order, actions, onOpen, waitingRounds = 0 }: { order
     <>
       <MenuTrigger>
         <Button variant="quiet" size="lg" isDisabled={offline} className="gap-1 px-3">
-          Order
+          More
           <Icon icon={ChevronDown} size={16} className="text-ink-2" />
         </Button>
         <Menu minWidth={260} onAction={onAction}>
           <MenuItem id="type" isDisabled={closed || frozen} detail={frozen && !closed ? "Paid" : undefined}>
-            Change type
+            Order type
           </MenuItem>
           {/* Only a dine-in order sits at a table (final review B-P15). */}
           {order.order_type === "dine_in" ? (
@@ -71,10 +71,10 @@ export function OrderMenu({ order, actions, onOpen, waitingRounds = 0 }: { order
             Reopen
           </MenuItem>
           <MenuItem id="invoice" isDisabled={paidChecks.length === 0} detail={paidChecks.length === 1 && paidChecks[0]!.invoice_no ? paidChecks[0]!.invoice_no : undefined}>
-            Get invoice
+            {paidChecks.length > 0 && paidChecks.every((c) => c.invoice_no) ? "Tax invoice" : "Create tax invoice"}
           </MenuItem>
           <MenuItem id="reprint" isDisabled={order.round_count === 0}>
-            Reprint ticket
+            Reprint kitchen ticket
           </MenuItem>
           <MenuSeparator />
           {/* The register refuses a cancel with sent items or a payment; the item says so instead of offering it (live-test B-F13). */}
@@ -88,7 +88,7 @@ export function OrderMenu({ order, actions, onOpen, waitingRounds = 0 }: { order
       <OrderNoteSheet isOpen={open === "note"} onClose={() => setOpen(null)} order={order} actions={actions} />
       <CustomerSheet isOpen={open === "customer"} onClose={() => setOpen(null)} order={order} actions={actions} />
       <CancelSheet isOpen={open === "cancel"} onClose={() => setOpen(null)} actions={actions} waitingRounds={waitingRounds} />
-      <Sheet labelledClose isOpen={open === "invoice"} onOpenChange={(o) => (!o ? setOpen(null) : undefined)} title="Get invoice" description="Which bill is the invoice for?">
+      <Sheet labelledClose isOpen={open === "invoice"} onOpenChange={(o) => (!o ? setOpen(null) : undefined)} title="Tax invoice" description="Which bill is the invoice for?">
         <div className="flex flex-col gap-2">
           {paidChecks.map((c) => (
             <Button
@@ -176,7 +176,7 @@ function ChangeTypeSheet({ isOpen, onClose, order, actions }: SheetProps) {
     <Sheet labelledClose
       isOpen={isOpen}
       onOpenChange={(o) => (!o ? onClose() : undefined)}
-      title="Change type"
+      title="Order type"
       description={`Now ${ORDER_TYPE_LABEL[order.order_type]}. Prices follow the new type. The type cannot change after the first payment.`}
       isDismissable={!busy}
       footer={

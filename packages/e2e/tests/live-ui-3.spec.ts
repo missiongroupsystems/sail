@@ -44,7 +44,7 @@ test.describe("iPad landscape, small", () => {
     await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Shift", exact: true }).click();
     await expect(page.getByRole("heading", { name: /^(Open shift|Shift open)$/ })).toBeVisible();
     const open = page.getByRole("button", { name: /^Open shift/ });
-    const float = page.getByRole("textbox", { name: "Opening float" });
+    const float = page.getByRole("textbox", { name: "Opening cash" });
     // A shift left open by an earlier spec shows its summary instead; this check is for the closed state only.
     if (await float.isVisible().catch(() => false)) {
       await float.fill("");

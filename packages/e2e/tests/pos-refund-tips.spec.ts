@@ -90,11 +90,11 @@ test("refunds show the register's tip figures: a whole-bill refund gives the tip
     await expect(take).toBeEnabled();
     await take.click();
     await expect(page.getByText(/^Paid · Bill 1 · /)).toBeVisible();
-    await page.getByRole("button", { name: "No receipt" }).click();
+    await page.getByRole("button", { name: /^(Back to (floor|orders|the order)|Next bill|Pay the rest of .+)$/ }).click();
 
     await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Orders", exact: true }).click();
-    await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: "Today's closed" }).click();
-    await page.getByRole("button", { name: /^Takeaway .*, Done$/ }).first().click();
+    await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: "Closed today" }).click();
+    await page.getByRole("button", { name: /^Takeaway .*, Completed$/ }).first().click();
     await page.getByRole("listitem").filter({ hasText: /^Bill 1/ }).getByRole("button", { name: "Refund" }).click();
     const sheet = page.getByRole("dialog", { name: "Refund" });
 

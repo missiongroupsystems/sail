@@ -152,7 +152,7 @@ function ConnectionBanner() {
     return (
       <Slot>
         <Banner tone={status === "reconnecting" ? "waiting" : "alert"}>
-          {status === "reconnecting" ? "Connection lost · reconnecting…" : <>Connection lost · offline{asOf ? ` · as of ${clock(new Date(asOf))}` : ""} · showing the last update</>}
+          {status === "reconnecting" ? "Reconnecting…" : <>Offline{asOf ? ` · last update ${clock(new Date(asOf))}` : ""}</>}
         </Banner>
       </Slot>
     );
@@ -160,7 +160,7 @@ function ConnectionBanner() {
   if (recoveredAt && now - recoveredAt < 4000)
     return (
       <Slot>
-        <Banner tone="success">Connected · caught up with the register</Banner>
+        <Banner tone="success">Back online</Banner>
       </Slot>
     );
   return <PrintBanner wrap={(b) => <Slot>{b}</Slot>} />;

@@ -224,7 +224,7 @@ test.describe("courses from the back office to the bill", () => {
 
     await test.step("POS: Fire Mains; the display shows the Mains with 'Held: Desserts 1'", async () => {
       const fired = pos.waitForRequest((r) => r.url().endsWith(`/v1/orders/${orderId}/fire`) && r.method() === "POST");
-      await order.getByRole("button", { name: "Fire Mains", exact: true }).click();
+      await order.getByRole("button", { name: "Send Mains", exact: true }).click();
       expect((await fired).postDataJSON()).toMatchObject({ course_no: 2 });
       await expect(course("Mains")).toContainText("Sent");
       const mains = card(PRODUCTS.main);
@@ -282,7 +282,7 @@ test.describe("courses from the back office to the bill", () => {
     await test.step("POS: Fire on the held Desserts sends them; the display shows them with nothing held", async () => {
       const fired = pos.waitForRequest((r) => r.url().endsWith(`/v1/orders/${orderId}/fire`) && r.method() === "POST");
       await expect(order.getByRole("button", { name: "More for Desserts", exact: true })).toHaveCount(0);
-      await order.getByRole("button", { name: "Fire Desserts", exact: true }).click();
+      await order.getByRole("button", { name: "Send Desserts", exact: true }).click();
       expect((await fired).postDataJSON()).toMatchObject({ course_no: 3 });
       await expect(course("Desserts")).toContainText("Sent");
       const desserts = card(PRODUCTS.dessert);
@@ -296,7 +296,7 @@ test.describe("courses from the back office to the bill", () => {
       await pos.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Card", exact: true }).click();
       await pos.getByRole("button", { name: /^Charge .+ by Card$/ }).click();
       await expect(pos.getByText(/^Paid · Bill 1 · /)).toBeVisible();
-      await pos.getByRole("button", { name: "No receipt" }).click();
+      await pos.getByRole("button", { name: /^(Back to (floor|orders|the order)|Next bill|Pay the rest of .+)$/ }).click();
       await expect.poll(async () => (await register<{ data: Snapshot }>("GET", `/v1/orders/${orderId}`)).data.status).toBe("completed");
     });
 

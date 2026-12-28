@@ -49,7 +49,7 @@ export function ZFigures({ report, title }: { report: { data?: ZReport | ZReport
         <div className={one ? "px-5 py-4" : "rounded-panel border border-rule bg-surface px-5 py-4"}>
           <p className="text-body text-ink">The money figures are hidden while {withheld.cash.open_shifts.count === 1 ? "a shift is" : `${withheld.cash.open_shifts.count} shifts are`} open, so the drawer count stays blind. They show once {withheld.cash.open_shifts.count === 1 ? "it is" : "they are"} closed.</p>
           <p className="pt-1 text-caption text-ink-2">
-            Float in the open {withheld.cash.open_shifts.count === 1 ? "drawer" : "drawers"} {money(withheld.cash.open_shifts.float)} · {withheld.orders.count} {withheld.orders.count === 1 ? "order" : "orders"} completed{withheld.orders.open_count ? ` · ${withheld.orders.open_count} open` : ""}
+            Opening cash in the open {withheld.cash.open_shifts.count === 1 ? "drawer" : "drawers"} {money(withheld.cash.open_shifts.float)} · {withheld.orders.count} {withheld.orders.count === 1 ? "order" : "orders"} completed{withheld.orders.open_count ? ` · ${withheld.orders.open_count} open` : ""}
           </p>
         </div>
       ) : !r ? (
@@ -114,19 +114,19 @@ export function ZFigures({ report, title }: { report: { data?: ZReport | ZReport
           <section className={group}>
             <h3 className={head}>Cash</h3>
             <dl>
-              <Row label="Float" cents={r.cash.float} />
+              <Row label="Opening cash" cents={r.cash.float} />
               <Row label="Cash payments" cents={r.cash.cash_payments} />
               <Row label="Cash rounding" cents={r.cash.rounding} />
               {tipsOn || r.cash.tips ? <Row label="Cash tips" cents={r.cash.tips} /> : null}
               <Row label="Cash refunds" cents={-r.cash.refunds} />
               <Row label="Expected" cents={r.cash.expected} strong />
               {r.cash.counted != null ? <Row label="Counted" cents={r.cash.counted} strong /> : null}
-              {r.cash.variance != null ? <Row label="Variance" cents={r.cash.variance} strong tone={r.cash.variance === 0 ? "paid" : "alert"} /> : <p className="pt-2 text-caption text-ink-2">Counted and variance appear once the shift is closed.</p>}
+              {r.cash.variance != null ? <Row label="Cash difference" cents={r.cash.variance} strong tone={r.cash.variance === 0 ? "paid" : "alert"} /> : <p className="pt-2 text-caption text-ink-2">Counted and cash difference appear once the shift is closed.</p>}
             </dl>
             {/* The POS never shows an open drawer's expected cash, whoever is signed in: they may be the one to count it (S-9). */}
             {r.cash.open_shifts?.count ? (
               <p className="pt-2 text-caption text-ink-2">
-                Closed shifts only. {r.cash.open_shifts.count === 1 ? "1 shift is" : `${r.cash.open_shifts.count} shifts are`} still open: float {money(r.cash.open_shifts.float)}.
+                Closed shifts only. {r.cash.open_shifts.count === 1 ? "1 shift is" : `${r.cash.open_shifts.count} shifts are`} still open: opening cash {money(r.cash.open_shifts.float)}.
               </p>
             ) : null}
           </section>

@@ -19,8 +19,6 @@ export type PinPadProps = {
   /** Lockout countdown from the register's rate_limited error; keys are disabled while it runs. */
   lockedForSeconds?: number | null;
   isDisabled?: boolean;
-  /** Show "Unlock" under the dots once 4 digits are in. */
-  unlockHint?: boolean;
   /** Busy while the register checks the PIN. */
   isPending?: boolean;
   /** Enter on a physical keyboard; without it, Enter sends the digits typed so far to `onComplete` (digits, Backspace and Escape always work while the pad is on screen). */
@@ -36,7 +34,7 @@ const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "clear", "0", "⌫"] 
  * The PIN pad: keys 88 × 72, six filled dots, Clear and delete either side of 0. Used for
  * sign-in and for manager approval (4.7).
  */
-export function PinPad({ value, onChange, onComplete, length = 6, error, showErrorText = true, lockedForSeconds, isDisabled, unlockHint = true, isPending, onEnter, accent, className }: PinPadProps) {
+export function PinPad({ value, onChange, onComplete, length = 6, error, showErrorText = true, lockedForSeconds, isDisabled, isPending, onEnter, accent, className }: PinPadProps) {
   const [shaking, setShaking] = useState(0);
   const lastError = useRef<string | null | undefined>(undefined);
   const completed = useRef<string | null>(null);
@@ -127,7 +125,7 @@ export function PinPad({ value, onChange, onComplete, length = 6, error, showErr
           })}
         </div>
         <p className={cx("text-[14px] h-5 font-medium", error ? "text-status-alert" : "text-ink-2")}>
-          {locked ? (error ? `${error.replace(/\s*Try again.*$/, "")} Try again in ${lockedForSeconds} s` : `Try again in ${lockedForSeconds} s`) : error ? (showErrorText ? error : "") : isPending ? "Checking…" : unlockHint && value.length >= 4 && value.length < length ? "Unlock" : ""}
+          {locked ? (error ? `${error.replace(/\s*Try again.*$/, "")} ${tryAgain(lockedForSeconds ?? 0)}` : tryAgain(lockedForSeconds ?? 0)) : error ? (showErrorText ? error : "") : isPending ? "Checking…" : ""}
         </p>
       </div>
       <div className="grid grid-cols-3 gap-2.5" role="group" aria-label="PIN keys">
@@ -153,4 +151,9 @@ export function PinPad({ value, onChange, onComplete, length = 6, error, showErr
       </div>
     </div>
   );
+}
+
+/** "Try again in 29 seconds": the lockout countdown, in words. */
+function tryAgain(seconds: number): string {
+  return `Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}`;
 }

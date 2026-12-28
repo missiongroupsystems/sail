@@ -16,7 +16,7 @@ import { roleAtLeast } from "../../hooks/useOrderActions";
 import { useNavStore } from "../../state/nav";
 import { useUiStore } from "../../state/ui";
 
-const VARIANCE_REASONS = ["Change given wrongly", "Cash paid out for a purchase", "Float was not counted at open", "Cash left in the drawer from the last shift"];
+const VARIANCE_REASONS = ["Change given wrongly", "Cash paid out for a purchase", "Opening cash was not counted", "Cash left in the drawer from the last shift"];
 /** What the register sends when a close needs a variance reason (shifts.close). */
 /** Below Manager the register withholds `expected` and `variance` (a blind count, S-9): only the count and the threshold come back. */
 type VarianceRefusal = { expected?: number; counted: number; variance?: number; variance_threshold: number; withheld?: boolean };
@@ -126,7 +126,7 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
     return {
       id,
       title: status === "checking" ? `Checking ${w.subject}…` : read.count === null ? `Could not check ${w.subject}` : n === 0 ? w.clear : `${n} ${n === 1 ? w.one : w.many}`,
-      detail: read.count === null ? (read.failed ? "The register did not answer. It is checked again shortly, or leave it for the next shift." : null) : n === 0 ? null : detail,
+      detail: read.count === null ? (read.failed ? "No answer. It is checked again shortly, or leave it for the next shift." : null) : n === 0 ? null : detail,
       status,
       onView,
       onLeave: () => setLeft((prev) => new Set(prev).add(id)),
@@ -138,12 +138,11 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
     // Tables are on the floor and the rest in Orders: the line says how many are where, and View opens Orders when
     // anything is there (the floor otherwise), so it never opens an empty list.
     mk("orders", ordersRead, { subject: `open orders${ordersFrom}`, clear: `No open orders${ordersFrom}`, one: `open order${ordersFrom}`, many: `open orders${ordersFrom}` }, openOrdersDetail, () => go({ kind: openElsewhere > 0 ? "orders" : "floor" })),
-    mk("rounds", roundsRead, { subject: "QR orders waiting at this outlet", clear: "No QR orders waiting at this outlet", one: "QR order waiting at this outlet", many: "QR orders waiting at this outlet" }, "Accept or reject them on the Floor screen, under Now.", () => go({ kind: "floor" })),
+    mk("rounds", roundsRead, { subject: "QR orders waiting at this outlet", clear: "No QR orders waiting at this outlet", one: "QR order waiting at this outlet", many: "QR orders waiting at this outlet" }, "Accept or reject them on the Floor screen, under Waiting.", () => go({ kind: "floor" })),
     mk("late", lateRead, { subject: "ticket printing at this outlet", clear: "Every ticket printed at this outlet", one: "ticket not printed at this outlet", many: "tickets not printed at this outlet" }, "Send them to the backup printer or retry from the banner.", () => go({ kind: "floor" })),
-    mk("requests", requestsRead, { subject: "table requests open at this outlet", clear: "No table requests open at this outlet", one: "table request open at this outlet", many: "table requests open at this outlet" }, "Mark them done on the Floor screen, under Now.", () => go({ kind: "floor" })),
+    mk("requests", requestsRead, { subject: "table requests open at this outlet", clear: "No table requests open at this outlet", one: "table request open at this outlet", many: "table requests open at this outlet" }, "Mark them done on the Floor screen, under Waiting.", () => go({ kind: "floor" })),
   ];
   const checklistDone = allDone(checklist);
-  const checking = checklist.some((c) => c.status === "checking");
 
   const startClose = () => {
     setCloseStartedAt(Date.now());
@@ -219,14 +218,14 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
         }
       >
         <dl className="rounded-tile bg-surface-2 px-5 py-3">
-          <Row label="Float" cents={c.float} />
+          <Row label="Opening cash" cents={c.float} />
           <Row label="Cash payments" cents={c.cash_payments} />
           <Row label="Cash rounding" cents={c.rounding} />
           <Row label="Cash tips" cents={c.tips} />
           <Row label="Cash refunds" cents={-c.refunds} />
           <Row label="Expected" cents={c.expected} strong />
           <Row label="Counted" cents={c.counted ?? 0} strong />
-          <Row label="Variance" cents={c.variance ?? 0} strong tone={(c.variance ?? 0) === 0 ? "paid" : varianceThreshold !== undefined && Math.abs(c.variance ?? 0) > varianceThreshold ? "alert" : undefined} />
+          <Row label="Cash difference" cents={c.variance ?? 0} strong tone={(c.variance ?? 0) === 0 ? "paid" : varianceThreshold !== undefined && Math.abs(c.variance ?? 0) > varianceThreshold ? "alert" : undefined} />
           {phase.shift.variance_reason ? <p className="pt-2 text-caption text-ink-2">Reason: {phase.shift.variance_reason}</p> : null}
         </dl>
       </Card>
@@ -239,15 +238,15 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
     const reason = phase.reason ?? null;
     return (
       <Card
-        title={c.variance != null ? `Variance ${money(c.variance)}` : "Count outside the allowed variance"}
-        sub={c.expected != null ? `The register expected ${money(c.expected)} and you counted ${money(c.counted)}. Above ${money(c.variance_threshold)} a reason is recorded with the close.` : `You counted ${money(c.counted)}, more than ${money(c.variance_threshold)} away from what the register expects. Count again, or close with a reason; the figures show once the shift is closed.`}
+        title={c.variance != null ? `Cash difference ${money(c.variance)}` : "The count is off by more than allowed"}
+        sub={c.expected != null ? `Expected ${money(c.expected)}, counted ${money(c.counted)}. Above ${money(c.variance_threshold)} a reason is recorded with the close.` : `You counted ${money(c.counted)}, more than ${money(c.variance_threshold)} away from what is expected. Count again, or close with a reason; the figures show once the shift is closed.`}
         footer={
           <>
             <Button size="lg" variant="quiet" isDisabled={busy} onPress={() => setPhase({ kind: "count" })} className={GREY_PILL}>
               Count again
             </Button>
             <Button size="lg" variant="primary" isDisabled={offline || busy || !reason} isPending={busy} onPress={() => reason && void close(reason)}>
-              {offline ? "Offline" : reason ? "Close shift" : "Choose a reason"}
+              Close shift
             </Button>
           </>
         }
@@ -256,7 +255,7 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
           <dl className="rounded-tile bg-surface-2 px-5 py-3">
             <Row label="Expected" cents={c.expected} />
             <Row label="Counted" cents={c.counted} />
-            <Row label="Variance" cents={c.variance} strong tone="alert" />
+            <Row label="Cash difference" cents={c.variance} strong tone="alert" />
           </dl>
         ) : null}
         <ReasonPicker reasons={VARIANCE_REASONS.map((r) => ({ id: r, name: r }))} isDisabled={busy} selected={reason} onPick={(r) => setPhase({ kind: "reason", cash: c, reason: r.text })} />
@@ -269,14 +268,14 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
     return (
       <Card
         title="Count the cash"
-        sub={`Everything in the drawer, float included. The register shows what it expected after you count.${varianceThreshold ? ` A difference of up to ${money(varianceThreshold)} needs no reason.` : ""}`}
+        sub={`Everything in the drawer, opening cash included. The expected amount shows after you count.${varianceThreshold ? ` A difference of up to ${money(varianceThreshold)} needs no reason.` : ""}`}
         footer={
           <>
             <Button size="lg" variant="quiet" isDisabled={busy} onPress={() => setPhase({ kind: "checklist" })} className={GREY_PILL}>
               Back to the checklist
             </Button>
             <Button size="lg" variant="primary" isDisabled={offline || busy || (mode === "total" && digits === "")} isPending={busy} onPress={() => void close(null)}>
-              {offline ? "Offline" : `Close shift · counted ${money(total)}`}
+              {`Close shift · counted ${money(total)}`}
             </Button>
           </>
         }
@@ -291,14 +290,14 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
     return (
       <Card
         title="Before closing"
-        sub="From the register, right now. Resolve each item or leave it for the next shift."
+        sub="Resolve each item or leave it for the next shift."
         footer={
           <>
             <Button size="lg" variant="quiet" onPress={() => setPhase({ kind: "idle" })} className={GREY_PILL}>
               Not now
             </Button>
             <Button size="lg" variant="primary" isDisabled={!checklistDone} onPress={() => setPhase({ kind: "count" })}>
-              {checklistDone ? "Next: count the cash" : checking ? (offline ? "Offline" : "Checking the register…") : "Resolve or leave each item"}
+              Next: count the cash
             </Button>
           </>
         }
@@ -317,20 +316,20 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
         title="Open shift"
         sub={
           <>
-            Count the float in the drawer to open.
-            {lastClosed ? ` Last close: ${money(lastClosed.float_cents)} float${lastClosed.closed_at ? `, ${clock(lastClosed.closed_at)}` : ""}.` : ""}
+            Count the opening cash in the drawer.
+            {lastClosed ? ` Last shift opened with ${money(lastClosed.float_cents)}${lastClosed.closed_at ? `, closed ${clock(lastClosed.closed_at)}` : ""}.` : ""}
           </>
         }
         footer={
           <>
             {!canOpen ? <p className="text-body text-ink-2">Opening a shift needs a Cashier or above. Switch user to open it.</p> : null}
             <Button size="lg" variant="primary" isDisabled={offline || busy || !canOpen || !entered || over} isPending={busy} onPress={doOpen}>
-              {offline ? "Offline" : entered ? `Open shift with ${money(total)}` : "Open shift"}
+              {entered ? `Open shift with ${money(total)}` : "Open shift"}
             </Button>
           </>
         }
       >
-        <CashCounter mode={mode} onModeChange={setMode} totalDigits={digits} onTotalDigitsChange={setDigits} counts={counts} onCountsChange={setCounts} denominations={denominations} isDisabled={busy || !canOpen} totalLabel="Opening float" max={cap} />
+        <CashCounter mode={mode} onModeChange={setMode} totalDigits={digits} onTotalDigitsChange={setDigits} counts={counts} onCountsChange={setCounts} denominations={denominations} isDisabled={busy || !canOpen} totalLabel="Opening cash" max={cap} />
       </Card>
     );
   }
@@ -351,14 +350,14 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
         <>
           {!canOpen ? <p className="text-body text-ink-2">Closing a shift needs a Cashier or above.</p> : !canClose ? <p className="text-body text-ink-2">{`${mine.opened_by ?? "Someone else"} opened this shift. Closing someone else's shift needs a Manager or above.`}</p> : null}
           <Button size="lg" variant="primary" isDisabled={offline || !canOpen || !canClose} onPress={startClose}>
-            {offline ? "Offline" : "Close shift"}
+            Close shift
           </Button>
         </>
       }
     >
       <dl>
         {/* Expected cash and the variance come after the blind count at the close. */}
-        <Row label="Opening float" cents={mine.float_cents} />
+        <Row label="Opening cash" cents={mine.float_cents} />
       </dl>
     </Card>
   );

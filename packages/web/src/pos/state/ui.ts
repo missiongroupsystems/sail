@@ -47,7 +47,7 @@ type ConnectionState = {
   status: ConnectionStatus;
   /** Last moment the station heard from the register. */
   asOf: number | null;
-  /** Shown for a few seconds after a reconnect: "Connected · caught up". */
+  /** Shown for a few seconds after a reconnect: "Back online". */
   recoveredAt: number | null;
   set: (status: ConnectionStatus, asOf?: number | null) => void;
 };

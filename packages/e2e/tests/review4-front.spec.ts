@@ -81,7 +81,7 @@ const roundStatus = async (roundId: string) => {
 
 /** Open the Now card's Reject sheet for the table's round and pick Sold out with one item ticked. */
 async function soldOutSheet(page: Page, tableName: string, item?: string) {
-  const rail = page.getByRole("complementary", { name: "Now" });
+  const rail = page.getByRole("complementary", { name: "Waiting" });
   await rail.getByRole("listitem").filter({ hasText: `Table ${tableName} · QR order` }).first().getByRole("button", { name: "Reject" }).click();
   const sheet = page.getByRole("dialog", { name: "Reject QR order" });
   await sheet.getByRole("button", { name: "Sold out", exact: true }).click();
@@ -153,7 +153,7 @@ test.describe("U1: a lost answer", () => {
         if (drop) return route.abort("connectionreset");
         await route.continue();
       });
-      const rail = page.getByRole("complementary", { name: "Now" });
+      const rail = page.getByRole("complementary", { name: "Waiting" });
       await rail.getByRole("listitem").filter({ hasText: `Table ${table.name} · QR order` }).first().getByRole("button", { name: "Reject" }).click();
       const sheet = page.getByRole("dialog", { name: "Reject QR order" });
       await sheet.getByRole("button", { name: "Sold out", exact: true }).click();
@@ -218,7 +218,7 @@ async function sentToPay(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
   await expect(page.getByRole("region", { name: "Order" }).getByText(/^Sent /)).toBeVisible();
   await page.getByRole("button", { name: /^Pay \$/ }).click();
-  await expect(page.getByRole("heading", { name: "Take payment" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Payment\b/ })).toBeVisible();
   const floor = await register<{ data: { tables: { name: string; order: { id: string } | null }[] } }>("GET", `/v1/outlets/${devLocal().outletId}/floor`);
   return floor.data.tables.find((t) => t.name === name)!.order!.id;
 }
@@ -229,7 +229,7 @@ test.describe("U2: the paid screen stays for every tender", () => {
       name: "cash",
       pay: async (page: Page) => {
         await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Cash", exact: true }).click();
-        await page.getByRole("button", { name: /^Take \$[\d.]+ cash$/ }).click();
+        await page.getByRole("button", { name: /^Charge \$[\d.]+ cash$/ }).click();
       },
     },
     {
@@ -264,8 +264,8 @@ test.describe("U2: the paid screen stays for every tender", () => {
         await page.waitForTimeout(10_000);
         await expect(page.getByText(/^Paid · Bill 1 · /)).toBeVisible();
         await expect(page.getByText("Every bill is paid. The order is done.")).toBeVisible();
-        for (const name of ["Void payment", "Get invoice"]) await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
-        await expect(page.getByRole("button", { name: /No receipt|Done/ }).first()).toBeVisible();
+        for (const name of ["Void payment", "Create tax invoice"]) await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: /^(Back to (floor|orders|the order)|Next bill|Pay the rest of .+|Done)$/ }).first()).toBeVisible();
         if (t.name === "terminal") await bothThemes(page, "U2-paid-terminal");
       } finally {
         await settle(orderId);
@@ -446,7 +446,7 @@ test("U5: with only a waiting QR order, the order's primary accepts it, sends it
     await bothThemes(page, "U5-order-only-waiting");
     await accept.click();
     await expect(panel.getByText("QR order waiting")).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Take payment" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: /^Payment\b/ })).toHaveCount(0);
     await expect(panel.getByText(/^Sent /)).toBeVisible();
     // A second round while there is something to pay: Pay asks about it, and its sheet lists what is accepted.
     await guestRound(token, "review4-u5-b", [{ product_id: ids["Popiah"]!, quantity: 1 }]);
@@ -456,7 +456,7 @@ test("U5: with only a waiting QR order, the order's primary accepts it, sends it
     await expect(sheet.getByRole("list", { name: "Items in this order" })).toContainText("Popiah");
     await bothThemes(page, "U5-pay-waiting-sheet");
     await sheet.getByRole("button", { name: "Accept", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Take payment" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^Payment\b/ })).toBeVisible();
   } finally {
     // Off the pay screen first: its dry run must not race the payment that settles the order.
     await page.goto("about:blank");
@@ -487,7 +487,7 @@ test("U6: after Open shift the card shows the opened shift from the register's r
     await expect(page.getByRole("heading", { name: "Shift open" })).toBeVisible({ timeout: 5_000 });
     await page.waitForTimeout(7_000);
     await expect(page.getByRole("heading", { name: "Shift open" })).toBeVisible();
-    await expect(page.getByText("Count the float in the drawer to open")).toHaveCount(0);
+    await expect(page.getByText("Count the opening cash in the drawer")).toHaveCount(0);
     await bothThemes(page, "U6-shift-open");
     refuse = false;
   } finally {

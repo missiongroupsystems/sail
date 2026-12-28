@@ -16,7 +16,7 @@ import { foldQuery } from "@sail/shared";
 import { todayAt } from "../../lib/format";
 import { useUiStore } from "../../state/ui";
 
-/** Sold-out list: search or browse, tap the item, then Today / Until… / Indefinitely; Restore; a daily cap for Managers. */
+/** Sold-out list: search or browse, tap the item, then Today / Until… / Until I bring it back; Restore; a daily cap for Managers. */
 export function SoldOutView() {
   const { clock, timeZone } = useLocale();
   const api = useApi();
@@ -100,13 +100,13 @@ export function SoldOutView() {
                 Today
               </Button>
               <div className="flex items-end gap-2">
-                <TextField label="Until (HH:MM)" value={until} onChange={setUntil} placeholder="18:30" inputClassName="min-h-14 text-line tabular" className="w-[160px]" isInvalid={Boolean(until && !untilIso)} errorMessage={until && !untilIso ? "Use HH:MM" : undefined} />
+                <TextField label="Until" value={until} onChange={setUntil} placeholder="18:30" inputClassName="min-h-14 text-line tabular" className="w-[160px]" isInvalid={Boolean(until && !untilIso)} errorMessage={until && !untilIso ? "Enter a time, like 14:30" : undefined} />
                 <Button size="lg" isDisabled={offline || busy || !canMark || !untilIso} onPress={() => untilIso && void run(`${picked.name} sold out until ${until}`, () => markSoldOut(api, station.outlet_id, picked.id, untilIso))}>
                   Until {until || "…"}
                 </Button>
               </div>
               <Button size="lg" isDisabled={offline || busy || !canMark} onPress={() => void run(`${picked.name} sold out until restored`, () => markSoldOut(api, station.outlet_id, picked.id, "indefinite"))} className="justify-start">
-                Indefinitely
+                Until I bring it back
               </Button>
               {entry?.sold_out ? (
                 <Button size="lg" variant="primary" isDisabled={offline || busy || !canMark} onPress={() => void run(`${picked.name} is back`, () => restoreStock(api, station.outlet_id, picked.id))}>

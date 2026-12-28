@@ -90,11 +90,11 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
         ? "Couldn't check open shifts."
         : shiftsOpen > 0
         ? `Close every shift first (${shiftsOpen} open).`
-        : "Close the business day once every shift is closed. The register snapshots the Z-report.";
+        : "Closes the day once every shift is closed.";
   // Secondary: the screen's one primary is the shift's own action (Open shift or Close shift).
   const button = (
     <Button size="lg" variant="secondary" isDisabled={offline || busy || !canCloseDay || Boolean(closedAt) || !day || shiftsOpen > 0 || openShifts.isPending || openShifts.isError} isPending={busy} onPress={() => setConfirming(day)} className={layout === "panel" ? "w-full" : undefined}>
-      {offline ? "Offline" : closedAt ? "Business day closed" : "Close the business day…"}
+      {closedAt ? "Business day closed" : "Close the business day…"}
     </Button>
   );
 
@@ -129,7 +129,7 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
         isOpen={confirmOpen}
         onOpenChange={(o) => (!o ? setConfirming(null) : undefined)}
         title={day ? `Close business day ${businessDay(day)}?` : "Close the business day?"}
-        description="The register snapshots the Z-report as it stands now. Every shift must be closed first."
+        description="Saves the Z-report as it stands now. Every shift must be closed first."
         isDismissable={!busy}
         footer={
           <>
@@ -158,7 +158,7 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
               ))}
             </ul>
             {stillOpen.length > 8 ? <p className="text-body text-ink-2">and {stillOpen.length - 8} more, in Orders.</p> : null}
-            <p className="text-body text-ink-2">Pay or cancel {stillOpen.length === 1 ? "it" : "them"} first. The register closes the day once no order of it is open.</p>
+            <p className="text-body text-ink-2">Pay or cancel {stillOpen.length === 1 ? "it" : "them"} first.</p>
           </div>
         ) : (
           <p className="text-body text-ink-2">{openOrders.isPending ? "Checking for open orders…" : openOrders.isError ? "Couldn't check open orders." : "No orders are open."}</p>
