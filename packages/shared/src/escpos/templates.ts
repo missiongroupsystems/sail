@@ -120,7 +120,8 @@ export function buildKitchenTicketDocument(data: KitchenTicket, cols: number): D
   const server = h.server_name ? `Server: ${h.server_name}` : "";
   const station = h.station_name ? `Station: ${h.station_name}` : "";
   if (server || station) for (const t of columns(server, station, cols)) doc.push(text(t));
-  doc.push(...timeAndJob(h, cols));
+  // The time it printed, without the job's id: a cook has no use for it, and support reads it from the job itself.
+  doc.push(text(formatDateTime(h.printed_at, h.time_zone, h.locale)));
   doc.push(text(rule(cols)));
 
   // Items: lines with no course first, then each course under its heading, in course order.

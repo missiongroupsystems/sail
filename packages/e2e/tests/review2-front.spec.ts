@@ -291,12 +291,12 @@ test("G7: the kitchen display pages by whole pages: nothing of the other page sh
             return { partial, edgeHits };
           });
         expect(await leak()).toEqual({ partial: 0, edgeHits: 0 });
-        const more = kds.getByRole("button", { name: /^\d+ more$/ });
+        const more = kds.getByRole("button", { name: /^\d+ newer$/ });
         for (let i = 0; i < 8 && (await more.count()) > 0; i++) {
           await more.click();
           await kds.waitForTimeout(700);
           expect(await leak()).toEqual({ partial: 0, edgeHits: 0 });
-          await expect(kds.getByRole("button", { name: /^\d+ before$/ })).toBeVisible();
+          await expect(kds.getByRole("button", { name: /^\d+ older$/ })).toBeVisible();
           expect(await fits()).toBe(true);
           if (i === 0) await shot(kds, out(`G7-kds-${viewport.width}-next-page.png`));
         }

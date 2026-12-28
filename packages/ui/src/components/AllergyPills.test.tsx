@@ -19,4 +19,17 @@ describe("AllergyPills", () => {
     expect(large).toContain("min-[1600px]:text-[17px]");
     expect(large).not.toContain("text-[11.5px]");
   });
+
+  it("labelled: one chip that says the word, led by the warning sign where food is made", () => {
+    const html = renderToStaticMarkup(<AllergyPills codes={["peanuts", "milk"]} tone="alert" size="lg" labelled />);
+    expect(html).toContain('aria-label="Allergy: Peanuts, Milk"');
+    expect(html.match(/rounded-chip/g)).toHaveLength(1);
+    expect(html.replace(/<[^>]+>/g, "")).toBe("Allergy · Peanuts, Milk");
+    expect(html).toContain("<svg");
+    expect(html).toContain("text-status-alert");
+  });
+
+  it("labelled shows nothing for a line with no flags", () => {
+    expect(renderToStaticMarkup(<AllergyPills codes={[]} labelled />)).toBe("");
+  });
 });

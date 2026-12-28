@@ -57,8 +57,8 @@ async function settled(board: Locator): Promise<number> {
   }
   return last;
 }
-const before = (page: Page) => page.locator("header").getByRole("button", { name: /^\d+ before$/ });
-const more = (page: Page) => page.locator("header").getByRole("button", { name: /^\d+ more$/ });
+const before = (page: Page) => page.locator("header").getByRole("button", { name: /^\d+ older$/ });
+const more = (page: Page) => page.locator("header").getByRole("button", { name: /^\d+ newer$/ });
 
 for (const viewport of [{ width: 1180, height: 820 }, { width: 1920, height: 1080 }]) {
   test.describe(`a board of more than one screen at ${viewport.width}×${viewport.height}`, () => {
@@ -109,7 +109,7 @@ for (const viewport of [{ width: 1180, height: 820 }, { width: 1920, height: 108
             const size = (l: Locator) => l.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
             const bar = page.locator("header");
             expect(await size(bar.getByRole("heading", { level: 1 }))).toBeGreaterThanOrEqual(22);
-            expect(await size(bar.getByRole("button", { name: "Done", exact: true }))).toBeGreaterThanOrEqual(18);
+            expect(await size(bar.getByRole("button", { name: "Bumped", exact: true }))).toBeGreaterThanOrEqual(18);
             expect(await size(bar.getByRole("button", { name: /^Recall/ }))).toBeGreaterThanOrEqual(18);
           });
         }
@@ -123,7 +123,7 @@ for (const viewport of [{ width: 1180, height: 820 }, { width: 1920, height: 108
 test.describe("the display at 1180×820", () => {
   test.use({ viewport: { width: 1180, height: 820 } });
 
-  test("a short register outage keeps the pairing, retries by itself and offers Try again; only a refusal offers re-pairing (T9-2)", async ({ page, watch }) => {
+  test("a short register outage keeps the pairing, retries by itself and offers Try again; a refusal offers only pairing again (T9-2)", async ({ page, watch }) => {
     test.setTimeout(300_000);
     const display = await pair(page);
     const merchant = /\/v1\/merchant(\?|$)/;
@@ -141,14 +141,16 @@ test.describe("the display at 1180×820", () => {
     };
     const up = () => page.unroute(merchant);
     const tickets = page.getByRole("region", { name: "Tickets" });
-    const repair = page.getByRole("button", { name: "Pair this screen again" });
+    const repair = page.getByRole("button", { name: "Pair again" });
 
     await test.step("the register is down as the screen starts: it says so quietly, names its station, and keeps trying", async () => {
       await down(503, { code: "unavailable", message: "The register is restarting", remedy: "Try again in a moment." });
       await page.reload();
-      await expect(page.getByRole("heading", { name: "The register is not answering" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "No connection" })).toBeVisible();
       await expect(page.getByText(display.name, { exact: true })).toBeVisible();
-      await expect(page.getByText("This screen is still paired.", { exact: false })).toBeVisible();
+      await expect(page.getByText("Tickets come back by themselves.", { exact: true })).toBeVisible();
+      // The register's own words are never shown to the cook.
+      await expect(page.getByText("The register is restarting")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
       await expect(repair).toHaveCount(0);
       // Two more reads by itself within a few seconds (1 s, then 2 s).
@@ -164,7 +166,7 @@ test.describe("the display at 1180×820", () => {
     await test.step("Try again reads at once, without waiting for the next try", async () => {
       await down(503, { code: "unavailable", message: "The register is restarting" });
       await page.reload();
-      await expect(page.getByRole("heading", { name: "The register is not answering" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "No connection" })).toBeVisible();
       // After the third failed read the next one is 4 s away.
       await expect.poll(() => reads, { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
       await up();
@@ -186,7 +188,7 @@ test.describe("the display at 1180×820", () => {
       await expect(retry).toBeVisible();
       // A read the screen made by itself is on the wire: the screen stays as it is, and so does the button.
       await expect.poll(() => waiting, { timeout: 10_000 }).toBe(1);
-      expect(await page.getByRole("heading", { name: "The register is not answering" }).isVisible(), "the outage stays on screen").toBe(true);
+      expect(await page.getByRole("heading", { name: "No connection" }).isVisible(), "the outage stays on screen").toBe(true);
       expect(await retry.isVisible() && (await retry.getAttribute("data-pending")) === null, "Try again is not busy").toBe(true);
       expect(waiting, "still during the screen's own read").toBe(1);
       await expect.poll(() => waiting, { timeout: 10_000 }).toBe(0);
@@ -196,17 +198,17 @@ test.describe("the display at 1180×820", () => {
       await up();
     });
 
-    await test.step("a refusal shows the register's words, Try again, and pairing again as the quiet last resort", async () => {
+    await test.step("a refusal says the screen needs pairing again and offers that one thing, never the register's words", async () => {
       await down(403, { code: "forbidden", message: "This station may not read the merchant", remedy: "Ask an Admin to check the station." });
       await page.reload();
-      await expect(page.getByRole("heading", { name: "The register refused this screen" })).toBeVisible();
-      await expect(page.getByRole("alert").filter({ hasText: "This station may not read the merchant" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "This screen needs pairing again" })).toBeVisible();
       await expect(repair).toBeVisible();
+      await expect(page.getByText("This station may not read the merchant")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
       await page.waitForTimeout(3000);
       expect(reads, "a refusal is not retried by itself").toBe(1);
       await up();
-      await page.getByRole("button", { name: "Try again" }).click();
+      await page.reload();
       await expect(tickets).toBeVisible();
     });
 

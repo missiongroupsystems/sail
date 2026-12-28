@@ -57,10 +57,10 @@ async function printed(orderId: string): Promise<Job[]> {
   seen.set(orderId, new Set(all.map((j) => j.id)));
   return fresh;
 }
-/** A printed ticket's body: the rows between the header's job line and the last rule, trimmed, rules left out. */
+/** A printed ticket's body: the rows after the header's printed time, trimmed, rules left out. */
 const body = (text: string) => {
   const rows = text.split("\n").map((r) => r.trim());
-  const from = rows.findIndex((r) => r.includes("Job ")) + 1;
+  const from = rows.findIndex((r) => /\b\d{4}, \d{1,2}[:.]\d{2}/.test(r)) + 1;
   return rows.slice(from).filter((r) => r !== "" && !/^[-=]+$/.test(r) && !/^Copy \d+ of \d+$/.test(r));
 };
 /** Which printer got which ticket: `[printer, kind, body rows]` for each new job, by printer name. */

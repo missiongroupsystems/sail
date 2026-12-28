@@ -192,13 +192,15 @@ test("the held line wraps between courses, never truncates, and keeps each cours
   assert.match(ariaLabel(html), /, held Mains 1 · Desserts 3 · Cheese and charcuterie to share 2 · Petits fours 4$/);
 });
 
-test("a course heading is the size of a modifier line, in the secondary ink, upper case", () => {
+test("a course heading is in the secondary ink, upper case; a modifier is full ink, a size up from it", () => {
   const html = render(ticket({ status: "new", bumped_at: null, lines: [coursed(1, "Starters", { modifiers: ["No egg"] })] }), false);
   const heading = html.match(/<span data-course="true" class="([^"]*)"/)?.[1] ?? "";
   const modifier = html.match(/<span class="([^"]*)">No egg<\/span>/)?.[1] ?? "";
   const size = (cls: string) => cls.split(" ").filter((c) => /^(min-\[1600px\]:)?text-\[\d/.test(c)).sort();
   assert.deepEqual(size(heading), ["min-[1600px]:text-[17px]", "text-[14.5px]"]);
-  assert.deepEqual(size(heading), size(modifier));
+  assert.deepEqual(size(modifier), ["min-[1600px]:text-[19px]", "text-[16px]"]);
+  assert.match(modifier, /\btext-ink\b/);
+  assert.doesNotMatch(modifier, /\btext-ink-2\b/);
   assert.match(heading, /\btext-ink-2\b/);
   assert.match(heading, /\buppercase\b/);
 });
@@ -217,16 +219,41 @@ test("with courses off a ticket renders exactly as before", () => {
   assert.doesNotMatch(render(plain, false, true), /data-course|Held:/);
 });
 
-// T9 look findings: the meta line wraps between its parts only; a voided line says so in the footer's pill; an allergy
+// T9 look findings: a voided line says so in the footer's pill; an allergy
 // note leads with the warning sign.
 const PILL = "inline-flex w-fit shrink-0 items-center gap-1.5 rounded-chip font-medium whitespace-nowrap";
 
-test("the meta line keeps each part whole: the server's name and 'round N' never split", () => {
-  const html = render(ticket({ status: "new", bumped_at: null, server_name: "Bea Manager", round_no: 4 }), false);
-  const parts = [...html.matchAll(/<span class="inline-block max-w-full">([^<]*)<\/span>/g)].map((m) => m[1]);
-  assert.deepEqual(parts, ["2 guests ·", "Bea Manager ·", "round 4"]);
-  // Beside the Bumped chip too.
-  assert.match(render(ticket({ server_name: "Bea Manager" }), true), /<span class="inline-block max-w-full">Bea Manager<\/span>/);
+test("the card says only what the cook acts on: no server, no QR order, no guest count", () => {
+  const html = render(ticket({ status: "new", bumped_at: null, server_name: "Bea Manager" }), false);
+  assert.doesNotMatch(text(html), /Bea Manager|guests|QR order|accepted by/);
+  const qr = render(ticket({ status: "new", bumped_at: null, server_name: "Bea Manager", lines: [line({ source: "guest" })] }), false);
+  assert.doesNotMatch(text(qr), /Bea Manager|QR order|accepted by/);
+  // A takeaway says its type under the title.
+  assert.match(text(render(ticket({ status: "new", bumped_at: null, order_type: "takeaway", table_name: null }), false)), /Takeaway/);
+});
+
+test("an add-on round is a neutral chip 'Round N' on the row under the title, as the printed ticket says it; round 1 shows none", () => {
+  const html = render(ticket({ status: "new", bumped_at: null, round_no: 2 }), false);
+  assert.match(html, /<span class="shrink-0 rounded-full bg-surface-2 [^"]*text-ink[^"]*">Round 2<\/span>/);
+  assert.doesNotMatch(text(html), /round 2/);
+  assert.doesNotMatch(text(render(ticket({ status: "new", bumped_at: null }), false)), /Round/);
+});
+
+test("Ready by has its own line in ink, not the grey meta line", () => {
+  const html = render(ticket({ status: "new", bumped_at: null, order_type: "takeaway", table_name: null, ready_by: "2026-11-29T19:30:00.000Z" }), false);
+  assert.match(html, /<span class="min-w-0 text-\[16px\] [^"]*font-semibold text-ink[^"]*">Ready by 19:30<\/span>/);
+});
+
+test("a late ticket says so with its red timer only: no Late pill; no In progress pill", () => {
+  const late = render(ticket({ status: "new", bumped_at: null, changed: false, fired_at: "2026-11-29T14:30:00.000Z" }), false);
+  assert.match(late, /bg-status-alert text-surface">30:00</);
+  assert.doesNotMatch(text(late), /Late/);
+  assert.doesNotMatch(text(render(ticket({ status: "in_progress", bumped_at: null }), false)), /In progress/);
+});
+
+test("a seat is at a modifier's size in the secondary ink", () => {
+  const html = render(ticket({ status: "new", bumped_at: null, lines: [line({ seat_no: 2 })] }), false);
+  assert.match(html, /<span class="shrink-0 text-\[16px\] font-medium text-ink-2 tabular min-\[1600px\]:text-\[19px\]">S2<\/span>/);
 });
 
 test("a voided line shows the footer's Voided pill, not bare red text, and quiet in the Done list as the footer is", () => {

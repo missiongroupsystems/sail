@@ -5,7 +5,7 @@ import { Check, ChefHat, ChevronLeft, ChevronRight, RotateCcw } from "lucide-rea
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject, type ReactNode, type Ref } from "react";
 import { Button as AriaButton } from "react-aria-components";
-import { ApiError, idempotencyKey, onOutcomeUnknown, toApiError } from "@/lib/api";
+import { ApiError, idempotencyKey, onOutcomeUnknown } from "@/lib/api";
 import { merchantLocale } from "@/lib/locale";
 import { POS_API_URL } from "@/pos/api/client";
 import { actOnKitchenTicket, getMerchant, kitchenAllDay, listEvents, listKitchenTickets } from "@/pos/api/register";
@@ -95,7 +95,7 @@ function Board({ station }: { station: Station }) {
 
 /**
  * The register did not give this screen its settings. An outage keeps the pairing and says the board comes back by
- * itself; only a refusal shows the register's words and, last, a quiet way to pair the screen again.
+ * itself; a refusal offers one thing, pairing again. The register's own words are never shown to the cook.
  */
 function NotReached({ station, error, retrying, onRetry }: { station: Station; error: unknown; retrying: boolean; onRetry: () => void }) {
   const unpair = useDisplayStore((s) => s.unpair);
@@ -105,18 +105,18 @@ function NotReached({ station, error, retrying, onRetry }: { station: Station; e
       <div>
         <Eyebrow>{station.name}</Eyebrow>
         <h1 id="kds-not-reached" className="mt-1 font-heading text-[26px] leading-tight font-semibold tracking-[-0.02em] text-ink">
-          {outage ? "The register is not answering" : "The register refused this screen"}
+          {outage ? "No connection" : "This screen needs pairing again"}
         </h1>
-        {outage ? <p className="mt-2 text-[14.5px] text-ink-2">This screen is still paired. The tickets come back on their own as soon as the register answers.</p> : null}
+        {outage ? <p className="mt-2 text-[14.5px] text-ink-2">Tickets come back by themselves.</p> : null}
       </div>
-      {outage ? null : <InlineError error={toApiError(error)} />}
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="secondary" size="lg" isPending={retrying} onPress={onRetry}>
-          Try again
-        </Button>
-        {outage ? null : (
-          <Button variant="quiet" size="lg" onPress={unpair}>
-            Pair this screen again
+        {outage ? (
+          <Button variant="secondary" size="lg" isPending={retrying} onPress={onRetry}>
+            Try again
+          </Button>
+        ) : (
+          <Button variant="secondary" size="lg" onPress={unpair}>
+            Pair again
           </Button>
         )}
       </div>
@@ -168,8 +168,8 @@ function useTicketStream(outletId: string, board: RefObject<BoardOrders>): Conne
 
 const THEMES: { id: ThemeMode; label: string }[] = [
   { id: "auto", label: "Auto" },
-  { id: "day", label: "Day" },
-  { id: "service", label: "Service" },
+  { id: "day", label: "Light" },
+  { id: "service", label: "Dark" },
 ];
 
 function Tickets({ station, warn, late }: { station: Station; warn: number; late: number }) {
@@ -256,29 +256,29 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
           {station.name}
         </h1>
         <p className="flex shrink-0 items-center gap-2 text-[14.5px] text-ink min-[1600px]:text-[17px]">
-          <span className="tabular">{doneView ? (open.length >= DONE_LIMIT ? `Latest ${DONE_LIMIT} done` : `${open.length} done`) : open.length === 1 ? "1 ticket" : `${open.length} tickets`}{earlierView ? " from earlier days" : ""}</span>
+          <span className="tabular">{doneView ? (open.length >= DONE_LIMIT ? `Latest ${DONE_LIMIT} bumped` : `${open.length} bumped`) : earlierView ? `Earlier days · ${open.length}` : open.length === 1 ? "1 ticket" : `${open.length} tickets`}</span>
           {lateCount > 0 ? <Pill tone="alert" className="min-[1600px]:h-8 min-[1600px]:text-[15px]">{lateCount} late</Pill> : null}
         </p>
         {earlierView || doneView ? (
           <QuietButton buttonRef={backRef} onPress={() => setView("board")}>
             <Icon icon={ChevronLeft} size={18} className={BAR_ICON} />
-            {earlierView ? "Back to today" : "Back to the board"}
+            Back
           </QuietButton>
         ) : (
           <>
             <QuietButton buttonRef={doneRef} onPress={() => setView("done")}>
-              Done
+              Bumped
             </QuietButton>
             {earlierCount > 0 ? (
               <QuietButton buttonRef={earlierRef} onPress={() => setView("earlier")}>
-                {earlierCount} from earlier days
+                Earlier days · {earlierCount}
               </QuietButton>
             ) : null}
           </>
         )}
         {/* Tickets past the screen's edge: how many, and a page across to them (final review B-P10). */}
-        {board.before > 0 ? <PageButton icon={ChevronLeft} count={board.before} word="before" onPress={() => board.page(-1)} /> : null}
-        {board.after > 0 ? <PageButton icon={ChevronRight} count={board.after} word="more" onPress={() => board.page(1)} trailing /> : null}
+        {board.before > 0 ? <PageButton icon={ChevronLeft} count={board.before} word="older" onPress={() => board.page(-1)} /> : null}
+        {board.after > 0 ? <PageButton icon={ChevronRight} count={board.after} word="newer" onPress={() => board.page(1)} trailing /> : null}
         </div>
         <AriaButton
           isDisabled={!last || act.isPending}
@@ -294,9 +294,13 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
         </AriaButton>
         <SegmentedControl aria-label="Theme" options={THEMES} selectedId={mode} onSelect={(id) => setMode(id as ThemeMode)} className="shrink-0 p-0.5 min-[1600px]:*:min-h-12 min-[1600px]:*:text-[17px]" />
         <span className="shrink-0 text-[15px] whitespace-nowrap text-ink tabular min-[1600px]:text-[18px]">{clock(new Date(now))}</span>
-        {/* Online is the normal state: the indicator shows only when the screen is reconnecting or offline, and stays a live region for screen readers. */}
-        <ConnectionIndicator status={status} className={status === "online" ? "sr-only" : "min-[1600px]:text-[15px]"} />
+        {/* Online is the normal state: the indicator shows only while the screen is reconnecting (offline, the bar under it says so), and stays a live region for screen readers. */}
+        <ConnectionIndicator status={status} className={status === "reconnecting" ? "min-[1600px]:text-[15px]" : "sr-only"} />
       </header>
+      {/* While the screen is cut off, one quiet line across the board says what that means for the cook; it goes when the screen is back. */}
+      {status === "offline" ? (
+        <p className="shrink-0 border-b border-rule bg-surface-2 px-5 py-2.5 text-[15px] text-ink min-[1600px]:text-[18px]">No connection. New tickets may be missing.</p>
+      ) : null}
       <div className="flex min-h-0 flex-1">
         {/* Tickets run down each column to the foot of the screen and on into the next, oldest first; columns past the edge
             are a swipe or a page away, so every ticket and its Bump is reachable without hunting (final review B-P10). */}
@@ -307,7 +311,7 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
           {tickets.data && open.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
               <Icon icon={doneView ? Check : ChefHat} size={22} className="text-ink-2" />
-              <p className="max-w-[40ch] text-[15px] text-ink-2">{doneView ? "Nothing bumped yet today." : "No tickets. Items appear here as soon as they are sent to the kitchen."}</p>
+              <p className="max-w-[40ch] text-[15px] text-ink-2">{doneView ? "Nothing bumped yet." : "No tickets"}</p>
             </div>
           ) : null}
           <div ref={board.ref} className="relative min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden">
@@ -425,7 +429,7 @@ function QuietButton({ onPress, children, buttonRef }: { onPress: () => void; ch
   );
 }
 
-/** "3 more" with its chevron, the word kept in portrait too: a bare "7 ›" did not say what it was (review 4 U7). */
+/** "3 newer" with its chevron, the word kept in portrait too: a bare "7 ›" did not say what it was (review 4 U7). */
 function PageButton({ icon, count, word, onPress, trailing }: { icon: typeof ChevronLeft; count: number; word: string; onPress: () => void; trailing?: boolean }) {
   return (
     <QuietButton onPress={onPress}>
@@ -440,11 +444,11 @@ function PageButton({ icon, count, word, onPress, trailing }: { icon: typeof Che
 
 function AllDay({ items }: { items: AllDayItem[] }) {
   return (
-    <aside aria-label="All day" className="flex w-[240px] shrink-0 flex-col border-l border-rule bg-surface min-[1100px]:w-[280px] min-[1600px]:w-[320px]">
+    <aside aria-label="To make" className="flex w-[240px] shrink-0 flex-col border-l border-rule bg-surface min-[1100px]:w-[280px] min-[1600px]:w-[320px]">
       <h2 className="flex items-baseline justify-between px-4 pt-4 pb-2">
-        <span className="font-heading text-[16px] font-semibold text-ink">All day</span>
+        <span className="font-heading text-[16px] font-semibold text-ink">To make</span>
       </h2>
-      {items.length === 0 ? <p className="px-4 text-[15px] text-ink-2">Nothing to make.</p> : null}
+      {items.length === 0 ? <p className="px-4 text-[15px] text-ink-2">Nothing to make</p> : null}
       <ul className="min-h-0 flex-1 divide-y divide-rule-subtle overflow-y-auto px-4 pb-4">
         {items.map((i) => (
           <li key={`${i.product_id}:${i.name}`} className="flex items-baseline justify-between gap-3 py-2.5">

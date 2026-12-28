@@ -3,7 +3,21 @@
  * Such a note gets the same quiet emphasis wherever staff decide on it: the order panel, the Now card and the kitchen
  * ticket (final review C-11). A miss only loses the emphasis; the note itself is always shown in full.
  */
-const ALLERGY = /(allerg|allergi|anaphyla|epipen|intoleran|coeliac|celiac|z[öo]liakie|\bnuts?\b|\bpeanuts?\b|\btree ?nuts?\b|n[üu]sse|erdn[üu]ss|gluten|lactose|laktose|dairy|shellfish|crustacean|sesame|sesam\b)/i;
+const ALLERGY = new RegExp(
+  [
+    // The original words, unchanged.
+    "allerg|allergi|anaphyla|epipen|intoleran|coeliac|celiac|z[öo]liakie|\\bnuts?\\b|\\bpeanuts?\\b|\\btree ?nuts?\\b|n[üu]sse|erdn[üu]ss|gluten|lactose|laktose|dairy|shellfish|crustacean|sesame|sesam\\b",
+    // Shellfish and molluscs, by name, each with its plural. Most match inside longer words ("fishcake", "crabmeat"): a false alarm is safer than a miss.
+    "\\bprawn|shrimp|\\bcrab|lobster|mollus[ck]|\\bsquid|\\bclam|oyster|mussel|scallop|fish",
+    // Egg as a word, so not "eggplant"; soy and soya; milk anywhere ("buttermilk").
+    "\\beggs?\\b|\\bsoy(a|bean|beans)?\\b|milk",
+    // Wheat, mustard, celery, lupin.
+    "wheat|mustard|celery|celeriac|lupin",
+    // Tree nuts by name; each matches its plural.
+    "almond|cashew|walnut|hazelnut|pistachio|pecan|macadamia|brazil ?nut",
+  ].join("|"),
+  "i",
+);
 
 export function mentionsAllergy(note: string | null | undefined): boolean {
   return !!note && ALLERGY.test(note);

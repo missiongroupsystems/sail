@@ -134,7 +134,8 @@ describe("the course on a ticket line is copied when the line is sent", () => {
     // Bread has no tag: it goes to the Pass printer, alone, with no heading at all.
     const pass = kitchen.find((j) => j.printer_id === ids.passPrinter)!.text;
     const rows = pass.split("\n").map((r) => r.trimEnd());
-    const from = rows.findIndex((r) => r.includes("Job ")) + 1;
+    // The row after the printed time (a kitchen ticket prints no job id).
+    const from = rows.findIndex((r) => /\b\d{4}, \d{1,2}[:.]\d{2}/.test(r)) + 1;
     expect(rows.slice(from, rows.findIndex((r, i) => i > from && /^-+$/.test(r)) + 1)).toEqual(["-".repeat(48), "1  Bread", "-".repeat(48)]);
   });
 

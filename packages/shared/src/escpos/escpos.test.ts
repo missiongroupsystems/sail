@@ -271,12 +271,15 @@ describe("templates (golden text at both widths)", () => {
         expect(out.text).toMatchSnapshot();
         expectFrame(out.bytes, true);
         fitsColumns(out.text);
-        for (const needle of ["P-0042", "Dine-in", "Table 12, 4 pax", "Round 2", "Server: Amy", "7:42 pm", "Job 8f3a2c1d", "S1", "* LESS SPICY PLEASE", "+ Extra chilli", "Copy 1 of 2"]) {
+        for (const needle of ["P-0042", "Dine-in", "Table 12, 4 pax", "Round 2", "Server: Amy", "7:42 pm", "S1", "* LESS SPICY PLEASE", "+ Extra chilli", "Copy 1 of 2"]) {
           expect(out.text).toContain(needle);
         }
         // The order's note, in the header for every line (wrapped at 58mm).
         expect(out.text.replace(/\s+/g, " ")).toContain("Order note: Allergy: shellfish. Birthday, candle on the dessert");
         expect(out.text).not.toContain("VOID");
+        // The job's id is for support, not the cook: a kitchen ticket does not print it.
+        expect(out.text).not.toContain("Job ");
+        expect(out.text).not.toContain("8f3a2c1d");
       });
 
       it("an order note prints on kitchen tickets, never on a bill", () => {
@@ -375,10 +378,10 @@ describe("templates (golden text at both widths)", () => {
         expect(out.text.replace(/\s+/g, " ")).toContain(long.name);
       });
 
-      /** The rows between the rule under the job number and the first item: the ticket's first course heading. */
+      /** The rows between the rule under the printed time and the first item: the ticket's first course heading. */
       const headingRows = (text: string, item: string) => {
         const rows = text.split("\n");
-        const from = rows.findIndex((r) => r.includes("Job ")) + 1;
+        const from = rows.findIndex((r) => r.includes("7:42 pm")) + 1;
         return rows.slice(from + 1, rows.findIndex((r) => r.includes(item))).map((r) => r.trimEnd());
       };
 

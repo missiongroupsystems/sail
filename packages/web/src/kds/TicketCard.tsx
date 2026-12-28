@@ -1,5 +1,5 @@
 import { ALLERGY_NOTE_CLASS, AllergyPills, cx, Icon, mentionsAllergy, Pill, useLocale } from "@sail/ui";
-import { AlertTriangle, Ban, Flame, Pencil, RotateCcw } from "lucide-react";
+import { AlertTriangle, Ban, Pencil, RotateCcw } from "lucide-react";
 import { Fragment } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { allergenNames } from "@sail/shared";
@@ -42,11 +42,10 @@ export function TicketCard({ ticket: t, now, warn, late, pending, onBump, recall
   const tone = clear || recall ? "neutral" : seconds >= late * 60 ? "late" : seconds >= warn * 60 ? "warn" : "neutral";
   const items = t.lines.reduce((n, l) => n + l.quantity - l.voided_quantity, 0);
   const title = ticketTitle(t);
-  // A round the guest ordered by QR code says so; the name with it is whoever accepted it, not who took the order (final review C Low).
-  const fromQr = t.lines.length > 0 && t.lines.every((l) => l.source === "guest");
-  // A table's title is its name; the order number is not read in the kitchen, so only other order types show their type.
-  // Each part keeps together and the line wraps between parts, so a name or "round 4" never splits (T9 look 26).
-  const meta = [t.order_type === "dine_in" ? null : ORDER_TYPE_LABEL[t.order_type as keyof typeof ORDER_TYPE_LABEL], t.ready_by ? `Ready by ${clock(t.ready_by)}` : null, t.pax ? `${t.pax} ${t.pax === 1 ? "guest" : "guests"}` : null, fromQr ? (t.server_name ? `QR order, accepted by ${t.server_name}` : "QR order") : t.server_name, t.round_no > 1 ? `round ${t.round_no}` : null].filter((m): m is string => Boolean(m));
+  // Under the title only what the cook acts on: the order type (a table's title already says dine-in) and the time it
+  // is wanted by, in ink. Who took the order and how stay off the kitchen's card; the printed ticket still carries them.
+  const orderType = t.order_type === "dine_in" ? null : ORDER_TYPE_LABEL[t.order_type as keyof typeof ORDER_TYPE_LABEL];
+  const readyBy = t.ready_by ? `Ready by ${clock(t.ready_by)}` : null;
   // A pill marks the exception: every ticket arrives new, and its age is in the timer.
   const bumpedAt = recall && t.bumped_at ? clock(t.bumped_at) : null;
   // In the Done list a ticket with nothing left to make is shown, not offered: recalling it would put nothing on the board.
@@ -56,7 +55,7 @@ export function TicketCard({ ticket: t, now, warn, late, pending, onBump, recall
   const held = heldCourses ? heldText(heldCourses) : null;
   // A line's flags are inside the one button, so its name says them: "..., Laksa, allergy: Peanuts, Milk".
   const allergies = t.lines.flatMap((l) => (l.quantity - l.voided_quantity > 0 && l.allergy_flags?.length ? [`${l.name}, allergy: ${allergenNames(l.allergy_flags).join(", ")}`] : []));
-  const state = recall ? (inert ? { label: cancelled ? "Cancelled" : "Voided", tone: "neutral" as const, icon: Ban } : null) : cancelled ? { label: "Cancelled", tone: "alert" as const, icon: Ban } : voided ? { label: "Voided", tone: "alert" as const, icon: Ban } : t.status === "recalled" ? { label: "Recalled", tone: "seated" as const, icon: RotateCcw } : t.status === "in_progress" ? { label: "In progress", tone: "sent" as const, icon: Flame } : null;
+  const state = recall ? (inert ? { label: cancelled ? "Cancelled" : "Voided", tone: "neutral" as const, icon: Ban } : null) : cancelled ? { label: "Cancelled", tone: "alert" as const, icon: Ban } : voided ? { label: "Voided", tone: "alert" as const, icon: Ban } : t.status === "recalled" ? { label: "Recalled", tone: "seated" as const, icon: RotateCcw } : null;
   return (
     <AriaButton
       data-ticket
@@ -70,37 +69,37 @@ export function TicketCard({ ticket: t, now, warn, late, pending, onBump, recall
         t.status === "recalled" && "shadow-e2",
       )}
     >
-      <span className="flex items-start justify-between gap-3 px-4 pt-3.5 pb-2.5">
-        <span className="min-w-0">
-          <span className={cx("block font-heading text-[22px] leading-tight font-semibold break-words hyphens-auto min-[1600px]:text-[26px]", cancelled ? "text-ink-2 line-through" : "text-ink")}>
-            {/* The order number never splits ("P-" / "0007"); a long name wraps between words, hyphenated only when one word is wider than the card. */}
-            {t.order_type === "dine_in" && t.table_name ? (
-              `Table ${t.table_name}`
-            ) : (
-              <>
-                {t.customer_name ? <>{t.customer_name} · </> : null}
-                <span className="whitespace-nowrap">{t.order_no}</span>
-              </>
-            )}
-          </span>
-          {meta.length ? (
-            <span className="mt-1 block text-[13px] text-ink-2 break-words min-[1600px]:text-[15px]">
-              {meta.map((m, i) => (
-                <Fragment key={i}>
-                  {i > 0 ? " " : null}
-                  <span className="inline-block max-w-full">{`${m}${i < meta.length - 1 ? "\u00a0·" : ""}`}</span>
-                </Fragment>
-              ))}
+      <span className="flex flex-col gap-1 px-4 pt-3.5 pb-2.5">
+        <span className="flex items-start justify-between gap-3">
+          <span className="min-w-0">
+            <span className={cx("block font-heading text-[22px] leading-tight font-semibold break-words hyphens-auto min-[1600px]:text-[26px]", cancelled ? "text-ink-2 line-through" : "text-ink")}>
+              {/* The order number never splits ("P-" / "0007"); a long name wraps between words, hyphenated only when one word is wider than the card. */}
+              {t.order_type === "dine_in" && t.table_name ? (
+                `Table ${t.table_name}`
+              ) : (
+                <>
+                  {t.customer_name ? <>{t.customer_name} · </> : null}
+                  <span className="whitespace-nowrap">{t.order_no}</span>
+                </>
+              )}
             </span>
-          ) : null}
+          </span>
+          {/* Late is the timer's red. */}
+          <span className={cx("shrink-0 rounded-full px-2.5 py-1 font-heading text-[15px] leading-none font-semibold tabular min-[1600px]:text-[18px]", AGE_CHIP[tone])}>{bumpedAt ? `Bumped ${bumpedAt}` : formatElapsed(seconds)}</span>
         </span>
-        <span className={cx("shrink-0 rounded-full px-2.5 py-1 font-heading text-[15px] leading-none font-semibold tabular min-[1600px]:text-[18px]", AGE_CHIP[tone])}>{bumpedAt ? `Bumped ${bumpedAt}` : formatElapsed(seconds)}</span>
+        {/* The time it is wanted by, in ink, and an add-on round as the printed ticket says it, on a row of their own across the card. */}
+        {readyBy || t.round_no > 1 ? (
+          <span className="flex items-center justify-between gap-3">
+            {readyBy ? <span className="min-w-0 text-[16px] leading-tight font-semibold text-ink min-[1600px]:text-[19px]">{readyBy}</span> : <span />}
+            {t.round_no > 1 ? <span className="shrink-0 rounded-full bg-surface-2 px-2.5 py-1 text-[14.5px] leading-none font-medium text-ink tabular min-[1600px]:text-[17px]">Round {t.round_no}</span> : null}
+          </span>
+        ) : null}
+        {orderType ? <span className="block text-[13px] text-ink-2 min-[1600px]:text-[15px]">{orderType}</span> : null}
       </span>
       {/* Changed is news for the cook making it; on a ticket already done it is not. */}
-      {tone === "late" || (t.changed && !clear && !recall) ? (
+      {t.changed && !clear && !recall ? (
         <span className="flex flex-wrap items-center gap-2 px-4 pb-2.5">
-          {tone === "late" ? <Pill tone="alert" icon={AlertTriangle}>Late</Pill> : null}
-          {t.changed && !clear && !recall ? <Pill tone="alert" icon={Pencil}>Changed</Pill> : null}
+          <Pill tone="alert" icon={Pencil}>Changed</Pill>
         </span>
       ) : null}
       <span className="flex flex-1 flex-col gap-2 border-t border-rule px-4 py-3">
@@ -158,11 +157,11 @@ function TicketLine({ line: l, quiet }: { line: KitchenTicketLine; quiet: boolea
       <span className="min-w-0">
         <span className={cx("flex flex-wrap items-baseline gap-x-2 text-[17px] leading-[1.25] font-medium min-[1600px]:text-[21px]", struck ? "text-ink-2" : "text-ink")}>
           <span className={cx("min-w-0 break-words hyphens-auto", struck && "line-through")}>{l.name}</span>
-          {l.seat_no != null ? <span className="shrink-0 text-[13px] font-medium text-ink-3 tabular">S{l.seat_no}</span> : null}
+          {l.seat_no != null ? <span className="shrink-0 text-[16px] font-medium text-ink-2 tabular min-[1600px]:text-[19px]">S{l.seat_no}</span> : null}
         </span>
-        {struck ? null : <AllergyPills codes={l.allergy_flags} tone="alert" size="lg" className="my-1" />}
+        {struck ? null : <AllergyPills codes={l.allergy_flags} tone="alert" size="lg" labelled className="my-1" />}
         {l.modifiers.map((m, i) => (
-          <span key={i} className={cx("block text-[14.5px] leading-[1.3] text-ink-2 break-words min-[1600px]:text-[17px]", struck && "line-through")}>
+          <span key={i} className={cx("block text-[16px] leading-[1.3] break-words min-[1600px]:text-[19px]", struck ? "text-ink-2 line-through" : "text-ink")}>
             {m}
           </span>
         ))}
