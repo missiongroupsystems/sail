@@ -99,7 +99,10 @@ test("POS: pair, sign in, shift, order, split, cash and card, refund with a mana
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Cash", exact: true }).click();
     await page.getByRole("group", { name: "Cash received" }).getByRole("button", { name: "$20", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: /Change\s*\$/ })).toContainText(/Change\s*\$/);
-    await page.getByRole("button", { name: /^Charge \$20\.00 cash/ }).click();
+    // The button names the bill's amount, not the $20 received.
+    const charge = page.getByRole("button", { name: /^Charge \$[\d.]+ cash/ });
+    await expect(charge).not.toHaveAccessibleName(/\$20\.00/);
+    await charge.click();
     await expect(page.getByText(/^Paid · Bill 1 · /)).toBeVisible();
     await expect(page.getByText(/^Change \$/)).toBeVisible();
     // A dry run still waiting when the payment landed used to come back 409 "already paid"; the watch fixture fails on any.

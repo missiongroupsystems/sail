@@ -144,7 +144,7 @@ export function FloorScreen() {
     const res = await nowActions.collect(o);
     if (res && !res.paid) {
       const open = res.order.checks.find((c) => c.status === "open");
-      notify({ text: `${o.order_no} still has ${res.order.balance > 0 ? "a balance" : "an open bill"}`, remedy: "Take the payment, then it is collected.", tone: "info" }, 5000);
+      notify({ text: `${o.order_no} still has ${res.order.balance > 0 ? "a balance" : "an open bill"}`, remedy: "Charge the balance, then collect.", tone: "info" }, 5000);
       if (open) openPay(o.id, open.id, "order");
       else openOrderScreen(o.id, "orders");
     }

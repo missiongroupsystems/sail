@@ -196,7 +196,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
       }
       setDone({ check: after, order: snap, figures: { ...payment, change_due: 0 } });
     } else {
-      const text = watched.state === "declined" ? "Declined on the terminal. Try again or take another payment method." : watched.outcome_reason === "bill_changed" ? "The bill changed while the terminal was waiting, so the payment was given back. Send it again." : watched.state === "expired" ? "The terminal did not answer in time. Send it again or take another payment method." : "Cancelled. Nothing was charged.";
+      const text = watched.state === "declined" ? "Declined on the terminal. Try again or use another payment method." : watched.outcome_reason === "bill_changed" ? "The bill changed while the terminal was waiting, so the payment was given back. Send it again." : watched.state === "expired" ? "The terminal did not answer in time. Send it again or use another payment method." : "Cancelled. Nothing was charged.";
       // A cancel staff asked for is news, not a problem: a decline, an expiry or a changed bill is an alert.
       setTerminalNote({ text, alert: watched.outcome_reason !== "cancelled" });
     }
@@ -250,7 +250,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   const noShift = Boolean(tender?.is_cash) && openShifts.isSuccess && !shiftOpen;
   const step = merchant.data?.settings.cash_rounding_increment ?? 0;
   const shortCash = Boolean(tender?.is_cash) && tendered != null && tendered + step < amount;
-  const localStop = noShift ? "Open a shift to take cash." : shortCash ? "The cash received is less than the amount. Enter the cash received, or lower the amount for a part payment." : null;
+  const localStop = noShift ? "Open a shift to charge cash." : shortCash ? "The cash received is less than the amount. Enter the cash received, or lower the amount for a part payment." : null;
   // Only the answer for what is on screen now: a cash note tapped a moment ago must not show the last answer's
   // change (it read $0.00 for an instant, live-test A-10) while its own dry run is on the wire.
   const currentKey = tender ? previewKey(tender.id, amount, tender.is_cash ? tendered : null, tipKey ? (JSON.parse(tipKey) as { tip_bps?: number; tip_cents?: number }) : {}) : "";
@@ -385,7 +385,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
 
   if (!snap || !check || !tender) {
     return (
-      <Frame sub={{ back: { label: "Bill", onPress: back }, title: "Pay" }}>
+      <Frame sub={{ back: { label: "Bill", onPress: back }, title: "Payment" }}>
         <div className="flex flex-1 gap-4 p-4">
           <Skeleton className="h-full w-[420px]" />
           <Skeleton className="h-full flex-1" />
@@ -454,7 +454,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   const left = fresh?.left ?? null;
   // What the guest hands over: the amount, cash rounding and tip, as the register's dry run returned it.
   const due = figures?.due_cents ?? amount;
-  const verb = tender.is_cash ? `Charge ${money(tendered ?? due)} cash` : onTerminal ? `Send ${money(due)} to the terminal` : `Charge ${money(due)} by ${tender.name}`;
+  const verb = tender.is_cash ? `Charge ${money(due)} cash` : onTerminal ? `Send ${money(due)} to the terminal` : `Charge ${money(due)} by ${tender.name}`;
   // A tip still being checked has no confirmed total yet: the button never shows the amount without it (D notes, B WebKit).
   const label = tipping && !figures && !localStop ? "Checking the tip…" : `${verb}${part && left != null ? ` · ${money(left)} left` : ""}`;
   // Too little cash for the rounded amount comes back from the dry run as a validation error, which blocks the button with its remedy.
@@ -545,7 +545,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                     </span>
                     <Money cents={p.amount} size="body" className="text-ink" />
                     {voidWaiting(p.id) ? (
-                      <Badge tone="bill">Cancelling on terminal</Badge>
+                      <Badge tone="bill">Voiding on terminal</Badge>
                     ) : check.refunded_total === 0 ? (
                       <Button size="md" variant="quiet" onPress={() => setVoiding(p)} isDisabled={offline} aria-label={`Void ${money(p.amount)} by ${p.tender}`}>
                         Void

@@ -137,6 +137,7 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
               Keep the day open
             </Button>
             {/* The register refuses a close with today's orders open: the close is offered once none is (T8 bug 3). */}
+            {offline ? <span className="text-caption text-ink-2">Offline</span> : null}
             <Button size="lg" variant="primary" isDisabled={offline || busy || openOrders.isPending || openOrders.isError || stillOpen.length > 0} isPending={busy} onPress={closeDay}>
               Close business day
             </Button>

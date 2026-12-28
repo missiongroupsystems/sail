@@ -16,7 +16,7 @@ import { foldQuery } from "@sail/shared";
 import { todayAt } from "../../lib/format";
 import { useUiStore } from "../../state/ui";
 
-/** Sold-out list: search or browse, tap the item, then Today / Until… / Until I bring it back; Restore; a daily cap for Managers. */
+/** Sold-out list: search or browse, tap the item, then Today / Until… / Until restored; Restore; a daily cap for Managers. */
 export function SoldOutView() {
   const { clock, timeZone } = useLocale();
   const api = useApi();
@@ -106,7 +106,7 @@ export function SoldOutView() {
                 </Button>
               </div>
               <Button size="lg" isDisabled={offline || busy || !canMark} onPress={() => void run(`${picked.name} sold out until restored`, () => markSoldOut(api, station.outlet_id, picked.id, "indefinite"))} className="justify-start">
-                Until I bring it back
+                Until restored
               </Button>
               {entry?.sold_out ? (
                 <Button size="lg" variant="primary" isDisabled={offline || busy || !canMark} onPress={() => void run(`${picked.name} is back`, () => restoreStock(api, station.outlet_id, picked.id))}>

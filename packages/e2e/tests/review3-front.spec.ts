@@ -137,7 +137,7 @@ test.describe("POS paid screen", () => {
     }
   });
 
-  test("S2: switching user from the paid screen comes back to the floor, never to Take payment for a paid bill", async ({ page }) => {
+  test("S2: switching user from the paid screen comes back to the floor, never to Payment for a paid bill", async ({ page }) => {
     test.setTimeout(300_000);
     await pairAndSignIn(page, MANAGER_PIN);
     const orderId = await sentToPay(page);

@@ -189,7 +189,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
           </>
         ) : (
           <>
-            <span className="mr-auto text-body text-ink-2">{sent ? "Sent" : line.status === "held" ? "Held" : "Not sent"}</span>
+            <span className="mr-auto text-body text-ink-2">{sent ? "Sent" : line.status === "held" ? "Held" : "To send"}</span>
             {!offline ? (
               <Button variant="quiet" size="lg" isDisabled={busy} onPress={() => (sent ? setRemoving(true) : void remove())} className={GREY_PILL + (sent && !["manager", "finance", "admin"].includes(actions.role ?? "") ? " flex-col gap-0! py-1" : "")}>
                 <span>{sent ? "Void item" : "Remove item"}</span>

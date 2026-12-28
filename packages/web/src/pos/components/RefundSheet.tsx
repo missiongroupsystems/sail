@@ -200,6 +200,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
             Back
           </Button>
         ) : null}
+        {step === "review" && offline ? <span className="text-caption text-ink-2">Offline</span> : null}
         {step === "review" ? (
           <Button
             size="lg"

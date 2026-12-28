@@ -26,7 +26,7 @@ export function ReopenedNote({ checks, className }: { checks: CheckSnapshot[]; c
   const list = reversed.map((p) => `${money(p.amount)} ${p.tender}`).join(", ");
   return (
     <p role="note" className={cx("px-3 py-2 text-caption text-ink-2", className)}>
-      {reversed.length === 1 ? `Reopened. The ${list} payment was cancelled.` : `Reopened. ${reversed.length} payments (${list}) were cancelled.`}
+      {reversed.length === 1 ? `Reopened. The ${list} payment was voided.` : `Reopened. ${reversed.length} payments (${list}) were voided.`}
     </p>
   );
 }

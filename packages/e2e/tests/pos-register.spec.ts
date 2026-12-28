@@ -188,7 +188,7 @@ test("T6 5, 7: the lock screen drops an old PIN error once the next PIN starts, 
   await bothThemes(page, "T6-7-lockout");
 });
 
-test("T7 B2: Print bill marks the bill as asked with no receipt printer, and says it can't print", async ({ page }) => {
+test("T7 B2: Print bill marks the bill as asked with no receipt printer, and says both", async ({ page }) => {
   test.setTimeout(240_000);
   const ids = await productIds();
   const { table, orderId } = await sentTable([{ product_id: ids["Otah"]!, quantity: 1 }]);
@@ -197,8 +197,7 @@ test("T7 B2: Print bill marks the bill as asked with no receipt printer, and say
     await openTable(page, table.name);
     await page.getByRole("button", { name: "Bill", exact: true }).click();
     await page.getByRole("region", { name: "Bill 1" }).getByRole("button", { name: "Print bill" }).click();
-    await expect(page.getByText("Can't print", { exact: true })).toBeVisible();
-    await expect(page.getByText("No receipt printer is set up for this iPad.")).toBeVisible();
+    await expect(page.getByText("No receipt printer. Table marked as asking for the bill.", { exact: true })).toBeVisible();
     await bothThemes(page, "T7-B2-prebill");
     const o = await register<{ data: { bill_requested_at: string | null } }>("GET", `/v1/orders/${orderId}`);
     expect(o.data.bill_requested_at).not.toBeNull();
@@ -367,12 +366,12 @@ test("T8 5, 6: the refund sheet shows no amount the register did not quote: a la
   await page.unroute(/\/refunds\/quote$/);
 
   // A quote that fails: no tender amount and no refund total.
-  await page.route(/\/refunds\/quote$/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "The register did not reply", remedy: "Try again." }) }));
+  await page.route(/\/refunds\/quote$/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "No reply", remedy: "Try again." }) }));
   await sheet.getByRole("group", { name: "What to refund" }).getByRole("button", { name: "Whole bill" }).click();
   await sheet.getByRole("button", { name: "Next: why" }).click();
   await sheet.getByRole("button", { name: "Customer changed mind" }).click();
   await sheet.getByRole("button", { name: "Next: back to" }).click();
-  await expect(sheet.getByText(/The register did not reply/).first()).toBeVisible();
+  await expect(sheet.getByText(/No reply/).first()).toBeVisible();
   await expect(summary.locator("div").filter({ hasText: /^Refund/ }).last()).toContainText("—");
   await expect(sheet.getByRole("button", { name: /^Refund — to / })).toBeVisible();
   await bothThemes(page, "T8-5-refund-quote-error");

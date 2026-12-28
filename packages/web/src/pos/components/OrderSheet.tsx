@@ -146,7 +146,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
     ...tax.before.map(taxRow),
     { key: "total", label: "Total", cents: order.totals.total, kind: "total" },
     ...tax.after.map(taxRow),
-    ...(order.paid_total > 0 ? [{ key: "paid", label: "Paid", cents: order.paid_total, kind: "adjustment" as const }] : []),
+    ...(order.paid_total > 0 ? [{ key: "paid", label: "Paid", cents: order.paid_total, kind: "adjustment" as const, note: order.pricing_status === "frozen" ? "Prices locked" : null }] : []),
     // The balance is always under the total, the register's figure, equal to the total until money is taken. A negative
     // balance is money taken beyond the order's total: said as owed to the guest, never carried onto later items.
     order.balance < 0 ? { key: "owed", label: "Owed to the guest", cents: -order.balance, kind: "total" as const } : { key: "balance", label: "Balance", cents: order.balance, kind: "total" as const },

@@ -36,7 +36,8 @@ export function PairingScreen({ device = "iPad", hint = "In the back office, ope
   const api = useApi();
   const setPaired = useStationStore((s) => s.setPaired);
   const [code, setCode] = useState("");
-  const [label, setLabel] = useState(kind === "display" ? "Kitchen display" : device);
+  const defaultName = kind === "display" ? "Kitchen display" : device;
+  const [label, setLabel] = useState(defaultName);
   const [error, setError] = useState<ApiError | null>(null);
   const [pending, setPending] = useState(false);
   // Why this iPad is here again, when the register ended its pairing.
@@ -114,7 +115,7 @@ export function PairingScreen({ device = "iPad", hint = "In the back office, ope
   );
   const name = (
     <div data-device-name>
-      <TextField label={`Name for this ${device}`} value={label} onChange={setLabel} placeholder={`Main ${device}`} inputClassName="min-h-14 text-line" maxLength={80} />
+      <TextField label={`Name for this ${device}`} value={label} onChange={setLabel} placeholder={defaultName} inputClassName="min-h-14 text-line" maxLength={80} />
     </div>
   );
   // The error once, in the product's inline error, inside a live region that is always in the page (one added with the

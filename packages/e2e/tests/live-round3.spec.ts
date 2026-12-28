@@ -171,7 +171,7 @@ test("R B-N2: a reopened order says its payment was reversed on the order (once:
   await page.getByRole("button", { name: new RegExp(`^Takeaway ${order.data.order_no}`) }).click();
   const panel = page.getByRole("region", { name: "Order" });
   await expect(panel.getByRole("note")).toContainText(`Reopened. The `);
-  await expect(panel.getByRole("note")).toContainText(`payment was cancelled.`);
+  await expect(panel.getByRole("note")).toContainText(`payment was voided.`);
   await page.getByRole("button", { name: /^Pay \$/ }).click();
   await expect(page.getByRole("region", { name: "Bill" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Bill" }).getByRole("note")).toHaveCount(0);

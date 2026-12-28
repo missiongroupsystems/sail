@@ -78,7 +78,7 @@ test("A-R1-1, A and C notes: pairing types from a keyboard, opens on a clean loc
   await expect(page.getByRole("navigation", { name: "Destinations" })).toBeVisible();
 });
 
-test("A-N1, A-N5: cash typed over the balance is the cash handed over, with the amount recorded and the change; the change waits for a tap", async ({ page }) => {
+test("A-N1, A-N5: cash typed over the balance is the cash received; the button charges the bill and the rest is change; the change waits for a tap", async ({ page }) => {
   test.setTimeout(300_000);
   await withShift(async () => {
     await pairAndSignIn(page, CASHIER_PIN);
@@ -91,9 +91,15 @@ test("A-N1, A-N5: cash typed over the balance is the cash handed over, with the 
     const summary = page.getByRole("status").filter({ hasText: "Cash received" });
     await expect(summary).toContainText("$200.00");
     await expect(summary).toContainText(/Change\s*\$/);
-    await expect(page.getByRole("button", { name: /^Charge \$200\.00 cash/ })).toBeEnabled();
-    await page.getByRole("button", { name: /^Charge \$200\.00 cash/ }).click();
+    // The button names what is charged (the bill), never the cash received: charged plus change is the $200 handed over.
+    const charge = page.getByRole("button", { name: /^Charge \$[\d.,]+ cash/ });
+    await expect(charge).toBeEnabled();
+    const charged = Math.round(Number((await charge.innerText()).match(/\$([\d,.]+)/)![1]!.replace(/,/g, "")) * 100);
+    expect(charged).toBeLessThan(20000);
+    await charge.click();
     await expect(page.getByText(/^Change \$/)).toBeVisible();
+    const change = Math.round(Number((await page.getByText(/^Change \$/).innerText()).match(/\$([\d,.]+)/)![1]!.replace(/,/g, "")) * 100);
+    expect(charged + change).toBe(20000);
     await page.waitForTimeout(6000);
     await expect(page.getByText(/^Change \$/)).toBeVisible();
   });

@@ -23,7 +23,7 @@ export type OrderMenuAction = "refund" | "reopen" | "reprint";
 
 const CANCEL_REASONS = ["Customer changed mind", "Opened by mistake", "Duplicate order", "Walked out"];
 
-/** The order menu (More): Order type · Move table · Order note · Customer · Refund · Reopen · Tax invoice · Reprint kitchen ticket · Cancel. */
+/** The order menu (More): Order type · Move table · Order note · Customer · Refund · Reopen · Tax invoice · Reprint · Cancel. */
 export function OrderMenu({ order, actions, onOpen, waitingRounds = 0 }: { order: OrderSnapshot; actions: ReturnType<typeof useOrderActions>; onOpen: (action: OrderMenuAction) => void; waitingRounds?: number }) {
   const { offline } = usePos();
   const [open, setOpen] = useState<Open>(null);
@@ -74,7 +74,7 @@ export function OrderMenu({ order, actions, onOpen, waitingRounds = 0 }: { order
             {paidChecks.length > 0 && paidChecks.every((c) => c.invoice_no) ? "Tax invoice" : "Create tax invoice"}
           </MenuItem>
           <MenuItem id="reprint" isDisabled={order.round_count === 0}>
-            Reprint kitchen ticket
+            Reprint
           </MenuItem>
           <MenuSeparator />
           {/* The register refuses a cancel with sent items or a payment; the item says so instead of offering it (live-test B-F13). */}

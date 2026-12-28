@@ -138,29 +138,31 @@ export function OrderScreen({ orderId }: { orderId: string }) {
               </div>
               <ul className="flex flex-col gap-2">
                 {snap.checks.map((c) => (
-                  <li key={c.id} className="flex min-h-14 items-center gap-3 rounded-tile bg-surface-2 py-1 pr-1.5 pl-4">
-                    <span className="min-w-0 flex-1 text-line text-ink">
+                  <li key={c.id} className="flex min-h-14 flex-wrap items-center gap-x-3 rounded-tile bg-surface-2 py-1 pr-1.5 pl-4">
+                    {/* With under 6rem left for the label (a narrow column), the actions go to a second line rather than squeeze it. */}
+                    <span className="min-w-[6rem] flex-1 text-line text-ink">
                       {c.label}
-                      <span className="text-caption text-ink-2">
-                        {" · "}
-                        {c.payments.filter((p) => p.status === "recorded").map((p) => `${p.tender} ${money(p.amount)}${p.tip_cents ? ` + tip ${money(p.tip_cents)}` : ""}`).join(", ")}
+                      <span className="block text-caption text-ink-2">
+                        {c.payments.filter((p) => p.status === "recorded").map((p) => `${p.tender}\u00a0${money(p.amount)}${p.tip_cents ? ` + tip ${money(p.tip_cents)}` : ""}`).join(", ")}
                         {c.refunded_total > 0 ? ` · refunded ${money(c.refunded_total)}` : ""}
                         {c.invoice_no ? ` · Invoice ${c.invoice_no}` : ""}
                         <TipLeftNote check={c} />
                       </span>
                     </span>
-                    <Button size="md" variant="quiet" isDisabled={offline} onPress={() => setSheet({ kind: "receipt", checkId: c.id })}>
-                      Receipt
-                    </Button>
-                    {c.invoice_no && !actions.mayReadInvoice ? null : (
-                      // A role that may not read the PDF sees the number in the line above, not a control that does nothing.
-                      <Button size="md" variant="quiet" isDisabled={offline} onPress={() => void actions.getInvoice(c.id, c.invoice_no)}>
-                        {c.invoice_no ? `Invoice ${c.invoice_no}` : "Create tax invoice"}
+                    <span className="ml-auto flex items-center gap-3">
+                      <Button size="md" variant="quiet" isDisabled={offline} onPress={() => setSheet({ kind: "receipt", checkId: c.id })}>
+                        Receipt
                       </Button>
-                    )}
-                    <Button size="md" variant="secondary" isDisabled={offline || c.status === "refunded" || c.paid_total === 0} onPress={() => setSheet({ kind: "refund", checkId: c.id })}>
-                      Refund
-                    </Button>
+                      {c.invoice_no && !actions.mayReadInvoice ? null : (
+                        // A role that may not read the PDF sees the number in the line above, not a control that does nothing.
+                        <Button size="md" variant="quiet" isDisabled={offline} onPress={() => void actions.getInvoice(c.id, c.invoice_no)}>
+                          {c.invoice_no ? `Invoice ${c.invoice_no}` : "Create tax invoice"}
+                        </Button>
+                      )}
+                      <Button size="md" variant="secondary" isDisabled={offline || c.status === "refunded" || c.paid_total === 0} onPress={() => setSheet({ kind: "refund", checkId: c.id })}>
+                        Refund
+                      </Button>
+                    </span>
                   </li>
                 ))}
               </ul>

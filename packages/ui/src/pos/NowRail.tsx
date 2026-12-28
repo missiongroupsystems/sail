@@ -34,7 +34,12 @@ export function NowRail({ items, footer, className }: NowRailProps) {
     <aside className={cx("flex h-full w-[300px] shrink-0 flex-col overflow-hidden rounded-panel border border-rule bg-surface max-[1100px]:w-[260px]", className)} aria-label="Waiting">
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-rule px-4">
         <h2 className="font-heading text-[16px] font-semibold text-ink">Waiting</h2>
-        {items.length ? <span className="text-[13px] text-ink-3 tabular">{items.length}</span> : null}
+        {items.length ? (
+          <span className="text-[13px] text-ink-3 tabular">
+            {items.length}
+            <span className="sr-only"> waiting</span>
+          </span>
+        ) : null}
       </header>
       <div className={cx("min-h-0 flex-1 overflow-y-auto p-2", items.length === 0 && "flex flex-col items-center justify-center")}>
         {items.length === 0 ? (

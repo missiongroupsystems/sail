@@ -291,7 +291,7 @@ test.describe("courses on the POS order screen", () => {
       await expect(order.getByRole("button", { name: /^Send Mains$/ })).toHaveCount(0);
     });
 
-    await test.step("another dessert lands under Desserts; its header holds it, and held alone it has Fire and no ⋯", async () => {
+    await test.step("another dessert lands under Desserts; its header holds it, and held alone it has Send and no ⋯", async () => {
       await add(PRODUCTS.dessert);
       await expect(course("Desserts")).toContainText("Not sent");
       const posted = (path: string) => page.waitForRequest((r) => r.url().endsWith(`/v1/orders/${orderId}/courses/3/${path}`) && r.method() === "POST");
@@ -303,7 +303,7 @@ test.describe("courses on the POS order screen", () => {
       await expect(course("Desserts")).toContainText("Held");
       await fits(page);
       await shots(page, "grouped-held-course");
-      // Held alone: its Fire fires it, so there is no ⋯ and no Release.
+      // Held alone: its Send sends it, so there is no ⋯ and no Release.
       await expect(more("Desserts")).toHaveCount(0);
       await expect(order.getByRole("button", { name: "Send Desserts" })).toBeVisible();
       // Back to not sent through the register, for the steps that follow.
@@ -339,7 +339,8 @@ test.describe("courses on the POS order screen", () => {
       // The Waiting panel says why, in its own rows and count.
       const now = page.getByRole("complementary", { name: "Waiting" });
       await expect(now.getByText(`Table ${mine.name} · Starters late`, { exact: true })).toBeVisible();
-      await expect(now.locator("header").getByText(/^\d+$/)).toBeVisible();
+      // The count reads "N waiting" to a screen reader; only the number shows.
+      await expect(now.locator("header").getByText(/^\d+ waiting$/)).toBeVisible();
       await shots(page, "floor-now-late");
       // Opening the order from the row: the late course is brought into view. A round of drinks, sent, sits above the
       // courses (lines with no course come first), so the Starters start below the sheet's fold and only a scroll shows them.

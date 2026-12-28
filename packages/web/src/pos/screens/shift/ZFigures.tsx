@@ -82,15 +82,15 @@ export function ZFigures({ report, title }: { report: { data?: ZReport | ZReport
             <section className={group}>
               <h3 className={head}>Sales</h3>
               <dl>
-                <Row label="Gross" cents={r.sales.gross} />
+                <Row label="Gross sales" cents={r.sales.gross} />
                 <Row label="Discounts" cents={-Math.abs(r.sales.discounts)} />
-                <Row label="Refunds (before tax)" cents={-Math.abs(r.sales.refunds)} />
+                <Row label="Net refunded" cents={-Math.abs(r.sales.refunds)} />
                 <Row label="Net sales" cents={r.sales.net} strong />
-                <Row label="Service and fees (before tax)" cents={r.sales.fees} />
+                <Row label="Service charge and fees (before tax)" cents={r.sales.fees} />
                 {tax.before.map((t) => (
                   <Row key={t.key} label={t.label} cents={t.amount} />
                 ))}
-                <Row label="Collected" cents={r.sales.total} strong />
+                <Row label="Total collected" cents={r.sales.total} strong />
                 {tax.after.map((t) => (
                   <Row key={t.key} label={t.label} cents={t.amount} />
                 ))}
@@ -137,7 +137,7 @@ export function ZFigures({ report, title }: { report: { data?: ZReport | ZReport
               <div className="flex min-h-8 items-center justify-between gap-3">
                 <dt className="text-body text-ink-2">Orders</dt>
                 <dd className="text-body text-ink tabular">
-                  {r.orders.count} · {r.orders.covers} {r.orders.covers === 1 ? "cover" : "covers"}{r.orders.open_count ? ` · ${r.orders.open_count} open` : ""}
+                  {r.orders.count} · {r.orders.covers} {r.orders.covers === 1 ? "guest" : "guests"}{r.orders.open_count ? ` · ${r.orders.open_count} open` : ""}
                 </dd>
               </div>
               {Object.entries(r.orders.by_type).map(([type, n]) => (

@@ -976,7 +976,7 @@ export function useOrderActions(orderId: string) {
         applySnapshot(qc, res.data);
         const n = res.jobs?.length ?? 0;
         // With no receipt printer the table is still marked as asking for the bill, but nothing prints: said as a failure.
-        notify(n ? { text: `Printing ${n === 1 ? "the bill" : `${n} bills`}`, tone: "success", orderId } : { text: "Can't print", remedy: "No receipt printer is set up for this iPad.", tone: "alert", orderId }, n ? 4000 : 8000);
+        notify(n ? { text: `Printing ${n === 1 ? "the bill" : `${n} bills`}`, tone: "success", orderId } : { text: "No receipt printer. Table marked as asking for the bill.", tone: "alert", orderId }, n ? 4000 : 8000);
         for (const w of res.warnings) notify({ text: w, tone: "info", orderId }, 6000);
         return res.data;
       } catch (e) {

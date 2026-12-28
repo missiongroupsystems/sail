@@ -59,7 +59,7 @@ test("N3: Orders → Today's closed → a terminal-paid order → Reopen says wh
   await expect(sheet.getByText(/Void the terminal payment/)).toBeVisible();
   // Nothing to choose, nothing to approve, and no word of reversing a payment the register will not reverse.
   await expect(page.getByRole("dialog").getByRole("button", { name: "Wrong items" })).toHaveCount(0);
-  await expect(page.getByText(/reverses its payment/)).toHaveCount(0);
+  await expect(page.getByText(/^Reopening (voids|cancels|reverses)/)).toHaveCount(0);
   await expect(page.getByRole("group", { name: "PIN keys" })).toHaveCount(0);
   await bothThemes(page, "N3-reopen-refused");
   await page.keyboard.press("Escape");

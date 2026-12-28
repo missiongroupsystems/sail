@@ -121,7 +121,7 @@ test.describe("iPad landscape 1180×820", () => {
       await expect(page.getByRole("region", { name: "Bill 2" })).toHaveCount(0);
     });
 
-    await test.step("pay in cash: the Take button shows the rounded amount the register works out", async () => {
+    await test.step("pay in cash: the Charge button shows the rounded amount the register works out", async () => {
       await page.getByRole("region", { name: "Bill 1" }).getByRole("button", { name: /^Pay / }).click();
       await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Cash", exact: true }).click();
       // Tapping the chosen method again once left "Checking with the register…" up for good.
