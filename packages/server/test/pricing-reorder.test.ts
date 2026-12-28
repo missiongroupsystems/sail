@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { sortRules } from "@sail/shared";
+import { SEED_RULE_IDS, sortRules } from "@sail/shared";
 import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
@@ -152,5 +153,70 @@ describe("pricing rule order", () => {
     expect(list.find((v) => v.version === scheduled.body.data.version)!.status).toBe("superseded");
     expect(list.filter((v) => v.status === "scheduled")).toHaveLength(1);
     expect(list.find((v) => v.status === "scheduled")).toMatchObject({ effective_from: future.toISOString(), note: "rename", body: { name: "Renamed later" } });
+  });
+});
+
+describe("a reorder and an order part paid", () => {
+  type Adj = { rule_key: string; rule_version: number; frozen: boolean; total: number; manual_application_id: string | null; lines: { line_id: string; amount: number }[] };
+  type Snap = { id: string; balance: number; totals: { total: number }; checks: { id: string; balance: number }[]; adjustments: Adj[]; lines: { id: string; amounts: { total: number } }[] };
+
+  it("keeps the discount and the fee frozen at the first payment when their rules get new versions by a reorder", async () => {
+    const C = await seedMerchant(db.sql, "Gamma");
+    await withTransaction(() => seedRulesForMerchant(C.merchantId, sgSeedRules(C)));
+    const t = C.admin.token;
+    const must = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      const r = await call<T>(method, path, { token: t, body });
+      if (r.status >= 300) throw new Error(`${method} ${path} -> ${r.status} ${JSON.stringify(r.body)}`);
+      return r.body;
+    };
+    const [p1, p2, p3, menu, card] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    for (const [id, price] of [[p1, 1600], [p2, 900], [p3, 500]] as const) await must("POST", "/v1/products", { id, name: `Item ${price}`, price });
+    await must("POST", "/v1/menus", { id: menu, brand_id: C.brandId, name: "M", sections: [{ name: "All", items: [p1, p2, p3].map((product_id) => ({ product_id })) }] });
+    await must("POST", "/v1/channel-links", { id: randomUUID(), channel: "pos", outlet_id: C.outletId, brand_id: C.brandId, menu_id: menu });
+    await must("POST", "/v1/printers", { outlet_id: C.outletId, name: "K", ip: "10.0.0.1", is_default_kitchen: true });
+    await must("POST", "/v1/tender-types", { id: card, name: "Card", is_terminal: true });
+    // A packing fee per order: a fixed-per-order fee is frozen at the first payment, as an order-level discount is.
+    await must("POST", "/v1/pricing-rules", { rule_key: "fee:packing", body: { kind: "fee", name: "Packing", calc: "fixed_per_order", value: { type: "fixed", amount: 200 }, scope: { type: "all" }, application: "auto", report_class: "service_charge", tax_class_id: C.taxClassIds.standard } });
+
+    const orderId = randomUUID();
+    await must("POST", "/v1/orders", { order_id: orderId, order_type: "takeaway", takeaway_ref: "T", outlet_id: C.outletId, brand_id: C.brandId });
+    await must("POST", `/v1/orders/${orderId}/lines`, { lines: [p1, p2].map((product_id) => ({ line_id: randomUUID(), product_id, quantity: 1 })) });
+    const off = randomUUID();
+    await must("POST", `/v1/orders/${orderId}/adjustments`, { application_id: off, rule_key: SEED_RULE_IDS.amountOffBill, entered_value: 1000 });
+    await must("POST", `/v1/orders/${orderId}/fire`, {});
+    // Two bills, one item each: paying part of Bill 1 freezes pricing while Bill 2's item, which shares the frozen
+    // discount and fee, is still unpaid and is re-priced from the frozen set.
+    const one = (await must<{ data: Snap }>("POST", `/v1/orders/${orderId}/checks/allocate`, { moves: [], add_checks: 1 })).data;
+    await must("POST", `/v1/orders/${orderId}/checks/allocate`, { moves: [{ line_id: one.lines[1]!.id, check_ids: [one.checks[1]!.id] }] });
+    const before = (await must<{ data: Snap }>("GET", `/v1/orders/${orderId}`)).data;
+    await must("POST", `/v1/checks/${before.checks[0]!.id}/payments`, { payment_id: randomUUID(), tender_type_id: card, amount: 500 });
+    const paid = (await must<{ data: Snap }>("GET", `/v1/orders/${orderId}`)).data;
+    const frozenOf = (s: Snap, key: string) => s.adjustments.find((a) => a.rule_key === key);
+    for (const key of [SEED_RULE_IDS.amountOffBill, "fee:packing"]) expect(frozenOf(paid, key), key).toMatchObject({ frozen: true, rule_version: 1 });
+
+    // Both rules move to the top of their lists: each gets version 2.
+    const all = (await call<{ data: Version[] }>("GET", "/v1/pricing-rules", { token: t })).body.data;
+    for (const kind of ["discount", "fee"] as const) {
+      const key = kind === "fee" ? "fee:packing" : SEED_RULE_IDS.amountOffBill;
+      const mine = all.filter((v) => v.body.kind === kind && !v.archived);
+      const seen: Record<string, number> = {};
+      for (const v of mine) seen[v.rule_key] = Math.max(seen[v.rule_key] ?? 0, v.version);
+      const order = sortRules(Object.keys(seen).map((id) => ({ id, priority: mine.find((v) => v.rule_key === id && v.status === "active")!.body.priority })) ).map((r) => r.id);
+      const r = await call<{ data: { changed: { rule_key: string }[] } }>("POST", "/v1/pricing-rules/order", { token: t, body: { kind, order: [key, ...order.filter((k) => k !== key)], seen } });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.data.changed.map((c) => c.rule_key)).toContain(key);
+    }
+
+    // A line added re-prices the order with the new versions.
+    const more = (await must<{ data: Snap }>("POST", `/v1/orders/${orderId}/lines`, { lines: [{ line_id: randomUUID(), product_id: p3, quantity: 1 }] })).data;
+    for (const key of [SEED_RULE_IDS.amountOffBill, "fee:packing"]) {
+      const was = frozenOf(paid, key)!;
+      const now = frozenOf(more, key);
+      expect(now, key).toMatchObject({ frozen: true, rule_version: 1, total: was.total, manual_application_id: was.manual_application_id });
+      const byLine = (a: Adj) => a.lines.map((l) => `${l.line_id} ${l.amount}`).sort();
+      expect(byLine(now!)).toEqual(byLine(was));
+    }
+    const added = more.lines.find((l) => !paid.lines.some((x) => x.id === l.id))!;
+    expect(more.balance).toBe(paid.balance + added.amounts.total);
   });
 });

@@ -303,6 +303,28 @@ describe("semantics", () => {
       expect(r.trace[2]!.entries[0]!.detail).toMatch(/frozen/);
     });
 
+    it("a new version of a rule (a reorder, say) does not drop what was frozen for it: matched by rule and application, the recorded version kept", () => {
+      // A manual $ off the bill and a fixed-per-order fee, both frozen at the first payment under version 1.
+      const offBill: PricingRuleInput = { ...tenOff, id: "off", application: "manual", min_role: "manager", value: { type: "open", min: 100, max: 5000 } };
+      const perOrder: PricingRuleInput = { ...serviceCharge, id: "box", name: "Packing", calc: "fixed_per_order", value: { type: "fixed", amount: 200 } };
+      const v1 = [offBill, perOrder];
+      const apps = [{ application_id: "app-1", rule_id: "off", entered_value: 1000 }];
+      const live = price(order(before.lines, { manual_applications: apps }), v1, ctx());
+      const frozen = { frozen_at: NOW, adjustments: freezeFrom(live, v1) };
+      expect(frozen.adjustments.map((f) => [f.rule_id, f.rule_version])).toEqual([["off", 1], ["box", 1]]);
+
+      // Each rule now has version 2 with a new place, and a line is added.
+      const v2 = v1.map((r) => ({ ...r, version: 2, priority: (r.priority ?? 0) + 5 }));
+      const r = price(order([...before.lines, line("f2", 2000)], { manual_applications: apps }), v2, { ...ctx(), frozen });
+      for (const id of ["off", "box"]) {
+        const was = live.adjustments.find((a) => a.rule_id === id)!;
+        const now = r.adjustments.find((a) => a.rule_id === id)!;
+        expect(now, id).toMatchObject({ frozen: true, rule_version: 1, manual_application_id: was.manual_application_id });
+        expect(now.lines.map((l) => [l.line_id, l.amount])).toEqual(was.lines.map((l) => [l.line_id, l.amount]));
+      }
+      expect(r.trace.flatMap((s) => s.entries).some((e) => /was not applied then/.test(e.detail))).toBe(false);
+    });
+
     it("a frozen order discount never takes more than a line is now worth after a quantity cut and a comp", () => {
       // 50% off the bill frozen at the first payment; then the kopi goes from 5 to 1 and is comped.
       const halfOff: PricingRuleInput = { ...tenOff, id: "half", calc: "percent", level: "order", value: { type: "fixed", amount: 5000 } };

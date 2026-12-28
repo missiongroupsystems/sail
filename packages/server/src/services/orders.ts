@@ -268,7 +268,10 @@ export async function repriceOrder(orderId: string, at = new Date()): Promise<Pr
   );
 
   // Merge the paid lines back in: their stored amounts and their stored share of every adjustment.
-  const adjustments: Adjustment[] = engine.adjustments.map((a) => ({ ...a, lines: [...a.lines], rule_snapshot: originalRules.get(a.rule_id) ?? a.rule_snapshot }));
+  // A result frozen under an older version of its rule (the rule was saved or reordered since the first payment) keeps
+  // the snapshot it was frozen with, so its version and its snapshot still agree.
+  const frozenSnapshot = (a: Adjustment) => (a.frozen && originalRules.get(a.rule_id)?.version !== a.rule_version ? storedAdjs.find((s) => adjKey(s.ruleKey, s.ruleVersion, s.manualApplicationId) === adjKey(a.rule_id, a.rule_version, a.manual_application_id))?.ruleSnapshot : undefined);
+  const adjustments: Adjustment[] = engine.adjustments.map((a) => ({ ...a, lines: [...a.lines], rule_snapshot: (frozenSnapshot(a) as Adjustment["rule_snapshot"] | undefined) ?? originalRules.get(a.rule_id) ?? a.rule_snapshot }));
   const lockedPriced: PricedLine[] = [];
   if (locked.size) {
     const byKey = new Map(adjustments.map((a) => [adjKey(a.rule_id, a.rule_version, a.manual_application_id), a]));
