@@ -100,6 +100,31 @@ test("B1: Our table keeps a round whose only item staff removed after accepting 
   }
 });
 
+test("the pay line and its ask-for-the-bill link show once a round is accepted, and go once the bill is asked for", async ({ page }) => {
+  const { outletId } = devLocal();
+  const { token, orderId } = await seatedTable();
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await sendKopi(page);
+    await expect(page.getByRole("heading", { name: "Order sent" })).toBeVisible();
+    const rounds = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${outletId}/rounds?status=pending`);
+    for (const r of rounds.data.filter((x) => x.order_id === orderId)) await register("POST", `/v1/rounds/${r.id}/accept`, {});
+    const pay = page.getByText("Pay at the counter, or ask for the bill.");
+    await expect(pay).toBeVisible({ timeout: 30_000 });
+    await expect(pay.getByRole("button", { name: "ask for the bill" })).toBeVisible();
+
+    await pay.getByRole("button", { name: "ask for the bill" }).click();
+    const sheet = page.getByRole("dialog", { name: "Call staff" });
+    await sheet.getByRole("button", { name: "Ask for the bill" }).click();
+    await expect(sheet.getByRole("button", { name: "Ask for the bill" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(pay).toHaveCount(0, { timeout: 30_000 });
+  } finally {
+    await page.goto("about:blank");
+    await settleOrder(orderId);
+  }
+});
+
 test("B1 look: a round staff turned down says so once on Our table, without calling its items Removed", async ({ page }) => {
   const { outletId } = devLocal();
   const { token, orderId } = await seatedTable();
