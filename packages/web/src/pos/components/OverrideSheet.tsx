@@ -35,7 +35,7 @@ export function OverrideSheet() {
     setError(null);
     try {
       const grant = await grantOverride(api, { ...request.subject, approver_pin: value });
-      const name = grant.approver.name ?? "a manager";
+      const name = grant.approver.name ?? "a Manager";
       setApproved(`${name} (${ROLE_LABEL[grant.approver.role] ?? grant.approver.role})`);
       setTimeout(() => settle({ override_id: grant.override_id, approverName: name }), 700);
     } catch (e) {
@@ -71,10 +71,10 @@ export function OverrideSheet() {
             </Badge>
           ) : (
             <>
-              <p className="text-body text-ink-2">{request.minRole && request.minRole !== "manager" ? `${/^[AEIOU]/.test(ROLE_LABEL[request.minRole] ?? "") ? "An" : "A"} ${ROLE_LABEL[request.minRole] ?? request.minRole} or above` : "A manager"} enters their PIN. You stay signed in.</p>
+              <p className="text-body text-ink-2">{request.minRole && request.minRole !== "manager" ? `${/^[AEIOU]/.test(ROLE_LABEL[request.minRole] ?? "") ? "An" : "A"} ${ROLE_LABEL[request.minRole] ?? request.minRole} or above` : "A Manager"} enters their PIN. You stay signed in.</p>
               {/* The register's refusal as the product's inline error, across the sheet; the dots still turn red. */}
               <InlineError error={error} className="w-full" />
-              <PinPad value={pin} onChange={setPin} onComplete={complete} error={error} showErrorText={false} isPending={pending} unlockHint={false} />
+              <PinPad value={pin} onChange={setPin} onComplete={complete} error={error} showErrorText={false} isPending={pending} />
             </>
           )}
         </div>

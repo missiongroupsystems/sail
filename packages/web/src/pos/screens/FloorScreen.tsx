@@ -144,7 +144,7 @@ export function FloorScreen() {
     const res = await nowActions.collect(o);
     if (res && !res.paid) {
       const open = res.order.checks.find((c) => c.status === "open");
-      notify({ text: `${o.order_no} still has ${res.order.balance > 0 ? "a balance" : "an open bill"}`, remedy: "Take the payment, then it is collected.", tone: "info" }, 5000);
+      notify({ text: `${o.order_no} still has ${res.order.balance > 0 ? "a balance" : "an open bill"}`, remedy: "Charge the balance, then collect.", tone: "info" }, 5000);
       if (open) openPay(o.id, open.id, "order");
       else openOrderScreen(o.id, "orders");
     }
@@ -255,17 +255,11 @@ export function FloorScreen() {
             </div>
             {/* White with a border, so it reads as a button beside the grey area tabs. */}
             <Button size="lg" variant="secondary" onPress={newTakeaway} isDisabled={offline || opening} isPending={opening} className="border-rule-strong! bg-surface! data-[hovered]:bg-surface-2!">
-              {offline ? (
-                "Offline"
-              ) : (
-                <>
-                  <Icon icon={Plus} size={18} />
-                  Takeaway order
-                </>
-              )}
+              <Icon icon={Plus} size={18} />
+              Takeaway order
             </Button>
           </div>
-          <FloorCanvas tables={tables} decor={decor} now={now} receivedAt={receivedAt} lateOrders={lateOrders} disabled={opening} onTable={(t) => (t.order ? openOrderScreen(t.order.id, "floor") : offline ? notify({ text: "Offline", remedy: "Seating a table needs the register. Reconnecting…", tone: "alert" }) : setSeating(t))} />
+          <FloorCanvas tables={tables} decor={decor} now={now} receivedAt={receivedAt} lateOrders={lateOrders} disabled={opening} onTable={(t) => (t.order ? openOrderScreen(t.order.id, "floor") : offline ? notify({ text: "Offline", remedy: "Seating a table needs a connection. Reconnecting…", tone: "alert" }) : setSeating(t))} />
           <StatusLegend className="min-h-8 shrink-0" />
         </section>
         <NowRail

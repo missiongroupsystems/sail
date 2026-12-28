@@ -460,7 +460,7 @@ export function useOrderActions(orderId: string) {
                 if (!unreachable(e)) return split(e);
                 b.maybeLanded = true;
                 reportUnreachable();
-                notify({ text: b.bodies.length === 1 ? `Offline · ${b.names[0]} is kept` : `Offline · ${plural(itemsOf(b.bodies), "new item")} are kept`, remedy: "It goes to the register as soon as the connection is back.", tone: "info", orderId }, 8000);
+                notify({ text: b.bodies.length === 1 ? `Offline · ${b.names[0]} is kept` : `Offline · ${plural(itemsOf(b.bodies), "new item")} are kept`, remedy: "It sends when you are back online.", tone: "info", orderId }, 8000);
                 await whenOnline();
               }
             }
@@ -490,7 +490,7 @@ export function useOrderActions(orderId: string) {
           });
           return b.done.then(mine);
         };
-        const snap = input.openPrice != null ? await withApproval({ action: "lines.add_open_price", target_kind: "order", target_id: orderId, args: { lines: [{ line_id: lineId, product_id: input.product.id, quantity: input.quantity, open_price: input.openPrice }] } }, `Add ${input.product.name} at ${money(input.openPrice)}`, "Open price · needs a manager", queued) : await queued(null);
+        const snap = input.openPrice != null ? await withApproval({ action: "lines.add_open_price", target_kind: "order", target_id: orderId, args: { lines: [{ line_id: lineId, product_id: input.product.id, quantity: input.quantity, open_price: input.openPrice }] } }, `Add ${input.product.name} at ${money(input.openPrice)}`, "Open price · needs a Manager", queued) : await queued(null);
         if (!snap) {
           dropPendingLine(qc, orderId, lineId);
           return null;
@@ -712,7 +712,7 @@ export function useOrderActions(orderId: string) {
           if (step.do === "replay") {
             retry = true;
             reportUnreachable();
-            notify({ text: `Offline · ${what} is kept`, remedy: "It goes to the register as soon as the connection is back.", tone: "info", orderId }, 8000);
+            notify({ text: `Offline · ${what} is kept`, remedy: "It sends when you are back online.", tone: "info", orderId }, 8000);
             await whenOnline();
             continue;
           }
@@ -975,7 +975,8 @@ export function useOrderActions(orderId: string) {
         const res = await inOrderTurn((expected) => reg.printPrebill(api, orderId, checkId, { expectedVersion: expected }));
         applySnapshot(qc, res.data);
         const n = res.jobs?.length ?? 0;
-        notify({ text: n ? `Printing ${n === 1 ? "the bill" : `${n} bills`}` : "Bill requested", remedy: n ? null : "No receipt printer is set up for this station.", tone: n ? "success" : "info", orderId }, 4000);
+        // With no receipt printer the table is still marked as asking for the bill, but nothing prints: said as a failure.
+        notify(n ? { text: `Printing ${n === 1 ? "the bill" : `${n} bills`}`, tone: "success", orderId } : { text: "No receipt printer. Table marked as asking for the bill.", tone: "alert", orderId }, n ? 4000 : 8000);
         for (const w of res.warnings) notify({ text: w, tone: "info", orderId }, 6000);
         return res.data;
       } catch (e) {
@@ -1025,7 +1026,7 @@ export function useOrderActions(orderId: string) {
         const due = opts.dueCents ?? null;
         const res = await withApproval(
           { action: "payments.record", target_kind: "order", target_id: orderId, args: { check_id: check.id, tender_type_id: input.tender_type_id, amount: input.amount, tip_cents: tip, reference: input.reference ?? null } },
-          tender.is_cash ? `Take ${money(due ?? input.amount)} cash` : `Charge ${money(due ?? input.amount)} by ${tender.name}`,
+          tender.is_cash ? `Charge ${money(due ?? input.amount)} cash` : `Charge ${money(due ?? input.amount)} by ${tender.name}`,
           [`${check.label} · balance ${money(check.balance)}`, `Amount ${money(input.amount)}`, tip ? `Tip ${money(tip)}` : null, due != null && due !== input.amount ? `Total charged ${money(due)}` : null].filter(Boolean).join(" · "),
           (overrideId) => inOrderTurn((expected) => reg.recordPayment(api, check.id, input, { key: input.payment_id, expectedVersion: expected, overrideId })),
         );
@@ -1152,7 +1153,7 @@ export function useOrderActions(orderId: string) {
     async (checkId: string) => {
       try {
         const jobs = await reg.printReceipt(api, checkId);
-        notify({ text: jobs.length ? `Printing the receipt on ${jobs[0]!.printer_name}` : "Receipt queued", tone: "success", orderId }, 4000);
+        notify({ text: jobs.length ? `Receipt sent to ${jobs[0]!.printer_name}` : "Receipt sent", tone: "success", orderId }, 4000);
         return jobs;
       } catch (e) {
         fail(e);
@@ -1270,7 +1271,7 @@ export function useOrderActions(orderId: string) {
     async (refundId: string) => {
       try {
         const jobs = await reg.printRefundReceipt(api, refundId);
-        notify({ text: jobs.length ? `Printing the refund receipt on ${jobs[0]!.printer_name}` : "Refund receipt queued", tone: "success", orderId }, 4000);
+        notify({ text: jobs.length ? `Refund receipt sent to ${jobs[0]!.printer_name}` : "Refund receipt sent", tone: "success", orderId }, 4000);
         return jobs;
       } catch (e) {
         fail(e);
@@ -1347,7 +1348,7 @@ export function useOrderActions(orderId: string) {
       try {
         const jobs = await reg.reprintJob(api, jobId);
         void qc.invalidateQueries({ queryKey: ["pos", "print-jobs"] });
-        notify({ text: jobs.length ? `Reprinting on ${jobs[0]!.printer_name}` : "Reprint queued", tone: "success", orderId }, 4000);
+        notify({ text: jobs.length ? `Reprint sent to ${jobs[0]!.printer_name}` : "Reprint sent", tone: "success", orderId }, 4000);
         return jobs;
       } catch (e) {
         fail(e);

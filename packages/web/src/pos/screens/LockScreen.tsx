@@ -139,7 +139,7 @@ export function LockScreen() {
           {lockNote ? <p className="mt-6 text-body text-ink-2">{lockNote}</p> : null}
           {/* Unpairing stops this iPad working as the station until a new code is entered, so one tap only asks. */}
           {confirmUnpair ? (
-            <div className="mt-8 flex max-w-[400px] flex-col gap-3 rounded-tile border border-rule bg-surface p-4" role="group" aria-label="Pair this iPad again">
+            <div className="mt-8 flex max-w-[400px] flex-col gap-3 rounded-tile border border-rule bg-surface p-4" role="group" aria-label="Unpair this iPad">
               <p className="text-body text-ink wrap-anywhere">This iPad stops working as {station.name} until it is paired again with a new code from the back office.</p>
               {unpairError ? <p role="alert" className="text-body text-status-alert">{unpairError}</p> : null}
               <div className="flex flex-wrap gap-2">
@@ -152,9 +152,10 @@ export function LockScreen() {
               </div>
             </div>
           ) : (
-            <div className="mt-8">
-              <Button variant="secondary" size="lg" onPress={() => setConfirmUnpair(true)}>
-                Pair this iPad again
+            <div className="mt-8 -ml-3">
+              {/* A quiet link: unpairing is rare, and the PIN pad stays the one thing to do here. */}
+              <Button variant="quiet" size="md" onPress={() => setConfirmUnpair(true)} className="min-h-12 px-3 text-ink-2! underline decoration-rule-strong underline-offset-4">
+                Unpair this iPad…
               </Button>
             </div>
           )}

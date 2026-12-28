@@ -103,7 +103,7 @@ test("M2: rejecting the guest's only QR round on an order it opened frees the ta
     expect(seated.data.tables.find((t) => t.id === table.id)!.order).toBeTruthy();
 
     await pairAndSignIn(page, SERVER_PIN);
-    const rail = page.getByRole("complementary", { name: "Now" });
+    const rail = page.getByRole("complementary", { name: "Waiting" });
     const item = rail.getByRole("listitem").filter({ hasText: `Table ${table.name} · QR order` }).first();
     await item.getByRole("button", { name: "Reject" }).click();
     await page.getByRole("dialog", { name: "Reject QR order" }).getByRole("button", { name: "Sold out" }).click();
@@ -148,20 +148,20 @@ test("M4, M5: after a tipped card payment the receipt sheet shows Tip and Charge
     await expect(paidLine).toBeVisible();
 
     // M5: Get invoice issues it, then its PDF opens from here.
-    await page.getByRole("button", { name: "Get invoice" }).click();
-    const pdfButton = page.getByRole("button", { name: /^Invoice INV-\d+ · PDF$/ });
+    await page.getByRole("button", { name: "Create tax invoice" }).click();
+    const pdfButton = page.getByRole("button", { name: /^Invoice INV-\d+$/ });
     await expect(pdfButton).toBeVisible();
     await expect(page.getByText("The PDF is in the back office under the order.")).toHaveCount(0);
     const [download] = await Promise.all([page.waitForEvent("download"), pdfButton.click()]);
     expect(download.suggestedFilename()).toMatch(/^INV-\d+\.pdf$/);
     const head = (await (await import("node:fs/promises")).readFile(await download.path())).subarray(0, 4).toString();
     expect(head).toBe("%PDF");
-    await page.getByRole("button", { name: "No receipt" }).click();
+    await page.getByRole("button", { name: /^(Back to (floor|orders|the order)|Next bill|Pay the rest of .+)$/ }).click();
 
     // M4: the receipt sheet from the closed order shows the same figures; M5: the invoice issued before opens too.
     await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Orders", exact: true }).click();
-    await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: "Today's closed" }).click();
-    await page.getByRole("button", { name: /^Takeaway .*, Done$/ }).first().click();
+    await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: "Closed today" }).click();
+    await page.getByRole("button", { name: /^Takeaway .*, Completed$/ }).first().click();
     await page.getByRole("button", { name: "Receipt", exact: true }).first().click();
     const sheet = page.getByRole("dialog", { name: /^Receipt · Bill 1/ });
     const figures = sheet.getByText(/^Tip \$[\d.,]+ · Charged \$[\d.,]+$/);
@@ -170,7 +170,7 @@ test("M4, M5: after a tipped card payment the receipt sheet shows Tip and Charge
     const [tip, charged] = ((await figures.textContent())!.match(/\$[\d.,]+/g) ?? []).map(cents);
     expect(tip).toBeGreaterThan(0);
     expect(charged).toBe(paid + tip!);
-    const [again] = await Promise.all([page.waitForEvent("download"), sheet.getByRole("button", { name: /^Invoice INV-\d+ · PDF$/ }).click()]);
+    const [again] = await Promise.all([page.waitForEvent("download"), sheet.getByRole("button", { name: /^Invoice INV-\d+$/ }).click()]);
     expect(again.suggestedFilename()).toBe(download.suggestedFilename());
     await shot(page, "test-results/m4-m5-receipt-sheet.png");
   } finally {

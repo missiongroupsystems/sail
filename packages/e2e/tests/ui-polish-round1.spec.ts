@@ -188,8 +188,7 @@ test.describe("POS", () => {
       await expect(mains).toContainText("Held");
       await page.waitForTimeout(400);
       await bothThemes(page, "2-held-course");
-      await expect(mains.getByRole("button", { name: "Fire Mains" })).toBeVisible();
-      await expect(mains.getByRole("button", { name: "Send Mains" })).toHaveCount(0);
+      await expect(mains.getByRole("button", { name: "Send Mains" })).toBeVisible();
       // The line says it is held, as the loose held Kopi does.
       await expect(order.getByRole("button", { name: "1 Kopi, held" })).toBeVisible();
       await expect(mains.getByRole("button", { name: "2 Hokkien Mee, held" })).toBeVisible();
@@ -214,9 +213,9 @@ test.describe("POS", () => {
       const { data } = await register<{ data: { code: string } }>("POST", `/v1/stations/${stationId}/pairing-code`, {});
       await page.goto(`${WEB}/pos`);
       await expect(page.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible({ timeout: 180_000 });
-      await page.getByRole("textbox", { name: "Pairing code from the back office" }).fill(data.code);
+      await page.getByRole("textbox", { name: "Pairing code" }).fill(data.code);
       await page.getByRole("button", { name: "Pair this iPad", exact: true }).click();
-      await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
       await page.waitForTimeout(1500);
       await shot(page, out("4a-lock-fresh-pairing"));
       const theme = () => page.evaluate(() => document.documentElement.dataset.theme ?? "day");
@@ -230,7 +229,7 @@ test.describe("POS", () => {
       await page.getByRole("menuitem", { name: /Theme by schedule/ }).click();
       await expect.poll(theme).toBe("service");
       await page.getByRole("banner").getByRole("button", { name: "Lock", exact: true }).click();
-      await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
       await page.waitForTimeout(800);
       await shot(page, out("4a-lock-after-sign-in"));
       expect(await theme(), "the lock screen keeps the station's Auto after Lock").toBe("service");
@@ -256,7 +255,7 @@ test.describe("POS", () => {
         if (accent) {
           await register("PATCH", `/v1/brands/${brandId}`, { accent_color: accent });
           await page.reload();
-          await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+          await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
           await expect.poll(() => page.locator("main").evaluate((m) => (m as HTMLElement).style.getPropertyValue("--brand-accent"))).not.toBe("");
         }
         await keyIn(page, "PIN keys", "123");

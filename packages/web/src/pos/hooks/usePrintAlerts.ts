@@ -24,6 +24,8 @@ export type PrintAlerts = {
   groups: LateGroup[];
   /** No relay at the outlet has reported recently: the cause is the print box, not a printer. */
   relayOffline: boolean;
+  /** No print box is paired at the outlet at all (one case of `relayOffline`). */
+  relayUnpaired: boolean;
   /** Set for 5 s after the last late ticket printed: the green "printer is back" banner. */
   recoveredAt: number | null;
   busy: boolean;
@@ -82,7 +84,8 @@ export function usePrintAlerts(outletId: string | null, now: number): PrintAlert
     });
   }, [late.data, printers.data, now]);
 
-  const relayOffline = anyLate && relays.data !== undefined && (relays.data.length === 0 || relays.data.every((r: Relay) => !r.online));
+  const relayUnpaired = anyLate && relays.data !== undefined && relays.data.length === 0;
+  const relayOffline = relayUnpaired || (anyLate && relays.data !== undefined && relays.data.every((r: Relay) => !r.online));
 
   const done = useCallback(() => {
     void qc.invalidateQueries({ queryKey: ["pos", "print-jobs", outletId] });
@@ -145,5 +148,5 @@ export function usePrintAlerts(outletId: string | null, now: number): PrintAlert
 
   const lateOrderIds = useMemo(() => new Set((late.data ?? []).map((j) => j.order_id).filter((id): id is string => Boolean(id))), [late.data]);
 
-  return { late: late.data ?? [], groups, relayOffline, recoveredAt, busy, reroute, retry, lateOrderIds };
+  return { late: late.data ?? [], groups, relayOffline, relayUnpaired, recoveredAt, busy, reroute, retry, lateOrderIds };
 }

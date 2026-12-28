@@ -70,7 +70,7 @@ test("first run: set up the business, sign in, pair the POS and send an order", 
     await page.goto(`${SETUP_WEB}/pos`);
     await expect(page.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible({ timeout: 300_000 });
     await enterPairingCode(page, code);
-    await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
     await keyIn(page, "PIN keys", PIN);
     await expect(page.getByRole("navigation", { name: "Destinations" })).toBeVisible();
   });

@@ -26,7 +26,7 @@ test("Lock shows the PIN pad and ends the session on the register", async ({ pag
   const token = await pinToken(page);
   expect(await meStatus(token)).toBe(200);
   await page.getByRole("banner").getByRole("button", { name: "Lock", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
   await expect.poll(() => meStatus(token), { message: "the old token opens nothing" }).toBe(401);
 });
 
@@ -55,7 +55,7 @@ test("Lock while a read is still on the wire: nothing reaches the register with 
   await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Orders", exact: true }).click();
   await held;
   await lock.click();
-  await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
   await expect.poll(() => meStatus(token), { message: "the session ended on the register" }).toBe(401);
   await page.waitForLoadState("networkidle");
 });
@@ -69,7 +69,7 @@ test("a session ended on the register shows the PIN pad, not an error, and nothi
   expect(ended.ok, "ending the session from outside the station").toBe(true);
   // Any request now meets a 401 and locks the station: a background read may get there before the tap does.
   await page.getByRole("button", { name: "Takeaway order", exact: true }).click({ timeout: 3_000 }).catch(() => undefined);
-  await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
   await expect(page.getByText("Your session ended. Sign in again.")).toBeVisible();
   // No error notice: the register's "session has ended" is answered by the PIN pad alone.
   await expect(page.getByText(/PIN session has ended/)).toHaveCount(0);
@@ -91,7 +91,7 @@ test("the inactivity lock ends the session on the register too", async ({ page }
   });
   await page.reload();
   await expect(page.getByRole("navigation", { name: "Destinations" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible({ timeout: 40_000 });
   await expect(page.getByText("Locked after inactivity. Sign in to continue.")).toBeVisible();
   await expect.poll(() => meStatus(token), { message: "the idle session is ended, not left to expire" }).toBe(401);
 });
@@ -111,7 +111,7 @@ test("a station's own short timer locks before the register's limit, without the
   await page.waitForTimeout(8_000);
   await expect(page.getByRole("button", { name: "Stay signed in" })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Destinations" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Locked after inactivity. Sign in to continue.")).toBeVisible();
   await expect.poll(() => meStatus(token), { message: "the idle session is ended" }).toBe(401);
 });
@@ -131,7 +131,7 @@ test("After each order locks the station once the order is sent, not while it is
     await expect(page.getByRole("navigation", { name: "Menu sections" })).toBeVisible();
     expect(await meStatus(token)).toBe(200);
     await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
-    await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
     await expect.poll(() => meStatus(token), { message: "the session ended with the lock" }).toBe(401);
     const order = await register<{ data: { lines: { status: string }[] } }>("GET", `/v1/orders/${orderId}`);
     expect(order.data.lines.map((l) => l.status)).toEqual(["fired"]);
@@ -166,7 +166,7 @@ test("After each order locks on leaving an order by a top tab, but not with a li
     orders.push(await newTakeaway(page));
     await expect(page.getByRole("navigation", { name: "Menu sections" })).toBeVisible();
     await tab("Orders").click();
-    await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
     await expect.poll(() => meStatus(token), { message: "the session ended with the lock" }).toBe(401);
   } finally {
     for (const id of orders) await settleOrder(id).catch(() => undefined);
@@ -183,7 +183,7 @@ test("After each order locks on leaving the paid screen for an order that stays 
     await page.getByRole("toolbar", { name: "Order actions" }).getByRole("button", { name: "Hold", exact: true }).click();
     await page.getByRole("button", { name: /^Mee Goreng,/ }).click();
     await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
-    await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
     await keyIn(page, "PIN keys", CASHIER_PIN);
     // The next sign-in starts on the floor, not on the order just sent.
     await expect(page.getByRole("region", { name: "Floor plan" })).toBeVisible();
@@ -199,7 +199,7 @@ test("After each order locks on leaving the paid screen for an order that stays 
     await expect(page.getByText(/^Paid · /)).toBeVisible({ timeout: 30_000 });
     expect(await meStatus(token)).toBe(200);
     await page.getByRole("button", { name: "Back to the order" }).click();
-    await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
     await expect.poll(() => meStatus(token), { message: "the session ended with the lock" }).toBe(401);
   } finally {
     await settleOrder(orderId).catch(() => undefined);
@@ -255,7 +255,7 @@ test("Switch user promises the order stays open only when an order is open", asy
   const switchUser = async () => {
     await page.getByRole("button", { name: /Open user menu$/ }).click();
     await page.getByRole("menuitem", { name: "Switch user" }).click();
-    await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
   };
   await pairAndSignIn(page, CASHIER_PIN);
   // On the floor, with no order open: the lock screen says nothing about an order (live check: it said it stayed open).

@@ -112,7 +112,7 @@ test.describe("iPad landscape 1180×820", () => {
 
     await test.step("split evenly in two: the bills differ by a cent at most", async () => {
       await page.getByRole("button", { name: "Bill", exact: true }).click();
-      await page.getByRole("group", { name: "Split mode" }).getByRole("button", { name: "Even" }).click();
+      await page.getByRole("group", { name: "Split mode" }).getByRole("button", { name: "Split equally" }).click();
       await expect(page.getByRole("region", { name: "Bill 2" })).toBeVisible();
       await expect(page.getByText("Checking…")).toHaveCount(0);
       const [a, b] = await Promise.all(["Bill 1", "Bill 2"].map(async (n) => cents(await page.getByRole("region", { name: n }).getByRole("button", { name: /^Pay / }).innerText())));
@@ -121,26 +121,26 @@ test.describe("iPad landscape 1180×820", () => {
       await expect(page.getByRole("region", { name: "Bill 2" })).toHaveCount(0);
     });
 
-    await test.step("pay in cash: the Take button shows the rounded amount the register works out", async () => {
+    await test.step("pay in cash: the Charge button shows the rounded amount the register works out", async () => {
       await page.getByRole("region", { name: "Bill 1" }).getByRole("button", { name: /^Pay / }).click();
       await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Cash", exact: true }).click();
       // Tapping the chosen method again once left "Checking with the register…" up for good.
       await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Cash", exact: true }).click();
       const status = page.getByRole("region", { name: "Payment" }).getByRole("status").filter({ hasText: /rounding/ });
       await expect(status).toBeVisible();
-      const take = page.getByRole("button", { name: /^Take \$[\d.]+ cash/ });
+      const take = page.getByRole("button", { name: /^Charge \$[\d.]+ cash/ });
       await expect(take).toBeEnabled();
       // The demo rounds cash to 5 cents, so the amount to take is always a whole number of steps.
       expect(cents(await take.innerText()) % 5).toBe(0);
       await take.click();
       await expect(page.getByText(/^Paid · Bill 1 · /)).toBeVisible();
-      await page.getByRole("button", { name: "No receipt" }).click();
+      await page.getByRole("button", { name: /^(Back to (floor|orders|the order)|Next bill|Pay the rest of .+)$/ }).click();
     });
 
     await test.step("the closed order: Reopen and Refund, with their approval badges, end inside the screen", async () => {
       await page.getByRole("button", { name: "Orders", exact: true }).click();
-      await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: "Today's closed" }).click();
-      await page.getByRole("button", { name: /^Dine-in .*, Done$/ }).first().click();
+      await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: "Closed today" }).click();
+      await page.getByRole("button", { name: /^Dine-in .*, Completed$/ }).first().click();
       await expect(page.getByRole("button", { name: "Reopen this order" })).toBeVisible();
       await dockFits(page, 1180);
     });
@@ -227,7 +227,7 @@ test.describe("iPad landscape 1180×820", () => {
     await addAndSend(page, ["Mee Goreng"]);
     const order = page.getByRole("region", { name: "Order" });
     await page.context().setOffline(true);
-    await expect(page.getByText(/^Connection lost · offline/)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/^Offline( · last update .+)?$/)).toBeVisible({ timeout: 10_000 });
     await page.getByRole("button", { name: /^Chicken Rice,/ }).click();
     await expect(page.getByText(/^Offline · .* is kept$/)).toBeVisible();
     await expect(order.getByText("pricing")).toBeVisible();
@@ -281,7 +281,7 @@ test.describe("iPad landscape 1180×820", () => {
     await expect(page.getByText("Waiting for the terminal.", { exact: false })).toBeVisible();
     await page.getByRole("button", { name: "Use another method" }).click();
     await methods.getByRole("button", { name: "Cash", exact: true }).click();
-    await expect(page.getByText(/^A terminal payment of \$[\d.]+ is waiting for the guest/)).toBeVisible();
+    await expect(page.getByText(/^A card payment of \$[\d.]+ is waiting on the terminal/)).toBeVisible();
     await page.getByRole("button", { name: "Show the terminal payment" }).click();
     await page.getByRole("button", { name: "Cancel on terminal" }).click();
     await expect(page.getByText(/^Cancelled\. Nothing was charged\./)).toBeVisible({ timeout: 30_000 });

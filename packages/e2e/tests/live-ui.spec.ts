@@ -63,7 +63,7 @@ test("A-1: the lock screen asks before it unpairs the iPad", async ({ page }) =>
   test.setTimeout(300_000);
   await pairAndSignIn(page, CASHIER_PIN);
   await page.getByRole("banner").getByRole("button", { name: "Lock", exact: true }).click();
-  await page.getByRole("button", { name: "Pair this iPad again" }).click();
+  await page.getByRole("button", { name: "Unpair this iPad…" }).click();
   // One tap only asks; the iPad stays paired and the PIN pad stays up.
   await expect(page.getByRole("heading", { name: "Pair this iPad to a station" })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "PIN keys" })).toBeVisible();
@@ -97,9 +97,9 @@ test("A-2: a closed order's receipt can still be shown as a QR code or sent", as
   await page.getByRole("button", { name: /^Pay \$/ }).click();
   await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Card", exact: true }).click();
   await page.getByRole("button", { name: /^Charge .+ by Card$/ }).click();
-  await page.getByRole("button", { name: "No receipt" }).click();
+  await page.getByRole("button", { name: /^(Back to (floor|orders|the order)|Next bill|Pay the rest of .+)$/ }).click();
   await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Orders", exact: true }).click();
-  await page.getByRole("button", { name: "Today's closed" }).click();
+  await page.getByRole("button", { name: "Closed today" }).click();
   await page.getByRole("button", { name: /^Takeaway .*, (Done|Completed|Paid)/ }).first().click();
   await page.getByRole("button", { name: "Receipt", exact: true }).first().click();
   await page.getByRole("button", { name: "QR on screen" }).click();
@@ -130,7 +130,7 @@ test("A-4, B-F6: with the tip keypad open the take button stays on screen", asyn
     const take = page.getByRole("button", { name: /^Charge \$/ });
     await expect(take).toBeInViewport({ ratio: 1 });
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Cash", exact: true }).click();
-    await expect(page.getByRole("button", { name: /^Take \$.* cash/ })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: /^Charge \$.* cash/ })).toBeInViewport({ ratio: 1 });
   } finally {
     await register("PATCH", "/v1/merchant/settings", { tips_enabled: false });
   }
@@ -184,7 +184,7 @@ test("E-M7: a Cashier opening Team or Audit in the back office is told why, not 
   for (const path of ["/team", "/audit"]) {
     await page.goto(`${WEB}${path}`);
     await expect(page.getByText(/needs a Manager or above/).first()).toBeVisible();
-    await expect(page.getByText("The register did not reply")).toHaveCount(0);
+    await expect(page.getByText(/^No reply/)).toHaveCount(0);
   }
 });
 

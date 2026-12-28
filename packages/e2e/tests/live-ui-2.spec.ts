@@ -53,7 +53,7 @@ test("A-10, C-3: a cash note shows no change until the register has priced it; t
     await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
     await page.getByRole("button", { name: /^Pay \$/ }).click();
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Cash", exact: true }).click();
-    await expect(page.getByText("The register will record")).toBeVisible();
+    await expect(page.getByText("Paying", { exact: true })).toBeVisible();
     // Hold the next dry run (the one for the note) on the wire: the last answer, for Exact, must not show as its change.
     let release: () => void = () => undefined;
     const held = new Promise<void>((r) => (release = r));
@@ -62,16 +62,16 @@ test("A-10, C-3: a cash note shows no change until the register has priced it; t
       if (body?.dry_run && body.tendered) await held;
       await route.continue();
     });
-    await page.getByRole("group", { name: "Cash given" }).getByRole("button").nth(1).click();
-    await expect(page.getByText("Checking with the register…")).toBeVisible();
-    await expect(page.getByText("Change to give")).toHaveCount(0);
+    await page.getByRole("group", { name: "Cash received" }).getByRole("button").nth(1).click();
+    await expect(page.getByText("Checking…", { exact: true })).toBeVisible();
+    await expect(page.getByText("Change", { exact: true })).toHaveCount(0);
     release();
-    await expect(page.getByText("Change to give")).toBeVisible();
+    await expect(page.getByText("Change", { exact: true })).toBeVisible();
     await page.unroute(/\/v1\/checks\/[^/]+\/payments$/);
     // C-3: a typed amount of cash previews its change as the quick buttons do.
-    await page.getByRole("button", { name: "Type the cash given" }).click();
+    await page.getByRole("button", { name: "Type the cash received" }).click();
     await keyIn(page, "Amount keys", "5000");
-    await expect(page.getByRole("status").filter({ hasText: "Change to give" })).toContainText(/Change to give\s*\$\d/);
+    await expect(page.getByRole("status").filter({ hasText: /Change\s*\$/ })).toContainText(/Change\s*\$\d/);
   });
 });
 
@@ -85,7 +85,7 @@ test("B-F4, B-F13: a Server's cash payment asks for a Cashier's approval, as eve
     await page.getByRole("button", { name: /^Pay \$/ }).click();
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Cash", exact: true }).click();
     // The register quotes a Server's dry run, so the take button is live and leads to the approval sheet.
-    const take = page.getByRole("button", { name: /^Take \$[\d.,]+ cash/ });
+    const take = page.getByRole("button", { name: /^Charge \$[\d.,]+ cash/ });
     await expect(take).toBeEnabled();
     await take.click();
     await expect(page.getByRole("dialog", { name: "Cashier approval" })).toBeVisible();
@@ -143,7 +143,7 @@ test("an order note is written from the Order menu, shown at the top of the orde
   await pairAndSignIn(page, CASHIER_PIN);
   await takeaway(page);
   const order = page.getByRole("region", { name: "Order" });
-  await page.getByRole("button", { name: "Order", exact: true }).click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Order note" }).click();
   const sheet = page.getByRole("dialog", { name: "Order note" });
   await sheet.getByRole("textbox", { name: "Note" }).fill("Allergy: peanuts");
@@ -166,7 +166,7 @@ test("an order note is written from the Order menu, shown at the top of the orde
   const line = page.getByRole("dialog", { name: "Mee Goreng" });
   await expect(line.getByRole("button", { name: "Release" })).toHaveCount(0);
   const fired = page.waitForRequest((r) => r.url().endsWith("/fire") && r.method() === "POST");
-  await line.getByRole("button", { name: "Fire", exact: true }).click();
+  await line.getByRole("button", { name: "Send now", exact: true }).click();
   expect((await fired).postDataJSON().line_ids).toHaveLength(1);
   await expect(order.getByText(/^Sent /).first()).toBeVisible();
   await expect(page.getByRole("button", { name: /^Send \d to kitchen/ })).toHaveCount(0);

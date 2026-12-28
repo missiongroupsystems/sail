@@ -209,8 +209,8 @@ for (const read of READS) {
       await page.getByRole("button", { name: "Close shift", exact: true }).click();
       const checklist = page.getByRole("list", { name: "Before closing" });
       await expect(checklist.getByText(read.item)).toBeVisible();
-      await expect(page.getByRole("button", { name: "Checking the register…" })).toBeDisabled();
-      await expect(page.getByRole("button", { name: /^Next: count the cash/ })).toHaveCount(0);
+      // Still checking: the next step keeps its own name and waits, disabled.
+      await expect(page.getByRole("button", { name: "Next: count the cash" })).toBeDisabled();
       release();
       await expect(checklist.getByText(read.item)).toHaveCount(0);
       // Each all-clear line says so plainly ("No tickets not printed at this outlet" was a double negative).

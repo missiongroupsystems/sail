@@ -42,7 +42,7 @@ async function bumpTickets(orderId: string) {
 
 async function openClosedOrder(page: Page, orderNo: string) {
   await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Orders", exact: true }).click();
-  await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: /^Today's closed/ }).click();
+  await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: /^Closed today/ }).click();
   await page.getByRole("button", { name: new RegExp(`^Takeaway ${orderNo},`) }).click();
 }
 
@@ -59,7 +59,7 @@ test("N3: Orders → Today's closed → a terminal-paid order → Reopen says wh
   await expect(sheet.getByText(/Void the terminal payment/)).toBeVisible();
   // Nothing to choose, nothing to approve, and no word of reversing a payment the register will not reverse.
   await expect(page.getByRole("dialog").getByRole("button", { name: "Wrong items" })).toHaveCount(0);
-  await expect(page.getByText(/reverses its payment/)).toHaveCount(0);
+  await expect(page.getByText(/^Reopening (voids|cancels|reverses)/)).toHaveCount(0);
   await expect(page.getByRole("group", { name: "PIN keys" })).toHaveCount(0);
   await bothThemes(page, "N3-reopen-refused");
   await page.keyboard.press("Escape");
@@ -67,12 +67,12 @@ test("N3: Orders → Today's closed → a terminal-paid order → Reopen says wh
 
   // N8: on the same closed order, Get invoice issues the invoice and opens its PDF.
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Get invoice", exact: true }).click();
+  await page.getByRole("button", { name: "Create tax invoice", exact: true }).click();
   expect((await download).suggestedFilename()).toMatch(/^INV-\d+\.pdf$/);
-  await expect(page.getByRole("button", { name: /^Invoice INV-\d+ · PDF$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Invoice INV-\d+$/ })).toBeVisible();
   await bothThemes(page, "N8-closed-order-invoice");
   const again = page.waitForEvent("download");
-  await page.getByRole("button", { name: /^Invoice INV-\d+ · PDF$/ }).click();
+  await page.getByRole("button", { name: /^Invoice INV-\d+$/ }).click();
   expect((await again).suggestedFilename()).toMatch(/^INV-\d+\.pdf$/);
   await bumpTickets(order.id);
 });
@@ -83,7 +83,7 @@ test("N9: the drawer count's fields take what is typed, not what is typed after 
   await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Shift", exact: true }).click();
   await expect(page.getByRole("heading", { name: /^(Open shift|Shift open)$/ })).toBeVisible();
   // A float the count below comes to exactly, so the close has no variance; opened here, so closed here too.
-  const float = page.getByRole("textbox", { name: "Opening float" });
+  const float = page.getByRole("textbox", { name: "Opening cash" });
   const opened = await float.isVisible().catch(() => false);
   if (opened) {
     if (await page.getByRole("button", { name: "One total" }).isVisible().catch(() => false)) await page.getByRole("button", { name: "One total" }).click();

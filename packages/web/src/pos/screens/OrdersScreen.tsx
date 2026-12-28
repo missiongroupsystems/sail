@@ -68,21 +68,15 @@ export function OrdersScreen() {
     <Frame>
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
         <div className="flex min-h-[52px] shrink-0 items-center gap-3">
-          <SegmentedControl aria-label="Which orders" options={[{ id: "open", label: "Open", count: orders.data ? openList.length : undefined }, { id: "today", label: "Today's closed", count: today.data ? closedList.length : undefined }]} selectedId={view} onSelect={(id) => {
+          <SegmentedControl aria-label="Which orders" options={[{ id: "open", label: "Open", count: orders.data ? openList.length : undefined }, { id: "today", label: "Closed today", count: today.data ? closedList.length : undefined }]} selectedId={view} onSelect={(id) => {
             setView(id as "open" | "today");
             if (id === "today") setSeenToday(true);
           }} />
           <span className="flex-1" />
           <MenuTrigger>
             <Button variant="primary" size="lg" isDisabled={offline}>
-              {offline ? (
-                "Offline"
-              ) : (
-                <>
-                  <Icon icon={Plus} size={18} />
-                  New order
-                </>
-              )}
+              <Icon icon={Plus} size={18} />
+              New order
             </Button>
             <Menu minWidth={220} onAction={(k) => setCreating(k as OrderType)}>
               <MenuItem id="takeaway">Takeaway</MenuItem>
@@ -107,7 +101,7 @@ export function OrdersScreen() {
           <span className="w-32 shrink-0">Status</span>
           <span className="w-24 shrink-0 text-right">Total</span>
           {/* The action column is there on both tabs, so Status and Total keep their place when switching. */}
-          <span className="w-[92px] shrink-0" />
+          <span className="w-[120px] shrink-0" />
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2">
         {query.isLoading && !query.data ? <Skeleton lines={4} /> : null}
@@ -154,11 +148,11 @@ export function OrdersScreen() {
                   <Money cents={o.status === "completed" ? o.paid_total : o.totals.total} size="line" className="w-24 shrink-0 text-right" />
                 </AriaButton>
                 {o.status === "fired" && o.order_type !== "dine_in" ? (
-                  <Button size="lg" variant="secondary" isDisabled={offline || busy === o.id} isPending={busy === o.id} onPress={() => void ready(o)} className="min-h-16 w-[92px]">
-                    {offline ? "Offline" : "Ready"}
+                  <Button size="lg" variant="secondary" isDisabled={offline || busy === o.id} isPending={busy === o.id} onPress={() => void ready(o)} className="min-h-16 w-[120px]">
+                    Mark ready
                   </Button>
                 ) : (
-                  <span aria-hidden className="w-[92px] shrink-0" />
+                  <span aria-hidden className="w-[120px] shrink-0" />
                 )}
               </div>
             </li>

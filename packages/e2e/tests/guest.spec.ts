@@ -41,7 +41,7 @@ test("guest: a QR order from the table arrives on the POS, is accepted, and show
 
     await test.step("staff accept it from the POS Now rail", async () => {
       await pairAndSignIn(page, SERVER_PIN);
-      const rail = page.getByRole("complementary", { name: "Now" });
+      const rail = page.getByRole("complementary", { name: "Waiting" });
       const item = rail.getByRole("listitem").filter({ hasText: `Table ${table.name} · QR order` }).first();
       await expect(item).toBeVisible();
       await item.getByRole("button", { name: "Accept" }).click();
@@ -63,7 +63,7 @@ test("guest: a QR order from the table arrives on the POS, is accepted, and show
   }
 });
 
-test("guest: beside a waiting QR order, Fire all sends only the staff's held line, and the waiting line opens no line sheet", async ({ page, watch }) => {
+test("guest: beside a waiting QR order, Send all sends only the staff's held line, and the waiting line opens no line sheet", async ({ page, watch }) => {
   test.setTimeout(300_000);
   const { outletId, brandId } = devLocal();
   // A free table in the area the POS floor opens on, so its button is on screen.
@@ -96,10 +96,10 @@ test("guest: beside a waiting QR order, Fire all sends only the staff's held lin
       await expect(order.getByRole("button", { name: "Reject" })).toBeVisible();
     });
 
-    await test.step("Fire all sends the Mee Goreng to the kitchen in one step, with no refusal, and leaves the QR order waiting", async () => {
+    await test.step("Send all sends the Mee Goreng to the kitchen in one step, with no refusal, and leaves the QR order waiting", async () => {
       // The watch fixture fails the test on any 4xx: naming the waiting Kopi in the send is refused with 409.
       const fired = page.waitForRequest((r) => r.url().endsWith(`/v1/orders/${orderId}/fire`) && r.method() === "POST");
-      await order.getByRole("button", { name: "Fire all" }).click();
+      await order.getByRole("button", { name: "Send all" }).click();
       expect((await fired).postDataJSON().line_ids).toHaveLength(1);
       await expect(order.getByText(/^Sent /).first()).toBeVisible();
       await expect(order.getByRole("button", { name: "1 Mee Goreng, held" })).toHaveCount(0);

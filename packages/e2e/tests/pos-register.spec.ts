@@ -61,7 +61,7 @@ async function pairOnly(page: Page, stationId: string) {
   await page.goto(`${WEB}/pos`);
   await expect(page.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible({ timeout: 180_000 });
   await enterPairingCode(page, data.code);
-  await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
 }
 
 test("T8 1: a discount whose rule allows no override says who must be signed in, with no approval badge and no PIN sheet", async ({ page }) => {
@@ -133,7 +133,7 @@ test("T8 2: a Cashier cannot start closing a shift someone else opened, and is t
   }
   // Their own shift: the close goes on to the count, which says a small difference needs no reason.
   await page.getByRole("button", { name: "Open shift", exact: false }).first().waitFor();
-  const float = page.getByRole("textbox", { name: "Opening float" });
+  const float = page.getByRole("textbox", { name: "Opening cash" });
   await float.fill("100.00");
   await page.getByRole("button", { name: "Open shift with $100.00" }).click();
   await page.getByRole("button", { name: "Close shift", exact: true }).click();
@@ -180,15 +180,15 @@ test("T6 5, 7: the lock screen drops an old PIN error once the next PIN starts, 
   await pad.getByRole("button", { name: "Clear" }).click();
   // Wrong PINs until the register locks the station.
   for (let i = 0; i < 6; i++) {
-    if (await page.getByText(/Try again in \d+ s/).isVisible()) break;
+    if (await page.getByText(/Try again in \d+ seconds?/).isVisible()) break;
     await keyIn(page, "PIN keys", "909090");
-    await expect(page.getByText(/PIN not recognised|Try again in \d+ s/)).toBeVisible();
+    await expect(page.getByText(/PIN not recognised|Try again in \d+ seconds?/)).toBeVisible();
   }
-  await expect(page.getByText(/^Too many wrong PINs\. Try again in \d+ s$/)).toBeVisible();
+  await expect(page.getByText(/^Too many wrong PINs\. Try again in \d+ seconds?$/)).toBeVisible();
   await bothThemes(page, "T6-7-lockout");
 });
 
-test("T7 B2: Pre-bill marks the bill as asked with no receipt printer, and says no printer is set up", async ({ page }) => {
+test("T7 B2: Print bill marks the bill as asked with no receipt printer, and says both", async ({ page }) => {
   test.setTimeout(240_000);
   const ids = await productIds();
   const { table, orderId } = await sentTable([{ product_id: ids["Otah"]!, quantity: 1 }]);
@@ -197,8 +197,7 @@ test("T7 B2: Pre-bill marks the bill as asked with no receipt printer, and says 
     await openTable(page, table.name);
     await page.getByRole("button", { name: "Bill", exact: true }).click();
     await page.getByRole("region", { name: "Bill 1" }).getByRole("button", { name: "Print bill" }).click();
-    await expect(page.getByText("Bill requested")).toBeVisible();
-    await expect(page.getByText("No receipt printer is set up for this station.")).toBeVisible();
+    await expect(page.getByText("No receipt printer. Table marked as asking for the bill.", { exact: true })).toBeVisible();
     await bothThemes(page, "T7-B2-prebill");
     const o = await register<{ data: { bill_requested_at: string | null } }>("GET", `/v1/orders/${orderId}`);
     expect(o.data.bill_requested_at).not.toBeNull();
@@ -216,7 +215,7 @@ test("T7 B3: a Server's Pay with its approval chip stays inside a narrow bill ca
     await openTable(page, table.name);
     await page.getByRole("button", { name: "Bill", exact: true }).click();
     const mode = (name: string) => page.getByRole("group", { name: "Split mode" }).getByRole("button", { name, exact: true });
-    await mode("Even").click();
+    await mode("Split equally").click();
     await page.getByRole("group", { name: "Number of bills" }).getByRole("button", { name: "3 bills" }).click();
     await expect(page.getByRole("region", { name: "Bill 3" })).toBeVisible();
     await mode("By item").click();
@@ -260,7 +259,7 @@ test("item 12: an item with no price of its own, priced by a required choice, sh
     await expect(tile).toBeVisible();
     await expect(tile).toContainText("from $9.00");
     await bothThemes(page, "item12-pos-tile");
-    await page.getByRole("button", { name: "Order", exact: true }).click();
+    await page.getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("menuitem", { name: "Cancel order" }).click();
     await page.getByRole("dialog", { name: "Cancel order" }).getByRole("button").first().click();
 
@@ -339,7 +338,7 @@ test("T8 5, 6: the refund sheet shows no amount the register did not quote: a la
   await settleOrder(orderId);
   await pairAndSignIn(page, MANAGER_PIN);
   await destinations(page).getByRole("button", { name: "Orders", exact: true }).click();
-  await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: "Today's closed" }).click();
+  await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: "Closed today" }).click();
   await page.getByRole("button", { name: new RegExp(`^Takeaway ${created.data.order_no}\\b`) }).click();
 
   // The whole bill's quote is held on the wire; Some items is chosen before it answers.
@@ -367,13 +366,13 @@ test("T8 5, 6: the refund sheet shows no amount the register did not quote: a la
   await page.unroute(/\/refunds\/quote$/);
 
   // A quote that fails: no tender amount and no refund total.
-  await page.route(/\/refunds\/quote$/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "The register did not reply", remedy: "Try again." }) }));
+  await page.route(/\/refunds\/quote$/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "No reply", remedy: "Try again." }) }));
   await sheet.getByRole("group", { name: "What to refund" }).getByRole("button", { name: "Whole bill" }).click();
   await sheet.getByRole("button", { name: "Next: why" }).click();
   await sheet.getByRole("button", { name: "Customer changed mind" }).click();
   await sheet.getByRole("button", { name: "Next: back to" }).click();
-  await expect(sheet.getByText(/The register did not reply/).first()).toBeVisible();
-  await expect(summary.locator("div").filter({ hasText: /^Refund/ }).last()).toContainText("—");
+  await expect(sheet.getByText(/No reply/).first()).toBeVisible();
+  await expect(summary.locator("div").filter({ has: page.getByText("Refund", { exact: true }) })).toContainText("—");
   await expect(sheet.getByRole("button", { name: /^Refund — to / })).toBeVisible();
   await bothThemes(page, "T8-5-refund-quote-error");
   await page.unroute(/\/refunds\/quote$/);

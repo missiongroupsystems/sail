@@ -68,7 +68,7 @@ test("back office: Products finds a product without its accents, and with accent
 });
 
 async function cancelOrder(page: Page) {
-  await page.getByRole("button", { name: "Order", exact: true }).click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Cancel order" }).click();
   await page.getByRole("dialog", { name: "Cancel order" }).getByRole("button").first().click();
 }

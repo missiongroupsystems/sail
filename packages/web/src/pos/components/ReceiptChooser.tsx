@@ -16,7 +16,7 @@ export type ReceiptChooserProps = {
   caption: string;
   /** The amount in large type, from the register. */
   amount: number;
-  /** Quiet actions beside Get invoice (Void payment on the paid screen). */
+  /** Quiet actions beside the invoice (Void payment on the paid screen). */
   extra?: React.ReactNode;
   /** "Change $6.85", from the register. */
   sub?: { main: string | null; minor: string | null } | null;
@@ -24,12 +24,11 @@ export type ReceiptChooserProps = {
   doneLabel: string;
 };
 
-type Choice = "print" | "qr" | "send" | "none" | null;
+type Choice = "print" | "qr" | "send" | null;
 
 /**
  * The payment done screen: a grey line saying what was paid over the amount in large type, then Print,
- * QR on screen, Email/SMS and No receipt as large buttons, Get invoice, and an
- * auto-return that any tap cancels.
+ * QR on screen and Email/SMS as large buttons, the tax invoice, and the done button (no receipt is simply Done).
  */
 /** Whether an email or SMS provider delivers receipts. None is configured in Sail, so the guest scans or is sent the link. */
 const DELIVERY_CONFIGURED = false;
@@ -99,11 +98,11 @@ export function ReceiptChooser({ order, check, actions, caption, amount, extra, 
         {order.status === "completed" ? <p className="text-body text-ink-2">Every bill is paid. The order is done.</p> : <p className="text-body text-ink-2">{stillToPay}</p>}
       </section>
 
-      {choice === null || choice === "print" || choice === "none" ? (
+      {choice === null || choice === "print" ? (
         <div className="flex w-full max-w-[880px] flex-wrap justify-center gap-2.5" role="group" aria-label="Receipt">
           <Button size="lg" variant="secondary" isDisabled={offline || busy} isPending={busy && choice === "print"} onPress={print} className={big}>
             <Icon icon={Printer} size={18} className="opacity-70" />
-            {printed ? "Printed ✓ · Print again" : "Print"}
+            {printed ? "Print again" : "Print"}
           </Button>
           <Button size="lg" variant="secondary" isDisabled={offline || busy} onPress={qr} className={big}>
             <Icon icon={QrCode} size={18} className="opacity-70" />
@@ -124,18 +123,6 @@ export function ReceiptChooser({ order, check, actions, caption, amount, extra, 
             Email / SMS
           </Button>
           ) : null}
-          <Button
-            size="lg"
-            variant="secondary"
-            onPress={() => {
-              setChoice("none");
-              onDone();
-            }}
-            className={big}
-          >
-            <Icon icon={Check} size={18} className="opacity-70" />
-            No receipt
-          </Button>
         </div>
       ) : null}
 
@@ -204,7 +191,7 @@ export function ReceiptChooser({ order, check, actions, caption, amount, extra, 
         ) : (
           // Issued before (here or on another screen): its PDF opens again from here.
           <Button size="lg" variant="quiet" isDisabled={offline || busy} isPending={opening} onPress={getInvoice} className="tabular">
-            {check.invoice_no || invoiceNo ? `Invoice ${invoiceNo ?? check.invoice_no} · PDF` : "Get invoice"}
+            {check.invoice_no || invoiceNo ? `Invoice ${invoiceNo ?? check.invoice_no}` : "Create tax invoice"}
           </Button>
         )}
         <Button size="lg" variant="primary" onPress={onDone} className="min-w-[220px]">

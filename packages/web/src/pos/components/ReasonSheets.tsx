@@ -35,8 +35,11 @@ export function ReopenSheet({ isOpen, onClose, onReopen, payments = [], invoices
           reversal it would not make (review 2, N3). */}
       {refusal === null && payments.length ? (
         <div role="note" className="mb-4 rounded-tile bg-status-bill-tint px-4 py-3 text-body text-ink">
-          <p className="font-medium">Reopening reverses {payments.length === 1 ? "its payment" : `its ${payments.length} payments`}.</p>
-          <p className="text-ink-2">{payments.join(" · ")}. The bill is then open for its full balance and is paid again.{invoices.length ? ` ${invoices.length === 1 ? `Invoice ${invoices[0]} is` : `Invoices ${invoices.join(", ")} are`} cancelled by a credit note.` : ""}</p>
+          <p className="font-medium">{payments.length === 1 ? `Reopening voids the ${payments[0]} payment.` : `Reopening voids ${payments.length} payments: ${payments.join(", ")}.`}</p>
+          <p className="text-ink-2">
+            Charge the guest again when done.
+            {invoices.length ? ` ${invoices.length === 1 ? `The tax invoice ${invoices[0]} is` : `The tax invoices ${invoices.join(", ")} are`} cancelled by a credit note.` : ""}
+          </p>
         </div>
       ) : null}
       {refusal === undefined ? <Skeleton lines={3} /> : null}
@@ -139,7 +142,7 @@ export function RejectRoundSheet({ roundLabel, lines, isOpen, onClose, onReject,
 /** Void a payment taken in error: a reason, then a Manager's PIN for anyone below Manager. A terminal payment is given back on the terminal. */
 export function VoidPaymentSheet({ label, onTerminal = false, isOpen, onClose, onVoid }: { label: string | null; onTerminal?: boolean; isOpen: boolean; onClose: () => void; onVoid: (reason: string) => Promise<unknown> }) {
   const [busy, setBusy] = useState(false);
-  const what = `Cancels this payment. The bill goes back to unpaid for that amount.${onTerminal ? " The terminal returns the money to the card." : ""} A Manager must approve.`;
+  const what = `Voids this payment. The bill goes back to unpaid for that amount.${onTerminal ? " The terminal returns the money to the card." : ""} A Manager must approve.`;
   return (
     <Sheet labelledClose isOpen={isOpen} onOpenChange={(o) => (!o ? onClose() : undefined)} title="Void payment" description={label ? `${label} · ${what}` : what} isDismissable={!busy}>
       <ReasonPicker

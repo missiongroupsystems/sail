@@ -208,7 +208,7 @@ for (const how of ["void", "reopen"] as const) {
 
       await pairAndSignIn(page, MANAGER_PIN);
       await openBill(page, one.table.name);
-      await mode(page, "Even").click();
+      await mode(page, "Split equally").click();
       await expect(page.getByRole("region", { name: "Bill 2" })).toBeVisible();
       await page.getByRole("group", { name: "Number of bills" }).getByRole("button", { name: "3 bills" }).click();
       await expect(page.getByRole("region", { name: "Bill 3" })).toBeVisible();
@@ -222,7 +222,7 @@ for (const how of ["void", "reopen"] as const) {
       await expect(mode(page, "One bill")).toBeDisabled();
       await mode(page, "By item").click();
       await expect(page.getByRole("region", { name: "Bill 2" })).toBeVisible();
-      await mode(page, "Even").click();
+      await mode(page, "Split equally").click();
       const counts = page.getByRole("group", { name: "Number of bills" });
       await expect(counts.getByRole("button", { name: "2 bills" })).toBeVisible();
       await counts.getByRole("button", { name: "3 bills" }).click();
@@ -314,7 +314,7 @@ test("W4: after two reopens the notice names only the last one's payment, as the
     await page.getByRole("button", { name: new RegExp(`^Table ${table.name},`) }).click();
     const panel = page.getByRole("region", { name: "Order" });
     const note = panel.getByRole("note");
-    await expect(note).toContainText("Reopened: the payment of");
+    await expect(note).toContainText("Reopened. The ");
     await expect(note).not.toContainText("2 payments");
     // In the flow of the lines: above the first line and overlapping none.
     const box = (await note.boundingBox())!;
@@ -325,7 +325,7 @@ test("W4: after two reopens the notice names only the last one's payment, as the
     }
     await bothThemes(page, "W4-reopen-note");
     await page.getByRole("button", { name: /^Pay \$/ }).click();
-    await expect(page.getByRole("heading", { name: "Take payment" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^Payment\b/ })).toBeVisible();
     await expect(page.getByRole("note").filter({ hasText: "Reopened" })).toHaveCount(0);
     // A part payment taken: the notice has done its work.
     const c = (await getOrder(order.id)).checks[0]!;

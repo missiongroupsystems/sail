@@ -90,11 +90,11 @@ test("refunds show the register's tip figures: a whole-bill refund gives the tip
     await expect(take).toBeEnabled();
     await take.click();
     await expect(page.getByText(/^Paid · Bill 1 · /)).toBeVisible();
-    await page.getByRole("button", { name: "No receipt" }).click();
+    await page.getByRole("button", { name: /^(Back to (floor|orders|the order)|Next bill|Pay the rest of .+)$/ }).click();
 
     await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Orders", exact: true }).click();
-    await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: "Today's closed" }).click();
-    await page.getByRole("button", { name: /^Takeaway .*, Done$/ }).first().click();
+    await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: "Closed today" }).click();
+    await page.getByRole("button", { name: /^Takeaway .*, Completed$/ }).first().click();
     await page.getByRole("listitem").filter({ hasText: /^Bill 1/ }).getByRole("button", { name: "Refund" }).click();
     const sheet = page.getByRole("dialog", { name: "Refund" });
 
@@ -109,10 +109,20 @@ test("refunds show the register's tip figures: a whole-bill refund gives the tip
     const orders = await register<{ data: { id: string; checks: { id: string }[] }[] }>("GET", `/v1/outlets/${outletId}/orders?status=completed&limit=1`);
     const checkId = orders.data[0]!.checks[0]!.id;
     const token = await signInToken(API, SG_ADMIN, devLocal().admin_password);
-    const quoted = (await (await fetch(`${API}/v1/checks/${checkId}/refunds/quote`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ request: { kind: "full" } }) })).json()) as { data: { totals: { total: number }; tip?: number } };
+    const quoted = (await (await fetch(`${API}/v1/checks/${checkId}/refunds/quote`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ request: { kind: "full" } }) })).json()) as { data: { totals: { total: number }; tip?: number; given_back?: number | null } };
     const summary = sheet.getByRole("complementary", { name: "Refund summary" });
     await expect(summary.getByText("Checking…")).toHaveCount(0);
-    expect(cents(await summary.locator("div").filter({ hasText: /^Refund/ }).last().innerText())).toBe(quoted.data.totals.total);
+    // The row labelled exactly "Refund": not "Refund summary", nor "Refunded in all" under it (which adds the tip given back).
+    const refundRow = summary.locator("div").filter({ has: page.getByText("Refund", { exact: true }) });
+    await expect(refundRow).toHaveCount(1);
+    expect(cents(await refundRow.innerText())).toBe(quoted.data.totals.total);
+    // "Refunded in all", shown when what goes back differs from the Refund figure: the register's own given_back.
+    const allRow = summary.locator("div").filter({ has: page.getByText("Refunded in all", { exact: true }) });
+    const givenBack = quoted.data.given_back;
+    if (givenBack != null && givenBack !== quoted.data.totals.total) {
+      await expect(allRow).toHaveCount(1);
+      expect(cents(await allRow.innerText())).toBe(givenBack);
+    } else await expect(allRow).toHaveCount(0);
     if (quoted.data.tip) await expect(summary.getByText("Tip given back")).toBeVisible();
     else await expect(summary.getByText("Tip given back")).toHaveCount(0);
   } finally {

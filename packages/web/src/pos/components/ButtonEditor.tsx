@@ -60,7 +60,7 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
     setPages(draft.pages);
     setPhotos(Boolean(draft.show_photos));
   };
-  // The buttons arrive after edit mode opened (a cold cache), or after Load theirs found none yet: a fresh base ends stale.
+  // The buttons arrive after edit mode opened (a cold cache), or after "Discard mine, use latest" found none yet: a fresh base ends stale.
   useEffect(() => {
     if (base || !stored) return;
     seed(stored);
@@ -190,7 +190,7 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
                 <InlineError error={stale ? sentences(error.message, "Your changes are not saved.") : error} className="min-w-0 flex-1" />
                 {stale ? (
                   <Button variant="secondary" size="md" onPress={() => void reload()}>
-                    Load theirs
+                    Discard mine, use latest
                   </Button>
                 ) : null}
               </>
@@ -496,7 +496,7 @@ function ButtonSheet({ tile, pages, siblings, canPrice, orderType, onChange, onO
               {tile.kind === "product" ? (
                 <MenuTrigger>
                   <Button variant="secondary" size="md">
-                    Duplicate to…
+                    Copy to…
                   </Button>
                   <Menu minWidth={220} onAction={(pageId) => apply(duplicateTile(pages, tile.id, String(pageId), idempotencyKey()))}>
                     {pages.map((p) => (
@@ -521,7 +521,7 @@ function ButtonSheet({ tile, pages, siblings, canPrice, orderType, onChange, onO
                     apply(resetTile(pages, tile.id, product.name));
                   }}
                 >
-                  Reset
+                  Restore name and colour
                 </Button>
               ) : null}
               {canRemove(pages, tile.id) ? (
@@ -534,7 +534,7 @@ function ButtonSheet({ tile, pages, siblings, canPrice, orderType, onChange, onO
                     onClose();
                   }}
                 >
-                  Remove this button
+                  Remove button
                 </Button>
               ) : null}
             </div>

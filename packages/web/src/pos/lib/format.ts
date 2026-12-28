@@ -20,7 +20,7 @@ export function countItems(lines: readonly { quantity: number }[]): string {
 
 export const ORDER_TYPE_LABEL: Record<OrderType, string> = { dine_in: "Dine-in", takeaway: "Takeaway", pickup: "Pickup", delivery: "Delivery" };
 
-export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = { open: "New", fired: "Sent", ready: "Ready", out_for_delivery: "Out for delivery", completed: "Done", cancelled: "Cancelled" };
+export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = { open: "Open", fired: "Sent", ready: "Ready", out_for_delivery: "Out for delivery", completed: "Completed", cancelled: "Cancelled" };
 
 const REQUEST_LABEL: Record<string, string> = { water: "Water", call_staff: "Call staff", call_for_bill: "Bill, please", cutlery: "Cutlery", napkins: "Napkins", help: "Help" };
 /** A table request's type as staff read it, on the floor and on the lock screen ("Call staff", "Bill, please"). */
@@ -38,7 +38,7 @@ export function needsSignedIn(role: string): string {
 export function describeRuleValue(rule: ManualRule, money: LocaleFormat["money"]): string {
   if (rule.value.type === "fixed") {
     if (rule.calc === "percent") return formatBpsText(rule.value.amount);
-    return rule.value.amount === 0 ? "Waives" : money(rule.value.amount);
+    return rule.value.amount === 0 ? "Removes a charge" : money(rule.value.amount);
   }
   const { min, max } = rule.value;
   return rule.calc === "percent" ? `${formatBpsText(min)}–${formatBpsText(max)}` : `${money(min)}–${money(max)}`;

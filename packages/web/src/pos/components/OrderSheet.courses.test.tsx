@@ -76,30 +76,30 @@ test("a guest's waiting round stays in its block above the course headers, its l
   assert.deepEqual(outline(root), ["[QR order waiting]", "Canned drink", "~ Starters", "Popiah", "~ Mains", "Hokkien Mee", "[/QR]", "# Starters", "Popiah", "# Mains", "Laksa"]);
 });
 
-test("unsent lines with no course keep the New header, held ones Held with Fire all; sent ones sit above, as before", async () => {
+test("unsent lines with no course keep the To send header, held ones Held with Send all; sent ones sit above, as before", async () => {
   const lines = [line("drink-sent", "Canned drink", "fired", null), line("drink-new", "Teh", "pending", null), line("drink-held", "Kopi", "held", null), line("s1", "Popiah", "pending", 1)];
   const root = await render(order(lines, [course(1, { pending: 1 })]));
-  assert.deepEqual(outline(root), ["Canned drink", "# New", "Teh", "# Held", "Kopi (Held)", "# Starters", "Popiah"]);
-  assert.ok([...root.querySelectorAll("button")].some((b) => b.textContent === "Fire all"));
+  assert.deepEqual(outline(root), ["Canned drink", "# To send", "Teh", "# Held", "Kopi (Held)", "# Starters", "Popiah"]);
+  assert.ok([...root.querySelectorAll("button")].some((b) => b.textContent === "Send all"));
 });
 
-test("Fire all on the uncoursed Held group sends only its own lines, never a held course's", async () => {
+test("Send all on the uncoursed Held group sends only its own lines, never a held course's", async () => {
   const calls: unknown[][] = [];
   const actions = { fireHeld: async (...args: unknown[]) => (calls.push(args), null) } as never;
   const lines = [line("drink-held", "Kopi", "held", null), line("tea-held", "Teh", "held", null), line("m1", "Laksa", "held", 2), line("d1", "Chendol", "held", 3)];
   await render(order(lines, [course(2, { held: 1 }), course(3, { held: 1 })]), { actions });
-  await press(button("Fire all"));
+  await press(button("Send all"));
   assert.equal(calls.length, 1);
   assert.deepEqual((calls[0]![1] as { ids: string[] }).ids.sort(), ["drink-held", "tea-held"]);
 });
 
-test("Fire all without courses sends the held lines shown under it, not a waiting QR round's", async () => {
+test("Send all without courses sends the held lines shown under it, not a waiting QR round's", async () => {
   const calls: unknown[][] = [];
   const actions = { fireHeld: async (...args: unknown[]) => (calls.push(args), null) } as never;
   const lines = [line("k", "Kopi", "held", null), line("t", "Teh", "pending", null), line("g", "Popiah", "held", null, { source: "guest" })];
   const round = { id: "r1", order_id: "order-1", line_ids: ["g"], submitted_at: "2026-11-30T11:05:00.000Z", guest_name: null, notes: null, lines: [] } as unknown as GuestRound;
   await render(order(lines, undefined, "takeaway"), { actions, pendingRounds: [round] });
-  await press(button("Fire all"));
+  await press(button("Send all"));
   assert.equal(calls.length, 1);
   assert.deepEqual((calls[0]![1] as { ids: string[] }).ids, ["k"]);
 });
@@ -107,7 +107,7 @@ test("Fire all without courses sends the held lines shown under it, not a waitin
 test("a line added to a course already sent is marked New; a held line says Held, as a loose one does; ready only where the pill does not say it", async () => {
   const lines = [line("s1", "Popiah", "fired", 1), line("s2", "Satay", "pending", 1), line("m1", "Laksa", "held", 2), line("d1", "Otah", "fired", 3), line("d2", "Chendol", "held", 3)];
   const root = await render(order(lines, [course(1, { sent: 1, pending: 1 }), course(2, { held: 1 }), course(3, { ready: 1, held: 1 })]), { readyLineIds: new Set(["d1"]) });
-  assert.deepEqual(outline(root), ["# Starters", "Popiah", "# New", "Satay", "# Mains", "Laksa (Held)", "# Desserts", "Otah", "Chendol (Held)"]);
+  assert.deepEqual(outline(root), ["# Starters", "Popiah", "# To send", "Satay", "# Mains", "Laksa (Held)", "# Desserts", "Otah", "Chendol (Held)"]);
 });
 
 test("a line on its way to the register shows under its course at once, the header made for it", async () => {

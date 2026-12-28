@@ -9,7 +9,7 @@ import { Icon } from "../components/Icon";
 export type SeatStripProps = {
   /** Number of seats shown as chips. */
   seats: number;
-  /** The active seat; `null` means Shared. New lines go to the active seat. */
+  /** The active seat; `null` means Shared (no seat). New lines go to the active seat. */
   active: number | null;
   onChange: (seat: number | null) => void;
   onAddSeat?: () => void;

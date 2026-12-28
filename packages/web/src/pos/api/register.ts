@@ -580,7 +580,7 @@ export async function afterLostDecision(api: PosApi, e: unknown, outletId: strin
   const waiting = await listPendingRounds(api, outletId).catch(() => null);
   if (!waiting) throw e;
   if (waiting.some((r) => r.id === roundId)) {
-    if (processing) throw new ApiError({ code: "unavailable", message: "Still being processed", remedy: "The register is working on it. Check the QR order in a moment." }, 0);
+    if (processing) throw new ApiError({ code: "unavailable", message: "Still being processed", remedy: "Check the QR order in a moment." }, 0);
     throw new ApiError({ code: "unavailable", message: "Not sent", remedy: "The QR order is still waiting. Try again." }, 0);
   }
   return orderId ? getOrder(api, orderId) : null;

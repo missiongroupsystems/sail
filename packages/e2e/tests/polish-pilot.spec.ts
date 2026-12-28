@@ -68,7 +68,7 @@ test.describe("POS", () => {
 
     const which = page.getByRole("group", { name: "Which orders" });
     const types = page.getByRole("group", { name: "Order type" });
-    const rows = page.getByRole("button", { name: /^(Dine-in|Takeaway|Pickup|Delivery) \S+.*, (New|Sent|Ready|Out for delivery|Done|Cancelled)$/ });
+    const rows = page.getByRole("button", { name: /^(Dine-in|Takeaway|Pickup|Delivery) \S+.*, (Open|Sent|Ready|Out for delivery|Completed|Cancelled)$/ });
     const dineIn = page.getByRole("button", { name: /^Dine-in / }).filter({ hasText: `Table ${tableName} · Dine-in` });
 
     await test.step("Orders → Open lists the table's order; All is chosen", async () => {
@@ -76,7 +76,7 @@ test.describe("POS", () => {
       await expect(types.getByRole("button", { name: /^All/ })).toHaveAttribute("aria-pressed", "true");
       await expect(dineIn).toBeVisible();
       // Sent, but a table's order is not made ready from this list: Ready is for orders collected or delivered.
-      await expect(page.getByRole("listitem").filter({ has: dineIn }).getByRole("button", { name: "Ready", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("listitem").filter({ has: dineIn }).getByRole("button", { name: "Mark ready", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /^Takeaway / }).filter({ hasText: "Takeaway" }).first()).toBeVisible();
       await expect(page.getByRole("button", { name: /^Pickup .*Polish pickup/ })).toBeVisible();
     });
@@ -101,14 +101,14 @@ test.describe("POS", () => {
       await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Card", exact: true }).click();
       await page.getByRole("button", { name: /^Charge .+ by Card$/ }).click();
       await expect(page.getByText(/^Paid · /)).toBeVisible();
-      await page.getByRole("button", { name: "No receipt" }).click();
+      await page.getByRole("button", { name: /^(Back to (floor|orders|the order)|Next bill|Pay the rest of .+)$/ }).click();
       await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Orders", exact: true }).click();
       await expect(which.getByRole("button", { name: /^Open/ })).toHaveAttribute("aria-pressed", "true");
       await expect(page.getByRole("button", { name: /^Pickup .*Polish pickup/ })).toBeVisible();
       await expect(dineIn).toHaveCount(0);
-      await which.getByRole("button", { name: /^Today's closed/ }).click();
+      await which.getByRole("button", { name: /^Closed today/ }).click();
       await types.getByRole("button", { name: /^Dine-in/ }).click();
-      await expect(page.getByRole("button", { name: /^Dine-in .*, Done$/ }).filter({ hasText: `Table ${tableName} · Dine-in` }).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Dine-in .*, Completed$/ }).filter({ hasText: `Table ${tableName} · Dine-in` }).first()).toBeVisible();
     });
   });
 });
@@ -367,21 +367,21 @@ test.describe("back office and POS together", () => {
       await test.step("the iPad's pairing screen is not the PIN pad", async () => {
         await ipad.goto(`${WEB}/pos`);
         await expect(ipad.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible({ timeout: 180_000 });
-        await expect(ipad.getByRole("textbox", { name: "Pairing code from the back office" })).toBeVisible();
+        await expect(ipad.getByRole("textbox", { name: "Pairing code" })).toBeVisible();
         await expect(ipad.getByRole("group", { name: "PIN keys" })).toHaveCount(0);
       });
 
       await test.step("a wrong code says Wrong code", async () => {
         watch.allow({ status: 401, url: /\/v1\/stations\/pair$/, why: "a wrong pairing code, then a replaced one, on purpose" });
         const wrong = ["135790", "246801"].find((c) => c !== code)!;
-        await ipad.getByRole("textbox", { name: "Pairing code from the back office" }).fill(wrong);
+        await ipad.getByRole("textbox", { name: "Pairing code" }).fill(wrong);
         await ipad.keyboard.press("Enter");
         await expect(ipad.getByRole("alert").filter({ hasText: "Wrong code." })).toBeVisible();
         await expect(ipad.getByRole("alert").filter({ hasText: /expired|replaced/ })).toHaveCount(0);
       });
 
       await test.step("the code pasted with a space waits for the iPad's name, then pairs on the button; the sheet says Paired by itself", async () => {
-        const field = ipad.getByRole("textbox", { name: "Pairing code from the back office" });
+        const field = ipad.getByRole("textbox", { name: "Pairing code" });
         await field.fill("");
         await field.focus();
         const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
@@ -396,7 +396,7 @@ test.describe("back office and POS together", () => {
         await expect(ipad.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible();
         await ipad.getByRole("textbox", { name: "Name for this iPad" }).fill("Bar iPad");
         await ipad.getByRole("button", { name: "Pair this iPad", exact: true }).click();
-        await expect(ipad.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+        await expect(ipad.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
         await expect(ipad.getByRole("group", { name: "PIN keys" })).toBeVisible();
 
         await expect(sheet.getByRole("status").filter({ hasText: "Paired: Bar iPad" })).toBeVisible({ timeout: 20_000 });
@@ -429,7 +429,7 @@ test.describe("back office and POS together", () => {
           const other = await browser.newPage({ viewport: { width: 1180, height: 820 } });
           watch.attach(other);
           await other.goto(`${WEB}/pos`);
-          await other.getByRole("textbox", { name: "Pairing code from the back office" }).fill(first);
+          await other.getByRole("textbox", { name: "Pairing code" }).fill(first);
           await other.keyboard.press("Enter");
           await expect(other.getByRole("alert").filter({ hasText: "This code has expired or was replaced. Get a new one in the back office" })).toBeVisible();
           await other.close();

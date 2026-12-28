@@ -58,7 +58,7 @@ test("Void item on a sent line still asks for a reason first", async () => {
 test("a held line offers Fire, which sends that line to the kitchen", async () => {
   const s = await open(line({ status: "held" }));
   assert.throws(() => button("Release"));
-  await press(button("Fire"));
+  await press(button("Send now"));
   assert.equal(s.calls.length, 1);
   const [name, waiting, only] = s.calls[0]!;
   assert.equal(name, "fireHeld");

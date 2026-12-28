@@ -173,8 +173,8 @@ test("R B-N2: a reopened order says its payment was reversed on the order (once:
   await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Orders", exact: true }).click();
   await page.getByRole("button", { name: new RegExp(`^Takeaway ${order.data.order_no}`) }).click();
   const panel = page.getByRole("region", { name: "Order" });
-  await expect(panel.getByRole("note")).toContainText(`Reopened: the payment of`);
-  await expect(panel.getByRole("note")).toContainText(`was reversed. Take payment again for the balance.`);
+  await expect(panel.getByRole("note")).toContainText(`Reopened. The `);
+  await expect(panel.getByRole("note")).toContainText(`payment was voided.`);
   await page.getByRole("button", { name: /^Pay \$/ }).click();
   await expect(page.getByRole("region", { name: "Bill" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Bill" }).getByRole("note")).toHaveCount(0);
@@ -189,7 +189,7 @@ test("S-3: Enter sends a PIN short of six digits, on the lock screen and on the 
   await page.goto(`${WEB}/pos`);
   await expect(page.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible({ timeout: 180_000 });
   await enterPairingCode(page, code);
-  await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
   // A physical keyboard, as the tester used: four digits, then Enter.
   await page.locator("main").click({ position: { x: 5, y: 5 } });
   await page.keyboard.type("1234");
@@ -204,7 +204,7 @@ test("S-3: Enter sends a PIN short of six digits, on the lock screen and on the 
     await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
     await page.getByRole("button", { name: /^Pay \$/ }).click();
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Cash", exact: true }).click();
-    await page.getByRole("button", { name: /^Take \$[\d.,]+ cash/ }).click();
+    await page.getByRole("button", { name: /^Charge \$[\d.,]+ cash/ }).click();
     const sheet = page.getByRole("dialog", { name: "Cashier approval" });
     await expect(sheet).toBeVisible();
     await sheet.getByText(/enters their PIN/).click();

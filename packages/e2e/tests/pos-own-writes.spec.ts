@@ -38,7 +38,7 @@ async function evenBill(page: Page, tableName: string) {
   await page.getByRole("button", { name: new RegExp(`^Table ${tableName},`) }).click();
   await expect(page.getByRole("region", { name: "Order" })).toBeVisible();
   await page.getByRole("button", { name: /^Bill/ }).click();
-  await mode(page, "Even").click();
+  await mode(page, "Split equally").click();
   await expect(page.getByRole("region", { name: "Bill 2" })).toContainText("½ share");
   // From here no timer of the page fires until the test moves its clock on.
   await page.clock.pauseAt(Date.now() + 5000);
@@ -85,7 +85,7 @@ test("'3 bills' then Pre-bill at once: the split goes first and the pre-bill aft
     await page.clock.runFor(1000);
     release();
     await page.clock.resume();
-    await expect(page.getByText(/^(Printing the bill|Bill requested)$/)).toBeVisible();
+    await expect(page.getByText(/^(Printing the bill|No receipt printer\. Table marked as asking for the bill\.)$/)).toBeVisible();
     await expect.poll(() => writes.length === 2 && writes.every((w) => w.status !== undefined)).toBe(true);
     expect(writes.map((w) => ({ name: w.name, expected: w.expected, status: w.status }))).toEqual([
       { name: "split", expected: before, status: 200 },

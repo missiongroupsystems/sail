@@ -77,7 +77,7 @@ export function OrderScreen({ orderId }: { orderId: string }) {
         // A table already says dine-in; a takeaway, pickup or delivery keeps its type.
         snap.order_type === "dine_in" ? null : ORDER_TYPE_LABEL[snap.order_type],
         snap.customer_ref?.name ?? null,
-        closed ? `Done ${snap.completed_at ? clock(snap.completed_at) : ""}` : snap.ready_by ? `ready by ${clock(snap.ready_by)}` : formatElapsed((now - new Date(snap.opened_at).getTime()) / 1000),
+        closed ? `Completed ${snap.completed_at ? clock(snap.completed_at) : ""}` : snap.ready_by ? `ready by ${clock(snap.ready_by)}` : formatElapsed((now - new Date(snap.opened_at).getTime()) / 1000),
       ]
         .filter(Boolean)
         .join(" · ")
@@ -127,9 +127,9 @@ export function OrderScreen({ orderId }: { orderId: string }) {
       ) : (
         <div className="flex min-h-0 flex-1 gap-4 px-4 pb-4">
           {closed ? (
-            <section className={PANEL + " flex min-w-0 flex-1 flex-col items-center justify-center gap-6 px-8"} aria-label="Order done">
+            <section className={PANEL + " flex min-w-0 flex-1 flex-col items-center justify-center gap-6 px-8"} aria-label="Order completed">
               <div className="flex flex-col items-center gap-1">
-                <p className={PANEL_LABEL}>Done</p>
+                <p className={PANEL_LABEL}>Completed</p>
                 <Money cents={snap.paid_total} size="display" className="text-ink" />
                 <p className="text-body text-ink-2">
                   {snap.checks.length} {snap.checks.length === 1 ? "bill" : "bills"} · paid {lastPaidAt(snap) ? clock(lastPaidAt(snap)!) : snap.completed_at ? clock(snap.completed_at) : ""}
@@ -138,33 +138,36 @@ export function OrderScreen({ orderId }: { orderId: string }) {
               </div>
               <ul className="flex flex-col gap-2">
                 {snap.checks.map((c) => (
-                  <li key={c.id} className="flex min-h-14 items-center gap-3 rounded-tile bg-surface-2 py-1 pr-1.5 pl-4">
-                    <span className="min-w-0 flex-1 text-line text-ink">
+                  <li key={c.id} className="flex min-h-14 flex-wrap items-center gap-x-3 rounded-tile bg-surface-2 py-1 pr-1.5 pl-4">
+                    {/* With under 6rem left for the label (a narrow column), the actions go to a second line rather than squeeze it. */}
+                    <span className="min-w-[6rem] flex-1 text-line text-ink">
                       {c.label}
-                      <span className="text-caption text-ink-2">
-                        {" · "}
-                        {c.payments.filter((p) => p.status === "recorded").map((p) => `${p.tender} ${money(p.amount)}${p.tip_cents ? ` + tip ${money(p.tip_cents)}` : ""}`).join(", ")}
+                      <span className="block text-caption text-ink-2">
+                        {c.payments.filter((p) => p.status === "recorded").map((p) => `${p.tender}\u00a0${money(p.amount)}${p.tip_cents ? ` + tip ${money(p.tip_cents)}` : ""}`).join(", ")}
                         {c.refunded_total > 0 ? ` · refunded ${money(c.refunded_total)}` : ""}
                         {c.invoice_no ? ` · Invoice ${c.invoice_no}` : ""}
                         <TipLeftNote check={c} />
                       </span>
                     </span>
-                    <Button size="md" variant="quiet" isDisabled={offline} onPress={() => setSheet({ kind: "receipt", checkId: c.id })}>
-                      Receipt
-                    </Button>
-                    {c.invoice_no && !actions.mayReadInvoice ? null : (
-                      // A role that may not read the PDF sees the number in the line above, not a control that does nothing.
-                      <Button size="md" variant="quiet" isDisabled={offline} onPress={() => void actions.getInvoice(c.id, c.invoice_no)}>
-                        {c.invoice_no ? `Invoice ${c.invoice_no} · PDF` : "Get invoice"}
+                    <span className="ml-auto flex items-center gap-3">
+                      <Button size="md" variant="quiet" isDisabled={offline} onPress={() => setSheet({ kind: "receipt", checkId: c.id })}>
+                        Receipt
                       </Button>
-                    )}
-                    <Button size="md" variant="secondary" isDisabled={offline || c.status === "refunded" || c.paid_total === 0} onPress={() => setSheet({ kind: "refund", checkId: c.id })}>
-                      Refund
-                    </Button>
+                      {c.invoice_no && !actions.mayReadInvoice ? null : (
+                        // A role that may not read the PDF sees the number in the line above, not a control that does nothing.
+                        <Button size="md" variant="quiet" isDisabled={offline} onPress={() => void actions.getInvoice(c.id, c.invoice_no)}>
+                          {c.invoice_no ? `Invoice ${c.invoice_no}` : "Create tax invoice"}
+                        </Button>
+                      )}
+                      <Button size="md" variant="secondary" isDisabled={offline || c.status === "refunded" || c.paid_total === 0} onPress={() => setSheet({ kind: "refund", checkId: c.id })}>
+                        Refund
+                      </Button>
+                    </span>
                   </li>
                 ))}
               </ul>
-              <p className="text-body text-ink-2">Reopen the order to change it. Same business day, Manager approval.</p>
+              {/* The register refuses to reopen an order with any refund, so the hint is only for one without. */}
+              {refundWord(snap.checks) ? null : <p className="text-body text-ink-2">To change this order, reopen it. A Manager approves, same day only.</p>}
             </section>
           ) : (
             <Catalogue order={snap} actions={actions} activeSeat={activeSeat} waitingLineIds={waitingLineIds} />
@@ -212,7 +215,7 @@ export function OrderScreen({ orderId }: { orderId: string }) {
       <Sheet labelledClose isOpen={sheet?.kind === "receipt"} onOpenChange={(o) => (!o ? setSheet(null) : undefined)} title={receiptCheck ? `Receipt · ${receiptCheck.label}` : "Receipt"} width="lg">
         {snap && receiptCheck ? <ReceiptChooser order={snap} check={receiptCheck} actions={actions} caption={`Paid · ${receiptCheck.label}`} amount={receiptCheck.paid_total} sub={receiptCheck.charged_total !== receiptCheck.paid_total ? { main: null, minor: [receiptCheck.tip_total ? `Tip ${money(receiptCheck.tip_total)}` : null, receiptCheck.rounding_total ? `Cash rounding ${money(receiptCheck.rounding_total)}` : null, `Charged ${money(receiptCheck.charged_total)}`].filter(Boolean).join(" · ") } : null} onDone={() => setSheet(null)} doneLabel="Done" /> : null}
       </Sheet>
-      <ReopenSheet isOpen={sheet?.kind === "reopen"} onClose={() => setSheet(null)} onReopen={(reason) => actions.reopen(reason)} checkRefusal={actions.reopenRefusal} invoices={(order.data?.checks ?? []).flatMap((c) => (c.invoice_no ? [c.invoice_no] : []))} payments={(order.data?.checks ?? []).flatMap((c) => c.payments.filter((p) => p.status === "recorded").map((p) => `${p.tender} ${money(p.amount)}`))} />
+      <ReopenSheet isOpen={sheet?.kind === "reopen"} onClose={() => setSheet(null)} onReopen={(reason) => actions.reopen(reason)} checkRefusal={actions.reopenRefusal} invoices={(order.data?.checks ?? []).flatMap((c) => (c.invoice_no ? [c.invoice_no] : []))} payments={(order.data?.checks ?? []).flatMap((c) => c.payments.filter((p) => p.status === "recorded").map((p) => `${money(p.amount)} ${p.tender}`))} />
       <WaitingRoundSheet
         isOpen={sheet?.kind === "waiting"}
         roundLabel={sheet?.kind === "waiting" ? `${countItems(sheet.round.lines)}${sheet.round.guest_name ? ` · ${sheet.round.guest_name}` : ""}` : null}

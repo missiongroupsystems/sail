@@ -156,7 +156,7 @@ test("cash, tips on: an amount above the balance is cash handed over with change
   await key("4000");
   await until("the cash dry run", () => posts(sent, true).some((b) => b.tendered === 4000));
   assert.deepEqual(lastPreview(sent), { tender_type_id: "cash", amount: 3357, tendered: 4000, dry_run: true });
-  await until("the change shown", () => /Change to give/.test(panel()) && enabled(takeButton()));
+  await until("the change shown", () => /Change\s*\$/.test(panel()) && enabled(takeButton()));
   assert.match(panel(), /\$6\.43/);
   assert.doesNotMatch(panel(), /tip/i);
   await tap(takeButton());

@@ -139,7 +139,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
         label: a.name,
         cents: a.total,
         kind: "adjustment",
-        note: a.frozen ? "frozen" : a.capped ? "capped" : null,
+        note: a.capped ? "Capped" : null,
         onRemove: manual && !a.frozen && !closed ? () => void actions.removeDiscount(manual.id, { name: a.name, min_role: rule?.min_role ?? "server", override_allowed: rule?.override_allowed ?? true }) : undefined,
         removeDisabled: offline,
       };
@@ -147,7 +147,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
     ...tax.before.map(taxRow),
     { key: "total", label: "Total", cents: order.totals.total, kind: "total" },
     ...tax.after.map(taxRow),
-    ...(order.paid_total > 0 ? [{ key: "paid", label: "Paid", cents: order.paid_total, kind: "adjustment" as const, note: order.pricing_status === "frozen" ? "prices frozen" : null }] : []),
+    ...(order.paid_total > 0 ? [{ key: "paid", label: "Paid", cents: order.paid_total, kind: "adjustment" as const, note: order.pricing_status === "frozen" ? "Prices locked" : null }] : []),
     // The balance is always under the total, the register's figure, equal to the total until money is taken. A negative
     // balance is money taken beyond the order's total: said as owed to the guest, never carried onto later items.
     order.balance < 0 ? { key: "owed", label: "Owed to the guest", cents: -order.balance, kind: "total" as const } : { key: "balance", label: "Balance", cents: order.balance, kind: "total" as const },
@@ -321,13 +321,13 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
             {looseSent.map((l) => coursedRow(l, null))}
             {looseNew.length ? (
               <>
-                <GroupHeader label="New" />
+                <GroupHeader label="To send" />
                 {looseNew.map((l) => row(l, "new"))}
               </>
             ) : null}
             {looseHeld.length ? (
               <>
-                <GroupHeader label="Held" action={closed ? undefined : { label: "Fire all", onPress: () => void actions.fireHeld(pendingLineIds, { ids: looseHeld.map((l) => l.id) }), isDisabled: offline }} />
+                <GroupHeader label="Held" action={closed ? undefined : { label: "Send all", onPress: () => void actions.fireHeld(pendingLineIds, { ids: looseHeld.map((l) => l.id) }), isDisabled: offline }} />
                 {looseHeld.map((l) => row(l, "held"))}
               </>
             ) : null}
@@ -349,7 +349,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
                   />
                   {lines.map((l) => (
                     <Fragment key={l.id}>
-                      {l === firstNew ? <GroupHeader label="New" /> : null}
+                      {l === firstNew ? <GroupHeader label="To send" /> : null}
                       {coursedRow(l, chip)}
                     </Fragment>
                   ))}
@@ -367,13 +367,13 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
           <>
             {newLines.length ? (
               <>
-                <GroupHeader label="New" />
+                <GroupHeader label="To send" />
                 {newLines.map((l) => row(l, "new"))}
               </>
             ) : null}
             {held.length ? (
               <>
-                <GroupHeader label="Held" action={closed ? undefined : { label: "Fire all", onPress: () => void actions.fireHeld(pendingLineIds, { ids: held.map((l) => l.id) }), isDisabled: offline }} />
+                <GroupHeader label="Held" action={closed ? undefined : { label: "Send all", onPress: () => void actions.fireHeld(pendingLineIds, { ids: held.map((l) => l.id) }), isDisabled: offline }} />
                 {held.map((l) => row(l, "held"))}
               </>
             ) : null}

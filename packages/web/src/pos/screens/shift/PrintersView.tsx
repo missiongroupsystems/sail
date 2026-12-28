@@ -38,7 +38,7 @@ export function PrintersView() {
     setBusy(job.id);
     try {
       const jobs = await reprintJob(api, job.id);
-      notify({ text: jobs.length ? `Reprinting on ${jobs[0]!.printer_name}` : "Reprint queued", tone: "success" }, 4000);
+      notify({ text: jobs.length ? `Reprint sent to ${jobs[0]!.printer_name}` : "Reprint sent", tone: "success" }, 4000);
       void qc.invalidateQueries({ queryKey: ["pos", "print-jobs", station.outlet_id] });
     } catch (e) {
       const err = toApiError(e);

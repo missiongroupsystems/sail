@@ -141,7 +141,7 @@ test("POS: a customer is added from the order's Customer sheet and attached (B-P
   await page.getByRole("button", { name: "2 guests", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Menu sections" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Order", exact: true }).click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Customer" }).click();
   const sheet = page.getByRole("dialog", { name: "Customer" });
   await sheet.getByLabel("Mobile number").fill(mobile);
@@ -154,20 +154,20 @@ test("POS: a customer is added from the order's Customer sheet and attached (B-P
   const found = await register<{ data: { id: string; name: string }[] }>("GET", `/v1/customers?mobile=${encodeURIComponent(mobile)}`);
   expect(found.data.map((c) => c.name)).toEqual(["Final Front Guest"]);
 
-  await page.getByRole("button", { name: "Order", exact: true }).click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Customer" }).click();
   await expect(page.getByRole("dialog", { name: "Customer" }).getByText("Final Front Guest")).toBeVisible();
   await page.keyboard.press("Escape");
 
   await test.step("as a pickup the order menu has no Move table", async () => {
-    await page.getByRole("button", { name: "Order", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Change type" }).click();
-    const type = page.getByRole("dialog", { name: "Change type" });
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Order type" }).click();
+    const type = page.getByRole("dialog", { name: "Order type" });
     await type.getByRole("button", { name: "Pickup" }).click();
     await type.getByLabel("Customer name").fill("Final Front Guest");
     await type.getByRole("button", { name: "Change to Pickup" }).click();
     await expect(type).toBeHidden();
-    await page.getByRole("button", { name: "Order", exact: true }).click();
+    await page.getByRole("button", { name: "More", exact: true }).click();
     await expect(page.getByRole("menuitem", { name: "Customer" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Move table" })).toHaveCount(0);
     await page.keyboard.press("Escape");
@@ -301,7 +301,7 @@ test("POS: a pairing ended elsewhere goes straight to pairing and says why, once
   await other.goto(`${WEB}/pos`);
   await expect(other.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible({ timeout: 180_000 });
   await enterPairingCode(other, data.code);
-  await expect(other.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+  await expect(other.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
   await other.close();
   // The next request this iPad makes (the live stream's, or a tap) learns the pairing ended.
   const orders = page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Orders", exact: true });
@@ -313,13 +313,13 @@ test("POS: a pairing ended elsewhere goes straight to pairing and says why, once
 
 test("POS: a PIN sign-in the register does not answer is bounded and the pad is ready again (B-P15)", async ({ page, watch }) => {
   test.setTimeout(240_000);
-  watch.allowConsole(/did not reply|aborted|signal/i);
+  watch.allowConsole(/no reply|aborted|signal/i);
   const { stationId } = devLocal();
   const { data } = await register<{ data: { code: string } }>("POST", `/v1/stations/${stationId}/pairing-code`, {});
   await page.goto(`${WEB}/pos`);
   await expect(page.getByRole("heading", { name: "Pair this iPad to a station" })).toBeVisible({ timeout: 180_000 });
   await enterPairingCode(page, data.code);
-  await expect(page.getByRole("button", { name: "Pair this iPad again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Unpair this iPad…" })).toBeVisible();
   // The sign-in is held back for longer than its bound.
   await page.route(/\/v1\/stations\/sessions$/, async (route) => {
     await new Promise((r) => setTimeout(r, 12_000));
@@ -327,7 +327,7 @@ test("POS: a PIN sign-in the register does not answer is bounded and the pad is 
   });
   const started = Date.now();
   await keyIn(page, "PIN keys", "333333");
-  await expect(page.getByText(/did not reply within 8 seconds/)).toBeVisible({ timeout: 11_000 });
+  await expect(page.getByText(/No reply after 8 seconds/)).toBeVisible({ timeout: 11_000 });
   expect(Date.now() - started).toBeLessThan(11_000);
   await page.unroute(/\/v1\/stations\/sessions$/);
   await keyIn(page, "PIN keys", "333333");

@@ -79,7 +79,7 @@ test("POS: pair, sign in, shift, order, split, cash and card, refund with a mana
 
   await test.step("split the bill evenly in two; each bill's Pay names its own share", async () => {
     await page.getByRole("button", { name: "Bill", exact: true }).click();
-    await page.getByRole("group", { name: "Split mode" }).getByRole("button", { name: "Even" }).click();
+    await page.getByRole("group", { name: "Split mode" }).getByRole("button", { name: "Split equally" }).click();
     await expect(page.getByRole("region", { name: "Bill 2" })).toBeVisible();
     await expect(page.getByText("Order total", { exact: true })).toBeVisible();
     // Three ways the total does not divide evenly. Each bill's Pay names its own share, not the first bill's for all.
@@ -97,9 +97,12 @@ test("POS: pair, sign in, shift, order, split, cash and card, refund with a mana
   await test.step("pay bill 1 in cash with change", async () => {
     await page.getByRole("region", { name: "Bill 1" }).getByRole("button", { name: /^Pay / }).click();
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Cash", exact: true }).click();
-    await page.getByRole("group", { name: "Cash given" }).getByRole("button", { name: "$20", exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Change to give" })).toContainText(/Change to give\s*\$/);
-    await page.getByRole("button", { name: /^Take \$20\.00 cash/ }).click();
+    await page.getByRole("group", { name: "Cash received" }).getByRole("button", { name: "$20", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: /Change\s*\$/ })).toContainText(/Change\s*\$/);
+    // The button names the bill's amount, not the $20 received.
+    const charge = page.getByRole("button", { name: /^Charge \$[\d.]+ cash/ });
+    await expect(charge).not.toHaveAccessibleName(/\$20\.00/);
+    await charge.click();
     await expect(page.getByText(/^Paid · Bill 1 · /)).toBeVisible();
     await expect(page.getByText(/^Change \$/)).toBeVisible();
     // A dry run still waiting when the payment landed used to come back 409 "already paid"; the watch fixture fails on any.
@@ -112,13 +115,13 @@ test("POS: pair, sign in, shift, order, split, cash and card, refund with a mana
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Card", exact: true }).click();
     await page.getByRole("button", { name: /^Charge .+ by Card$/ }).click();
     await expect(page.getByText(/^Paid · Bill 2 · /)).toBeVisible();
-    await page.getByRole("button", { name: "No receipt" }).click();
+    await page.getByRole("button", { name: /^(Back to (floor|orders|the order)|Next bill|Pay the rest of .+)$/ }).click();
   });
 
   await test.step("refund one item from the cash bill with a manager's PIN", async () => {
     await page.getByRole("button", { name: "Orders", exact: true }).click();
-    await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: "Today's closed" }).click();
-    await page.getByRole("button", { name: /^Dine-in .*, Done$/ }).first().click();
+    await page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: "Closed today" }).click();
+    await page.getByRole("button", { name: /^Dine-in .*, Completed$/ }).first().click();
     await page.getByRole("listitem").filter({ hasText: /^Bill 1/ }).getByRole("button", { name: "Refund" }).click();
     const sheet = page.getByRole("dialog", { name: "Refund" });
     await sheet.getByRole("group", { name: "What to refund" }).getByRole("button", { name: "Some items" }).click();
@@ -146,8 +149,8 @@ test("POS: pair, sign in, shift, order, split, cash and card, refund with a mana
     await page.getByRole("button", { name: /^Close shift · counted \$200\.00/ }).click();
     // The count leaves out the day's cash takings, so the register asks why before closing. The Cashier who counted is
     // not told the expected cash or the variance until the shift is closed (live test round 3, S-9).
-    await expect(page.getByRole("heading", { name: "Count outside the allowed variance" })).toBeVisible();
-    await expect(page.getByText(/The register expected/)).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "The count is off by more than allowed" })).toBeVisible();
+    await expect(page.getByText(/^Expected \$/)).toHaveCount(0);
     await page.getByRole("group", { name: "Reason" }).getByRole("button", { name: "Change given wrongly" }).click();
     await page.getByRole("button", { name: "Close shift", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Shift closed" })).toBeVisible();
@@ -193,7 +196,7 @@ test("POS: pay on the card terminal (simulator); a declined card then cash", asy
     await expect(page.getByText("Waiting for the terminal.")).toBeVisible();
     // The simulator approves after a moment; the answer arrives on the event stream.
     await expect(page.getByText(/^Paid · Bill 1 · /)).toBeVisible({ timeout: 30_000 });
-    await page.getByRole("button", { name: "No receipt" }).click();
+    await page.getByRole("button", { name: /^(Back to (floor|orders|the order)|Next bill|Pay the rest of .+)$/ }).click();
   });
 
   await test.step("open a shift, so cash has a drawer to go into", async () => {
@@ -215,8 +218,8 @@ test("POS: pay on the card terminal (simulator); a declined card then cash", asy
     await expect(page.getByRole("alert").filter({ hasText: "Declined on the terminal" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("list", { name: "Payments on this bill" })).toHaveCount(0);
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Cash", exact: true }).click();
-    await page.getByRole("button", { name: /^Take \$[\d.]+ cash/ }).click();
+    await page.getByRole("button", { name: /^Charge \$[\d.]+ cash/ }).click();
     await expect(page.getByText(/^Paid · Bill 1 · /)).toBeVisible();
-    await page.getByRole("button", { name: "No receipt" }).click();
+    await page.getByRole("button", { name: /^(Back to (floor|orders|the order)|Next bill|Pay the rest of .+)$/ }).click();
   });
 });

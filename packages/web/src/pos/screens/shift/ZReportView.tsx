@@ -27,7 +27,7 @@ export function ZReportView({ blind = false }: { blind?: boolean }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-heading text-[22px] leading-tight font-semibold tracking-[-0.01em] text-ink">Z-report</h2>
-          <p className="text-body text-ink-2">{r ? (r.closed ? `${businessDay(r.scope.business_date)} · whole outlet · closed at ${clock(r.closed.closed_at)}` : `${businessDay(r.scope.business_date)} · ${scope === "station" ? station.name : "whole outlet"} · as of ${clock(r.generated_at)}`) : "Today, from the register"}</p>
+          <p className="text-body text-ink-2">{r ? (r.closed ? `${businessDay(r.scope.business_date)} · whole outlet · closed at ${clock(r.closed.closed_at)}` : `${businessDay(r.scope.business_date)} · ${scope === "station" ? station.name : "whole outlet"} · as of ${clock(r.generated_at)}`) : "Today"}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {previous ? (
