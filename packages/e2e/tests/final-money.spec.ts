@@ -146,7 +146,7 @@ test("M2, M3, M11: the back office Z-report, Today and the order drawer", async 
   await expect(drawer.getByText("Totals")).toBeVisible();
   await page.waitForTimeout(500);
   await shot(page, out("M11-drawer.png"));
-  await drawer.getByText("Audit").scrollIntoViewIfNeeded();
+  await drawer.getByText("Activity", { exact: true }).scrollIntoViewIfNeeded();
   await shot(page, out("M11-drawer-audit.png"));
 });
 

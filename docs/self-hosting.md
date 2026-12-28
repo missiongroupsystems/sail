@@ -228,7 +228,7 @@ One email signs in to one staff record on the whole server, so an invite is refu
 
 ### A forgotten password
 
-**Forgotten your password?** on the sign-in page says how to get a reset link; there is no self-service reset, so the page asks for nothing and says nothing about which emails have a login. Anyone with an Admin above them asks that Admin for a **Password reset link** (above). The owner is often the business's only Admin: then whoever runs the server makes the link with the owner connection, as for `bootstrap`:
+**Forgotten your password?** on the sign-in page says how to get a reset link; there is no self-service reset, so the page asks for nothing and says nothing about which emails have a login. Anyone with an Admin above them asks that Admin for a **Password reset link** (above). The owner is often the business's only Admin: the page tells them to ask whoever set up the system, and that person makes the link with the owner connection, as for `bootstrap` (the command is here, not on the page):
 
 ```bash
 MIGRATE_DATABASE_URL=postgres://...:5432/... WEB_APP_URL=https://backoffice.example.com \
@@ -240,6 +240,8 @@ It prints the link once. The link is the same as an Admin's: it works once, for 
 ### An external identity provider
 
 Set `SUPABASE_URL` or `SUPABASE_JWT_SECRET` on the API, and `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` on the web app. **Invite** then pre-authorises the staff member's email instead of giving a link. On their first sign-in through the identity provider with that email, Sail links the account to the staff record. Emails nobody pre-authorised are refused; Sail never creates staff from a sign-in. Only a token whose top-level `email_verified` claim is `true` is linked; a token without the claim, or with it set to anything else, is refused. Supabase Auth does not put that claim at the top level of its access tokens (it copies it into `user_metadata`, which users can edit themselves, so Sail never reads it there). On Supabase, add it with a [custom access token hook](https://supabase.com/docs/guides/auth/auth-hooks/custom-access-token-hook) that sets `email_verified` to `email_confirmed_at is not null` from `auth.users`. Once linked, later sign-ins match on the subject and need no claim.
+
+If the API uses an external issuer and the web app lacks the two `NEXT_PUBLIC_SUPABASE_*` variables, `/login` says only that sign-in is not set up for the site, and names the missing variables in the browser console.
 
 ## Address lookup
 
