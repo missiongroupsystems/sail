@@ -17,7 +17,7 @@ import { rangeScope, ReportRange, useReportRange } from "../ReportRange";
 /**
  * The register's sales summary (reports.sales_summary). Figures are shown as the register reports them.
  * Every `net` is net sales: items after discounts, without tax and fees, less the refunds' net (`totals.refunds`).
- * `totals.fees` excludes tax; `totals.total` is what was collected before refunds.
+ * `totals.fees` excludes tax; `totals.total` is the completed orders billed, before refunds.
  */
 type SalesSummary = {
   totals: { orders: number; covers: number; items: number; gross: number; discounts: number; fees: number; tax: number; refunds: number; net: number; total: number; rounding: number; tips: number; net_before_refunds?: number; total_after_refunds?: number; tax_in_prices?: number; fees_charged?: number };
@@ -36,8 +36,8 @@ type SalesSummary = {
 const dayColumns: DataTableColumn<SalesSummary["by_day"][number]>[] = [
   { key: "business_date", header: "Business date", isRowHeader: true, render: (d) => <span className="text-ink"><BusinessDay value={d.business_date} /></span> },
   { key: "orders", header: "Orders", numeric: true, render: (d) => d.orders },
-  { key: "covers", header: "Covers", numeric: true, render: (d) => d.covers },
-  { key: "gross", header: "Gross", numeric: true, render: (d) => <Money cents={d.gross} /> },
+  { key: "covers", header: "Guests", numeric: true, render: (d) => d.covers },
+  { key: "gross", header: "Gross sales", numeric: true, render: (d) => <Money cents={d.gross} /> },
   { key: "net", header: "Net sales", numeric: true, render: (d) => <Money cents={d.net} /> },
 ];
 const tenderColumns: DataTableColumn<SalesSummary["by_tender"][number]>[] = [
@@ -50,7 +50,7 @@ const tenderColumns: DataTableColumn<SalesSummary["by_tender"][number]>[] = [
 const categoryColumns: DataTableColumn<SalesSummary["by_category"][number]>[] = [
   { key: "category", header: "Category", isRowHeader: true, render: (c) => <span className="text-ink">{c.category}</span> },
   { key: "quantity", header: "Items", numeric: true, render: (c) => c.quantity },
-  { key: "gross", header: "Gross", numeric: true, render: (c) => <Money cents={c.gross} /> },
+  { key: "gross", header: "Gross sales", numeric: true, render: (c) => <Money cents={c.gross} /> },
   { key: "net", header: "Net sales", numeric: true, render: (c) => <Money cents={c.net} /> },
 ];
 
@@ -90,7 +90,7 @@ export function SalesView({ outlets, scope, initialOutletId, today, initialRange
                     { label: "Tips", value: <Money cents={t.tips} /> },
                     { label: "Voids", value: <>{report.data.voids.count} · <Money cents={report.data.voids.value} /></> },
                     { label: "Orders", value: t.orders },
-                    { label: "Covers", value: t.covers },
+                    { label: "Guests", value: t.covers },
                     { label: "Items sold", value: t.items },
                   ]}
                 />
@@ -109,15 +109,15 @@ export function SalesView({ outlets, scope, initialOutletId, today, initialRange
             <ValueRows
               rows={[
                 { label: "Orders", value: t.orders },
-                { label: "Covers", value: t.covers },
+                { label: "Guests", value: t.covers },
                 { label: "Items sold", value: t.items },
-                { label: "Gross", value: <Money cents={t.gross} /> },
+                { label: "Gross sales", value: <Money cents={t.gross} /> },
                 { label: "Discounts", value: <Money cents={-t.discounts} /> },
-                { label: "Refunds (before tax)", value: <Money cents={-t.refunds} /> },
+                { label: "Net refunded", value: <Money cents={-t.refunds} /> },
                 { label: "Net sales", value: <Money cents={t.net} />, strong: true },
-                { label: "Service and fees (before tax)", value: <Money cents={t.fees} /> },
+                { label: "Service charge and fees (before tax)", value: <Money cents={t.fees} /> },
                 ...taxRows(report.data.taxes, taxMode).before.map((x) => ({ key: x.key, label: x.label, value: <Money cents={x.amount} /> })),
-                { label: "Collected", value: <Money cents={t.total} />, strong: true },
+                { label: "Total billed", value: <Money cents={t.total} />, strong: true },
                 ...taxRows(report.data.taxes, taxMode).after.map((x) => ({ key: x.key, label: x.label, value: <Money cents={x.amount} /> })),
                 { label: "Cash rounding", value: <Money cents={t.rounding} signed /> },
                 { label: "Tips", value: <Money cents={t.tips} /> },

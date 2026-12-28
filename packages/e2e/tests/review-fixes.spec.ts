@@ -409,7 +409,7 @@ test.describe("guest phone", () => {
       await page.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
       await page.getByRole("button", { name: /^Kopi,/ }).click({ timeout: 180_000 });
       await page.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
-      await page.getByRole("button", { name: /^View your order, 1 item/ }).click();
+      await page.getByRole("button", { name: /^Review order, 1 item/ }).click();
       await page.getByRole("button", { name: /^Send/ }).first().click();
       await expect(page.getByRole("heading", { name: "Order sent" })).toBeVisible();
       const rounds = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${outletId}/rounds?status=pending`);

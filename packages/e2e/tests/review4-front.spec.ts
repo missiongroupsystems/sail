@@ -356,8 +356,8 @@ test("U4: two phones follow the table: Send shows the round at once, both get th
   const phoneA = await ctx.newPage();
   const ctxB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const phoneB = await ctxB.newPage();
-  const noOrders = (p: Page) => p.getByText("No orders have been sent from this phone yet.");
-  const paidScreen = (p: Page) => p.getByText("Your bill is paid.");
+  const noOrders = (p: Page) => p.getByText("You haven’t ordered yet.");
+  const paidScreen = (p: Page) => p.getByText("Your bill is paid");
   try {
     for (const p of [phoneA, phoneB]) {
       await p.goto(`${GUEST}/t/${token}`);
@@ -366,7 +366,7 @@ test("U4: two phones follow the table: Send shows the round at once, both get th
     // Phone A sends from the screen: its round is there at once, never "No orders" first.
     await phoneA.getByRole("button", { name: /^Kopi,/ }).click();
     await phoneA.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
-    await phoneA.getByRole("button", { name: /^View your order, 1 item/ }).click();
+    await phoneA.getByRole("button", { name: /^Review order, 1 item/ }).click();
     await phoneA.getByRole("button", { name: /^Send/ }).first().click();
     await expect(phoneA.getByRole("heading", { name: "Order sent" })).toBeVisible();
     for (let i = 0; i < 8; i++) {

@@ -45,7 +45,7 @@ export function ReceiptPage({ token }: { token: string }) {
       </main>
     );
   }
-  if (state.kind === "expired") return <Notice icon={Clock} title="This receipt link isn&apos;t valid or has expired." body="Check the link, or ask a member of staff for a printed copy." />;
+  if (state.kind === "expired") return <Notice icon={Clock} title="We can&apos;t open this receipt" body="Ask the restaurant for a copy." />;
   if (state.kind === "error") return <Notice icon={AlertTriangle} title={state.error.message} body={state.error.remedy ?? "Try again in a moment."} />;
 
   return (

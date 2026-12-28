@@ -95,44 +95,44 @@ test("G1–G3: round 2 stays Preparing after round 1 is bumped; the banner follo
     await phone.goto(`${GUEST}/t/${token}#status`);
     await test.step("waiting: the round's own total, not on the bill; no table figures for an empty bill", async () => {
       const round = phone.getByRole("region", { name: "Latest order" });
-      await expect(round).toContainText("Not on the bill until staff accept it");
+      await expect(round).toContainText("Not on the bill until staff confirm it");
       await expect(round).toContainText("$9.00");
       await expect(phone.getByRole("region", { name: "Table total" })).toHaveCount(0);
       await shot(phone, out("G3-phone-waiting-first-round.png"));
     });
 
     await register("POST", `/v1/rounds/${r1}/accept`, {});
-    await expect(phone.getByRole("heading", { name: "Order accepted" })).toBeVisible();
+    await expect(phone.getByRole("heading", { name: "Order confirmed" })).toBeVisible();
     await expect(phone.getByText("The kitchen is preparing it.")).toBeVisible();
     await bumpAll(order.id);
-    await test.step("bumped: Done, and the banner goes (it no longer says the kitchen is preparing it)", async () => {
-      await expect(phone.getByRole("region", { name: "Latest order" }).getByText("Done", { exact: true }).first()).toBeVisible();
+    await test.step("bumped: Ready, and the banner goes (it no longer says the kitchen is preparing it)", async () => {
+      await expect(phone.getByRole("region", { name: "Latest order" }).getByText("Ready", { exact: true }).first()).toBeVisible();
       await expect(phone.getByText("The kitchen is preparing it.")).toHaveCount(0);
-      await expect(phone.getByRole("heading", { name: "Order accepted" })).toHaveCount(0);
+      await expect(phone.getByRole("heading", { name: "Order confirmed" })).toHaveCount(0);
       await shot(phone, out("G2-phone-round1-done.png"));
     });
 
     const r2 = await sendRound(guest, [{ product_id: ids["Popiah"]!, quantity: 2 }]);
     await test.step("round 2 waiting on an order with a bill: its own total, and the table's figures say so far", async () => {
       const latest = phone.getByRole("region", { name: "Latest order" });
-      await expect(latest).toContainText("Not on the bill until staff accept it");
+      await expect(latest).toContainText("Not on the bill until staff confirm it");
       await expect(latest).toContainText("$12.00");
       await expect(phone.getByRole("region", { name: "Table total" })).toContainText("On the bill so far");
       await shot(phone, out("G3-phone-waiting-second-round.png"));
     });
     await register("POST", `/v1/rounds/${r2}/accept`, {});
-    await test.step("round 2 accepted while the order is ready from round 1: Preparing, not Done", async () => {
+    await test.step("round 2 accepted while the order is ready from round 1: Preparing, not Ready", async () => {
       const o = await register<{ data: { status: string } }>("GET", `/v1/orders/${order.id}`);
       test.info().annotations.push({ type: "order status after round 2", description: o.data.status });
       const latest = phone.getByRole("region", { name: "Latest order" });
-      // The timeline's current step says Preparing, once (the banner says it in words); "Done" is only the timeline's step still to come.
+      // The timeline's current step says Preparing, once (the banner says it in words); "Ready" is only the timeline's step still to come.
       await expect(latest.getByText("Preparing", { exact: true })).toHaveCount(1);
-      await expect(latest.getByText("Done", { exact: true })).toHaveCount(1);
+      await expect(latest.getByText("Ready", { exact: true })).toHaveCount(1);
       await expect(phone.getByText("The kitchen is preparing it.")).toBeVisible();
       await expect(phone.getByRole("region", { name: "Table total" })).not.toContainText("On the bill so far");
       await shot(phone, out("G1-phone-round2-preparing.png"));
-      await phone.getByRole("button", { name: /^See the whole table/ }).click();
-      await expect(phone.getByRole("heading", { name: "Our table" })).toBeVisible();
+      await phone.getByRole("button", { name: /^See table orders/ }).click();
+      await expect(phone.getByRole("heading", { name: "Table orders" })).toBeVisible();
       await shot(phone, out("G1-phone-our-table.png"));
     });
   } finally {
@@ -159,13 +159,13 @@ test("G4, G5: Order again opens the menu; a cancelled order says the restaurant 
       await phone.getByRole("button", { name: "Call staff" }).click();
       await expect(phone.getByRole("dialog")).toBeVisible();
       await settle(order.id);
-      await expect(phone.getByRole("heading", { name: "Your bill is paid." })).toBeVisible({ timeout: 30_000 });
+      await expect(phone.getByRole("heading", { name: "Your bill is paid" })).toBeVisible({ timeout: 30_000 });
       await phone.getByRole("button", { name: "Order again" }).click();
       // The table is free again, so the new session's menu waits for staff to seat it: the menu, not the old status page.
-      await expect(phone.getByText(/isn.t ready for ordering yet/)).toBeVisible({ timeout: 30_000 });
+      await expect(phone.getByText(/Ordering isn.t open at this table yet/)).toBeVisible({ timeout: 30_000 });
       expect(new URL(phone.url()).hash).toBe("");
       await expect(phone.getByRole("dialog")).toHaveCount(0);
-      await expect(phone.getByText("No orders have been sent from this phone yet.")).toHaveCount(0);
+      await expect(phone.getByText("You haven’t ordered yet.")).toHaveCount(0);
       await shot(phone, out("G4-phone-order-again-menu.png"));
     } finally {
       await phone.close();
@@ -194,8 +194,8 @@ test("G4, G5: Order again opens the menu; a cancelled order says the restaurant 
       await sheet.getByRole("button", { name: "Walked out" }).click();
       await expect(sheet).toHaveCount(0);
 
-      await expect(phone.getByRole("heading", { name: "The restaurant cancelled this order." })).toBeVisible({ timeout: 30_000 });
-      await expect(phone.getByText("This table session has ended.")).toHaveCount(0);
+      await expect(phone.getByRole("heading", { name: "This order was cancelled" })).toBeVisible({ timeout: 30_000 });
+      await expect(phone.getByText("This visit has ended")).toHaveCount(0);
       await shot(phone, out("G5-phone-cancelled.png"));
     } finally {
       await phone.close();
@@ -329,7 +329,7 @@ test("G8: Changes reads in an owner's words, and its filters live in the address
     await page.waitForURL(`${WEB}/today`, { timeout: 30_000 });
   }).toPass({ timeout: 300_000 });
   await page.goto(`${WEB}/audit`);
-  const grid = page.getByRole("grid", { name: "Audit log" });
+  const grid = page.getByRole("grid", { name: "Activity" });
   await expect(grid.getByText(`Archived menu`).first()).toBeVisible();
   await expect(grid.getByText(`Restored menu`).first()).toBeVisible();
   await expect(grid.getByText(m.name).first()).toBeVisible();

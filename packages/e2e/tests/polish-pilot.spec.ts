@@ -489,7 +489,7 @@ test.describe("back office and POS together", () => {
         await phone.goto(address);
         await phone.getByRole("button", { name: /^Kopi,/ }).click();
         await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
-        await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
+        await phone.getByRole("button", { name: /^Review order, 1 item/ }).click();
         await phone.getByRole("button", { name: /^Send/ }).first().click();
         await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();
       });

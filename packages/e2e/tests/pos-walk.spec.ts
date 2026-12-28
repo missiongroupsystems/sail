@@ -320,7 +320,7 @@ test("4: a box of four on the guest's phone: a flavour taken three times counts 
       await expect(sheet.getByRole("button", { name: "Increase pandan" })).toBeDisabled();
       await sheet.getByRole("button", { name: /^Add (to order|·)/ }).click();
       await expect(sheet).toBeHidden();
-      await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
+      await phone.getByRole("button", { name: /^Review order, 1 item/ }).click();
       await expect(phone.getByText("3× Ondeh ondeh")).toBeVisible();
     });
   } finally {

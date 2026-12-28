@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import type { CompiledMenu, GuestSession } from "@/lib/types";
 import { MenuView } from "./MenuView";
 
-/** One quiet line at the foot of the menu says allergens show only where listed; a menu with no dishes has none. */
+/**
+ * One quiet caption under the menu's header says how prices are taxed and that allergens show only where listed, before
+ * the first dish; a menu with no dishes has none.
+ */
 
 const LINE = "Allergens are shown where listed. Please tell staff about any allergy.";
 const session = { table: { id: "t-1", name: "4" }, outlet: { id: "o-1", name: "Quay" }, hold_orders: false, service_requests: [] } as unknown as GuestSession;
@@ -18,24 +21,24 @@ const menu = (withDish: boolean) =>
     modifier_groups: {},
   }) as unknown as CompiledMenu;
 
-function main(withDish: boolean) {
-  const html = renderToStaticMarkup(
+function page(withDish: boolean) {
+  return renderToStaticMarkup(
     <LocaleProvider settings={{ currency: "SGD", currencyExponent: 2, locale: "en-GB", timeZone: "UTC" }}>
       <MenuView session={session} menu={menu(withDish)} canOrder basketItems={[]} orderView={null} onOpenItem={() => {}} onReview={() => {}} onCallStaff={() => {}} onStatus={() => {}} onOurTable={() => {}} />
     </LocaleProvider>,
   );
-  return /<main[^>]*>([\s\S]*?)<\/main>/.exec(html)![1]!;
 }
 
 describe("the guest menu's allergen line", () => {
-  it("is said once, last on the menu, in the caption style, when the menu has a dish", () => {
-    const m = main(true);
+  it("is said once, with the price note, in the caption style, before the first dish", () => {
+    const m = page(true);
     expect(m).toContain(">Laksa<");
     expect(m.split(LINE)).toHaveLength(2);
-    expect(m.endsWith(`<p class="mt-4 px-8 text-caption text-ink-3">${LINE}</p>`)).toBe(true);
+    expect(m).toContain(`text-caption text-pretty text-ink-3">Any service charge is added to your bill. ${LINE}</p>`);
+    expect(m.indexOf(LINE)).toBeLessThan(m.indexOf("<main"));
   });
   it("is not said on an empty menu", () => {
-    const m = main(false);
+    const m = page(false);
     expect(m).toContain("The menu is empty right now.");
     expect(m).not.toContain(LINE);
   });

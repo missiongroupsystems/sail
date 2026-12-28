@@ -69,7 +69,7 @@ test.describe("printing, reports and changes", () => {
     for (let i = 0; i < 55; i++) await register("PATCH", `/v1/printers/${printer.id}`, { name: `PRC paging ${i}` });
     try {
       await signInAdmin(page, "/audit");
-      const table = page.getByRole("grid", { name: "Audit log" });
+      const table = page.getByRole("grid", { name: "Activity" });
       await expect(page.getByText("50 entries shown")).toBeVisible();
       await page.getByRole("button", { name: "Show older entries" }).click();
       await expect(page.getByText(/^(\d+) entries/)).not.toHaveText("50 entries shown");
@@ -86,7 +86,7 @@ test.describe("printing, reports and changes", () => {
     await expect(page.getByText("No entries match")).toBeVisible();
     // One filter set back to Any leaves the address.
     await page.getByRole("button", { name: /^.+ What$/ }).click();
-    await page.getByRole("option", { name: "Anything" }).click();
+    await page.getByRole("option", { name: "Everything" }).click();
     await expect(page).toHaveURL(`${WEB}/audit?action=business_days.close`);
     // Clear filters leaves it bare.
     await page.getByRole("button", { name: "Clear filters" }).click();
@@ -97,7 +97,7 @@ test.describe("printing, reports and changes", () => {
     const again = await page.context().newPage();
     try {
       await again.goto(page.url());
-      await expect(again.getByRole("grid", { name: "Audit log" })).toBeVisible();
+      await expect(again.getByRole("grid", { name: "Activity" })).toBeVisible();
       await expect(again.getByText("No entries match")).toHaveCount(0);
       await expect(again.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
       await settledShot(again, "audit-cleared-reload");

@@ -58,7 +58,8 @@ export function unmetRequirement(menu: CompiledMenu, product: CompiledProduct, s
     const n = unitsIn(selection[group.id]);
     // Nothing chosen yet reads as the rule ("Choose 1: Protein"); part of the way there says how many more.
     if (n < group.min_select) {
-      const short = n === 0 ? `Choose ${group.min_select}` : `Choose ${group.min_select - n} more`;
+      // A single required choice reads as a choice to make ("Choose an option"), not a count.
+      const short = n === 0 ? (group.min_select === 1 ? "Choose an option" : `Choose ${group.min_select}`) : `Choose ${group.min_select - n} more`;
       return { group, message: `${short}: ${group.name}`, short };
     }
   }

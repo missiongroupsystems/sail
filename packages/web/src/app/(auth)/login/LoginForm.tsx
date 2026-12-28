@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Button, InlineError, TextField } from "@sail/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { ApiError, toApiError } from "@/lib/api";
@@ -60,8 +60,14 @@ export function LoginForm({ mode, nextPath }: { mode: LoginMode; nextPath: strin
     }
   });
 
+  // The fix is for whoever runs the site, so it goes to the console (and docs/self-hosting.md), not on screen; once, after
+  // the page shows, never during a render.
+  useEffect(() => {
+    if (mode.kind === "unconfigured") console.error("Sail sign-in: the API uses an external identity provider; set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY for the web app (docs/self-hosting.md#an-external-identity-provider).");
+  }, [mode.kind]);
+
   if (mode.kind === "unconfigured") {
-    return <InlineError error={{ message: "This server signs in through an external identity provider that the web app is not set up for", remedy: "Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY for the web app." }} />;
+    return <InlineError error={{ message: "Sign-in isn't set up for this site yet. Tell whoever manages it." }} />;
   }
 
   return (

@@ -4,7 +4,7 @@ Nothing in Sail's logic assumes a country. Tax, currency, locale, cash handling 
 
 ## Merchant settings
 
-Read with `GET /v1/merchant` (`data.settings`), change with `PATCH /v1/merchant/settings` (Admin), or in the back office under Settings > Merchant. Amounts are in minor units of the currency.
+Read with `GET /v1/merchant` (`data.settings`), change with `PATCH /v1/merchant/settings` (Admin), or in the back office under Settings > Business. Amounts are in minor units of the currency.
 
 | Setting | Meaning |
 |-|-|
@@ -33,7 +33,7 @@ The elapsed-time colours come from `kitchen_warn_minutes` and `kitchen_late_minu
 
 Courses let a dine-in table get its food in stages: the starters now, the mains when the table is ready for them. They are off until you name them, and with no names nothing changes on any screen, ticket or print.
 
-**Turning them on.** In Settings > Merchant, under Courses, add up to 6 names in the order they are served (for example Starters, Mains, Desserts) and save. You can rename a course or add one at the end at any time. Only the last course can be removed, and not while it is on unsent items of an open table; there is no reordering, because a course is its place in the list. Remove every name to turn courses off. API: `course_names` in `PATCH /v1/merchant/settings`.
+**Turning them on.** In Settings > Business, under Courses, add up to 6 names in the order they are served (for example Starters, Mains, Desserts) and save. You can rename a course or add one at the end at any time. Only the last course can be removed, and not while it is on unsent items of an open table; there is no reordering, because a course is its place in the list. Remove every name to turn courses off. API: `course_names` in `PATCH /v1/merchant/settings`.
 
 **Defaults on products and sections.** Once courses are on, Menu > Products and Menus & sections each have a course choice. A new item takes its product's course, else its menu section's (a sub-section with none takes its parent's), else no course. Items with no course, such as drinks, go out with whatever is sent next. The products import takes a `course` column with a course name or number.
 
