@@ -1,11 +1,12 @@
 "use client";
 
-import { BrandLogo, foldQuery, fromPrice, Icon, MenuItemRow, ScrollTabs, type MenuItemState } from "@sail/ui";
+import { BrandLogo, foldQuery, fromPrice, Icon, MenuItemRow, ScrollTabs } from "@sail/ui";
 import { ChevronRight, CircleX, ConciergeBell, ReceiptText, Search, X } from "lucide-react";
 import { Button as AriaButton, Input, SearchField } from "react-aria-components";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BasketItem } from "@/lib/basket";
 import { guestOrderable, searchGuestMenu } from "@/lib/menu-search";
+import { itemState, SECTION_CLOSED } from "@/lib/menu-state";
 import type { CompiledMenu, CompiledProduct, CompiledSection, GuestSession, OrderView } from "@/lib/types";
 import { roundStage } from "@/lib/status";
 import { stagePill } from "./StatusView";
@@ -54,24 +55,6 @@ function holdUntilStill(hold: Hold, release: () => void) {
 /** Scroll the page now, not smoothly, when the person prefers reduced motion. */
 function pageScrollBehaviour(): ScrollBehavior {
   return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
-}
-
-function itemState(product: CompiledProduct, section: CompiledSection, canOrder: boolean): { state: MenuItemState; reason: string | null } {
-  if (product.sold_out) return { state: "sold_out", reason: null };
-  // A closed section says so once, on its heading: its dishes are dimmed without a line each.
-  if (!section.available_now) return { state: "unavailable", reason: null };
-  if (!product.available_now) return { state: "unavailable", reason: product.unavailable_reason ?? "Not available right now" };
-  return { state: canOrder ? "orderable" : "browse", reason: null };
-}
-
-/**
- * The one line under a closed section's heading: the reason its dishes give when they all give the same one
- * ("Available from 11:00"), otherwise that it is not available right now.
- */
-function closedReason(section: CompiledSection, menu: CompiledMenu): string {
-  const reasons = new Set(section.items.map((i) => menu.products[i.product_id]).filter(guestOrderable).map((p) => p.unavailable_reason));
-  const [only] = [...reasons];
-  return reasons.size === 1 && only ? only : "Not available right now";
 }
 
 /** A row's photo, when the dish has one. */
@@ -326,7 +309,7 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
             {found.length === 0 ? <p className="px-4 py-12 text-center text-[15px] text-ink-2">Nothing on the menu matches &ldquo;{query.trim()}&rdquo;.</p> : null}
             <div className="flex flex-col divide-y divide-rule-subtle">
               {found.map(({ p, section }) => {
-                const { state, reason } = itemState(p, section, canOrder);
+                const { state, reason } = itemState(p, section, canOrder, true);
                 return <MenuItemRow key={p.id} name={p.name} description={p.description} {...listedPrice(menu, p)} state={state} reason={reason} inBasket={inBasket.get(p.id)} image={thumb(p)} onPress={() => onOpenItem(p.id)} />;
               })}
             </div>
@@ -338,14 +321,14 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
             <h2 id={`heading-${section.id}`} className="px-4 pt-6 pb-1 font-display text-[19px] font-semibold tracking-tight text-ink">
               {section.name}
             </h2>
-            {!section.available_now ? <p className="px-4 text-caption text-ink-3">{closedReason(section, menu)}</p> : null}
+            {!section.available_now ? <p className="px-4 text-caption text-ink-3">{SECTION_CLOSED}</p> : null}
             <div className="flex flex-col divide-y divide-rule-subtle">{renderItems(section)}</div>
             {children.map((sub) => (
               <div key={sub.id} aria-labelledby={`heading-${sub.id}`} role="group">
                 <h3 id={`heading-${sub.id}`} className="px-4 pt-5 pb-1 font-display text-[16px] font-semibold tracking-tight text-ink">
                   {sub.name}
                 </h3>
-                {!sub.available_now ? <p className="px-4 text-caption text-ink-3">{closedReason(sub, menu)}</p> : null}
+                {!sub.available_now ? <p className="px-4 text-caption text-ink-3">{SECTION_CLOSED}</p> : null}
                 <div className="flex flex-col divide-y divide-rule-subtle">{renderItems(sub)}</div>
               </div>
             ))}
