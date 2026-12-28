@@ -69,8 +69,8 @@ export function UserMenu({ me, theme: initialTheme }: { me: Me; theme: Theme }) 
         <Icon icon={ChevronsUpDown} size={14} className={cx("shrink-0 text-ink-3", sideNavLabelClass())} />
       </AriaButton>
       <Menu minWidth={240} placement="top start" onAction={(key) => (key === "theme" ? void switchTheme() : key === "password" ? router.push("/account/password") : key === "signout" ? void signOut() : undefined)}>
-        <MenuItem id="theme" detail={theme === "day" ? "Day" : "Service"}>
-          {theme === "day" ? "Switch to Service theme" : "Switch to Day theme"}
+        <MenuItem id="theme" detail={theme === "day" ? "Light" : "Dark"}>
+          {theme === "day" ? "Switch to Dark theme" : "Switch to Light theme"}
         </MenuItem>
         <MenuItem id="password">Change password</MenuItem>
         <MenuSeparator />

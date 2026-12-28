@@ -218,15 +218,15 @@ test("kitchen display: with 12 tickets and a 10-line one, every ticket and its B
       const seen = new Set(await inView());
       // Nothing runs off the foot of the screen.
       expect(await board.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
-      const more = kds.getByRole("button", { name: /^\d+ more$/ });
-      await expect(more).toHaveText(`${total - seen.size} more`);
+      const more = kds.getByRole("button", { name: /^\d+ newer$/ });
+      await expect(more).toHaveText(`${total - seen.size} newer`);
       for (let i = 0; i < 10 && (await more.count()) > 0; i++) {
         await more.click();
         await kds.waitForTimeout(600);
         for (const l of await inView()) seen.add(l);
       }
       expect(seen.size).toBe(total);
-      await expect(kds.getByRole("button", { name: /^\d+ before$/ })).toBeVisible();
+      await expect(kds.getByRole("button", { name: /^\d+ older$/ })).toBeVisible();
       // Every Bump target is a 44px touch target.
       const smallest = await board.evaluate((el) => Math.min(...Array.from(el.querySelectorAll<HTMLElement>("[data-ticket] span.bg-primary")).map((b) => b.getBoundingClientRect().height)));
       expect(smallest).toBeGreaterThanOrEqual(44);

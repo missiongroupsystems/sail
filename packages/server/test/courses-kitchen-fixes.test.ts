@@ -53,10 +53,10 @@ const voidLine = async (orderId: string, lineId: string) => {
 const tickets = async (orderId: string, token = tokens.server) => (await must<{ data: Ticket[] }>("GET", `/v1/outlets/${A.outletId}/kitchen-tickets?order_id=${orderId}`, token)).data;
 const board = async (token: string) => (await must<{ data: Ticket[] }>("GET", `/v1/outlets/${A.outletId}/kitchen-tickets`, token)).data;
 const jobs = async (orderId: string) => (await must<{ data: Job[] }>("GET", `/v1/outlets/${A.outletId}/print-jobs?order_id=${orderId}`, A.admin.token)).data;
-/** The rows of a printed ticket between the rule under its job number and the next rule: the items, with their headings. */
+/** The rows of a printed ticket between the rule under its printed time and the next rule: the items, with their headings. */
 const items = (text: string) => {
   const rows = text.split("\n");
-  const from = rows.findIndex((r) => /Job \S+$/.test(r)) + 1;
+  const from = rows.findIndex((r) => /\b\d{4}, \d{1,2}[:.]\d{2}/.test(r)) + 1;
   const end = rows.findIndex((r, i) => i > from && /^-+$/.test(r.trim()));
   return rows.slice(from + 1, end).map((r) => r.trimEnd()).filter((r) => r.trim().length > 0);
 };
@@ -281,8 +281,8 @@ describe("a station printer's footer", () => {
     const footer = (printer: string) => kitchen.filter((j) => j.printer_id === printer).map((j) => j.text.split("\n").filter((r) => r.includes("Held:")).map((r) => r.trim()));
     // The steak would route to the Terrace printer (its station, the kitchen tag) and the Kitchen printer; the bread,
     // with no tag, only to the Pass printer, which got nothing now and so prints nothing.
-    expect(footer(ids.floorPrinter)).toEqual([["Held: Mains"]]);
-    expect(footer(ids.kitchenPrinter)).toEqual([["Held: Mains"]]);
+    expect(footer(ids.floorPrinter)).toEqual([["Held: Mains 1"]]);
+    expect(footer(ids.kitchenPrinter)).toEqual([["Held: Mains 1"]]);
     expect(footer(ids.passPrinter)).toEqual([]);
   });
 });

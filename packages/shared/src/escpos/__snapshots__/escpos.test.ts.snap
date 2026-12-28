@@ -10,7 +10,7 @@ P-0042                   Dine-in
 Table 12, 4 pax          Round 2
 Server: Amy
           Station: Front counter
-4 Nov 2026, 7:42 pm Job c0a5e004
+4 Nov 2026, 7:42 pm
 --------------------------------
 Chef's tasting selection, part
 1  Satay
@@ -29,7 +29,7 @@ Order note: Allergy: shellfish.
   dessert
 Server: Amy
           Station: Front counter
-4 Nov 2026, 7:42 pm Job 8f3a2c1d
+4 Nov 2026, 7:42 pm
 --------------------------------
 2  Laksa                      S1
    + Extra chilli
@@ -57,7 +57,7 @@ P-0042                   Dine-in
 Table 12, 4 pax          Round 2
 Server: Amy
           Station: Front counter
-4 Nov 2026, 7:42 pm Job c0a5e001
+4 Nov 2026, 7:42 pm
 --------------------------------
 1  Prawn crackers
 -- Starters --
@@ -80,7 +80,7 @@ P-0042                   Dine-in
 Table 12, 4 pax          Round 1
 Server: Amy
           Station: Front counter
-4 Nov 2026, 7:42 pm Job c0a5e002
+4 Nov 2026, 7:42 pm
 --------------------------------
 1  Prawn crackers
 -- Starters --
@@ -231,7 +231,7 @@ Deliver to: Blk 123 Tanjong
 Notes: Leave at the door, call
   on arrival
 Server: Amy
-4 Nov 2026, 7:45 pm Job d3110e01
+4 Nov 2026, 7:45 pm
 --------------------------------
 1  Nasi lemak
    + Add fried egg
@@ -262,7 +262,7 @@ P-0042                   Dine-in
 Table 12, 4 pax
 Server: Amy
           Station: Front counter
-4 Nov 2026, 7:42 pm Job v01d0001
+4 Nov 2026, 7:42 pm
 --------------------------------
 1  Kopi C kosong              S2
 --------------------------------
@@ -279,7 +279,7 @@ P-0042                   Dine-in
 Table 12, 4 pax          Round 2
 Server: Amy
           Station: Front counter
-4 Nov 2026, 7:42 pm Job c0a5e003
+4 Nov 2026, 7:42 pm
 --------------------------------
 -- Mains --
 1  Beef rendang               S2
@@ -296,7 +296,7 @@ exports[`templates (golden text at both widths) > 80mm > a 30-character course n
 P-0042                                   Dine-in
 Table 12, 4 pax                          Round 2
 Server: Amy               Station: Front counter
-4 Nov 2026, 7:42 pm                 Job c0a5e004
+4 Nov 2026, 7:42 pm
 ------------------------------------------------
 -- Chef's tasting selection, part --
 1  Satay
@@ -313,7 +313,7 @@ Table 12, 4 pax                          Round 2
 Order note: Allergy: shellfish. Birthday, candle
   on the dessert
 Server: Amy               Station: Front counter
-4 Nov 2026, 7:42 pm                 Job 8f3a2c1d
+4 Nov 2026, 7:42 pm
 ------------------------------------------------
 2  Laksa                                      S1
    + Extra chilli
@@ -337,7 +337,7 @@ exports[`templates (golden text at both widths) > 80mm > kitchen ticket with cou
 P-0042                                   Dine-in
 Table 12, 4 pax                          Round 2
 Server: Amy               Station: Front counter
-4 Nov 2026, 7:42 pm                 Job c0a5e001
+4 Nov 2026, 7:42 pm
 ------------------------------------------------
 1  Prawn crackers
 -- Starters --
@@ -359,7 +359,7 @@ exports[`templates (golden text at both widths) > 80mm > kitchen ticket with hel
 P-0042                                   Dine-in
 Table 12, 4 pax                          Round 1
 Server: Amy               Station: Front counter
-4 Nov 2026, 7:42 pm                 Job c0a5e002
+4 Nov 2026, 7:42 pm
 ------------------------------------------------
 1  Prawn crackers
 -- Starters --
@@ -506,7 +506,7 @@ Deliver to: Blk 123 Tanjong Pagar Plaza #05-67,
   Singapore 081234
 Notes: Leave at the door, call on arrival
 Server: Amy
-4 Nov 2026, 7:45 pm                 Job d3110e01
+4 Nov 2026, 7:45 pm
 ------------------------------------------------
 1  Nasi lemak
    + Add fried egg
@@ -536,7 +536,7 @@ exports[`templates (golden text at both widths) > 80mm > void ticket 1`] = `
 P-0042                                   Dine-in
 Table 12, 4 pax
 Server: Amy               Station: Front counter
-4 Nov 2026, 7:42 pm                 Job v01d0001
+4 Nov 2026, 7:42 pm
 ------------------------------------------------
 1  Kopi C kosong                              S2
 ------------------------------------------------
@@ -552,7 +552,7 @@ exports[`templates (golden text at both widths) > 80mm > void ticket for a cours
 P-0042                                   Dine-in
 Table 12, 4 pax                          Round 2
 Server: Amy               Station: Front counter
-4 Nov 2026, 7:42 pm                 Job c0a5e003
+4 Nov 2026, 7:42 pm
 ------------------------------------------------
 -- Mains --
 1  Beef rendang                               S2
