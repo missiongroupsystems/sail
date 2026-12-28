@@ -271,12 +271,15 @@ describe("templates (golden text at both widths)", () => {
         expect(out.text).toMatchSnapshot();
         expectFrame(out.bytes, true);
         fitsColumns(out.text);
-        for (const needle of ["P-0042", "Dine-in", "Table 12, 4 pax", "Round 2", "Server: Amy", "7:42 pm", "Job 8f3a2c1d", "S1", "* LESS SPICY PLEASE", "+ Extra chilli", "Copy 1 of 2"]) {
+        for (const needle of ["P-0042", "Dine-in", "Table 12, 4 pax", "Round 2", "Server: Amy", "7:42 pm", "S1", "* LESS SPICY PLEASE", "+ Extra chilli", "Copy 1 of 2"]) {
           expect(out.text).toContain(needle);
         }
         // The order's note, in the header for every line (wrapped at 58mm).
         expect(out.text.replace(/\s+/g, " ")).toContain("Order note: Allergy: shellfish. Birthday, candle on the dessert");
         expect(out.text).not.toContain("VOID");
+        // The job's id is for support, not the cook: a kitchen ticket does not print it.
+        expect(out.text).not.toContain("Job ");
+        expect(out.text).not.toContain("8f3a2c1d");
       });
 
       it("an order note prints on kitchen tickets, never on a bill", () => {
@@ -359,6 +362,17 @@ describe("templates (golden text at both widths)", () => {
         expect(out.text).not.toContain("HOLD");
       });
 
+      it("held courses with counts, as the kitchen display says them; a job queued with names alone still prints them", () => {
+        const counted = renderKitchenTicket({ ...heldCoursedTicket, held_courses: [{ name: "Mains", quantity: 2 }, { name: "Desserts", quantity: 1 }] }, profile);
+        fitsColumns(counted.text);
+        expect(counted.text).toContain("Held: Mains 2, Desserts 1");
+        // Plain ASCII, so it prints the same on every printer code page (no middle dot).
+        expect(counted.text).not.toContain("\u00b7");
+        expect(counted.text.indexOf("Held: Mains 2")).toBeLessThan(counted.text.indexOf("Copy 1 of 1"));
+        // The old shape (string[]), as a job written before the counts carries it: unchanged.
+        expect(renderKitchenTicket(heldCoursedTicket, profile).text).toContain("Held: Mains, Desserts");
+      });
+
       it("void ticket for a coursed line: the heading too", () => {
         const out = renderKitchenTicket(coursedVoid, profile);
         expect(out.text).toMatchSnapshot();
@@ -375,10 +389,10 @@ describe("templates (golden text at both widths)", () => {
         expect(out.text.replace(/\s+/g, " ")).toContain(long.name);
       });
 
-      /** The rows between the rule under the job number and the first item: the ticket's first course heading. */
+      /** The rows between the rule under the printed time and the first item: the ticket's first course heading. */
       const headingRows = (text: string, item: string) => {
         const rows = text.split("\n");
-        const from = rows.findIndex((r) => r.includes("Job ")) + 1;
+        const from = rows.findIndex((r) => r.includes("7:42 pm")) + 1;
         return rows.slice(from + 1, rows.findIndex((r) => r.includes(item))).map((r) => r.trimEnd());
       };
 
@@ -886,6 +900,9 @@ describe("schemas", () => {
     expect(KitchenTicketSchema.safeParse({ ...kitchenTicket, header: { ...dineInHeader, printed_at: "yesterday" } }).success).toBe(false);
     expect(KitchenTicketSchema.safeParse({ ...kitchenTicket, lines: [] }).success).toBe(false);
     expect(KitchenTicketSchema.parse(heldCoursedTicket)).toEqual(heldCoursedTicket);
+    const counted = { ...heldCoursedTicket, held_courses: [{ name: "Mains", quantity: 2 }] };
+    expect(KitchenTicketSchema.parse(counted)).toEqual(counted);
+    expect(KitchenTicketSchema.safeParse({ ...heldCoursedTicket, held_courses: [{ name: "", quantity: 2 }] }).success).toBe(false);
     expect(KitchenTicketSchema.safeParse({ ...coursedTicket, lines: [{ quantity: 1, name: "Satay", modifiers: [], course: { course_no: 7, name: "Late" } }] }).success).toBe(false);
     expect(KitchenTicketSchema.safeParse({ ...coursedTicket, lines: [{ quantity: 1, name: "Satay", modifiers: [], course: { course_no: 1, name: "" } }] }).success).toBe(false);
     expect(BillDocumentSchema.safeParse({ ...receiptExclusive, totals: { ...receiptExclusive.totals, total: 52.66 } }).success).toBe(false);

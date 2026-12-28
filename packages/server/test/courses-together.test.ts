@@ -57,10 +57,10 @@ async function printed(orderId: string): Promise<Job[]> {
   seen.set(orderId, new Set(all.map((j) => j.id)));
   return fresh;
 }
-/** A printed ticket's body: the rows between the header's job line and the last rule, trimmed, rules left out. */
+/** A printed ticket's body: the rows after the header's printed time, trimmed, rules left out. */
 const body = (text: string) => {
   const rows = text.split("\n").map((r) => r.trim());
-  const from = rows.findIndex((r) => r.includes("Job ")) + 1;
+  const from = rows.findIndex((r) => /\b\d{4}, \d{1,2}[:.]\d{2}/.test(r)) + 1;
   return rows.slice(from).filter((r) => r !== "" && !/^[-=]+$/.test(r) && !/^Copy \d+ of \d+$/.test(r));
 };
 /** Which printer got which ticket: `[printer, kind, body rows]` for each new job, by printer name. */
@@ -116,24 +116,24 @@ describe("a dine-in order sent course by course", () => {
   let orderId: string;
   let lines: string[];
 
-  it("hold_later prints Starters with 'Held: Mains, Desserts' at the Kitchen printer only, and the Hot line's ticket lists them held", async () => {
+  it("hold_later prints Starters with 'Held: Mains 1, Desserts 1' at the Kitchen printer only, and the Hot line's ticket lists them held", async () => {
     orderId = await open(ids.t1);
     lines = await add(orderId, [ids.soup, ids.steak, ids.cake, ids.kopi]);
     const r = await fire(orderId, { hold_later: true });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(where(await printed(orderId))).toEqual([
       ["Bar", "kitchen", ["1  Kopi"]],
-      ["Kitchen", "kitchen", ["-- Starters --", "1  SOUP", "Held: Mains, Desserts"]],
+      ["Kitchen", "kitchen", ["-- Starters --", "1  SOUP", "Held: Mains 1, Desserts 1"]],
     ]);
     expect(await heldAt(orderId, ids.hot)).toEqual([[{ course_no: 2, name: "Mains", quantity: 1 }, { course_no: 3, name: "Desserts", quantity: 1 }]]);
     // The bar holds nothing of its own, so it hears of none of the kitchen's held courses.
     expect(await heldAt(orderId, ids.bar)).toEqual([[]]);
   });
 
-  it("orders.fire course_no 2 then prints Mains with 'Held: Desserts', and every Hot line ticket now lists Desserts alone", async () => {
+  it("orders.fire course_no 2 then prints Mains with 'Held: Desserts 1', and every Hot line ticket now lists Desserts alone", async () => {
     const r = await fire(orderId, { course_no: 2 });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(where(await printed(orderId))).toEqual([["Kitchen", "kitchen", ["-- Mains --", "1  Steak", "Held: Desserts"]]]);
+    expect(where(await printed(orderId))).toEqual([["Kitchen", "kitchen", ["-- Mains --", "1  Steak", "Held: Desserts 1"]]]);
     expect(await heldAt(orderId, ids.hot)).toEqual([[{ course_no: 3, name: "Desserts", quantity: 1 }], [{ course_no: 3, name: "Desserts", quantity: 1 }]]);
   });
 
@@ -159,7 +159,7 @@ describe("a dine-in order sent course by course", () => {
 });
 
 describe("a guest's round accepted with hold_later", () => {
-  it("prints the same: Starters with 'Held: Mains, Desserts' at the Kitchen printer, Mains next with 'Held: Desserts'", async () => {
+  it("prints the same: Starters with 'Held: Mains 1, Desserts 1' at the Kitchen printer, Mains next with 'Held: Desserts 1'", async () => {
     const orderId = await open(ids.t2);
     const { roundId } = await waitingRound(ids.t2, [ids.soup, ids.steak, ids.cake, ids.kopi]);
     // Waiting, the round prints nothing and is held nowhere.
@@ -168,12 +168,12 @@ describe("a guest's round accepted with hold_later", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(where(await printed(orderId))).toEqual([
       ["Bar", "kitchen", ["1  Kopi"]],
-      ["Kitchen", "kitchen", ["-- Starters --", "1  SOUP", "Held: Mains, Desserts"]],
+      ["Kitchen", "kitchen", ["-- Starters --", "1  SOUP", "Held: Mains 1, Desserts 1"]],
     ]);
     expect(await heldAt(orderId, ids.hot)).toEqual([[{ course_no: 2, name: "Mains", quantity: 1 }, { course_no: 3, name: "Desserts", quantity: 1 }]]);
     expect(await heldAt(orderId, ids.bar)).toEqual([[]]);
     expect((await fire(orderId, { course_no: 2 })).status).toBe(200);
-    expect(where(await printed(orderId))).toEqual([["Kitchen", "kitchen", ["-- Mains --", "1  Steak", "Held: Desserts"]]]);
+    expect(where(await printed(orderId))).toEqual([["Kitchen", "kitchen", ["-- Mains --", "1  Steak", "Held: Desserts 1"]]]);
   });
 });
 
@@ -181,14 +181,14 @@ describe("a guest's round still waiting for staff beside a coursed order", () =>
   let orderId: string;
   let waiting: { roundId: string; lineIds: string[] };
 
-  it("is in no footer and no held_courses: staff Starters go with 'Held: Mains' only, counting staff items alone", async () => {
+  it("is in no footer and no held_courses: staff Starters go with 'Held: Mains 1' only, counting staff items alone", async () => {
     orderId = await open(ids.t3);
     await add(orderId, [ids.soup, ids.steak]);
     // The guest wants another steak and a cake: held lines of Mains and Desserts in a round staff have not accepted.
     waiting = await waitingRound(ids.t3, [ids.steak, ids.cake]);
     const r = await fire(orderId, { hold_later: true });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(where(await printed(orderId))).toEqual([["Kitchen", "kitchen", ["-- Starters --", "1  SOUP", "Held: Mains"]]]);
+    expect(where(await printed(orderId))).toEqual([["Kitchen", "kitchen", ["-- Starters --", "1  SOUP", "Held: Mains 1"]]]);
     expect(await heldAt(orderId, ids.hot)).toEqual([[{ course_no: 2, name: "Mains", quantity: 1 }]]);
   });
 
@@ -224,7 +224,7 @@ describe("a guest's round still waiting for staff beside a coursed order", () =>
   it("once accepted with hold_later, its steak goes (Mains is next for the round) and its cake is held, named in the footer", async () => {
     const r = await call<Res>("POST", `/v1/rounds/${waiting.roundId}/accept`, { token: tokens.server, body: { hold_later: true } });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(where(await printed(orderId))).toEqual([["Kitchen", "kitchen", ["-- Mains --", "1  Steak", "Held: Desserts"]]]);
+    expect(where(await printed(orderId))).toEqual([["Kitchen", "kitchen", ["-- Mains --", "1  Steak", "Held: Desserts 1"]]]);
     expect((await heldAt(orderId, ids.hot)).at(-1)).toEqual([{ course_no: 3, name: "Desserts", quantity: 1 }]);
   });
 });

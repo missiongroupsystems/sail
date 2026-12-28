@@ -22,7 +22,7 @@ Without Docker: `pnpm --filter @sail/relay build`, then `SAIL_API_URL=... SAIL_R
 
 ## A printer stops mid-service
 
-Within 10 seconds every station at the outlet shows a banner with the number of tickets waiting. Staff can send them to the backup printer or retry on the same one. Jobs stay queued on the server until they print or are rerouted, so nothing is lost. A retry after a partial send can print a duplicate; each ticket carries its job id.
+Within 10 seconds every station at the outlet shows a banner with the number of tickets waiting. Staff can send them to the backup printer or retry on the same one. Jobs stay queued on the server until they print or are rerouted, so nothing is lost. A retry after a partial send can print a duplicate. Kitchen and void tickets no longer print their job id, so tell a duplicate by its printed time: two tickets with the same time and the same "Copy x of y" footer are one job printed twice, while a printer set to more than one copy prints "Copy 1 of 2", "Copy 2 of 2". In the back office, Printing › Print jobs lists each job with the time it was made, its printer, order, copy, status and attempts: a job printed twice shows one row with more than one attempt.
 
 ## The relay is offline
 

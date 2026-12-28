@@ -72,6 +72,15 @@ function outletBlock(h: TicketHeader, opts: { largeName: boolean }): DocLine[] {
   return out;
 }
 
+/**
+ * The held courses as the kitchen display says them, "Mains 2, Desserts 1"; a job queued before the counts names the
+ * courses alone, "Mains, Desserts", as it always printed.
+ */
+function heldLine(held: NonNullable<KitchenTicket["held_courses"]>): string {
+  if (held.every((h) => typeof h === "string")) return held.join(", ");
+  return held.map((h) => (typeof h === "string" ? h : `${h.name} ${h.quantity}`)).join(", ");
+}
+
 function timeAndJob(h: TicketHeader, cols: number): DocLine[] {
   return columns(formatDateTime(h.printed_at, h.time_zone, h.locale), `Job ${h.job_id}`, cols).map((t) => text(t));
 }
@@ -120,7 +129,8 @@ export function buildKitchenTicketDocument(data: KitchenTicket, cols: number): D
   const server = h.server_name ? `Server: ${h.server_name}` : "";
   const station = h.station_name ? `Station: ${h.station_name}` : "";
   if (server || station) for (const t of columns(server, station, cols)) doc.push(text(t));
-  doc.push(...timeAndJob(h, cols));
+  // The time it printed, without the job's id: a cook has no use for it, and support reads it from the job itself.
+  doc.push(text(formatDateTime(h.printed_at, h.time_zone, h.locale)));
   doc.push(text(rule(cols)));
 
   // Items: lines with no course first, then each course under its heading, in course order.
@@ -130,7 +140,7 @@ export function buildKitchenTicketDocument(data: KitchenTicket, cols: number): D
   }
   doc.push(text(rule(cols)));
   if (data.held_courses?.length) {
-    for (const t of wrap(`Held: ${data.held_courses.join(", ")}`, cols, { indent: 6 })) doc.push(text(t, { bold: true }));
+    for (const t of wrap(`Held: ${heldLine(data.held_courses)}`, cols, { indent: 6 })) doc.push(text(t, { bold: true }));
     doc.push(text(rule(cols)));
   }
 
