@@ -31,8 +31,8 @@ const columns: DataTableColumn<PrintHealthRow>[] = [
   // Never printed in time (PRINT_JOB_MAX_AGE_HOURS): not a printer fault, so apart from Failed.
   { key: "expired", header: "Expired", numeric: true, sortable: true, render: (r) => r.expired },
   { key: "reprints", header: "Reprints", numeric: true, sortable: true, render: (r) => r.reprints },
-  { key: "p50_seconds", header: "Median to print", numeric: true, sortable: true, render: (r) => <Seconds value={r.p50_seconds} /> },
-  { key: "p95_seconds", header: "95th percentile", numeric: true, sortable: true, render: (r) => <Seconds value={r.p95_seconds} /> },
+  { key: "p50_seconds", header: "Typical time to print", numeric: true, sortable: true, render: (r) => <Seconds value={r.p50_seconds} /> },
+  { key: "p95_seconds", header: "Slowest 1 in 20", numeric: true, sortable: true, render: (r) => <Seconds value={r.p95_seconds} /> },
 ];
 
 export function PrintHealthView({ outlets, scope, initialOutletId, today, initialRange }: { outlets: Outlet[]; scope: Scope; initialOutletId: string | null; today: string | null; initialRange?: { from: string | null; to: string | null } }) {

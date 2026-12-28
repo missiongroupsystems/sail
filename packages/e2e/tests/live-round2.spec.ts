@@ -247,24 +247,24 @@ test("D-N2, D-N3, D-N1: the review has a 44px Edit, flags a sold-out item and ke
     await phone.goto(`${GUEST}/t/${token}`);
     await phone.getByRole("button", { name: /^Kopi,/ }).click();
     await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
-    await phone.getByRole("button", { name: /^View your order/ }).click();
+    await phone.getByRole("button", { name: /^Review order/ }).click();
     const edit = phone.getByRole("button", { name: "Edit Kopi" });
     await expect(edit).toBeVisible();
     expect((await edit.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await register("POST", "/v1/stock/sold-out", { outlet_id: outletId, product_id: kopi.id, until: "indefinite" });
     await phone.reload();
-    if (await phone.getByRole("button", { name: /^View your order/ }).isVisible().catch(() => false)) await phone.getByRole("button", { name: /^View your order/ }).click();
-    // The inline notice: "Sold out." with what to do under it.
-    await expect(phone.getByRole("alert").filter({ hasText: "Sold out." })).toContainText("Remove it to send the rest.");
-    await expect(phone.getByRole("button", { name: /^Remove the sold-out item to send/ })).toBeDisabled();
+    if (await phone.getByRole("button", { name: /^Review order/ }).isVisible().catch(() => false)) await phone.getByRole("button", { name: /^Review order/ }).click();
+    // The inline notice: "No longer available." with what to do under it.
+    await expect(phone.getByRole("alert").filter({ hasText: "No longer available." })).toContainText("Remove it to send the rest.");
+    await expect(phone.getByRole("button", { name: /^Remove the unavailable item to send/ })).toBeDisabled();
     // After Rotate code the open page's live update can reach the register before the reload does: its refetch gets the
     // 401 (code_rotated), which clears the stored session, so the reload exchanges the old code again and is refused
     // with 404 code_rotated. Either way the phone shows the new-code notice, checked below.
     watch.allow({ status: 404, url: /\/v1\/guest\/sessions$/, why: "the reload exchanges the rotated code" });
     await register("POST", `/v1/tables/${table.id}/qr/rotate`, {});
     await phone.reload();
-    await expect(phone.getByText("This table has a new QR code.")).toBeVisible();
-    await expect(phone.getByRole("button", { name: "Start again" })).toHaveCount(0);
+    await expect(phone.getByText("This table has a new QR code")).toBeVisible();
+    await expect(phone.getByRole("button", { name: "Order again" })).toHaveCount(0);
   } finally {
     await register("POST", "/v1/stock/restore", { outlet_id: outletId, product_id: kopi.id }).catch(() => undefined);
     await phone.close();

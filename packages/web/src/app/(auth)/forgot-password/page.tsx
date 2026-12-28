@@ -4,7 +4,8 @@ export const metadata = { title: "Forgotten your password?" };
 
 /**
  * A forgotten back-office password (A P11). There is no self-service reset, so a reset link comes from a person: an Admin of the
- * business, or, when the owner is the only Admin, whoever runs the server (docs/self-hosting.md#sign-in). The page asks
+ * business, or, when the owner is the only Admin, whoever runs the server (docs/self-hosting.md#a-forgotten-password: the
+ * command is there, not on this page). The page asks
  * for nothing, so it says nothing about which emails have a login.
  */
 export default function ForgotPasswordPage() {
@@ -21,9 +22,7 @@ export default function ForgotPasswordPage() {
         </li>
         <li>
           <p className="font-medium text-ink">If you are the only Admin</p>
-          <p className="mt-1 text-ink-2">Whoever runs this server makes the link with one command, given your email:</p>
-          <p className="mt-2 rounded-field bg-surface-2 px-3 py-2 font-mono text-[12.5px] text-ink [overflow-wrap:anywhere]">MIGRATE_DATABASE_URL=… WEB_APP_URL=… pnpm --filter @sail/server reset-link you@example.com</p>
-          <p className="mt-2 text-ink-2">The self-hosting guide has the details.</p>
+          <p className="mt-1 text-ink-2">Ask whoever set up this system for a reset link.</p>
         </li>
       </ol>
       <LinkButton href="/login" variant="secondary" className="w-full">

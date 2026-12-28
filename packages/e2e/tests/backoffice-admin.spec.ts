@@ -483,7 +483,7 @@ test.describe("back office, as an Admin", () => {
         await expect(statusAll).toContainText(/\d/);
         // Moving From past To leaves no rows, counts or cap line from the range before.
         await page.getByRole("textbox", { name: "From" }).fill(today);
-        await expect(page.getByText("From must be on or before To")).toBeVisible();
+        await expect(page.getByText("The start date must not be after the end date.")).toBeVisible();
         await expect(statusAll).not.toContainText(/\d/);
         await expect(page.getByRole("main")).toContainText("No orders match");
         expect(asked).toBe(false);
@@ -494,7 +494,7 @@ test.describe("back office, as an Admin", () => {
           if (r.url().includes(`business_date_from=${tomorrow}`)) asked = true;
         });
         await page.goto(`${WEB}/orders?range=all&from=${tomorrow}`);
-        await expect(page.getByText("From must be on or before To")).toBeVisible();
+        await expect(page.getByText("The start date must not be after the end date.")).toBeVisible();
         await expect(page.getByRole("main")).not.toContainText("business_date_from");
         expect(asked).toBe(false);
       });

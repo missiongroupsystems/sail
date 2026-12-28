@@ -140,9 +140,9 @@ export function TodayView({ outlets, scope, initialOutletId, initialDescription 
 
       {outlet ? (
         <StatTiles className="mb-6">
-          <StatTile label="Net sales after refunds" value={zMoney ? <Money cents={zMoney.sales.net} size="title" /> : "—"} caption={z.data && !zMoney ? "Shows once shifts are closed" : undefined} />
+          <StatTile label="Net sales" value={zMoney ? <Money cents={zMoney.sales.net} size="title" /> : "—"} caption={z.data && !zMoney ? "Shows once shifts are closed" : undefined} />
           <StatTile label="Orders completed" value={z.data ? z.data.orders.count : "—"} />
-          <StatTile label="Covers" value={z.data ? z.data.orders.covers : "—"} />
+          <StatTile label="Guests" value={z.data ? z.data.orders.covers : "—"} />
           <StatTile label="Open now" value={floor.data ? floor.data.open_orders : "—"} />
         </StatTiles>
       ) : null}
@@ -163,7 +163,7 @@ export function TodayView({ outlets, scope, initialOutletId, initialDescription 
                           <span className="inline-flex flex-wrap items-baseline gap-2">
                             <span className="text-line text-ink">{t.name}</span>
                             <StatusDot status={t.status === "bill_requested" ? "bill" : t.status === "sent" ? "sent" : t.status === "paid" ? "paid" : "seated"} label={t.status === "bill_requested" ? "Bill requested" : t.status === "sent" ? "Sent" : t.status === "paid" ? "Paid" : "Seated"} muted />
-                            {t.order?.pax ? <span className="text-caption text-ink-2">{t.order.pax} pax</span> : null}
+                            {t.order?.pax ? <span className="text-caption text-ink-2">{plural(t.order.pax, "guest")}</span> : null}
                             {t.order?.pending_rounds ? <Badge tone="bill">{plural(t.order.pending_rounds, "QR round")} waiting</Badge> : null}
                             {t.requests_waiting ? <Badge tone="alert">{plural(t.requests_waiting, "request")}</Badge> : null}
                           </span>
@@ -357,7 +357,7 @@ export function TodayView({ outlets, scope, initialOutletId, initialDescription 
                     {zMoney.tax_due
                       ? zMoney.tax_due.map((t, i) => <Stat key={`due:${i}:${t.name}`} label={`${t.name} due`} value={<Money cents={t.amount} size="heading" />} />)
                       : [...taxRows(zMoney.sales.taxes, merchant.settings.tax_mode).before, ...taxRows(zMoney.sales.taxes, merchant.settings.tax_mode).after].map((t) => <Stat key={t.key} label={t.label} value={<Money cents={t.amount} size="heading" />} />)}
-                    {zMoney.refunds.count ? <Stat label="Refunds" value={<Money cents={zMoney.refunds.amount} size="heading" />} hint={plural(zMoney.refunds.count, "refund")} /> : null}
+                    {zMoney.refunds.count ? <Stat label="Refunded" value={<Money cents={zMoney.refunds.amount} size="heading" />} hint={plural(zMoney.refunds.count, "refund")} /> : null}
                   </div>
                   <ul className="flex flex-wrap gap-x-10 gap-y-3">
                     {zMoney.tenders.map((t) => (

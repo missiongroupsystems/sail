@@ -138,7 +138,7 @@ test("a brand's background colour is set in the back office and the guest app is
 
           // The order bar stands out from the page (3:1, a control's edge) and its label reads on it (4.5:1). An accent
           // lost on the page (under 3:1) gives its fill to the ink; one that stands out is kept.
-          const bar = phone.getByRole("button", { name: /^View your order, 1 item/ });
+          const bar = phone.getByRole("button", { name: /^Review order, 1 item/ });
           await expect(bar).toBeVisible();
           const barColours = await colours(bar);
           expect(contrast(barColours.background, pageBg), `order bar ${barColours.background} on ${pageBg}`).toBeGreaterThanOrEqual(3);
@@ -159,20 +159,25 @@ test("a brand's background colour is set in the back office and the guest app is
           if (shoot) await snap(phone, `guest-basket-${name}.png`);
 
           if (name === "after-dark") {
-            // A toast on the dark page: it stands 3:1 off the page and its words read on it.
+            // A request's confirmation on the dark page: "Sent" under its row, in the sheet, and its words read on it.
             await phone.getByRole("button", { name: "Back to the menu" }).first().click();
             await phone.getByRole("button", { name: "Call staff" }).click();
             const requests = phone.getByRole("dialog", { name: "Call staff" });
             await requests.getByRole("button", { name: /Water/ }).click();
-            await expect(requests.getByText("Sent. Someone will be with you shortly.")).toBeVisible();
-            await requests.getByRole("button", { name: "Close" }).click();
-            const toast = phone.locator("p[role=status].fixed");
-            await expect(toast).toBeVisible();
-            const t = await colours(toast);
-            expect(contrast(t.background, pageBg), `toast ${t.background} on ${pageBg}`).toBeGreaterThanOrEqual(3);
-            expect(contrast(t.color, t.background)).toBeGreaterThanOrEqual(4.5);
+            const sent = requests.getByText("Sent", { exact: true });
+            await expect(sent).toBeVisible();
+            const t = await colours(sent);
+            // The first painted background behind the line: the sheet's own.
+            const sheetBg = await sent.evaluate((e) => {
+              for (let n: Element | null = e; n; n = n.parentElement) {
+                const bg = getComputedStyle(n).backgroundColor;
+                if (bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent") return bg;
+              }
+              return "rgb(255, 255, 255)";
+            });
+            expect(contrast(t.color, sheetBg), `sent ${t.color} on ${sheetBg}`).toBeGreaterThanOrEqual(4.5);
             await still(phone);
-            await snap(phone, "guest-toast-after-dark.png");
+            await snap(phone, "guest-request-sent-after-dark.png");
           }
         } finally {
           await phone.close();

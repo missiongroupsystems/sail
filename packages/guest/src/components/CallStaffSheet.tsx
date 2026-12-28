@@ -14,19 +14,17 @@ export type CallStaffSheetProps = {
   /** The channel's table requests (up to 5), from the session. "Ask for the bill" is always offered. */
   requests: string[];
   guestName: string;
-  /** A request reached the staff: the page says so once the sheet has closed. */
-  onSent?: (label: string) => void;
 };
 
 type Outcome = { kind: "sending" } | { kind: "sent" } | { kind: "too_soon"; remedy: string | null } | { kind: "error"; message: string; remedy: string | null };
 
-const SENT = "Sent. Someone will be with you shortly.";
+const SENT = "Sent";
 /** Pressed again too soon: say so, with the register's remedy ("Try again in 42 seconds."). */
 // The limit is per table, so the phone that pressed may not be this one (live-test D-11).
 const tooSoon = (remedy: string | null) => `Already asked from this table, someone is on the way. ${remedy ?? "Please give us a moment."}`;
 
-/** Call staff: the channel's requests as large rows, plus "Ask for the bill". Each confirms under its row; repeats say so. */
-export function CallStaffSheet({ isOpen, onOpenChange, api, requests, guestName, onSent }: CallStaffSheetProps) {
+/** Call staff: "Ask for the bill" first, then the channel's requests, as large rows. Each confirms under its row, once; repeats say so. */
+export function CallStaffSheet({ isOpen, onOpenChange, api, requests, guestName }: CallStaffSheetProps) {
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
   const rows = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -38,7 +36,6 @@ export function CallStaffSheet({ isOpen, onOpenChange, api, requests, guestName,
     try {
       await createRequest(api, type, guestName.trim() || undefined);
       setOutcomes((o) => ({ ...o, [type]: { kind: "sent" } }));
-      onSent?.(requestLabel(type));
       // The row just pressed is now disabled, which drops focus out of the sheet, and Escape with it: hand focus to the
       // sheet's Close button so the keyboard (and Escape) still work.
       setTimeout(() => rows.current?.closest<HTMLElement>('[role="dialog"]')?.querySelector<HTMLElement>('button[aria-label="Close"]')?.focus(), 0);
@@ -48,10 +45,10 @@ export function CallStaffSheet({ isOpen, onOpenChange, api, requests, guestName,
     }
   };
 
-  const types = [...requests.filter((r) => r !== "call_for_bill"), "call_for_bill"];
+  const types = ["call_for_bill", ...requests.filter((r) => r !== "call_for_bill")];
 
   return (
-    <BottomSheet isOpen={isOpen} onOpenChange={onOpenChange} title="Call staff" description="Someone will come to your table.">
+    <BottomSheet isOpen={isOpen} onOpenChange={onOpenChange} title="Call staff">
       <ul ref={rows} className="flex flex-col gap-2 pt-1" aria-label="Table requests">
         {types.map((type) => {
           const o = outcomes[type];

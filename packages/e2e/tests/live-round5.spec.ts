@@ -96,7 +96,7 @@ test("M2: rejecting the guest's only QR round on an order it opened frees the ta
     await phone.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
     await phone.getByRole("button", { name: /^Kopi,/ }).click();
     await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
-    await phone.getByRole("button", { name: /^View your order, 1 item/ }).click();
+    await phone.getByRole("button", { name: /^Review order, 1 item/ }).click();
     await phone.getByRole("button", { name: /^Send/ }).first().click();
     await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();
     const seated = await register<{ data: { tables: { id: string; status: string; order: unknown }[] } }>("GET", `/v1/outlets/${outletId}/floor`);
@@ -120,7 +120,7 @@ test("M2: rejecting the guest's only QR round on an order it opened frees the ta
     // The phone keeps its session and the rejection, with its reason and the item struck through.
     await expect(phone.getByRole("heading", { name: "Order not accepted" })).toBeVisible();
     await phone.reload();
-    await expect(phone.getByText("This table session has ended.")).toHaveCount(0);
+    await expect(phone.getByText("This visit has ended")).toHaveCount(0);
     await shot(phone, "test-results/m2-phone-after-reject.png");
     await shot(page, "test-results/m2-pos-floor-after-reject.png");
   } finally {

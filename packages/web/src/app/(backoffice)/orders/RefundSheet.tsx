@@ -344,7 +344,7 @@ export function RefundSheet({ order, checks, initialCheckId, isOpen, onClose }: 
                   if (reasonId && v !== refundReasons.find((r) => r.id === reasonId)?.name) setReasonId(null);
                 }}
                 placeholder="Why the guest is getting money back"
-                description="Required. It goes on the refund receipt and the audit trail."
+                description="Required. It goes on the refund receipt and in Activity."
                 multiline
                 rows={2}
                 autoFocus={refundReasons.length === 0}
@@ -403,7 +403,7 @@ export function RefundSheet({ order, checks, initialCheckId, isOpen, onClose }: 
                       items={[
                         { term: "Items", detail: <Money cents={-quote.data.totals.base} />, numeric: true },
                         ...(quote.data.totals.discount ? [{ term: "Discounts given back", detail: <Money cents={quote.data.totals.discount} />, numeric: true }] : []),
-                        ...(quote.data.totals.fee ? [{ term: "Fees", detail: <Money cents={-quote.data.totals.fee} />, numeric: true }] : []),
+                        ...(quote.data.totals.fee ? [{ term: "Service charge and fees", detail: <Money cents={-quote.data.totals.fee} />, numeric: true }] : []),
                         ...taxRows(quote.data.totals.taxes, order.totals.tax_mode).before.map((t) => ({ term: t.label, detail: <Money cents={-t.amount} />, numeric: true })),
                         { term: <span className="text-ink">Refund</span>, detail: <Money cents={-quote.data.totals.total} size="heading" />, numeric: true },
                         ...taxRows(quote.data.totals.taxes, order.totals.tax_mode).after.map((t) => ({ term: t.label, detail: <Money cents={-t.amount} />, numeric: true })),

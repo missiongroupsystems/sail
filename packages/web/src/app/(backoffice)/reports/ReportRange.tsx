@@ -46,7 +46,7 @@ export function DateRangeFields({ from, to, setFrom, setTo, isInvalid }: { from:
   return (
     <>
       <DateField aria-label="From" prefix="From" value={from} onChange={setFrom} className="w-[240px]" />
-      <DateField aria-label="To" prefix="To" value={to} onChange={setTo} className="w-[240px]" errorMessage="From must be on or before To" isInvalid={isInvalid} />
+      <DateField aria-label="To" prefix="To" value={to} onChange={setTo} className="w-[240px]" errorMessage="The start date must not be after the end date." isInvalid={isInvalid} />
     </>
   );
 }

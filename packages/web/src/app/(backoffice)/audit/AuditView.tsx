@@ -8,7 +8,8 @@ import { req } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { AuditEntry, AuditPage, Outlet, Staff } from "@/lib/api/types";
 import { AUDIT_FILTER_ACTIONS } from "@/lib/audit-filter";
-import { auditActionLabel, auditTargetLabel } from "@/lib/format";
+import { auditActionLabel, auditTargetLabel, formatCashDifference } from "@/lib/format";
+import { ORDER_TYPE_LABEL } from "@/components/backoffice/labels";
 import { useUrlState } from "@/lib/url-state";
 import { keys } from "@/lib/query";
 import { keepWithinBrand } from "@/lib/outlet-placeholder";
@@ -28,9 +29,9 @@ const MONEY_KEY = /(^|_)(amount|total|price|tip|tips|float|change|rounding|cents
 type Filters = { action?: string; actor_id?: string; target_kind?: string; from?: string; to?: string };
 
 /** Keys an owner has no use for: ids and internal keys (the target column already names what changed). */
-const HIDDEN_KEY = /(^|_)(id|ids|key)$|^(order_no|sections_replaced|archived|seeded|rule_kind|logo_bytes)$/;
+const HIDDEN_KEY = /(^|_)(id|ids|key)$|^(order_no|archived|seeded|rule_kind|logo_bytes)$/;
 /** Words for the keys whose own name reads poorly. */
-const KEY_WORDS: Record<string, string> = { ip: "IP address", is_default_kitchen: "Default kitchen printer", code_page_cjk: "Chinese, Japanese, Korean names", action: "For", rule_name: "Rule", entered_value: "Value", order_type: "Type", invoice_no: "Invoice", refund_receipt_no: "Receipt", reversed_payments: "Payments reversed", tip_cents: "Tip", rounding_cents: "Rounding", pin_changed: "PIN changed", provider_ref: "Provider reference", takeaway_ref: "Takeaway reference" };
+const KEY_WORDS: Record<string, string> = { ip: "IP address", is_default_kitchen: "Default kitchen printer", code_page_cjk: "Chinese, Japanese, Korean names", action: "For", rule_name: "Rule", entered_value: "Value", order_type: "Type", invoice_no: "Invoice", refund_receipt_no: "Receipt", reversed_payments: "Payments reversed", tip_cents: "Tip", rounding_cents: "Rounding", pin_changed: "PIN changed", provider_ref: "Provider reference", takeaway_ref: "Takeaway reference", sections_replaced: "Menu sections changed", variance: "Cash difference", variance_reason: "Reason" };
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -66,14 +67,18 @@ export function compact(entry: Pick<AuditEntry, "details" | "target_label" | "va
     // An override names the action it approved: in words ("Refunded"), never the register's key.
     if (k === "action" && typeof v === "string" && /^[a-z_]+\.[a-z_]+$/.test(v)) shown = auditActionLabel(v);
     else if (k === "entered_value" && typeof v === "number") shown = entry.value_kind === "percent" ? percent(v) : entry.value_kind === "amount" ? money(v) : String(v);
+    // A drawer's difference in the reports' words: "$5.00 short", never "-$5.00".
+    else if (k === "variance" && typeof v === "number" && Number.isInteger(v)) shown = formatCashDifference(v, money);
     else if (typeof v === "number" && Number.isInteger(v) && MONEY_KEY.test(k)) shown = money(v);
+    // An order type in the app's own words ("Dine-in"), never the register's key.
+    else if (k === "order_type" && typeof v === "string" && ORDER_TYPE_LABEL[v]) shown = ORDER_TYPE_LABEL[v]!;
     else if (typeof v === "string" && /^[a-z]+(_[a-z]+)+$/.test(v)) shown = v.replace(/_/g, " ");
     // An instant ("effective_from") in the merchant's time and words, never as the register stores it (review 5, V8).
     else if (typeof v === "string" && ISO_INSTANT.test(v) && stamp) shown = stamp(v);
     else shown = String(v);
     parts.push(k === "rule_name" ? shown : `${words}: ${shown}`);
   }
-  if (nested) parts.push(`+${nested} more`);
+  if (nested) parts.push(`and ${nested} more`);
   const text = parts.join(" · ");
   return text.length > 96 ? `${text.slice(0, 95)}…` : text || "—";
 }
@@ -119,14 +124,14 @@ function who(a: AuditEntry, set?: string) {
   return <AttributionChip who={{ kind: "person", initials: set ?? initialsOf(a.actor_name) }} />;
 }
 
+/** The reason, then the details: an empty part is left out, so a lone reason never trails " · —". */
+export function detailsLine(reason: string | null | undefined, details: string): string {
+  return [reason, details === "—" ? "" : details].filter(Boolean).join(" · ") || "—";
+}
+
 function Details({ entry: a }: { entry: AuditEntry }) {
   const { money, locale, fullStamp } = useLocale();
-  return (
-    <span className="text-ink-2 break-words">
-      {a.reason ? `${a.reason} · ` : ""}
-      {compact(a, (c) => money(c), locale, (iso) => fullStamp(iso))}
-    </span>
-  );
+  return <span className="text-ink-2 break-words">{detailsLine(a.reason, compact(a, (c) => money(c), locale, (iso) => fullStamp(iso)))}</span>;
 }
 
 function When({ iso }: { iso: string }) {
@@ -252,7 +257,7 @@ export function AuditView({ initialPage, staff, outlets, scope: rendered, initia
           onSelectionChange={set("actor_id")}
           items={[{ id: ANY, label: "Anyone" }, ...staff.map((s) => ({ id: s.id, label: s.name, description: s.active ? undefined : "Inactive" }))]}
         />
-        <Select aria-label="What" variant="toolbar" size="sm" selectedKey={filters.target_kind ?? ANY} onSelectionChange={set("target_kind")} items={[{ id: ANY, label: "Anything" }, ...TARGET_KINDS.map((t) => ({ id: t, label: auditTargetLabel(t) }))]} />
+        <Select aria-label="What" variant="toolbar" size="sm" selectedKey={filters.target_kind ?? ANY} onSelectionChange={set("target_kind")} items={[{ id: ANY, label: "Everything" }, ...TARGET_KINDS.map((t) => ({ id: t, label: auditTargetLabel(t) }))]} />
         <DateField aria-label="From date" prefix="From" value={fromDate} onChange={(v) => applyDates(v, toDate)} className="w-[240px]" />
         <DateField aria-label="To date" prefix="To" value={toDate} onChange={(v) => applyDates(fromDate, v)} className="w-[240px]" />
         {!unfiltered ? (
@@ -263,7 +268,7 @@ export function AuditView({ initialPage, staff, outlets, scope: rendered, initia
       </div>
 
       <DataTable
-        aria-label="Audit log"
+        aria-label="Activity"
         columns={columns}
         rows={rows}
         rowKey={(a) => a.id}

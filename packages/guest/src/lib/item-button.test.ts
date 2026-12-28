@@ -7,7 +7,7 @@ describe("the item sheet's button", () => {
   const cases = [
     { variant: "Add · price", args: { unmet: null, editing: false, quantity: 1, price }, shown: "Add · €8.50", description: "Add to order" },
     { variant: "Add 2 · price", args: { unmet: null, editing: false, quantity: 2, price }, shown: "Add 2 · €8.50", description: "Add 2 to order" },
-    { variant: "Update · price", args: { unmet: null, editing: true, quantity: 1, price }, shown: "Update · €8.50", description: "Update item" },
+    { variant: "Save · price", args: { unmet: null, editing: true, quantity: 1, price }, shown: "Save · €8.50", description: "Save changes" },
     { variant: "Choose 1", args: { unmet: { short: "Choose 1", message: "Choose 1: Protein" }, editing: false, quantity: 1, price: null }, shown: "Choose 1", description: null },
     { variant: "Choose 1 more", args: { unmet: { short: "Choose 1 more", message: "Choose 1 more: Flavours" }, editing: false, quantity: 1, price }, shown: "Choose 1 more", description: null },
     { variant: "Add to order (not priced yet)", args: { unmet: null, editing: false, quantity: 1, price: null }, shown: "Add to order", description: null },

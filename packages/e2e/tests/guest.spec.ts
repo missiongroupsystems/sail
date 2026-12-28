@@ -34,7 +34,7 @@ test("guest: a QR order from the table arrives on the POS, is accepted, and show
       await expect(sheet).toBeHidden();
       await phone.getByRole("button", { name: /^Kopi,/ }).click();
       await phone.getByRole("dialog", { name: "Kopi" }).getByRole("button", { name: /^Add (to order|·)/ }).click();
-      await phone.getByRole("button", { name: /^View your order, 2 items/ }).click();
+      await phone.getByRole("button", { name: /^Review order, 2 items/ }).click();
       await phone.getByRole("button", { name: /^Send/ }).first().click();
       await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();
     });
@@ -50,7 +50,7 @@ test("guest: a QR order from the table arrives on the POS, is accepted, and show
 
     await test.step("the phone shows the round accepted, its lines under the round and marked as the guest's", async () => {
       await expect(phone.getByRole("list", { name: "Order progress" })).toBeVisible();
-      await phone.getByRole("button", { name: /^See the whole table/ }).click();
+      await phone.getByRole("button", { name: /^See table orders/ }).click();
       const round = phone.getByRole("region", { name: /^Order sent / });
       await expect(round).toContainText("Laksa (Prawn)");
       await expect(round).toContainText("Kopi");
@@ -156,37 +156,37 @@ test("guest: after a send-and-hold accept, the phone shows the held Main as acce
     const ourTable = async () => {
       await phone.goto(`${GUEST}/t/${token}`);
       // This phone sent nothing itself, so the menu's link opens the table's order straight away.
-      await phone.getByRole("button", { name: /^See what the table has ordered/ }).click();
-      await expect(phone.getByRole("heading", { name: "Our table" })).toBeVisible();
+      await phone.getByRole("button", { name: /^See table orders/ }).click();
+      await expect(phone.getByRole("heading", { name: "Table orders" })).toBeVisible();
       return phone.getByRole("region", { name: /^Order sent / });
     };
     const lineOf = (card: ReturnType<typeof phone.getByRole>, name: string) => card.getByRole("listitem").filter({ hasText: name });
 
-    await test.step("the held Mee Goreng reads Accepted, not Waiting for staff, and the round is Preparing", async () => {
+    await test.step("the held Mee Goreng reads Confirmed, not Waiting to be confirmed, and the round is Preparing", async () => {
       const card = await ourTable();
       await expect(card.getByText("Preparing", { exact: true })).toBeVisible();
-      await expect(lineOf(card, "Mee Goreng")).toContainText("Accepted");
-      await expect(card).not.toContainText("Waiting for staff");
+      await expect(lineOf(card, "Mee Goreng")).toContainText("Confirmed");
+      await expect(card).not.toContainText("Waiting to be confirmed");
       await phone.screenshot({ path: test.info().outputPath("held-main-accepted.png") });
     });
 
-    await test.step("the Kopi bumped: the Kopi is Done, the round is not, while the Mee Goreng is still to come", async () => {
+    await test.step("the Kopi bumped: the Kopi is Ready, the round is not, while the Mee Goreng is still to come", async () => {
       await bumpAll();
       const card = await ourTable();
-      await expect(lineOf(card, "Kopi")).toContainText("Done");
-      await expect(lineOf(card, "Mee Goreng")).toContainText("Accepted");
-      // The round's own pill: still Preparing (it read Done here before, with the Main not yet made).
+      await expect(lineOf(card, "Kopi")).toContainText("Ready");
+      await expect(lineOf(card, "Mee Goreng")).toContainText("Confirmed");
+      // The round's own pill: still Preparing (it read Ready here before, with the Main not yet made).
       await expect(card.getByText("Preparing", { exact: true })).toBeVisible();
       await phone.screenshot({ path: test.info().outputPath("starter-done-main-held.png") });
     });
 
-    await test.step("the Mains sent and bumped: the round is Done", async () => {
+    await test.step("the Mains sent and bumped: the round is Ready", async () => {
       await register("POST", `/v1/orders/${orderId}/fire`, { course_no: 2 });
       await bumpAll();
       const card = await ourTable();
-      await expect(card.getByText("Done").first()).toBeVisible();
+      await expect(card.getByText("Ready").first()).toBeVisible();
       await expect(card).not.toContainText("Preparing");
-      await expect(card).not.toContainText("Accepted");
+      await expect(card).not.toContainText("Confirmed");
     });
   } finally {
     // The phone goes first: cancelling the order ends its guest session, and a phone still open then reads the order

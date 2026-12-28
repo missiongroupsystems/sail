@@ -4,7 +4,7 @@ import { getScope, orSignIn, requireApi, scopedOutlets } from "@/lib/api.server"
 import { dateParam, param, type PageSearchParams } from "@/lib/url-params";
 import { AuditView } from "./AuditView";
 
-export const metadata = { title: "Changes" };
+export const metadata = { title: "Activity" };
 
 export default async function AuditPage({ searchParams }: { searchParams: PageSearchParams }) {
   const params = await searchParams;
@@ -16,7 +16,7 @@ export default async function AuditPage({ searchParams }: { searchParams: PageSe
   );
   return (
     <>
-      <PageHeader title="Changes" />
+      <PageHeader title="Activity" />
       <AuditView
         initialPage={first}
         staff={staff.data}
