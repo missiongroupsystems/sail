@@ -104,10 +104,10 @@ export function pricingRoutes(app: OpenAPIHono<AppEnv>) {
       const changed = [...changes].map(([rule_key, x]) => ({ rule_key, from: x.from, to: x.to }));
       const events = [];
       for (const row of written) events.push(await appendEvent({ merchantId: p.merchantId, outletId: null, type: "pricing_rule.version_created", aggregate: { kind: "pricing_rule", id: row.id, version: row.version }, operationId: "pricing_rules.reorder", payload: { rule_key: row.ruleKey, version: row.version, effective_from: row.effectiveFrom.toISOString(), status: row.status }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p));
-      // Read in the Activity page as "Discounts · Moved: Staff meal": the list and the rules that moved, by name. The kind
-      // and the keys are kept for the API under keys the page leaves out.
+      // Read in the Activity page as "Discounts · Moved: Staff meal": the list and the rules that moved, by name. The kind,
+      // the keys and each moved rule's priority before and after are kept for the API under keys the page leaves out.
       const moved = changed.map((x) => (written.find((w) => w.ruleKey === x.rule_key)?.body as { name?: string } | undefined)?.name ?? x.rule_key);
-      if (changed.length) await recordAudit(p, { action: "pricing_rules.reorder", targetKind: "pricing_rule", targetId: null, details: { rule_name: b.kind === "fee" ? "Fees" : "Discounts", moved: moved.join(", "), rule_kind: b.kind, rule_ids: b.order, moved_ids: changed.map((x) => x.rule_key) } });
+      if (changed.length) await recordAudit(p, { action: "pricing_rules.reorder", targetKind: "pricing_rule", targetId: null, details: { rule_name: b.kind === "fee" ? "Fees" : "Discounts", moved: moved.join(", "), rule_kind: b.kind, rule_ids: b.order, moved_ids: changed.map((x) => x.rule_key), priority_by_rule_key: Object.fromEntries(changed.map((x) => [x.rule_key, { from: x.from, to: x.to }])) } });
       return c.json({ data: { changed }, events, warnings: [] }, 200);
     },
   );

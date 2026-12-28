@@ -82,7 +82,10 @@ describe("pricing rule order", () => {
     expect(audit.status).toBe(200);
     // Plain words where the Activity page shows them (the list and the rule moved, by name); the kind and keys under keys it leaves out.
     const movedName = (await versions()).find((v) => v.rule_key === order.at(-1) && v.status === "active")!.body.name;
-    expect(audit.body.data[0]).toEqual(expect.objectContaining({ action: "pricing_rules.reorder", details: { rule_name: "Discounts", moved: movedName, rule_kind: "discount", rule_ids: wanted, moved_ids: [order.at(-1)] } }));
+    // The entry alone says what moved where: each moved rule's priority before and after (a key the page leaves out too).
+    const moves = Object.fromEntries(r.body.data.changed.map((c) => [c.rule_key, { from: c.from, to: c.to }]));
+    expect(Object.values(moves).every((m) => m.from !== m.to)).toBe(true);
+    expect(audit.body.data[0]).toEqual(expect.objectContaining({ action: "pricing_rules.reorder", details: { rule_name: "Discounts", moved: movedName, rule_kind: "discount", rule_ids: wanted, moved_ids: [order.at(-1)], priority_by_rule_key: moves } }));
   });
 
   it("a reorder that names some of the rules (one list of discounts) leaves the others in their places", async () => {
