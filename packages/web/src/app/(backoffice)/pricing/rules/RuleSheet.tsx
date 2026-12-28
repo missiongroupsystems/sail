@@ -365,19 +365,18 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
           </FormSection>
 
           <FormSection variant="label" title="How it is applied">
-            <RhfSelect
-              control={form.control}
-              name="application"
-              label="Application"
-              items={[
-                { id: "auto", label: "Automatic", description: "Applied by the register whenever the conditions hold." },
-                { id: "manual", label: "Manual", description: "Staff apply it to an order, with the controls below." },
-              ]}
-              className="sm:max-w-[360px]"
-            />
-            {/* Stacking is about discounts: a fee's form leaves it out (live-test E-L21). */}
+            {/* The order rules run in is set by dragging them in the list, so the form has no number for it. Stacking is
+                about discounts: a fee's form leaves it out (live-test E-L21). */}
             <div className="grid gap-4 sm:grid-cols-2">
-              <RhfTextField control={form.control} name="priority" label="Runs in order (lowest first)" numeric inputMode="numeric" />
+              <RhfSelect
+                control={form.control}
+                name="application"
+                label="Application"
+                items={[
+                  { id: "auto", label: "Automatic", description: "Applied by the register whenever the conditions hold." },
+                  { id: "manual", label: "Manual", description: "Staff apply it to an order, with the controls below." },
+                ]}
+              />
               {kind === "fee" ? null : (
                 <RhfSelect
                   control={form.control}

@@ -110,6 +110,7 @@ export const OP_MIN_ROLE: Record<string, Role> = {
   "pricing_rules.archive": "admin",
   "pricing_rules.create_version": "admin",
   "pricing_rules.list": "server",
+  "pricing_rules.reorder": "admin",
   "pricing_rules.validate": "manager",
   "pricing.simulate": "manager",
   "print_jobs.list": "server",

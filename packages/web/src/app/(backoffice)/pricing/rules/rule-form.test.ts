@@ -17,10 +17,14 @@ test("a stored tags scope opens with its match, any when it has none", () => {
   assert.equal(formFrom(version({ type: "tags", tags: ["vegan", "spicy"], match: "all" }), TZ).scope_tag_match, "all");
 });
 
-test("the internal ID and the run order say what is wrong in their own words", () => {
-  const r = RuleFormSchema.safeParse({ ...emptyForm("discount"), name: "Promo", amount: 1000, rule_key: "", priority: "first" });
+test("the internal ID says what is wrong in its own words", () => {
+  const r = RuleFormSchema.safeParse({ ...emptyForm("discount"), name: "Promo", amount: 1000, rule_key: "" });
   assert.equal(r.success, false);
   const messages = Object.fromEntries((r.error?.issues ?? []).toReversed().map((i) => [i.path.join("."), i.message]));
   assert.equal(messages.rule_key, "Enter an internal ID");
-  assert.equal(messages.priority, "A whole number; lowest runs first");
+});
+
+test("a saved rule carries no priority: the register keeps an edited rule's place and puts a new one last", () => {
+  assert.equal("priority" in toBody({ ...emptyForm("discount"), name: "Promo", rule_key: "promo", amount: 1000 }, TZ), false);
+  assert.equal("priority" in toBody(formFrom(version({ type: "all" }), TZ), TZ), false);
 });

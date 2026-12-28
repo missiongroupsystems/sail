@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull, lte, sql } from "drizzle-orm";
-import { PricingRuleSchema, type PricingRule, type PricingRuleInput } from "@sail/shared";
+import { lastPriority, PricingRuleSchema, reorderPriorities, type PricingRule, type PricingRuleInput } from "@sail/shared";
 import { db, tx } from "../db/client.js";
 import { pricingRules } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
@@ -37,8 +37,95 @@ export async function ruleVersions(merchantId: string, ruleKey?: string) {
     .orderBy(pricingRules.ruleKey, desc(pricingRules.version));
 }
 
+/**
+ * Saves of one merchant's rules run one after another: a new version, an archive and a reorder each take this lock
+ * first, so a reorder reads the list as the save before it left it, and two reorders cannot interleave.
+ */
+export async function lockRules(merchantId: string) {
+  await tx()`select pg_advisory_xact_lock(hashtextextended(${`pricing_rules:${merchantId}`}, 0))`;
+}
+
+const STATUS_ORDER: Record<string, number> = { active: 0, scheduled: 1, superseded: 2, archived: 3 };
+type RuleRow = Awaited<ReturnType<typeof ruleVersions>>[number];
+
+/** The version a rule's row shows in the list: the active one, else the newest scheduled, else the newest of the rest (the back office's `groupVersions`). */
+function listedVersion(list: RuleRow[]): RuleRow {
+  return list.slice().sort((a, b) => STATUS_ORDER[a.status]! - STATUS_ORDER[b.status]! || b.version - a.version)[0]!;
+}
+
+/** Each rule that is not archived, with its listed version and its newest version number. */
+async function liveRules(merchantId: string) {
+  const byKey = new Map<string, RuleRow[]>();
+  for (const r of await ruleVersions(merchantId)) byKey.set(r.ruleKey, [...(byKey.get(r.ruleKey) ?? []), r]);
+  return [...byKey.entries()]
+    .filter(([, list]) => list.some((v) => v.archivedAt === null))
+    .map(([key, list]) => {
+      const listed = listedVersion(list);
+      const body = listed.body as { kind?: string; priority?: number };
+      return { key, list, kind: body.kind, priority: body.priority ?? 0, latest: Math.max(...list.map((v) => v.version)) };
+    });
+}
+
+/**
+ * The priority a saved rule takes when the body leaves it out: an existing rule keeps its place, a new one goes after
+ * every rule of its kind. The back office never sends one, so a save never undoes a reorder made meanwhile.
+ */
+export async function placeFor(merchantId: string, ruleKey: string, kind: "fee" | "discount"): Promise<number> {
+  await lockRules(merchantId);
+  const live = await liveRules(merchantId);
+  const self = live.find((r) => r.key === ruleKey);
+  if (self) return self.priority;
+  return lastPriority(live.filter((r) => r.kind === kind).map((r) => r.priority), kind);
+}
+
+/**
+ * Puts some of one kind's rules (`order`, all of them or the ones a brand filter shows) in a new order among the
+ * places they hold, as the register applies them. `seen` is each rule of the kind with the newest version the person's
+ * list had: if any rule was saved, added or archived since, nothing is written and the list must be reloaded.
+ *
+ * A rule whose place changes gets a new version effective now, a copy of the version in effect with the new priority.
+ * A version still scheduled is copied too, at its own time, so it keeps its other changes and takes the new place
+ * with it; the scheduled one it copies is superseded. Every rule is written in one transaction, or none.
+ */
+export async function reorderRules(merchantId: string, input: { kind: "fee" | "discount"; order: string[]; seen: Record<string, number>; created_by: string | null }) {
+  await lockRules(merchantId);
+  const live = (await liveRules(merchantId)).filter((r) => r.kind === input.kind);
+  const stale = live.length !== Object.keys(input.seen).length || live.some((r) => input.seen[r.key] !== r.latest);
+  if (stale) throw AppError.version("These rules were changed by someone else", { kind: input.kind });
+  const known = new Set(live.map((r) => r.key));
+  const unknown = input.order.find((k) => !known.has(k));
+  if (unknown) throw AppError.validation(`order names a rule that is not one of these ${input.kind === "fee" ? "fees" : "discounts"}`, { details: { field: "order", rule_key: unknown } });
+  if (new Set(input.order).size !== input.order.length) throw AppError.validation("order names a rule twice", { details: { field: "order" } });
+
+  const changes = reorderPriorities(live.map((r) => ({ id: r.key, priority: r.priority })), input.order);
+  const now = new Date();
+  const written: Awaited<ReturnType<typeof createRuleVersion>>[] = [];
+  for (const [key, { to }] of changes) {
+    const rule = live.find((r) => r.key === key)!;
+    const kept = rule.list.filter((v) => v.archivedAt === null);
+    const inEffect = kept.filter((v) => v.effectiveFrom <= now).sort((a, b) => b.effectiveFrom.getTime() - a.effectiveFrom.getTime() || b.version - a.version)[0];
+    const pending = kept.filter((v) => v.effectiveFrom > now && v.status === "scheduled").sort((a, b) => a.effectiveFrom.getTime() - b.effectiveFrom.getTime() || a.version - b.version);
+    const withPlace = (v: RuleRow) => ({ ...(v.body as Record<string, unknown>), priority: to }) as unknown as PricingRuleInput;
+    if (inEffect) {
+      const row = await createRuleVersion(merchantId, { rule_key: key, body: withPlace(inEffect), effective_from: now, note: "Order changed", created_by: input.created_by }, { locked: true });
+      // A version whose time came but the worker has not marked active yet gives way as well.
+      await db()
+        .update(pricingRules)
+        .set({ status: "superseded" })
+        .where(and(eq(pricingRules.merchantId, merchantId), eq(pricingRules.ruleKey, key), eq(pricingRules.status, "scheduled"), lte(pricingRules.effectiveFrom, now), sql`${pricingRules.id} <> ${row.id}`));
+      written.push(row);
+    }
+    for (const v of pending) {
+      written.push(await createRuleVersion(merchantId, { rule_key: key, body: withPlace(v), effective_from: v.effectiveFrom, note: v.note ?? "Order changed", created_by: input.created_by }, { locked: true }));
+      await db().update(pricingRules).set({ status: "superseded" }).where(eq(pricingRules.id, v.id));
+    }
+  }
+  return { changes, written };
+}
+
 /** Create a new version of a rule (or the first version of a new rule). Returns the row. */
-export async function createRuleVersion(merchantId: string, input: { rule_key: string; body: PricingRuleInput; effective_from: Date; note?: string | null; created_by?: string | null }) {
+export async function createRuleVersion(merchantId: string, input: { rule_key: string; body: PricingRuleInput; effective_from: Date; note?: string | null; created_by?: string | null }, opts: { locked?: boolean } = {}) {
+  if (!opts.locked) await lockRules(merchantId);
   const parsed = PricingRuleSchema.parse({ ...input.body, id: input.rule_key, version: 1 });
   const [latest] = await db()
     .select({ version: pricingRules.version })
@@ -74,6 +161,7 @@ export async function createRuleVersion(merchantId: string, input: { rule_key: s
 }
 
 export async function archiveRule(merchantId: string, ruleKey: string) {
+  await lockRules(merchantId);
   const rows = await db()
     .update(pricingRules)
     .set({ archivedAt: new Date(), status: "archived" })

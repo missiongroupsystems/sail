@@ -258,7 +258,49 @@ test.describe("back office, as an Admin", () => {
     }
   });
 
-  test("pricing: the rule sheet's Internal ID comes last, Open and run-order labels, and a tag scope that needs all of its tags", async ({ page }) => {
+  test("pricing: two discounts swapped with the keyboard keep the new order after a reload", async ({ page }) => {
+    test.setTimeout(300_000);
+    const tag = stamp();
+    const first = `Order first ${tag}`;
+    const second = `Order second ${tag}`;
+    // Manual discounts nobody applies, so the other specs' prices do not change; each new one goes last.
+    for (const [key, name] of [[`order_a_${tag}`, first], [`order_b_${tag}`, second]]) {
+      await register("POST", "/v1/pricing-rules", { rule_key: key, body: { kind: "discount", name, calc: "percent", value: { type: "fixed", amount: 500 }, scope: { type: "all" }, application: "manual", min_role: "manager", report_class: "promo" } });
+    }
+    try {
+      await signIn(page, SG_ADMIN, "/pricing/rules");
+      const discounts = page.getByRole("grid", { name: "Discounts" });
+      const names = async () => (await discounts.getByRole("rowheader").allInnerTexts()).filter((t) => t.includes(tag));
+      await expect.poll(names).toEqual([first, second]);
+      await expect(page.getByText("Applied from the top down. Drag to reorder.")).toBeVisible();
+      // The grid hands focus to its own row first; the second focus lands on the handle.
+      const handle = discounts.getByRole("button", { name: `Reorder ${second}` });
+      await handle.focus();
+      await handle.focus();
+      await expect(handle).toBeFocused();
+      await page.keyboard.press("Enter");
+      // The arrow keys walk the places it can land (named in the browser's language); stop on the one just above the
+      // first discount: the row after the focused place is that discount.
+      const rowAfterPlace = () =>
+        page.evaluate(() => {
+          let next = document.activeElement?.closest("tr")?.nextElementSibling;
+          while (next && !next.getAttribute("data-key")) next = next.nextElementSibling;
+          return next?.getAttribute("data-key") ?? null;
+        });
+      for (let i = 0; i < 40 && (await rowAfterPlace()) !== `order_a_${tag}`; i++) await page.keyboard.press("ArrowUp");
+      expect(await rowAfterPlace()).toBe(`order_a_${tag}`);
+      const saved = page.waitForResponse((r) => r.url().endsWith("/v1/pricing-rules/order") && r.request().method() === "POST");
+      await page.keyboard.press("Enter");
+      expect((await saved).status()).toBe(200);
+      await expect.poll(names).toEqual([second, first]);
+      await page.reload();
+      await expect.poll(names).toEqual([second, first]);
+    } finally {
+      for (const key of [`order_a_${tag}`, `order_b_${tag}`]) await register("POST", `/v1/pricing-rules/${key}/archive`, {}).catch(() => {});
+    }
+  });
+
+  test("pricing: the rule sheet's Internal ID comes last, an Open label and no order number, and a tag scope that needs all of its tags", async ({ page }) => {
     test.setTimeout(300_000);
     const name = `All tags ${stamp()}`;
     try {
@@ -271,7 +313,8 @@ test.describe("back office, as an Admin", () => {
       await expect(id).toHaveValue(/^all[_-]tags[_-]\d+$/);
       const reportsAs = await sheet.getByRole("button", { name: /Reports as/ }).boundingBox();
       expect((await id.boundingBox())!.y).toBeGreaterThan(reportsAs!.y);
-      await expect(sheet.getByRole("textbox", { name: "Runs in order (lowest first)" })).toHaveValue("50");
+      // The order is set by dragging in the list: the sheet has no number for it.
+      await expect(sheet.getByRole("textbox", { name: "Runs in order (lowest first)" })).toHaveCount(0);
       await sheet.getByRole("button", { name: /Value/ }).click();
       await expect(page.getByRole("option", { name: /^Open/ })).toBeVisible();
       await page.keyboard.press("Escape");
@@ -293,6 +336,8 @@ test.describe("back office, as an Admin", () => {
       expect(body.data.body.scope).toEqual({ type: "tags", tags: ["vegan", "spicy"], match: "all" });
       await page.getByRole("button", { name: "Done" }).click().catch(() => {});
       await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("All tags: vegan, spicy");
+      // A new rule goes last among its kind.
+      await expect(page.getByRole("grid", { name: "Discounts" }).getByRole("rowheader").last()).toContainText(name);
     } finally {
       const rules = await register<{ data: { rule_key: string; body: { name: string } }[] }>("GET", "/v1/pricing-rules");
       for (const r of rules.data.filter((x) => x.body.name === name)) await register("POST", `/v1/pricing-rules/${r.rule_key}/archive`, {}).catch(() => {});

@@ -1,37 +1,25 @@
 "use client";
 
-import { Badge, Button, DataTable, EmptyState, Icon, InlineError, Money, SectionHeading, type DataTableColumn, useLocale } from "@sail/ui";
-import { useQuery } from "@tanstack/react-query";
+import { Badge, Button, DataTable, EmptyState, Icon, InlineError, Money, SectionHeading, Select, type DataTableColumn, useLocale } from "@sail/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Info } from "lucide-react";
 import { useMemo, useState } from "react";
 import { label, REPORT_CLASS_LABEL, ROLE_LABEL } from "@/components/backoffice/labels";
-import { req } from "@/lib/api";
+import { brandLeading } from "@/components/office/parts";
+import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Brand, Category, CustomerGroup, Outlet, PricingRuleVersion, PricingValidationWarning } from "@/lib/api/types";
 import { formatBps } from "@/lib/format";
 import { keys } from "@/lib/query";
 import { RuleSheet, type RuleSheetState } from "./RuleSheet";
-import { bodyOf, type RuleBody } from "./rule-form";
+import type { RuleBody } from "./rule-form";
+import { appliesToBrand, groupVersions, movedOrder, seenVersions, withPending, type RuleRow } from "./rule-order";
 import { useCan } from "@/lib/can";
 import { plural } from "@/components/backoffice/register";
 
-export type RuleRow = { rule_key: string; current: PricingRuleVersion; versions: PricingRuleVersion[]; body: RuleBody };
+export type { RuleRow };
 
-const STATUS_ORDER: Record<PricingRuleVersion["status"], number> = { active: 0, scheduled: 1, superseded: 2, archived: 3 };
-
-/** One row per rule key: the active version if there is one, else the newest scheduled, else the newest of the rest. */
-/** Rules by key, fees first, then by priority and name (in the merchant's locale, so the server render and the browser agree). */
-export function groupVersions(versions: PricingRuleVersion[], locale: string): RuleRow[] {
-  const byKey = new Map<string, PricingRuleVersion[]>();
-  for (const v of versions) byKey.set(v.rule_key, [...(byKey.get(v.rule_key) ?? []), v]);
-  return Array.from(byKey.entries())
-    .map(([rule_key, list]) => {
-      const sorted = list.slice().sort((a, b) => b.version - a.version);
-      const current = sorted.slice().sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || b.version - a.version)[0]!;
-      return { rule_key, current, versions: sorted, body: bodyOf(current) };
-    })
-    .sort((a, b) => (a.body.kind === b.body.kind ? a.body.priority - b.body.priority || a.body.name.localeCompare(b.body.name, locale) : a.body.kind === "fee" ? -1 : 1));
-}
+const ALL_BRANDS = "__all__";
 
 export function describeValue(b: RuleBody): string {
   const unit = (n: number) => (b.calc === "percent" ? formatBps(n) : undefined);
@@ -78,10 +66,18 @@ export function describeScope(b: RuleBody, categories: Category[]): string {
 
 export function RulesView({ initialVersions, outlets, brands, categories, groups }: { initialVersions: PricingRuleVersion[]; outlets: Outlet[]; brands: Brand[]; categories: Category[]; groups: CustomerGroup[] }) {
   const canCreate = useCan("pricing_rules.create_version");
+  const canReorder = useCan("pricing_rules.reorder").ok;
   const canValidate = useCan("pricing_rules.validate").ok;
-  const { locale, stamp, businessDay, isoDate } = useLocale();
+  const { stamp, businessDay, isoDate } = useLocale();
+  const qc = useQueryClient();
   const [sheet, setSheet] = useState<RuleSheetState>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const liveBrands = brands.filter((b) => !b.archived);
+  const [chosenBrand, setBrandId] = useState<string | null>(null);
+  // A choice only counts while there is more than one brand to choose from (the filter shows only then).
+  const brandId = liveBrands.length > 1 ? chosenBrand : null;
+  // The order the person just dropped, shown until the register's answer is read back.
+  const [pending, setPending] = useState<{ kind: "fee" | "discount"; order: string[] } | null>(null);
 
   const versions = useQuery({
     queryKey: keys.pricingRules,
@@ -96,20 +92,36 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
     staleTime: 30_000,
   });
 
-  const rows = useMemo(() => groupVersions(versions.data, locale).filter((r) => showArchived || r.current.status !== "archived"), [versions.data, showArchived, locale]);
-  const archivedCount = useMemo(() => groupVersions(versions.data, locale).filter((r) => r.current.status === "archived").length, [versions.data, locale]);
+  const rows = useMemo(() => groupVersions(versions.data).filter((r) => (showArchived || r.current.status !== "archived") && appliesToBrand(r, brandId)), [versions.data, showArchived, brandId]);
+  const archivedCount = useMemo(() => groupVersions(versions.data).filter((r) => r.current.status === "archived" && appliesToBrand(r, brandId)).length, [versions.data, brandId]);
   const fees = rows.filter((r) => r.body.kind === "fee").length;
+
+  const reorder = useMutation<unknown, ApiError, { kind: "fee" | "discount"; order: string[] }>({
+    mutationFn: ({ kind, order }) => req(api.POST("/v1/pricing-rules/order", { body: { kind, order, seen: seenVersions(versions.data, kind) } })),
+    onMutate: (v) => setPending(v),
+    onSettled: async () => {
+      // A refused order (someone else saved meanwhile) reloads the list as the register has it.
+      await qc.invalidateQueries({ queryKey: keys.pricingRules });
+      await qc.invalidateQueries({ queryKey: keys.pricingValidation });
+      setPending(null);
+    },
+  });
+  /** The rows of one kind, in the order just dropped while it is being saved. */
+  const listOf = (kind: "fee" | "discount") => {
+    const list = rows.filter((r) => r.body.kind === kind);
+    return pending?.kind === kind ? withPending(list, pending.order) : list;
+  };
 
   const columns: DataTableColumn<RuleRow>[] = [
     {
       key: "name",
-      header: "Rule",
+      header: "Name",
       isRowHeader: true,
       // The Fees and Discounts tables share one set of column widths, so their columns line up; a long name wraps
       // inside its own column rather than running over the next.
       width: "30%",
       className: "whitespace-normal!",
-      // The rows run in priority order, so the priority itself is left to the sheet; a status pill shows only when the
+      // The rows run in the order the register applies them, set by dragging; a status pill shows only when the
       // rule is not simply active, and a version waiting to take over is said under the name (E-N11).
       render: (r) => {
         const later = r.versions.filter((v) => v.status === "scheduled" && v.version > r.current.version);
@@ -165,6 +177,18 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+        {/* Rules belong to the whole business; with more than one brand, the list can show only those that apply to one. */}
+        {liveBrands.length > 1 ? (
+          <Select
+            aria-label="Brand"
+            variant="toolbar"
+            size="sm"
+            selectedKey={brandId ?? ALL_BRANDS}
+            onSelectionChange={(k) => setBrandId(k === ALL_BRANDS || k === null ? null : String(k))}
+            items={[{ id: ALL_BRANDS, label: "All brands" }, ...liveBrands.map((b) => ({ id: b.id, label: b.name, leading: brandLeading(b.logo_url) }))]}
+          />
+        ) : null}
         <p className="text-ink-2 tabular">
           {fees} {fees === 1 ? "fee" : "fees"} · {rows.length - fees} {rows.length - fees === 1 ? "discount" : "discounts"}
           {archivedCount ? (
@@ -176,6 +200,7 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
             </>
           ) : null}
         </p>
+        </div>
         <div className="flex items-center gap-2">
           {canCreate.ok ? (
             // One primary that stays put: Add fee (a service charge or a deposit usually comes first), not one that moves with the counts.
@@ -204,12 +229,14 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
       ) : (
         <div className="flex flex-col gap-8">
           {(["fee", "discount"] as const).map((kind) => {
-            const list = rows.filter((r) => r.body.kind === kind);
+            const list = listOf(kind);
             if (list.length === 0) return null;
             const title = kind === "fee" ? "Fees" : "Discounts";
+            const draggable = canReorder && list.filter((r) => r.current.status !== "archived").length > 1;
             return (
               <section key={kind} className="flex flex-col gap-3">
-                <SectionHeading title={title} />
+                {/* Said once, where the order matters most: discounts taken first can block later ones. */}
+                <SectionHeading title={title} aside={kind === "discount" ? (draggable ? "Applied from the top down. Drag to reorder." : "Applied from the top down.") : undefined} />
                 <DataTable
                   aria-label={title}
                   columns={columns}
@@ -218,7 +245,21 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
                   steadyColumns
                   onRowAction={(r) => setSheet({ mode: "edit", row: r })}
                   rowClassName={(r) => (r.current.status === "archived" ? "text-ink-2" : undefined)}
+                  onReorder={draggable ? (moved, target) => {
+                    if (reorder.isPending || moved.current.status === "archived") return;
+                    const order = movedOrder(list, moved.rule_key, target.row.rule_key, target.position);
+                    const now = list.filter((r) => r.current.status !== "archived").map((r) => r.rule_key);
+                    if (order.join("\n") !== now.join("\n")) reorder.mutate({ kind, order });
+                  } : undefined}
+                  rowLabel={(r) => r.body.name}
                 />
+                {reorder.error && reorder.variables?.kind === kind ? (
+                  reorder.error.code === "version_conflict" ? (
+                    <p role="alert" className="text-caption text-status-alert">Someone else changed these rules. The list is up to date; drag again.</p>
+                  ) : (
+                    <InlineError error={reorder.error} />
+                  )
+                ) : null}
               </section>
             );
           })}
@@ -226,7 +267,7 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
       )}
       <InlineError error={versions.error} className="mt-4" />
 
-      <RuleSheet state={sheet} onClose={() => setSheet(null)} outlets={outlets} brands={brands} categories={categories} groups={groups} allRules={groupVersions(versions.data, locale)} />
+      <RuleSheet state={sheet} onClose={() => setSheet(null)} outlets={outlets} brands={brands} categories={categories} groups={groups} allRules={groupVersions(versions.data)} />
     </>
   );
 }
