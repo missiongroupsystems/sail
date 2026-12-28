@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compact } from "./AuditView";
+import { compact, detailsLine } from "./AuditView";
 
 /** A printer save in the Activity list reads in the sheet's own words (user test T4 #10). */
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -39,4 +39,11 @@ test("a shift close names its cash difference as the reports do", () => {
   assert.equal(text, "Counted: $95.00 · Expected: $100.00 · Cash difference: $5.00 short · Reason: Short at close");
   assert.equal(compact({ details: { variance: 250 }, target_label: null, value_kind: null }, money), "Cash difference: $2.50 over");
   assert.equal(compact({ details: { variance: 0 }, target_label: null, value_kind: null }, money), "Cash difference: $0.00");
+});
+
+test("a cancelled order's reason stands alone, and an order type reads as the app says it", () => {
+  assert.equal(detailsLine("Guest left", compact({ details: { order_no: "P-0007" }, target_label: null, value_kind: null }, money)), "Guest left");
+  assert.equal(detailsLine(null, "—"), "—");
+  assert.equal(detailsLine("Wrong table", "Port: 9100"), "Wrong table · Port: 9100");
+  assert.equal(compact({ details: { order_type: "dine_in" }, target_label: null, value_kind: null }, money), "Type: Dine-in");
 });

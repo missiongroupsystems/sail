@@ -9,6 +9,7 @@ import { api } from "@/lib/api.browser";
 import type { AuditEntry, AuditPage, Outlet, Staff } from "@/lib/api/types";
 import { AUDIT_FILTER_ACTIONS } from "@/lib/audit-filter";
 import { auditActionLabel, auditTargetLabel, formatCashDifference } from "@/lib/format";
+import { ORDER_TYPE_LABEL } from "@/components/backoffice/labels";
 import { useUrlState } from "@/lib/url-state";
 import { keys } from "@/lib/query";
 import { keepWithinBrand } from "@/lib/outlet-placeholder";
@@ -69,6 +70,8 @@ export function compact(entry: Pick<AuditEntry, "details" | "target_label" | "va
     // A drawer's difference in the reports' words: "$5.00 short", never "-$5.00".
     else if (k === "variance" && typeof v === "number" && Number.isInteger(v)) shown = formatCashDifference(v, money);
     else if (typeof v === "number" && Number.isInteger(v) && MONEY_KEY.test(k)) shown = money(v);
+    // An order type in the app's own words ("Dine-in"), never the register's key.
+    else if (k === "order_type" && typeof v === "string" && ORDER_TYPE_LABEL[v]) shown = ORDER_TYPE_LABEL[v]!;
     else if (typeof v === "string" && /^[a-z]+(_[a-z]+)+$/.test(v)) shown = v.replace(/_/g, " ");
     // An instant ("effective_from") in the merchant's time and words, never as the register stores it (review 5, V8).
     else if (typeof v === "string" && ISO_INSTANT.test(v) && stamp) shown = stamp(v);
@@ -121,14 +124,14 @@ function who(a: AuditEntry, set?: string) {
   return <AttributionChip who={{ kind: "person", initials: set ?? initialsOf(a.actor_name) }} />;
 }
 
+/** The reason, then the details: an empty part is left out, so a lone reason never trails " · —". */
+export function detailsLine(reason: string | null | undefined, details: string): string {
+  return [reason, details === "—" ? "" : details].filter(Boolean).join(" · ") || "—";
+}
+
 function Details({ entry: a }: { entry: AuditEntry }) {
   const { money, locale, fullStamp } = useLocale();
-  return (
-    <span className="text-ink-2 break-words">
-      {a.reason ? `${a.reason} · ` : ""}
-      {compact(a, (c) => money(c), locale, (iso) => fullStamp(iso))}
-    </span>
-  );
+  return <span className="text-ink-2 break-words">{detailsLine(a.reason, compact(a, (c) => money(c), locale, (iso) => fullStamp(iso)))}</span>;
 }
 
 function When({ iso }: { iso: string }) {
