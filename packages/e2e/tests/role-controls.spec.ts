@@ -94,7 +94,7 @@ test.describe("controls a role may not use", () => {
     await page.context().clearCookies();
     await signInAs(page, "manager", "/pricing/rules");
     // Only a role that may save rules may set their order: a Manager sees the list without drag handles.
-    await expect(page.getByRole("grid", { name: "Discounts" })).toBeVisible();
+    await expect(page.getByRole("grid", { name: "Discounts: Each line" })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Reorder / })).toHaveCount(0);
     await page.getByRole("navigation", { name: "Pricing sections" }).getByRole("link", { name: "Simulator" }).click();
     await expect(page).toHaveURL(`${WEB}/pricing/simulator`);

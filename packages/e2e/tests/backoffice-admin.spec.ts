@@ -269,7 +269,9 @@ test.describe("back office, as an Admin", () => {
     }
     try {
       await signIn(page, SG_ADMIN, "/pricing/rules");
-      const discounts = page.getByRole("grid", { name: "Discounts" });
+      // Discounts on each line are taken before those on the whole order: each list has its own grid and its own order.
+      const discounts = page.getByRole("grid", { name: "Discounts: Each line" });
+      await expect(page.getByRole("grid", { name: "Discounts: The whole order" })).toBeVisible();
       const names = async () => (await discounts.getByRole("rowheader").allInnerTexts()).filter((t) => t.includes(tag));
       await expect.poll(names).toEqual([first, second]);
       await expect(page.getByText("Applied from the top down. Drag to reorder.")).toBeVisible();
@@ -302,7 +304,12 @@ test.describe("back office, as an Admin", () => {
 
   test("pricing: the rule sheet's Internal ID comes last, an Open label and no order number, and a tag scope that needs all of its tags", async ({ page }) => {
     test.setTimeout(300_000);
-    const name = `All tags ${stamp()}`;
+    const tag = stamp();
+    const name = `All tags ${tag}`;
+    // A discount of the same list made just before: the new one must land after it. Other specs add discounts at the
+    // same time, so "last" is checked among this test's own rules only.
+    const before = `Made before ${tag}`;
+    await register("POST", "/v1/pricing-rules", { rule_key: `before_${tag}`, body: { kind: "discount", name: before, calc: "percent", value: { type: "fixed", amount: 500 }, scope: { type: "all" }, application: "manual", min_role: "manager", report_class: "promo" } });
     try {
       await signIn(page, SG_ADMIN, "/pricing/rules");
       await page.getByRole("button", { name: "Add discount" }).click();
@@ -336,11 +343,12 @@ test.describe("back office, as an Admin", () => {
       expect(body.data.body.scope).toEqual({ type: "tags", tags: ["vegan", "spicy"], match: "all" });
       await page.getByRole("button", { name: "Done" }).click().catch(() => {});
       await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("All tags: vegan, spicy");
-      // A new rule goes last among its kind.
-      await expect(page.getByRole("grid", { name: "Discounts" }).getByRole("rowheader").last()).toContainText(name);
+      // A new rule goes last among its list.
+      const mine = async () => (await page.getByRole("grid", { name: "Discounts: Each line" }).getByRole("rowheader").allInnerTexts()).filter((t) => t.includes(tag));
+      await expect.poll(mine).toEqual([before, name]);
     } finally {
       const rules = await register<{ data: { rule_key: string; body: { name: string } }[] }>("GET", "/v1/pricing-rules");
-      for (const r of rules.data.filter((x) => x.body.name === name)) await register("POST", `/v1/pricing-rules/${r.rule_key}/archive`, {}).catch(() => {});
+      for (const r of rules.data.filter((x) => x.body.name === name || x.body.name === before)) await register("POST", `/v1/pricing-rules/${r.rule_key}/archive`, {}).catch(() => {});
     }
   });
 
