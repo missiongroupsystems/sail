@@ -48,7 +48,7 @@ test("guest: the register's totals before sending, and the tax note from the fir
     const items = phone.getByRole("list", { name: "Your items" });
     await expect(items.getByRole("listitem").filter({ hasText: "Laksa" }).first()).toContainText("$36.00");
     await expect(items.getByRole("listitem").filter({ hasText: "Kopi" }).first()).toContainText("$1.80");
-    await expect(phone.getByText("This order", { exact: true })).toBeVisible();
+    await expect(phone.getByText("Subtotal", { exact: true })).toBeVisible();
     await expect(phone.locator("main")).toContainText("$37.80");
     await expect(phone.getByText("GST is added to your bill, with any service charge.")).toBeVisible();
   });

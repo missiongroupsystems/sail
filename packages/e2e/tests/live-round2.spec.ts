@@ -256,7 +256,7 @@ test("D-N2, D-N3, D-N1: the review has a 44px Edit, flags a sold-out item and ke
     if (await phone.getByRole("button", { name: /^Review order/ }).isVisible().catch(() => false)) await phone.getByRole("button", { name: /^Review order/ }).click();
     // The inline notice: "No longer available." with what to do under it.
     await expect(phone.getByRole("alert").filter({ hasText: "No longer available." })).toContainText("Remove it to send the rest.");
-    await expect(phone.getByRole("button", { name: /^Remove unavailable items to send/ })).toBeDisabled();
+    await expect(phone.getByRole("button", { name: /^Remove the unavailable item to send/ })).toBeDisabled();
     // After Rotate code the open page's live update can reach the register before the reload does: its refetch gets the
     // 401 (code_rotated), which clears the stored session, so the reload exchanges the old code again and is refused
     // with 404 code_rotated. Either way the phone shows the new-code notice, checked below.

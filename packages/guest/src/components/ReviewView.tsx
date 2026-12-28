@@ -83,14 +83,14 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
 
   const [dockHeight, setDockHeight] = useState(0);
   // At least the page's usual 160px, more when the dock is taller, with a 24px gap above it.
-  const dockClear = dockHeight ? Math.max(160, Math.ceil(dockHeight) + 24) : 0;
+  const dockClear = items.length && dockHeight ? Math.max(160, Math.ceil(dockHeight) + 24) : 0;
 
   return (
     <>
       <PageHeader title="Review order" subtitle={`Table ${session.table.name}`} onBack={onBack} backLabel="Back to the menu" />
 
       {/* The page ends clear of the dock however tall it grows: offline, waiting to send again, the caption wrapped. */}
-      <main className="flex w-full flex-col gap-7 px-4 pb-40 pt-2" style={dockClear ? { paddingBottom: dockClear } : undefined}>
+      <main className={`flex w-full flex-col gap-7 px-4 pt-2 ${items.length ? "pb-40" : "pb-8"}`} style={dockClear ? { paddingBottom: dockClear } : undefined}>
         {!canOrder ? <StaffBanner className="mt-2" /> : null}
         {generalError ? <InlineError error={generalError} className="mt-2" /> : null}
 
@@ -144,12 +144,12 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
                     </p>
                   </div>
                   {goneKeys.has(item.key) ? (
-                    <InlineError error={{ message: menu.products[item.product_id]?.sold_out || !menu.products[item.product_id] ? "No longer available." : (menu.products[item.product_id]?.unavailable_reason ?? "No longer available.").replace(/([^.!?])$/, "$1."), remedy: "Remove it to send the rest." }} />
+                    <InlineError error={{ message: menu.products[item.product_id]?.sold_out || !menu.products[item.product_id] ? "No longer available." : "Not available right now.", remedy: "Remove it to send the rest." }} />
                   ) : null}
                   {itemError ? <InlineError error={{ message: itemError.message, remedy: itemError.remedy ?? (error?.kind === "group" ? "Tap Edit to choose." : null) }} /> : null}
                   {/* Wraps rather than widening the page: stepper, Edit and Remove fit one row at 360 px, and never push past it. */}
                   <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                    {/* An unavailable line (sold out or closed) cannot grow: its + is off, and Remove is the way on (S other). */}
+                    {/* An unavailable line (sold out, closed or off the menu) cannot grow: its + is off and it has no Edit; Remove takes it off so the rest can be sent. */}
                     <GuestStepper value={item.quantity} onChange={(q) => (sending ? undefined : onQuantity(item.key, q))} min={1} max={goneKeys.has(item.key) ? item.quantity : maxQuantity(menu, item.product_id)} label={`Quantity of ${item.name}`} />
                     <span className="ml-auto flex items-center">
                       {/* The way to change the choices or the note, 44px tall (D-N2). */}
@@ -174,7 +174,7 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
         {items.length > 0 && quote?.quote ? (
           <div className="-mt-3 flex items-baseline justify-between gap-4 border-t border-rule pt-4">
             {/* The items as the register prices them; service charge, discounts and any tax added come on the table's bill. */}
-            <p className="font-display text-[18px] font-semibold text-ink">This order</p>
+            <p className="font-display text-[18px] font-semibold text-ink">Subtotal</p>
             <Money cents={quote.quote.total} size="heading" pending={quote.updating} className="font-display text-[18px] font-semibold text-ink" />
           </div>
         ) : null}
@@ -208,7 +208,7 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
               </p>
             ) : null}
             <BrandButton variant="accent" block className="min-h-14 text-[16.5px]" onPress={onSend} isPending={sending} isDisabled={!canOrder || retryIn > 0 || goneKeys.size > 0}>
-              {!canOrder ? "Ordering isn’t open yet" : goneKeys.size ? "Remove unavailable items to send" : `Send ${count} ${count === 1 ? "item" : "items"} to the kitchen`}
+              {!canOrder ? "Ordering isn’t open yet" : goneKeys.size ? (goneKeys.size === 1 ? "Remove the unavailable item to send" : "Remove unavailable items to send") : `Send ${count} ${count === 1 ? "item" : "items"} to the kitchen`}
             </BrandButton>
           </div>
         </Dock>

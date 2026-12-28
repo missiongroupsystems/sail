@@ -63,7 +63,11 @@ export function Dock({ children, keeps = false, onHeight }: { children: ReactNod
     const ro = new ResizeObserver(() => onHeight(el.getBoundingClientRect().height));
     ro.observe(el);
     onHeight(el.getBoundingClientRect().height);
-    return () => ro.disconnect();
+    // Gone from the page: nothing left to keep clear of.
+    return () => {
+      ro.disconnect();
+      onHeight(0);
+    };
   }, [onHeight]);
   return (
     <div ref={ref} className="fixed inset-x-0 bottom-0 z-30">
