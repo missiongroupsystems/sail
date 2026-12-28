@@ -82,7 +82,7 @@ export function VoidReasonsView({ initialReasons }: { initialReasons: VoidReason
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[14px] text-ink-2">“Other” with a typed reason is always available.</p>
+        <p className="text-[14px] text-ink-2">Staff can always type their own reason.</p>
         <div className="flex flex-wrap items-center gap-4">
           <Switch isSelected={showArchived} onChange={setShowArchived} className="min-h-11 py-0">
             Show archived

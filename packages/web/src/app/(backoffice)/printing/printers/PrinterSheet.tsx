@@ -156,7 +156,6 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
       isDismissable={!busy}
       width="lg"
       title={printer ? printer.name : "New printer"}
-      description={printer ? <span className="font-mono">{printer.ip}:{printer.port}</span> : undefined}
       footer={
         <>
           {printer && canEdit ? (
@@ -180,7 +179,7 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
         <FieldsLocked locked={!canEdit}>
           <FormSection>
             <RhfTextField control={form.control} name="name" label="Name" placeholder="Kitchen · Wok" autoFocus={!printer} />
-            <RhfTextField control={form.control} name="ip" label="IP address" placeholder="192.168.1.50" mono description="Give the printer a fixed or reserved address on the LAN." />
+            <RhfTextField control={form.control} name="ip" label="IP address" placeholder="192.168.1.50" mono description="Use an address that does not change. Set this on your router." />
             <div className="grid gap-3 sm:grid-cols-2">
               <RhfSelect
                 control={form.control}
@@ -212,7 +211,7 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
           </FormSection>
 
           {role === "kitchen" ? (
-            <FormSection variant="label" title="What prints here" hint="Blank means everything.">
+            <FormSection variant="label" title="What prints here" hint="No box ticked means all.">
               <Controller
                 control={form.control}
                 name="include_tags"
@@ -264,7 +263,7 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
         </fieldset>
 
         {printer && !printer.archived ? (
-          <FormSection variant="label" title="Test print">
+          <FormSection>
             <div className="flex flex-wrap items-center gap-3">
               <Button onPress={() => test.mutate()} isPending={test.isPending} isDisabled={!canEdit}>
                 Test print

@@ -189,7 +189,6 @@ function RuleSheet({ state, outlets, sections, byId, onClose }: { state: SheetSt
       onOpenChange={(open) => !open && onClose()}
       isDismissable={!save.isPending}
       title={rule ? "Availability rule" : "New availability rule"}
-      description="Blank means all day, everywhere."
       footer={
         <>
           {rule ? (
@@ -249,7 +248,6 @@ function RuleSheet({ state, outlets, sections, byId, onClose }: { state: SheetSt
         )}
         </SheetSection>
 
-        {/* The sheet's one line says what blank means, for every group below. */}
         <SheetSection title="Where">
         <CheckboxGroup label="Outlets" value={form.outlet_ids} onChange={(v) => set("outlet_ids", v)} columns={2}>
           {outlets.map((o) => (

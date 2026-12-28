@@ -136,8 +136,8 @@ test("an import the server refuses over renames says so in the page's words and 
   await until(() => !!refusal());
   const alert = refusal()!;
   assert.ok(alert, "the refusal is shown");
-  assert.match(alert.textContent!, /Check again, tick the renames to confirm them, then import\./);
-  const refusedRows = [...document.querySelectorAll('ul[aria-label="Refused renames"] li')].map((li) => li.textContent);
+  assert.match(alert.textContent!, /^Nothing was imported\. The products this would rename have changed since you checked\.$/);
+  const refusedRows = [...document.querySelectorAll('ul[aria-label="Would rename"] li')].map((li) => li.textContent);
   assert.deepEqual(refusedRows, ["b.csv · Row 3Kopi O→Kopi", "a.csv · Row 2Teh→Beef noodle 牛肉麵"], "the server's renames are listed, a non-Latin name intact");
   assert.doesNotMatch(document.body.textContent!, /dry run|apply/i, "the server's words for the steps are not shown");
   assert.doesNotMatch(document.body.textContent!, /Fix the export or the mapping/);

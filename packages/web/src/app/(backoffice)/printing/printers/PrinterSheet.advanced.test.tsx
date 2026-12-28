@@ -12,9 +12,9 @@ import { PrinterSheet } from "./PrinterSheet";
 /**
  * The printer sheet keeps the port and the status check in a closed Advanced. A save with a bad port opens it, so the
  * error shows, instead of a Save that seems to do nothing; the focus on Port is checked in a real browser, in
- * printing-reports-changes.spec.ts. "What prints here" always says "Blank means everything." (order types and
- * Ordered on mean all when blank on any printer); the default kitchen printer's tags field says its blank takes only the
- * leftovers.
+ * printing-reports-changes.spec.ts. "What prints here" says once that no box ticked means all (order types and
+ * Ordered on); the tags field's placeholder says what its blank takes, all items or, on the default kitchen printer, only
+ * the leftovers. No caption says blank means everything.
  */
 
 const settings = { currency: "SGD", currency_exponent: 2, locale: "en-GB", timezone: "UTC" };
@@ -65,12 +65,15 @@ test("Advanced stays closed on a save with nothing wrong in it", async () => {
   await view.unmount();
 });
 
-test("What prints here: Blank means everything on every printer; the default kitchen printer's tags say what blank takes", async () => {
+test("What prints here: one caption for the boxes; the tags field's placeholder says what blank takes", async () => {
   const one = await open(printer());
-  assert.match(document.body.textContent!, /Blank means everything\./);
+  assert.match(document.body.textContent!, /No box ticked means all\./);
+  assert.ok(document.querySelector('[placeholder="All items"]'));
+  assert.doesNotMatch(document.body.textContent!, /Blank means everything/);
   await one.view.unmount();
   const two = await open(printer({ is_default_kitchen: true }));
-  assert.match(document.body.textContent!, /Blank means everything\./, "order types and Ordered on still mean all when blank");
+  assert.match(document.body.textContent!, /No box ticked means all\./, "order types and Ordered on still mean all when none is ticked");
+  assert.doesNotMatch(document.body.textContent!, /Blank means everything/, "no caption beside the default printer's tags says blank takes everything");
   assert.ok(document.querySelector('[placeholder="Items no other printer takes"]'), "the field's placeholder says what blank takes");
   await two.view.unmount();
 });

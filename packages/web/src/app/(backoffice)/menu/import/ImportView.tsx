@@ -20,8 +20,9 @@ type Upload = { name: string; text: string; headers: string[]; rows: number; ent
 const NONE = "__none__";
 const ANY = "__any__";
 const RUNNING = new Set(["queued", "running"]);
-/** An import the server refused over renames (error_code renames_not_confirmed), in this page's words; the server's own sentence speaks of a dry run and apply. */
-const RENAMES_REFUSED = { message: "Nothing was imported: the products to rename are not the ones you confirmed.", remedy: "Check again, tick the renames to confirm them, then import." };
+/** An import the server refused over renames (error_code renames_not_confirmed), in this page's words; the server's own sentence speaks of a dry run and apply.
+ *  True in both of the server's cases: the renames changed since the check, or the check listed none and the data changed since. */
+const RENAMES_REFUSED = { message: "Nothing was imported. The products this would rename have changed since you checked." };
 /** The renames a refusal lists, read out of the server's message: `(file row N: "old" → "new"; …; and N more)`. */
 function refusedRenames(error: string): { renames: { file: string | null; row: number; old_name: string; new_name: string }[]; more: number } {
   const renames = [...error.matchAll(/(?:\(|; )(?:(.+?) )?row (\d+): "(.*?)" → "(.*?)"(?=; |\))/g)].map((m) => ({ file: m[1] ?? null, row: Number(m[2]), old_name: m[3] ?? "", new_name: m[4] ?? "" }));
@@ -370,7 +371,9 @@ function RefusedRenames({ error }: { error: string }) {
   const { renames, more } = refusedRenames(error);
   if (!renames.length) return null;
   return (
-    <ul aria-label="Refused renames" className="flex max-h-60 w-full flex-col overflow-y-auto text-[14px]">
+    <div className="w-full">
+    <SectionLabel className="mb-1.5">Would rename</SectionLabel>
+    <ul aria-label="Would rename" className="flex max-h-60 w-full flex-col overflow-y-auto text-[14px]">
       {renames.map((r, i) => (
         <li key={`${i}:${r.file ?? ""}:${r.row}`} className="flex flex-wrap gap-x-2 border-b border-rule-subtle py-1.5 last:border-b-0">
           <span className="min-w-14 shrink-0 text-ink-3 tabular">
@@ -383,6 +386,7 @@ function RefusedRenames({ error }: { error: string }) {
       ))}
       {more ? <li className="py-1.5 text-ink-3">and {more} more</li> : null}
     </ul>
+    </div>
   );
 }
 
@@ -441,7 +445,7 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
         layout="grid"
         items={[
           { term: "Status", detail: statusDot(job) },
-          { term: "Run", detail: job.dry_run ? "Check: nothing was changed" : "Imported" },
+          { term: "Run", detail: job.dry_run ? "Check: nothing was changed" : "Import" },
           { term: "Files", detail: job.file_names.join(", ") },
           { term: "Finished", detail: job.finished_at ? dayClock(job.finished_at) : "—" },
         ]}
@@ -453,7 +457,7 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
         <div className="flex flex-col items-start gap-3">
           <InlineError error={RENAMES_REFUSED} />
           <RefusedRenames error={job.error} />
-          {onDryRun ? <Button isPending={dryRunning} isDisabled={dryRunning} onPress={onDryRun}>Check again</Button> : <p className="text-[13px] text-ink-2">Choose the files again to check them again.</p>}
+          {onDryRun ? <Button isPending={dryRunning} isDisabled={dryRunning} onPress={onDryRun}>Check again</Button> : <p className="text-[13px] text-ink-2">Choose the files and check again.</p>}
         </div>
       ) : job.error ? (
         <InlineError error={{ message: job.error, remedy: "Fix the export or the mapping and check again." }} />

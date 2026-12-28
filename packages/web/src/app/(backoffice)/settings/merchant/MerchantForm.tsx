@@ -47,7 +47,7 @@ const schemaFor = (merchantLocale: () => string) => z.object({
   cash_variance_threshold: z.string(),
   tips_enabled: z.boolean(),
   business_day_cutoff: z.string().regex(TIME_RE, "Use 24-hour time, like 04:00"),
-  locale: z.string().trim().refine(isLocale, "Enter a code like en-SG"),
+  locale: z.string().trim().refine(isLocale, "Enter a code like en-GB"),
   business_registration_label: z.string().trim().min(1, "Enter a label"),
   tax_registration_label: z.string().trim().min(1, "Enter a label"),
   receipt_footer: z.string(),
@@ -179,7 +179,7 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
       </SheetSection>
 
       <SheetSection title="Money and language" hint={`Amounts are in ${merchant.data.settings.currency}, which cannot change once set.`}>
-        <RhfTextField control={form.control} name="locale" label="Language and number format" placeholder="en-SG" className="sm:max-w-[240px]" />
+        <RhfTextField control={form.control} name="locale" label="Language and number format" placeholder="en-GB" className="sm:max-w-[240px]" />
       </SheetSection>
 
       <SheetSection title="Cash and day">

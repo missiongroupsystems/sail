@@ -103,7 +103,7 @@ export function ChannelsView({ initialLinks, outlets, brands, menus, scope: rend
         ) : null}
       </div>
       <DataTable
-        aria-label="Live menus"
+        aria-label="Channels"
         columns={columns}
         rows={links.data ?? []}
         isLoading={links.isPending}
