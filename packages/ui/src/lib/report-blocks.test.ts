@@ -116,13 +116,13 @@ function readsAsWritten(rows: { amount: number; strong?: boolean; indent?: boole
 
 describe("the Sales and Z-report blocks read top to bottom as sums (review 4, T3)", () => {
   const none = { count: 0, amount: 0, net: 0, fees: 0, tax: 0, tips: 0, taxes: [] };
-  it("tax in prices (the café, A P3 / C 3): Gross €2,316.40 − Discounts €0.00 + Fees €0.00 = Collected €2,316.40 = net €2,023.09 + VAT €111.31 + €182.00", () => {
+  it("tax in prices (the café, A P3 / C 3): Gross €2,316.40 − Discounts €0.00 + Fees €0.00 = Total billed €2,316.40 = net €2,023.09 + tax €111.31 + €182.00", () => {
     const b = refundBlocks({ gross: 231640, discounts: 0, fees: 0, fees_charged: 0, taxes: [{ name: "VAT 20%", bps: 2000, amount: 18200 }, { name: "VAT 10%", bps: 1000, amount: 11131 }], net: 197848, total: 231640, net_before_refunds: 202309, total_after_refunds: 226645, tax_in_prices: 29331 }, none, "inclusive")!;
     expect(b.before.map((r) => [r.label, r.amount, Boolean(r.strong), Boolean(r.indent)])).toEqual([
       ["Gross sales", 231640, false, false],
       ["Discounts", 0, false, false],
       ["Service charge and fees", 0, false, false],
-      ["Total collected", 231640, true, false],
+      ["Total billed", 231640, true, false],
       ["Of which net sales before refunds", 202309, false, true],
       ["Of which VAT 10%", 11131, false, true],
       ["Of which VAT 20%", 18200, false, true],
@@ -144,10 +144,10 @@ describe("the Sales and Z-report blocks read top to bottom as sums (review 4, T3
     ]);
     readsAsWritten(b.before);
   });
-  it("tax on top (the diner): Gross $218.09 − $6.64 = net $211.45, + fees $0.00 + tax $8.38 + $9.42 = Collected $229.25", () => {
+  it("tax on top (the diner): Gross $218.09 − $6.64 = net $211.45, + fees $0.00 + tax $8.38 + $9.42 = Total billed $229.25", () => {
     const b = refundBlocks({ gross: 21809, discounts: -664, fees: 0, fees_charged: 0, taxes: [{ name: "State", bps: 400, amount: 838 }, { name: "Local", bps: 450, amount: 942 }], net: 21145, total: 22925, net_before_refunds: 21145, total_after_refunds: 22925, tax_in_prices: 0 }, none, "exclusive")!;
     expect(b.before.map((r) => r.key)).toEqual(["gross", "discounts", "net_before_refunds", "fees", "tax:0:State", "tax:1:Local", "total"]);
-    // Net sales before refunds is a subtotal; Total collected adds fees and tax to it.
+    // Net sales before refunds is a subtotal; Total billed adds fees and tax to it.
     expect(21809 - 664).toBe(21145);
     expect(21145 + 0 + 838 + 942).toBe(22925);
     readsAsWritten(b.before);
@@ -181,10 +181,10 @@ describe("reconciliationRows", () => {
   it("names each row once, the two cross-scope rows as opposites, with the register's amounts in order", () => {
     const rows = reconciliationRows({ tenders: 10_000, sales_total: 8_000, paid_on_other_orders: 3_000, paid_elsewhere: 1_500, held_on_open_orders: 2_000, paid_for_other_orders: 1_000, beyond_order_totals: 500 })!;
     expect(rows.map((r) => [r.label, r.amount])).toEqual([
-      ["Total collected on completed orders", 8_000],
+      ["Total billed", 8_000],
       ["Paid on open orders", 2_000],
-      ["Paid here, completed elsewhere", 1_000],
-      ["Completed here, paid elsewhere", -1_500],
+      ["Paid here, billed another day or station", 1_000],
+      ["Billed here, paid another day, station or shift", -1_500],
       ["Overpaid, owed to guests", 500],
       ["Payments taken", 10_000],
     ]);

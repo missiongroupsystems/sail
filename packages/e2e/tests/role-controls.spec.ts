@@ -68,7 +68,7 @@ test.describe("controls a role may not use", () => {
         await page.context().clearCookies();
         await openOrderAs(page, role, order.data.id);
         const drawer = page.getByRole("dialog");
-        await expect(drawer.getByText("Events", { exact: true })).toBeVisible();
+        await expect(drawer.getByText("Order history", { exact: true })).toBeVisible();
         await page.waitForLoadState("networkidle").catch(() => undefined);
         await shot(page, shotPath(`order-drawer-${role}`));
         await expect(drawer.getByText("Activity", { exact: true })).toHaveCount(0);

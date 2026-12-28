@@ -17,7 +17,7 @@ import { rangeScope, ReportRange, useReportRange } from "../ReportRange";
 /**
  * The register's sales summary (reports.sales_summary). Figures are shown as the register reports them.
  * Every `net` is net sales: items after discounts, without tax and fees, less the refunds' net (`totals.refunds`).
- * `totals.fees` excludes tax; `totals.total` is what was collected before refunds.
+ * `totals.fees` excludes tax; `totals.total` is the completed orders billed, before refunds.
  */
 type SalesSummary = {
   totals: { orders: number; covers: number; items: number; gross: number; discounts: number; fees: number; tax: number; refunds: number; net: number; total: number; rounding: number; tips: number; net_before_refunds?: number; total_after_refunds?: number; tax_in_prices?: number; fees_charged?: number };
@@ -117,7 +117,7 @@ export function SalesView({ outlets, scope, initialOutletId, today, initialRange
                 { label: "Net sales", value: <Money cents={t.net} />, strong: true },
                 { label: "Service charge and fees (before tax)", value: <Money cents={t.fees} /> },
                 ...taxRows(report.data.taxes, taxMode).before.map((x) => ({ key: x.key, label: x.label, value: <Money cents={x.amount} /> })),
-                { label: "Total collected", value: <Money cents={t.total} />, strong: true },
+                { label: "Total billed", value: <Money cents={t.total} />, strong: true },
                 ...taxRows(report.data.taxes, taxMode).after.map((x) => ({ key: x.key, label: x.label, value: <Money cents={x.amount} /> })),
                 { label: "Cash rounding", value: <Money cents={t.rounding} signed /> },
                 { label: "Tips", value: <Money cents={t.tips} /> },

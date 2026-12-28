@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { EVENT_TYPES } from "@sail/shared";
 import { makeLocaleFormat } from "@sail/ui";
-import { balanceParts, cashDifferenceParts, formatCashDifference, formatFloatCounts } from "./format";
+import { balanceParts, cashDifferenceParts, EVENT_LABEL, eventLabel, formatCashDifference, formatFloatCounts } from "./format";
 
 test("a float counted by denomination reads as count × money, largest first (user test T4 #4)", () => {
   const { money } = makeLocaleFormat({ currency: "SGD", currencyExponent: 2, locale: "en-SG", timeZone: "Asia/Singapore" });
@@ -23,4 +24,13 @@ test("a negative balance is owed to the guest, as a positive amount", () => {
   assert.deepEqual(balanceParts(-250), { owed: true, cents: 250 });
   assert.deepEqual(balanceParts(250), { owed: false, cents: 250 });
   assert.deepEqual(balanceParts(0), { owed: false, cents: 0 });
+});
+
+test("every event an order's history can show reads as words, never the register's key", () => {
+  const orderish = /^(order|line|payment|payment_intent|check|checks|refund|kitchen_ticket|course|round|adjustment|invoice|receipt|service_request|guest_session)\./;
+  // Each has words of its own: none falls through to the key with its dot and underscores swapped for spaces.
+  for (const type of EVENT_TYPES.filter((t) => orderish.test(t))) assert.ok(EVENT_LABEL[type], type);
+  assert.equal(eventLabel("order.status_changed", { from: "fired", to: "ready" }), "Marked ready");
+  assert.equal(eventLabel("order.kitchen_progress", { action: "start" }), "Started in the kitchen");
+  assert.equal(eventLabel("payment_intent.voided_not_applied"), "Card voided on the terminal only");
 });

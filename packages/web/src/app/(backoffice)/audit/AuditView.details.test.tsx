@@ -26,8 +26,17 @@ test("nested details are counted in words, never as +3 more", () => {
 });
 
 test("the keys the reviewer saw fall through read as words", () => {
-  const text = compact({ details: { provider_ref: "pi_123", reversed_payments: 2, takeaway_ref: "Ann", sections_replaced: true }, target_label: null, value_kind: null }, money);
-  assert.equal(text, "Provider reference: pi_123 · Payments reversed: 2 · Takeaway reference: Ann · Sections replaced");
+  const text = compact({ details: { provider_ref: "pi_123", reversed_payments: 2, takeaway_ref: "Ann" }, target_label: null, value_kind: null }, money);
+  assert.equal(text, "Provider reference: pi_123 · Payments reversed: 2 · Takeaway reference: Ann");
+  assert.equal(compact({ details: { sections_replaced: true }, target_label: null, value_kind: null }, money), "Menu sections changed");
   // A menu saved without new sections says nothing about them.
   assert.equal(compact({ details: { sections_replaced: false }, target_label: null, value_kind: null }, money), "—");
+});
+
+test("a shift close names its cash difference as the reports do", () => {
+  // The register's order (counted, expected, difference, reason): the reason fits before the cut at 96 characters.
+  const text = compact({ details: { counted: 9_500, expected: 10_000, variance: -500, variance_reason: "Short at close" }, target_label: null, value_kind: null }, money);
+  assert.equal(text, "Counted: $95.00 · Expected: $100.00 · Cash difference: $5.00 short · Reason: Short at close");
+  assert.equal(compact({ details: { variance: 250 }, target_label: null, value_kind: null }, money), "Cash difference: $2.50 over");
+  assert.equal(compact({ details: { variance: 0 }, target_label: null, value_kind: null }, money), "Cash difference: $0.00");
 });

@@ -8,7 +8,7 @@ import { req } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { AuditEntry, AuditPage, Outlet, Staff } from "@/lib/api/types";
 import { AUDIT_FILTER_ACTIONS } from "@/lib/audit-filter";
-import { auditActionLabel, auditTargetLabel } from "@/lib/format";
+import { auditActionLabel, auditTargetLabel, formatCashDifference } from "@/lib/format";
 import { useUrlState } from "@/lib/url-state";
 import { keys } from "@/lib/query";
 import { keepWithinBrand } from "@/lib/outlet-placeholder";
@@ -30,7 +30,7 @@ type Filters = { action?: string; actor_id?: string; target_kind?: string; from?
 /** Keys an owner has no use for: ids and internal keys (the target column already names what changed). */
 const HIDDEN_KEY = /(^|_)(id|ids|key)$|^(order_no|archived|seeded|rule_kind|logo_bytes)$/;
 /** Words for the keys whose own name reads poorly. */
-const KEY_WORDS: Record<string, string> = { ip: "IP address", is_default_kitchen: "Default kitchen printer", code_page_cjk: "Chinese, Japanese, Korean names", action: "For", rule_name: "Rule", entered_value: "Value", order_type: "Type", invoice_no: "Invoice", refund_receipt_no: "Receipt", reversed_payments: "Payments reversed", tip_cents: "Tip", rounding_cents: "Rounding", pin_changed: "PIN changed", provider_ref: "Provider reference", takeaway_ref: "Takeaway reference", sections_replaced: "Sections replaced", variance: "Cash difference", variance_reason: "Reason for the difference" };
+const KEY_WORDS: Record<string, string> = { ip: "IP address", is_default_kitchen: "Default kitchen printer", code_page_cjk: "Chinese, Japanese, Korean names", action: "For", rule_name: "Rule", entered_value: "Value", order_type: "Type", invoice_no: "Invoice", refund_receipt_no: "Receipt", reversed_payments: "Payments reversed", tip_cents: "Tip", rounding_cents: "Rounding", pin_changed: "PIN changed", provider_ref: "Provider reference", takeaway_ref: "Takeaway reference", sections_replaced: "Menu sections changed", variance: "Cash difference", variance_reason: "Reason" };
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -66,6 +66,8 @@ export function compact(entry: Pick<AuditEntry, "details" | "target_label" | "va
     // An override names the action it approved: in words ("Refunded"), never the register's key.
     if (k === "action" && typeof v === "string" && /^[a-z_]+\.[a-z_]+$/.test(v)) shown = auditActionLabel(v);
     else if (k === "entered_value" && typeof v === "number") shown = entry.value_kind === "percent" ? percent(v) : entry.value_kind === "amount" ? money(v) : String(v);
+    // A drawer's difference in the reports' words: "$5.00 short", never "-$5.00".
+    else if (k === "variance" && typeof v === "number" && Number.isInteger(v)) shown = formatCashDifference(v, money);
     else if (typeof v === "number" && Number.isInteger(v) && MONEY_KEY.test(k)) shown = money(v);
     else if (typeof v === "string" && /^[a-z]+(_[a-z]+)+$/.test(v)) shown = v.replace(/_/g, " ");
     // An instant ("effective_from") in the merchant's time and words, never as the register stores it (review 5, V8).

@@ -343,9 +343,10 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
                     rows={[
                       { label: <span className="font-heading text-[15px] font-semibold">Total</span>, value: <Money cents={c.totals.total} size="heading" />, strong: true },
                       ...(c.paid_total === 0 && !c.refunded_total && c.payments.length === 0 ? [] : [{ label: "Paid", value: <Money cents={c.paid_total} /> }]),
-                      // Still to pay is the total less what was paid; a refund does not enter it, so it comes last.
-                      ...(c.balance && c.balance !== c.totals.total ? [{ label: balanceParts(c.balance).owed ? "Owed to the guest" : "Still to pay", value: <Money cents={balanceParts(c.balance).cents} /> }] : []),
+                      // In the order's own order above: Total, Paid, Refunded, Still to pay. Still to pay is the total less
+                      // what was paid; a refund does not enter it.
                       ...(c.refunded_total ? [{ label: "Refunded", value: <Money cents={-c.refunded_total} /> }] : []),
+                      ...(c.balance && c.balance !== c.totals.total ? [{ label: balanceParts(c.balance).owed ? "Owed to the guest" : "Still to pay", value: <Money cents={balanceParts(c.balance).cents} /> }] : []),
                     ]}
                   />
                   {!readOnly && paid ? (
@@ -515,7 +516,7 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
           </SheetSection>
           ) : null}
 
-          <SheetSection label="Events" aside={<span className="text-caption text-ink-3 tabular">{shownEvents ? `${shownEvents.length}` : "loading"}</span>}>
+          <SheetSection label="Order history" aside={<span className="text-caption text-ink-3 tabular">{shownEvents ? `${shownEvents.length}` : "loading"}</span>}>
             {events.isPending ? <Skeleton lines={3} /> : null}
             <InlineError error={events.error} />
             {shownEvents && shownEvents.length === 0 ? <p className="text-ink-2">Nothing recorded yet.</p> : null}
@@ -527,7 +528,7 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
                       <span className="tabular whitespace-nowrap text-ink-2" title={fullStamp(e.occurred_at)}>
                         {dayClock(e.occurred_at)}
                       </span>
-                      <span className="text-caption text-ink" title={e.type}>{eventLabel(e.type, e.payload)}</span>
+                      <span className="text-caption text-ink">{eventLabel(e.type, e.payload)}</span>
                       <span className="text-caption text-ink-2">
                         {typeof e.actor === "object" && e.actor && "name" in e.actor && e.actor.name ? ` · ${String(e.actor.name)}` : ""}
                         {e.reason && typeof e.reason === "object" && "text" in e.reason && e.reason.text ? ` · ${String(e.reason.text)}` : ""}

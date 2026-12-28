@@ -106,17 +106,33 @@ export function auditTargetLabel(kind: string | null | undefined): string {
 }
 
 /** Event names in words (E-L11): "order.repriced" reads "Prices worked out again", "line.voided" reads "Line voided". */
-const EVENT_LABEL: Record<string, string> = {
+export const EVENT_LABEL: Record<string, string> = {
   "order.opened": "Order opened", "order.repriced": "Prices worked out again", "order.fired": "Sent to the kitchen", "order.completed": "Order completed", "order.cancelled": "Order cancelled",
   "order.reopened": "Order reopened", "order.moved": "Moved table", "line.added": "Item added", "line.updated": "Item changed", "line.voided": "Item voided", "payment.recorded": "Payment taken",
   "payment.voided": "Payment voided", "refund.created": "Refunded", "kitchen_ticket.created": "Shown on the kitchen display", "kitchen_ticket.bumped": "Bumped on the kitchen display", "round.submitted": "QR order sent",
   "round.accepted": "QR order accepted", "checks.split": "Bills split", "checks.allocated": "Items moved between bills", "check.split": "Bills split", "check.allocated": "Items moved between bills", "round.rejected": "QR order rejected", "adjustment.applied": "Discount applied", "adjustment.removed": "Discount removed", "print_job.created": "Print job created",
   // The product says bill, not check (review 4, T6).
   "check.paid": "Bill paid", "check.refunded": "Bill refunded",
+  "order.bill_requested": "Bill requested", "order.customer_attached": "Customer added", "order.customer_detached": "Customer removed", "order.details_updated": "Order details changed",
+  "order.type_changed": "Order type changed", "order.status_changed": "Status changed", "order.kitchen_progress": "Kitchen progress",
+  "payment.reversed": "Payment reversed", "payment.void_requested": "Void sent to the card terminal",
+  "payment_intent.started": "Card payment started", "payment_intent.approved": "Card payment approved", "payment_intent.declined": "Card payment declined", "payment_intent.cancelled": "Card payment cancelled",
+  "payment_intent.expired": "Card payment timed out", "payment_intent.voided": "Card payment voided", "payment_intent.void_failed": "Card payment void failed",
+  // The terminal gave the money back, but the payment stays on the bill (refunded, cancelled or a closed shift or day).
+  "payment_intent.voided_not_applied": "Card voided on the terminal only",
+  "kitchen_ticket.started": "Started in the kitchen", "kitchen_ticket.changed": "Changed on the kitchen display", "kitchen_ticket.cancelled": "Cancelled on the kitchen display", "kitchen_ticket.recalled": "Recalled on the kitchen display",
+  "course.held": "Course held", "course.released": "Course released", "invoice.issued": "Tax invoice created", "receipt.sent": "Receipt sent",
+  "service_request.created": "Guest asked for service", "service_request.acknowledged": "Service request answered", "guest_session.started": "Guest opened the menu",
 };
+/** What a kitchen step or a status change did, from its payload: "Marked ready", never "Status changed". */
+const KITCHEN_STEP: Record<string, string> = { start: "Started in the kitchen", bump: "Bumped on the kitchen display", recall: "Recalled on the kitchen display" };
+const STATUS_TO: Record<string, string> = { ready: "Marked ready", out_for_delivery: "Out for delivery", fired: "Sent to the kitchen", completed: "Order completed", cancelled: "Order cancelled", open: "Order reopened" };
 export function eventLabel(type: string, payload?: unknown): string {
   // A line taken off before it was sent is removed, not voided: only a sent line is a void (L2).
   if (type === "line.voided" && payload && typeof payload === "object" && (payload as { after_firing?: unknown }).after_firing === false) return "Item removed";
+  const p = payload && typeof payload === "object" ? (payload as { action?: unknown; to?: unknown }) : {};
+  if (type === "order.kitchen_progress" && typeof p.action === "string" && KITCHEN_STEP[p.action]) return KITCHEN_STEP[p.action]!;
+  if (type === "order.status_changed" && typeof p.to === "string" && STATUS_TO[p.to]) return STATUS_TO[p.to]!;
   if (EVENT_LABEL[type]) return EVENT_LABEL[type]!;
   const [what = "", verb = ""] = type.split(".");
   const words = `${what.replace(/_/g, " ")} ${verb.replace(/_/g, " ")}`.trim();

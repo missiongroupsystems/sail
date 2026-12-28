@@ -344,7 +344,7 @@ export function RefundSheet({ order, checks, initialCheckId, isOpen, onClose }: 
                   if (reasonId && v !== refundReasons.find((r) => r.id === reasonId)?.name) setReasonId(null);
                 }}
                 placeholder="Why the guest is getting money back"
-                description="Required. It goes on the refund receipt and the audit trail."
+                description="Required. It goes on the refund receipt and in Activity."
                 multiline
                 rows={2}
                 autoFocus={refundReasons.length === 0}
