@@ -226,7 +226,7 @@ test.describe("courses in the back office", () => {
       await option("Drinks", "Desserts").click();
       await expect(page.getByRole("menu")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Course for Hot" })).toHaveText("Desserts");
-      await page.getByRole("button", { name: "Save menu order" }).click();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
       expect((await sectionOf("Sides")).default_course_no).toBe(1);
       expect((await sectionOf("Drinks")).default_course_no).toBe(3);

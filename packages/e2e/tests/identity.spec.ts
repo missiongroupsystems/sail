@@ -87,7 +87,7 @@ test("back office: Sign out with unsaved menu changes asks once; staying keeps t
   test.setTimeout(600_000);
   await signIn(page, SG_ADMIN, devLocal().admin_password);
   await page.goto(`${WEB}/menu/menus`);
-  const save = page.getByRole("button", { name: "Save menu order" });
+  const save = page.getByRole("button", { name: "Save", exact: true });
   await expect(async () => {
     await page.getByRole("button", { name: "Add section" }).click({ timeout: 10_000 });
     await expect(save).toBeEnabled({ timeout: 5_000 });

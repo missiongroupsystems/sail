@@ -70,7 +70,7 @@ export function ChannelsView({ initialLinks, outlets, brands, menus, scope: rend
     { key: "channel", header: "Channel", isRowHeader: true, sortable: true, render: (l) => (
         <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-ink">
           {CHANNEL_LABEL[l.channel]}
-          {l.enabled ? null : <Pill size="sm" tone="neutral">Off</Pill>}
+          {l.enabled ? null : <Pill size="sm" tone="neutral">Not live</Pill>}
         </span>
       ),
     },
@@ -98,12 +98,12 @@ export function ChannelsView({ initialLinks, outlets, brands, menus, scope: rend
       <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
         {canCreate.ok ? (
           <Button size="sm" variant="primary" onPress={() => setSheet({ mode: "create" })}>
-          Add channel link
+          Put a menu live
         </Button>
         ) : null}
       </div>
       <DataTable
-        aria-label="Channel links"
+        aria-label="Channels"
         columns={columns}
         rows={links.data ?? []}
         isLoading={links.isPending}
@@ -111,7 +111,7 @@ export function ChannelsView({ initialLinks, outlets, brands, menus, scope: rend
         defaultSort={{ column: "outlet", direction: "ascending" }}
         onRowAction={(l) => setSheet({ mode: "edit", link: l })}
         rowClassName={(l) => (l.enabled ? undefined : "text-ink-2")}
-        emptyState={<EmptyState variant="centred" title="No channel links yet" hint="Select Add channel link to put a menu live at an outlet." />}
+        emptyState={<EmptyState variant="centred" title="No menu is live yet" />}
       />
       <InlineError error={links.error} className="mt-4" />
       <LinkSheet state={sheet} outlets={outlets} brands={brands} menus={menus} onClose={() => setSheet(null)} />
@@ -163,15 +163,14 @@ function LinkSheet({ state, outlets, brands, menus, onClose }: { state: SheetSta
       isOpen={state !== null}
       onOpenChange={(open) => !open && onClose()}
       isDismissable={!save.isPending}
-      title={link ? `${CHANNEL_LABEL[link.channel]} link` : "New channel link"}
-      description={link ? undefined : "One link per channel, outlet and brand."}
+      title={link ? `${CHANNEL_LABEL[link.channel]} at ${outlets.find((o) => o.id === link.outlet_id)?.name ?? "an outlet"}` : "Put a menu live"}
       footer={
         <>
           <Button variant="secondary" className={greyPill} onPress={onClose} isDisabled={save.isPending}>
             Cancel
           </Button>
           <Button variant="primary" type="submit" form="link-form" isDisabled={!mayEdit.ok} isPending={save.isPending}>
-            {link ? "Save changes" : "Add channel link"}
+            {link ? "Save changes" : enabled ? "Put live" : "Save"}
           </Button>
         </>
       }
@@ -193,8 +192,8 @@ function LinkSheet({ state, outlets, brands, menus, onClose }: { state: SheetSta
             <TextField label="Brand" value={brands.find((b) => b.id === brandId)?.name ?? "—"} isReadOnly description={brandId ? "The outlet's brand." : "Set by the outlet."} />
           </div>
           <RhfSelect control={form.control} name="menu_id" label="Menu" items={brandMenus.map((m) => ({ id: m.id, label: m.name }))} placeholder={brandId ? (brandMenus.length ? "Choose a menu" : "This brand has no menus yet") : "Choose a brand first"} isDisabled={!brandId || brandMenus.length === 0} />
-          <RhfSwitch control={form.control} name="enabled" description={enabled ? undefined : "Disabled links stop serving the menu without being deleted."}>
-            Enabled
+          <RhfSwitch control={form.control} name="enabled">
+            Live
           </RhfSwitch>
         </SheetSection>
         {channel === "scan_to_order" ? (

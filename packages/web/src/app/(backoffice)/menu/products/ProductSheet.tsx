@@ -294,7 +294,7 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
               label="Kind"
               items={[
                 { id: "product", label: "Product" },
-                { id: "component", label: "Component", description: "Used inside other items, not sold alone." },
+                { id: "component", label: "Option", description: "Only sold as an option" },
               ]}
             />
             <RhfTextField control={form.control} name="kitchen_name" label="Kitchen name" placeholder="Same as name" />
@@ -330,18 +330,18 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
                   control={form.control}
                   name={`prices.${t}`}
                   render={({ field, fieldState }) => (
-                    <MoneyField ref={field.ref} name={field.name} label={ORDER_TYPE_LABEL[t]} value={field.value} onChange={field.onChange} onBlur={field.onBlur} placeholder="base" isInvalid={!!fieldState.error} errorMessage={fieldState.error?.message} />
+                    <MoneyField ref={field.ref} name={field.name} label={ORDER_TYPE_LABEL[t]} value={field.value} onChange={field.onChange} onBlur={field.onBlur} placeholder="Same as base price" isInvalid={!!fieldState.error} errorMessage={fieldState.error?.message} />
                   )}
                 />
               ))}
             </div>
           </div>
-          <div className="grid gap-x-6 sm:grid-cols-2">
+          <div className="grid items-start gap-x-6 sm:grid-cols-2">
             <RhfSwitch control={form.control} name="open_price" description="Staff enter the price when they add the item.">
               Open price
             </RhfSwitch>
-            <RhfSwitch control={form.control} name="has_deposit" description="Adds the container deposit from Pricing.">
-              Deposit item
+            <RhfSwitch control={form.control} name="has_deposit">
+              Charge container deposit
             </RhfSwitch>
           </div>
         </SheetSection>

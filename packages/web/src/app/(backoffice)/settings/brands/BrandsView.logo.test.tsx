@@ -1,4 +1,4 @@
-import { button, buttons, mount, press, settle, stubRegister, type } from "../../../../../test/dom";
+import { button, mount, press, settle, stubRegister, type } from "../../../../../test/dom";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { act } from "react";
@@ -222,10 +222,11 @@ test("an accent that fails its button text but is lost on the background does no
   const { view, sent } = await open();
   await press(row("Juniper Kitchen"));
   await type("Accent colour", "#777777", dialog());
-  assert.ok(button("Fix the accent to save", dialog()).hasAttribute("disabled") || button("Fix the accent to save", dialog()).getAttribute("aria-disabled") === "true", "on the white page it blocks");
+  assert.ok(button("Save changes", dialog()).hasAttribute("disabled") || button("Save changes", dialog()).getAttribute("aria-disabled") === "true", "on the white page it blocks");
+  assert.match(dialog().textContent ?? "", /Text on this colour is hard to read\. Pick a darker colour\./);
   await type("Background colour", "#4A4A4A", dialog());
   assert.match(dialog().textContent ?? "", /Lost on this background/);
-  assert.doesNotMatch(dialog().textContent ?? "", /Below 4\.5:1/);
+  assert.doesNotMatch(dialog().textContent ?? "", /hard to read/);
   await press(button("Save changes", dialog()));
   await settle(50);
   assert.deepEqual(sent.filter((s) => s.method === "PATCH").at(-1)?.body, { name: "Juniper Kitchen", accent_color: "#777777", background_color: "#4A4A4A" });
@@ -256,11 +257,12 @@ test("the list and the sheet judge the accent by the one rule: on the page the g
   const lostOnPage = { ...brand("b-4", "Ash House", null), accent_color: "#777777", background_color: "#4A4A4A" } as Brand;
   const onWhite = { ...brand("b-5", "Grey Cafe", null), accent_color: "#777777", background_color: null } as Brand;
   const { view } = await open([lostOnPage, onWhite]);
-  const flagged = (name: string) => /below 4\.5:1/.test(row(name).textContent ?? "");
+  const flagged = (name: string) => /hard to read/.test(row(name).textContent ?? "");
   for (const [name, blocked] of [["Ash House", false], ["Grey Cafe", true]] as const) {
     assert.equal(flagged(name), blocked, `${name} in the list`);
     await press(row(name));
-    assert.equal(buttons(dialog()).includes("Fix the accent to save"), blocked, `${name} in the sheet`);
+    const save = button("Save changes", dialog());
+    assert.equal(save.hasAttribute("disabled") || save.getAttribute("aria-disabled") === "true", blocked, `${name} in the sheet`);
     await press(button("Cancel", dialog()));
     await settle(50);
   }

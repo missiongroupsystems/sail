@@ -161,7 +161,7 @@ export function SoldOutView({ outlets, scope, initialOutletId, initialStock }: {
         isOpen={mode !== null}
         onOpenChange={(open) => !open && setMode(null)}
         title={mode?.kind === "cap" ? "Daily cap" : "Mark sold out"}
-        description={mode?.kind === "cap" ? "The item stops selling at this outlet once the quantity is reached today." : "The item shows as sold out on every station and in Scan to order at this outlet."}
+        description={mode?.kind === "cap" ? "The item stops selling at this outlet once the quantity is reached today." : "The item shows as sold out on every till and for QR orders at this outlet."}
         footer={
           <>
             <Button variant="secondary" className={greyPill} onPress={() => setMode(null)}>
@@ -199,7 +199,7 @@ export function SoldOutView({ outlets, scope, initialOutletId, initialStock }: {
                 selectedKey={until}
                 onSelectionChange={(k) => k && setUntil(k as Until)}
                 items={[
-                  { id: "today", label: "End of today", description: "Comes back at the business day cutoff." },
+                  { id: "today", label: "End of today", description: "Back when the day ends." },
                   { id: "indefinite", label: "Until restored", description: "Stays sold out until someone restores it." },
                   { id: "at", label: "A time I choose" },
                 ]}

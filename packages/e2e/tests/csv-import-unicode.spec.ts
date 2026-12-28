@@ -33,7 +33,7 @@ test("an import with accented and Chinese names and no SKUs keeps the names, and
   writeFileSync(latin1, Buffer.from("name,price\nCr\xe8me,9.00\n", "latin1"));
   await page.locator("input[type=file]").setInputFiles(latin1);
   await expect(page.getByText("latin1-products.csv is not UTF-8. Save as CSV UTF-8 and choose again.")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Run a dry run/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Check \d+ files?$/ })).toHaveCount(0);
 
   // Name and price, with accents in the header and the names, and allergens by code or name.
   const tag = String(Date.now()).slice(-6);
@@ -47,12 +47,12 @@ test("an import with accented and Chinese names and no SKUs keeps the names, and
   await expect(page.getByRole("button", { name: "Column for allergens" })).toHaveText("Allergens");
   await page.getByRole("button", { name: "Column for allergens" }).focus();
   await expect(page.getByText("Like gluten;milk, separated by ; or |")).toBeVisible();
-  await page.getByRole("button", { name: /Run a dry run on 1 file/ }).click();
-  await expect(page.getByRole("button", { name: "Apply 3 changes" })).toBeEnabled();
+  await page.getByRole("button", { name: "Check 1 file" }).click();
+  await expect(page.getByRole("button", { name: "Import 3 changes" })).toBeEnabled();
   await expect(page.getByText(/3 rows have no sku, legacy_id or sail_id/)).toBeVisible();
   await expect(page.getByRole("list", { name: "Renamed products" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Apply 3 changes" }).click();
-  await expect(page.getByRole("grid", { name: "Import jobs" }).getByRole("row").nth(1)).toContainText("Applied");
+  await page.getByRole("button", { name: "Import 3 changes" }).click();
+  await expect(page.getByRole("grid", { name: "Import jobs" }).getByRole("row").nth(1)).toContainText("Imported");
 
   const products = await register<{ data: { name: string; sku: string | null; allergens: string[] }[] }>("GET", `/v1/products?q=${tag}&limit=10`);
   expect(products.data.map((p) => p.name).sort()).toEqual([...names].sort());

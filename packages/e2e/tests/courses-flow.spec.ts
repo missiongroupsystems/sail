@@ -164,7 +164,7 @@ test.describe("courses from the back office to the bill", () => {
       await option.click();
       await expect(page.getByRole("menu")).toHaveCount(0);
       await expect(pick).toHaveText("Mains");
-      await page.getByRole("button", { name: "Save menu order" }).click();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
       expect((await sectionsOf(found.menuId)).find((s) => s.name === SECTION)!.default_course_no).toBe(2);
       // The Starter and the Dessert carry their own default; the Main takes its section's, and the drink has none.

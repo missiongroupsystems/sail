@@ -2,26 +2,28 @@
 
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button, DataTable, EmptyState, InlineError, Sheet, Switch, type DataTableColumn, Pill, FieldsLocked } from "@sail/ui";
+import { Button, DataTable, EmptyState, Icon, InlineError, Sheet, Switch, type DataTableColumn, Pill, FieldsLocked, useLocale } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { greyPill, greyPillAlert, SheetSection, TwoLine } from "@/components/office/parts";
 import { applyServerErrors } from "@/components/office/server-errors";
 import { RhfSwitch, RhfTextField } from "@/components/forms/fields";
-import { req, type ApiError } from "@/lib/api";
+import { idempotencyKey, req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { VoidReason } from "@/lib/api/types";
 import { keys } from "@/lib/query";
 import { useFreshErrors } from "@/lib/fresh-errors";
 import { useCan } from "@/lib/can";
+import { reorderWrites } from "../../menu/categories/reorder";
 
 type SheetState = { mode: "create" } | { mode: "edit"; reason: VoidReason } | null;
 
-const Schema = z.object({ name: z.string().trim().min(1, "Enter a reason"), for_refunds: z.boolean(), sort: z.string().regex(/^\d*$/, "A whole number") });
+const Schema = z.object({ name: z.string().trim().min(1, "Enter a reason"), for_refunds: z.boolean() });
 type Values = z.infer<typeof Schema>;
-const defaults = (r: VoidReason | null): Values => ({ name: r?.name ?? "", for_refunds: r?.for_refunds ?? false, sort: r ? String(r.sort) : "" });
+const defaults = (r: VoidReason | null): Values => ({ name: r?.name ?? "", for_refunds: r?.for_refunds ?? false });
 
 /** Reasons staff pick when voiding a sent line or refunding (ReasonPicker). */
 export function VoidReasonsView({ initialReasons }: { initialReasons: VoidReason[] }) {
@@ -33,16 +35,54 @@ export function VoidReasonsView({ initialReasons }: { initialReasons: VoidReason
     queryFn: () => req(api.GET("/v1/void-reasons", { params: { query: { include_archived: "true" } } })).then((r) => r.data),
     initialData: initialReasons,
   });
-  const rows = reasons.data.filter((r) => showArchived || !r.archived);
+  const { locale } = useLocale();
+  const qc = useQueryClient();
+  const canReorder = useCan("void_reasons.update").ok;
+  // The live reasons in the order staff see them (stored number, then name); archived ones after, by name.
+  const live = useMemo(() => reasons.data.filter((r) => !r.archived).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, locale)), [reasons.data, locale]);
+  const archived = useMemo(() => reasons.data.filter((r) => r.archived).sort((a, b) => a.name.localeCompare(b.name, locale)), [reasons.data, locale]);
+  const rows = showArchived ? [...live, ...archived] : live;
+  const nextSort = live.length ? live[live.length - 1]!.sort + 1 : 0;
+  // As Categories moves a category: only the rows whose stored number changes are written, one at a time, each with
+  // its own key so a quick move back is sent rather than answered from the first.
+  const reorder = useMutation<unknown, ApiError, { from: number; to: number }>({
+    mutationFn: async ({ from, to }) => {
+      for (const w of reorderWrites(live, from, to)) await req(api.PATCH("/v1/void-reasons/{id}", { params: { path: { id: w.id } }, body: { sort: w.sort }, headers: { "Idempotency-Key": idempotencyKey() } }));
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.voidReasons }),
+  });
   const columns: DataTableColumn<VoidReason>[] = [
-    { key: "sort", header: "Order", numeric: true, sortable: true, width: 80, render: (r) => r.sort },
-    { key: "name", header: "Reason", isRowHeader: true, sortable: true, width: "2fr", render: (r) => <TwoLine primary={r.archived ? <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">{r.name}<Pill size="sm" tone="neutral">Archived</Pill></span> : r.name} /> },
+    // The reason's place as the POS lists them, 1 first; the Move buttons change it. An archived reason has none.
+    { key: "sort", header: "Order", numeric: true, width: 80, render: (r) => { const i = live.findIndex((x) => x.id === r.id); return i < 0 ? "—" : i + 1; } },
+    { key: "name", header: "Reason", isRowHeader: true, width: "2fr", render: (r) => <TwoLine primary={r.archived ? <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">{r.name}<Pill size="sm" tone="neutral">Archived</Pill></span> : r.name} /> },
     { key: "for_refunds", header: "Also for refunds", render: (r) => (r.for_refunds ? "Yes" : "—") },
+    ...(canReorder
+      ? [
+          {
+            key: "move",
+            header: "",
+            align: "end",
+            render: (r: VoidReason) => {
+              const i = live.findIndex((x) => x.id === r.id);
+              return i < 0 ? null : (
+                <span className="inline-flex items-center">
+                  <Button variant="quiet" iconOnly aria-label={`Move ${r.name} up`} isDisabled={i === 0 || reorder.isPending} onPress={() => reorder.mutate({ from: i, to: i - 1 })}>
+                    <Icon icon={ArrowUp} size={16} />
+                  </Button>
+                  <Button variant="quiet" iconOnly aria-label={`Move ${r.name} down`} isDisabled={i >= live.length - 1 || reorder.isPending} onPress={() => reorder.mutate({ from: i, to: i + 1 })}>
+                    <Icon icon={ArrowDown} size={16} />
+                  </Button>
+                </span>
+              );
+            },
+          } satisfies DataTableColumn<VoidReason>,
+        ]
+      : []),
   ];
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[14px] text-ink-2">“Other” with a typed reason is always available.</p>
+        <p className="text-[14px] text-ink-2">Staff can always type their own reason.</p>
         <div className="flex flex-wrap items-center gap-4">
           <Switch isSelected={showArchived} onChange={setShowArchived} className="min-h-11 py-0">
             Show archived
@@ -59,12 +99,12 @@ export function VoidReasonsView({ initialReasons }: { initialReasons: VoidReason
         columns={columns}
         rows={rows}
         rowKey={(r) => r.id}
-        defaultSort={{ column: "sort", direction: "ascending" }}
         onRowAction={(r) => setSheet({ mode: "edit", reason: r })}
         rowClassName={(r) => (r.archived ? "text-ink-2" : undefined)}
         emptyState={<EmptyState variant="centred" title="No void reasons yet" hint="Add a few: Wrong item, Guest changed mind, Kitchen error." />}
       />
-      <ReasonSheet state={sheet} nextSort={reasons.data.length} onClose={() => setSheet(null)} />
+      <InlineError error={reorder.error} className="mt-4" />
+      <ReasonSheet state={sheet} nextSort={nextSort} onClose={() => setSheet(null)} />
     </>
   );
 }
@@ -84,8 +124,9 @@ function ReasonSheet({ state, nextSort, onClose }: { state: SheetState; nextSort
   };
   const save = useMutation<unknown, ApiError, Values>({
     mutationFn: (v) => {
-      const body = { name: v.name.trim(), for_refunds: v.for_refunds, sort: v.sort === "" ? nextSort : Number(v.sort) };
-      return reason ? req(api.PATCH("/v1/void-reasons/{id}", { params: { path: { id: reason.id } }, body })) : req(api.POST("/v1/void-reasons", { body }));
+      // Its place is set by the list's Move buttons; a new reason goes last.
+      const body = { name: v.name.trim(), for_refunds: v.for_refunds };
+      return reason ? req(api.PATCH("/v1/void-reasons/{id}", { params: { path: { id: reason.id } }, body })) : req(api.POST("/v1/void-reasons", { body: { ...body, sort: nextSort } }));
     },
     onSuccess: settle,
     // A refusal that names a field shows under it; the message also stays at the foot of the form.
@@ -123,10 +164,7 @@ function ReasonSheet({ state, nextSort, onClose }: { state: SheetState; nextSort
     >
       <form id="reason-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} className="flex flex-col gap-8">
         <SheetSection>
-          <div className="grid gap-4 sm:grid-cols-[1fr_120px]">
-            <RhfTextField control={form.control} name="name" label="Reason" placeholder="Wrong item" autoFocus={!reason} />
-            <RhfTextField control={form.control} name="sort" label="Order" numeric inputMode="numeric" placeholder={String(nextSort)} />
-          </div>
+          <RhfTextField control={form.control} name="name" label="Reason" placeholder="Wrong item" autoFocus={!reason} />
           <RhfSwitch control={form.control} name="for_refunds">
             Also a refund reason
           </RhfSwitch>

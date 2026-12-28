@@ -3,7 +3,7 @@ import { orSignIn, requireApi } from "@/lib/api.server";
 import { MerchantForm } from "./MerchantForm";
 import { SharedByAllBrands } from "@/components/backoffice/SharedByAllBrands";
 
-export const metadata = { title: "Merchant" };
+export const metadata = { title: "Business" };
 
 export default async function MerchantPage() {
   const api = await requireApi();

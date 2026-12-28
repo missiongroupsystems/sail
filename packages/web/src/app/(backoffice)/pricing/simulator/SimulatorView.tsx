@@ -3,9 +3,9 @@
 import { zonedInputToIso } from "@sail/shared";
 import { Badge, Button, Checkbox, CheckboxGroup, EmptyState, Icon, InlineError, Money, MoneyField, Panel, PercentField, Select, taxRows, TextField, useLocale, ValueRows, kindTone, DateField } from "@sail/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Minus, Plus, X } from "lucide-react";
+import { ChevronRight, Minus, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CHANNELS, CHANNEL_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL, label } from "@/components/backoffice/labels";
+import { CHANNELS, CHANNEL_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL, REPORT_CLASS_LABEL, label } from "@/components/backoffice/labels";
 import { ProductSearch } from "@/components/backoffice/ProductSearch";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { req, type ApiError } from "@/lib/api";
@@ -22,6 +22,11 @@ type Manual = { application_id: string; rule_id: string; entered_value: number |
 type TaxMode = "merchant" | "inclusive" | "exclusive";
 
 const OUTCOME_TONE = { applied: "paid", skipped: "neutral", info: "seated", frozen: "sent" } as const;
+/** The register's words for a result, as a person reads them. */
+const PRICING_STATUS_LABEL: Record<string, string> = { live: "Live", frozen: "Fixed at first payment" };
+const KIND_LABEL: Record<string, string> = { fee: "Fee", discount: "Discount" };
+const LEVEL_LABEL: Record<string, string> = { line: "Per item", order: "Whole order" };
+const OUTCOME_LABEL: Record<string, string> = { applied: "Applied", skipped: "Skipped", info: "Note", frozen: "Fixed" };
 
 /**
  * The pricing simulator: a sample basket through the live rule set, with the
@@ -204,7 +209,7 @@ export function SimulatorView({ outlets, brands, groups, activeRules, rulesError
           <EmptyState title="No result yet" hint={lines.length ? "Select Price this basket for the register's figures for it as it is now." : "Build a basket and select Price this basket."} />
         ) : (
           <>
-            <Panel title="Totals" aside={<Badge tone={result.pricing_status === "frozen" ? "sent" : "paid"}>{result.pricing_status}</Badge>}>
+            <Panel title="Totals" aside={<Badge tone={result.pricing_status === "frozen" ? "sent" : "paid"}>{label(PRICING_STATUS_LABEL, result.pricing_status)}</Badge>}>
               <ValueRows
                 rows={[
                   { label: "Subtotal", value: <Money cents={result.totals.subtotal} /> },
@@ -261,12 +266,10 @@ export function SimulatorView({ outlets, brands, groups, activeRules, rulesError
                   {result.adjustments.map((a, i) => (
                     <li key={`${a.rule_id}-${a.manual_application_id ?? i}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-2.5">
                       <span className="text-ink">{a.rule_name}</span>
-                      <Badge tone={kindTone(a.kind)}>{a.kind}</Badge>
+                      <Badge tone={kindTone(a.kind)}>{label(KIND_LABEL, a.kind)}</Badge>
                       <span className="text-caption text-ink-2">
-                        {a.level} · v{a.rule_version} · {label({}, a.report_class)}
-                        {a.capped ? " · capped" : ""}
-                        {a.frozen ? " · frozen" : ""}
-                        {a.manual_application_id ? " · manual" : ""}
+                        {label(LEVEL_LABEL, a.level)} · {label(REPORT_CLASS_LABEL, a.report_class)}
+                        {a.manual_application_id ? " · Manual" : ""}
                       </span>
                       <span className="ml-auto inline-flex flex-col items-end">
                         <Money cents={a.total} signed />
@@ -278,7 +281,13 @@ export function SimulatorView({ outlets, brands, groups, activeRules, rulesError
               )}
             </Panel>
 
-            <Panel title="Trace" aside="step by step">
+            {/* Closed: the figures above are the answer; the steps are there for whoever wants to check them. */}
+            <details className="group">
+              <summary className="inline-flex min-h-8 cursor-default list-none items-center gap-1 rounded-[6px] text-[13px] text-ink-2 outline-none select-none hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
+                <Icon icon={ChevronRight} size={14} className="transition-transform duration-[120ms] group-open:rotate-90" />
+                How it was worked out
+              </summary>
+              <Panel className="mt-2">
               <ol className="flex flex-col gap-4 py-2">
                 {result.trace.map((step) => (
                   <li key={step.step}>
@@ -289,7 +298,7 @@ export function SimulatorView({ outlets, brands, groups, activeRules, rulesError
                     <ul className="mt-1 flex flex-col">
                       {step.entries.map((e, i) => (
                         <li key={i} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-1.5 pl-6 hairline-b last:border-b-0">
-                          <Badge tone={OUTCOME_TONE[e.outcome]}>{e.outcome}</Badge>
+                          <Badge tone={OUTCOME_TONE[e.outcome]}>{label(OUTCOME_LABEL, e.outcome)}</Badge>
                           {e.rule_name ? <span className="text-ink">{e.rule_name}</span> : null}
                           <span className="min-w-0 flex-1 text-ink-2">{named(e.detail)}</span>
                           {e.amount !== undefined ? <Money cents={e.amount} signed className="text-ink-2" /> : null}
@@ -299,7 +308,8 @@ export function SimulatorView({ outlets, brands, groups, activeRules, rulesError
                   </li>
                 ))}
               </ol>
-            </Panel>
+              </Panel>
+            </details>
           </>
         )}
       </div>

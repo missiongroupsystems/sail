@@ -20,8 +20,16 @@ type Upload = { name: string; text: string; headers: string[]; rows: number; ent
 const NONE = "__none__";
 const ANY = "__any__";
 const RUNNING = new Set(["queued", "running"]);
+/** An import the server refused over renames (error_code renames_not_confirmed), in this page's words; the server's own sentence speaks of a dry run and apply.
+ *  True in both of the server's cases: the renames changed since the check, or the check listed none and the data changed since. */
+const RENAMES_REFUSED = { message: "Nothing was imported. The products this would rename have changed since you checked." };
+/** The renames a refusal lists, read out of the server's message: `(file row N: "old" → "new"; …; and N more)`. */
+function refusedRenames(error: string): { renames: { file: string | null; row: number; old_name: string; new_name: string }[]; more: number } {
+  const renames = [...error.matchAll(/(?:\(|; )(?:(.+?) )?row (\d+): "(.*?)" → "(.*?)"(?=; |\))/g)].map((m) => ({ file: m[1] ?? null, row: Number(m[2]), old_name: m[3] ?? "", new_name: m[4] ?? "" }));
+  return { renames, more: Number(/; and (\d+) more\)/.exec(error)?.[1] ?? 0) };
+}
 
-const STATUS_LABEL: Record<ImportJob["status"], string> = { queued: "Queued", running: "Running", dry_run_complete: "Dry run complete", applied: "Applied", failed: "Failed" };
+const STATUS_LABEL: Record<ImportJob["status"], string> = { queued: "Queued", running: "Running", dry_run_complete: "Checked", applied: "Imported", failed: "Failed" };
 
 function statusDot(j: { status: ImportJob["status"]; dry_run: boolean }) {
   switch (j.status) {
@@ -29,9 +37,9 @@ function statusDot(j: { status: ImportJob["status"]; dry_run: boolean }) {
     case "running":
       return <Pill size="sm" tone="sent">{STATUS_LABEL[j.status]}</Pill>;
     case "dry_run_complete":
-      return <Pill size="sm" tone="seated">Dry run complete</Pill>;
+      return <Pill size="sm" tone="seated">{STATUS_LABEL.dry_run_complete}</Pill>;
     case "applied":
-      return <Pill size="sm" tone="paid">Applied</Pill>;
+      return <Pill size="sm" tone="paid">{STATUS_LABEL.applied}</Pill>;
     case "failed":
       return <Pill size="sm" tone="alert">Failed</Pill>;
   }
@@ -161,17 +169,17 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
       render: (j) =>
         j.dry_run ? (
           <Pill size="sm" tone="neutral">
-            Dry run
+            Check
           </Pill>
         ) : (
           <Pill size="sm" tone="paid">
-            Apply
+            Import
           </Pill>
         ),
     },
     { key: "status", header: "Status", render: (j) => statusDot(j) },
     { key: "files", header: "Files", render: (j) => <Quiet className="font-mono text-[12.5px]">{j.file_names.join(", ")}</Quiet> },
-    { key: "summary", header: "Result", render: (j) => <span className="text-ink-2 tabular">{j.report ? summarise(j.report) : summariseCounts(j.report_summary) ?? j.error ?? "—"}</span> },
+    { key: "summary", header: "Result", render: (j) => <span className="text-ink-2 tabular">{j.report ? summarise(j.report) : summariseCounts(j.report_summary) ?? (j.error_code === "renames_not_confirmed" ? RENAMES_REFUSED.message : j.error) ?? "—"}</span> },
   ];
 
   return (
@@ -271,15 +279,14 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
         {uploads.length ? (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
-              <TextField label="Brand legacy ID (option)" value={brandLegacyId} onChange={setBrandLegacyId} mono />
-              <TextField label="Outlet legacy ID (option)" value={outletLegacyId} onChange={setOutletLegacyId} mono />
+              <TextField label="Brand legacy ID (optional)" value={brandLegacyId} onChange={setBrandLegacyId} mono />
+              <TextField label="Outlet legacy ID (optional)" value={outletLegacyId} onChange={setOutletLegacyId} mono />
             </div>
             <Warnings warnings={problems} tone="blocking" />
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-[13px] text-ink-2">A dry run changes nothing.</span>
+            <div className="flex flex-wrap items-center justify-end gap-3">
               {/* Once a report offers Apply, that is the page's one primary action and a new dry run steps back. */}
               <Button variant={job.data?.dry_run && job.data.status === "dry_run_complete" ? undefined : "primary"} isDisabled={problems.length > 0 || !canImport.ok} isPending={dryRun.isPending} onPress={() => dryRun.mutate()}>
-                Run a dry run on {uploads.length} {uploads.length === 1 ? "file" : "files"}
+                Check {uploads.length} {uploads.length === 1 ? "file" : "files"}
               </Button>
             </div>
             {canImport.reason ? <p className="text-[13px] text-ink-2">{canImport.reason}</p> : null}
@@ -324,7 +331,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
           rowKey={(j) => j.id}
           onRowAction={(j) => setJobId(j.id)}
           rowClassName={(j) => (j.id === jobId ? "bg-surface-2/60" : undefined)}
-          emptyState={<EmptyState variant="centred" title="No imports yet" hint="Choose CSV files above to start a dry run." />}
+          emptyState={<EmptyState variant="centred" title="No imports yet" hint="Choose CSV files above to check them." />}
         />
         <InlineError error={jobs.error} />
       </section>
@@ -358,6 +365,29 @@ function summarise(report: ImportReport): string {
     r += e.rejected.length;
   }
   return `${c} new · ${u} updated · ${r} rejected`;
+}
+
+function RefusedRenames({ error }: { error: string }) {
+  const { renames, more } = refusedRenames(error);
+  if (!renames.length) return null;
+  return (
+    <div className="w-full">
+    <SectionLabel className="mb-1.5">Would rename</SectionLabel>
+    <ul aria-label="Would rename" className="flex max-h-60 w-full flex-col overflow-y-auto text-[14px]">
+      {renames.map((r, i) => (
+        <li key={`${i}:${r.file ?? ""}:${r.row}`} className="flex flex-wrap gap-x-2 border-b border-rule-subtle py-1.5 last:border-b-0">
+          <span className="min-w-14 shrink-0 text-ink-3 tabular">
+            {r.file ? `${r.file} · ` : ""}Row {r.row}
+          </span>
+          <span className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{r.old_name}</span>
+          <span aria-hidden className="text-ink-3">→</span>
+          <span className="min-w-0 text-ink [overflow-wrap:anywhere]">{r.new_name}</span>
+        </li>
+      ))}
+      {more ? <li className="py-1.5 text-ink-3">and {more} more</li> : null}
+    </ul>
+    </div>
+  );
 }
 
 function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, applyError }: { job: ImportJob; canApply: boolean; onApply: (confirmRenames: boolean) => void; onDryRun?: () => void; dryRunning: boolean; applying: boolean; applyError: ApiError | null }) {
@@ -415,7 +445,7 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
         layout="grid"
         items={[
           { term: "Status", detail: statusDot(job) },
-          { term: "Run", detail: job.dry_run ? "Dry run: nothing was changed" : "Applied to the register" },
+          { term: "Run", detail: job.dry_run ? "Check: nothing was changed" : "Import" },
           { term: "Files", detail: job.file_names.join(", ") },
           { term: "Finished", detail: job.finished_at ? dayClock(job.finished_at) : "—" },
         ]}
@@ -423,13 +453,14 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
       {RUNNING.has(job.status) ? <p className="text-ink-2">The files are being processed. This page refreshes every few seconds.</p> : null}
       {/* An apply the server refused over renames (not confirmed, or not in the dry run it applies). */}
       {job.error && job.error_code === "renames_not_confirmed" ? (
-        // The server's message says what to do: a fresh dry run lists the renames as they are now.
+        // Said in this page's words (Check, Import); a fresh check lists the renames as they are now.
         <div className="flex flex-col items-start gap-3">
-          <InlineError error={{ message: job.error }} />
-          {onDryRun ? <Button isPending={dryRunning} isDisabled={dryRunning} onPress={onDryRun}>Run the dry run again</Button> : <p className="text-[13px] text-ink-2">Choose the files again to run the dry run again.</p>}
+          <InlineError error={RENAMES_REFUSED} />
+          <RefusedRenames error={job.error} />
+          {onDryRun ? <Button isPending={dryRunning} isDisabled={dryRunning} onPress={onDryRun}>Check again</Button> : <p className="text-[13px] text-ink-2">Choose the files and check again.</p>}
         </div>
       ) : job.error ? (
-        <InlineError error={{ message: job.error, remedy: "Fix the export or the mapping and run the dry run again." }} />
+        <InlineError error={{ message: job.error, remedy: "Fix the export or the mapping and check again." }} />
       ) : null}
 
       {report ? (
@@ -516,11 +547,11 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
                 </div>
               ) : null}
               <div className="min-w-0 flex-1 basis-[220px]">
-                <p className="font-medium text-ink">Apply this import</p>
-                <p className="text-[13px] text-ink-2">{!canApply ? "Only an Admin can apply an import." : nothingToApply ? "Nothing to apply: every row is unchanged or rejected." : "Runs the same files and mapping for real. Rejected rows stay out."}</p>
+                <p className="font-medium text-ink">Ready to import</p>
+                <p className="text-[13px] text-ink-2">{!canApply ? "Only an Admin can import." : nothingToApply ? "Nothing to import: every row is unchanged or rejected." : "Imports the same files with the same mapping. Rejected rows stay out."}</p>
               </div>
               <Button variant="primary" isDisabled={!canApply || nothingToApply || (renames.length > 0 && !renamesChecked)} isPending={applying} onPress={() => onApply(renames.length > 0 && renamesChecked)}>
-                Apply {totals.creates + totals.updates} {totals.creates + totals.updates === 1 ? "change" : "changes"}
+                Import {totals.creates + totals.updates} {totals.creates + totals.updates === 1 ? "change" : "changes"}
               </Button>
               <InlineError error={applyError} className="basis-full" />
             </div>

@@ -63,7 +63,7 @@ function judgeAccent(accent: string, background: string) {
 function AccentProblem({ brand }: { brand: Brand }) {
   const { check, blocked } = judgeAccent(brand.accent_color ?? "", brand.background_color ?? "");
   if (!check || !blocked) return null;
-  return <StatusDot status="alert" label={`Button text ${formatRatio(check.ratio)} · below 4.5:1`} />;
+  return <StatusDot status="alert" label="Text on this colour is hard to read" />;
 }
 
 /** A hex colour: typed, or picked from the swatch beside it; empty for the default (clearing the text resets it). */
@@ -267,7 +267,7 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
             Cancel
           </Button>
           <Button variant="primary" type="submit" form="brand-form" isPending={save.isPending} isDisabled={!mayEdit.ok || archive.isPending || blocked}>
-            {blocked ? "Fix the accent to save" : brand ? "Save changes" : "Add brand"}
+            {brand ? "Save changes" : "Add brand"}
           </Button>
         </>
       }
@@ -284,10 +284,8 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
                   {lost ? (
                     <StatusDot status="sent" label={`Lost on this background (${formatRatio(accentOnBackground(check.hex, background)!.ratio)}). The guest app uses the text colour instead.`} />
                   ) : !check.passes ? (
-                    <StatusDot status="alert" label={`Contrast ${formatRatio(check.ratio)} for button text. Below 4.5:1.`} />
-                  ) : (
-                    <StatusDot status="paid" label={`Contrast ${formatRatio(check.ratio)} with ${check.textOn} text. Passes 4.5:1.`} />
-                  )}
+                    <StatusDot status="alert" label={`Text on this colour is hard to read. Pick a ${check.suggestion?.direction ?? "darker"} colour.`} />
+                  ) : null}
                 </span>
                 <span
                   aria-hidden
@@ -301,8 +299,7 @@ function BrandSheet({ state, onClose }: { state: SheetState; onClose: () => void
               {check.suggestion ? (
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <span className="text-caption text-ink-2">
-                    A {check.suggestion.direction} variant passes: <span className="font-mono text-ink">{check.suggestion.hex}</span> at {formatRatio(check.suggestion.ratio)} with{" "}
-                    {check.suggestion.textOn} text.
+                    This one reads well: <span className="font-mono text-ink">{check.suggestion.hex}</span>
                   </span>
                   <Button isDisabled={!mayEdit.ok} onPress={() => form.setValue("accent_color", check.suggestion!.hex, { shouldDirty: true, shouldValidate: true })}>
                     Use {check.suggestion.hex}

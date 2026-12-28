@@ -108,8 +108,8 @@ export function StationsView({
     // One brand would repeat on every row: the column shows only when there is a brand to tell apart.
     ...(brands.length > 1 ? [{ key: "brand_id", header: "Brand", sortable: true, sortValue: (s: Station) => (s.brand_id ? brandOf.get(s.brand_id)?.name : ""), render: (s: Station) => <span className="text-ink-2">{s.brand_id ? <CellWithLogo logo={brandOf.get(s.brand_id)?.logo_url}>{brandOf.get(s.brand_id)?.name ?? "Unknown brand"}</CellWithLogo> : "—"}</span> } satisfies DataTableColumn<Station>] : []),
     { key: "pay_before_firing", header: "Pay before sending", sortable: true, render: (s) => (s.pay_before_firing ? "Yes" : "—") },
-    { key: "seats_enabled", header: "Seats", sortable: true, render: (s) => (s.seats_enabled ? "On" : "Off") },
-    { key: "home", header: "Home screen", sortable: true, render: (s) => (s.kind === "display" ? (s.display_destination_ids.length ? "Kitchen display (/kds)" : <StatusDot status="alert" label="Kitchen display · shows nothing until a destination is ticked" />) : (HOME_LABEL[s.home] ?? s.home)) },
+    { key: "seats_enabled", header: "Order by seat", sortable: true, render: (s) => (s.seats_enabled ? "On" : "Off") },
+    { key: "home", header: "Home screen", sortable: true, render: (s) => (s.kind === "display" ? (s.display_destination_ids.length ? "Kitchen screen" : <StatusDot status="alert" label="Kitchen screen · shows nothing yet" />) : (HOME_LABEL[s.home] ?? s.home)) },
     {
       key: "paired",
       header: "Pairing",
@@ -257,14 +257,14 @@ function StationSheet({ state, live, outletId, brand, onClose }: { state: SheetS
               label="Kind"
               items={[
                 { id: "pos", label: "POS station", description: "An iPad that takes orders and payments." },
-                { id: "display", label: "Kitchen display", description: "A screen at /kds that shows and bumps kitchen tickets, without a PIN." },
+                { id: "display", label: "Kitchen screen", description: "Shows and bumps kitchen tickets, without a PIN." },
               ]}
             />
           )}
         </SheetSection>
         {kind === "display" ? (
-          <SheetSection title="Kitchen display">
-            <RhfCheckboxGroup control={form.control} name="display_destination_ids" label="Destinations" options={(destinations.data ?? []).map((d) => ({ id: d.id, label: d.name }))} emptyHint={destinations.isPending ? "Loading the destinations…" : "No display destinations at this outlet yet. Add one in Printing › Printers."} description={destinationIds.length === 0 ? "Tick at least one: a kitchen display with none shows no tickets." : undefined} />
+          <SheetSection title="Kitchen screen">
+            <RhfCheckboxGroup control={form.control} name="display_destination_ids" label="Shows" options={(destinations.data ?? []).map((d) => ({ id: d.id, label: d.name }))} emptyHint={destinations.isPending ? "Loading…" : "No kitchen views at this outlet yet. Add one in Printing › Printers."} description={destinationIds.length === 0 ? "Tick at least one, or it shows no tickets." : undefined} />
           </SheetSection>
         ) : (
           <>
@@ -283,14 +283,14 @@ function StationSheet({ state, live, outletId, brand, onClose }: { state: SheetS
             </SheetSection>
             {/* A field of its own, not one more row under Service; its list opens below it, never over its label. */}
             <SheetSection>
-              <RhfSelect control={form.control} name="auto_lock" label="Lock after" shouldFlip={false} items={lockAfterItems(station?.auto_lock_seconds)} description="How long the iPad stays signed in without a touch. After each order locks once an order is sent, paid or left." />
+              <RhfSelect control={form.control} name="auto_lock" label="Lock after" shouldFlip={false} items={lockAfterItems(station?.auto_lock_seconds)} description="How long the iPad stays signed in without a touch." />
             </SheetSection>
             <SheetSection title="Service">
-              <RhfSwitch control={form.control} name="pay_before_firing" description="An order sent from this station, of any type, goes to the kitchen only once it is paid in full. QR orders from guests’ phones are not held. For counters and kiosks.">
+              <RhfSwitch control={form.control} name="pay_before_firing" description="An order sent from this station, of any type, goes to the kitchen only once it is paid in full.">
                 Pay before sending
               </RhfSwitch>
               <RhfSwitch control={form.control} name="seats_enabled">
-                Seats
+                Order by seat
               </RhfSwitch>
             </SheetSection>
           </>

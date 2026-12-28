@@ -13,11 +13,3 @@ export function tenderOrder<T extends Ordered>(tenders: readonly T[]): T[] {
 export function tenderPlaces(tenders: readonly Ordered[]): Map<string, number> {
   return new Map(tenderOrder(tenders).map((t, i) => [t.id, i + 1] as const));
 }
-
-/** The Order field's message for `value` when there are `places` places, or null when it is fine. Blank keeps the place. */
-export function placeError(value: string, places: number): string | null {
-  if (!/^\d*$/.test(value)) return "A whole number";
-  if (value === "") return null;
-  const n = Number(value);
-  return n >= 1 && n <= places ? null : `From 1 to ${places}`;
-}

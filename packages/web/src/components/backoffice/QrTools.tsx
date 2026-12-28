@@ -24,7 +24,7 @@ export function QrSheetButton({ outletId, outletName, canRotate, describedBy }: 
     <div className="flex flex-col items-end gap-1 max-sm:items-start">
       <div className="flex flex-wrap justify-end gap-2 max-sm:justify-start">
         <Button size="sm" variant="secondary" className={greyPill} onPress={() => setConfirming(true)} isDisabled={!canRotate}>
-          Rotate every code…
+          Replace every QR code…
         </Button>
         <Button size="sm" onPress={() => sheet.mutate()} isPending={sheet.isPending} isDisabled={!canRotate} aria-describedby={describedBy}>
           Download QR sheet (PDF)
@@ -38,19 +38,19 @@ export function QrSheetButton({ outletId, outletName, canRotate, describedBy }: 
         isOpen={confirming}
         onOpenChange={(open) => !open && setConfirming(false)}
         role="alertdialog"
-        title={`Rotate every QR code at ${outletName}?`}
+        title={`Replace every QR code at ${outletName}?`}
         footer={
           <>
             <Button variant="secondary" className={greyPill} onPress={() => setConfirming(false)}>
               Keep the codes
             </Button>
             <Button variant="destructive" isPending={rotateAll.isPending} onPress={() => rotateAll.mutate()}>
-              Rotate every code
+              Replace every code
             </Button>
           </>
         }
       >
-        <p>The cards on the tables stop working at once, and guests scanning them cannot order. Do this when codes have been copied or photographed, then print the new sheet and replace every card.</p>
+        <p>Old printed codes stop working at once, and guests scanning them cannot order. Print the new sheet and replace every card.</p>
         <InlineError error={rotateAll.error} />
       </Dialog>
     </div>
@@ -75,9 +75,9 @@ export function RotateQrButton({ table, canRotate }: { table: Table; canRotate: 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        {/* The card on the table stops working at once, so the button asks first, as Rotate every code does (live-test E-L20). */}
+        {/* The card on the table stops working at once, so the button asks first, as Replace every QR code does (live-test E-L20). */}
         <Button onPress={() => setConfirming(true)} isDisabled={!canRotate || table.archived}>
-          Rotate code…
+          Replace QR code…
         </Button>
         <span className="text-[12.5px] text-ink-3">{canRotate ? "The card on the table stops working." : "Admin only"}</span>
       </div>
@@ -96,19 +96,19 @@ export function RotateQrButton({ table, canRotate }: { table: Table; canRotate: 
         isOpen={confirming}
         onOpenChange={(open) => !open && setConfirming(false)}
         role="alertdialog"
-        title={`Rotate the QR code on ${table.name}?`}
+        title={`Replace the QR code on ${table.name}?`}
         footer={
           <>
             <Button variant="secondary" className={greyPill} onPress={() => setConfirming(false)}>
               Keep the code
             </Button>
             <Button variant="destructive" isPending={rotate.isPending} onPress={() => rotate.mutate()}>
-              Rotate code
+              Replace code
             </Button>
           </>
         }
       >
-        <p>The card on {table.name} stops working at once: guests scanning it cannot order until it is replaced with the new one.</p>
+        <p>The old printed code on {table.name} stops working at once: guests scanning it cannot order until it is replaced with the new one.</p>
         <InlineError error={rotate.error} />
       </Dialog>
     </div>

@@ -70,7 +70,7 @@ test("a product's name opens it for editing; saved, its row changes and the menu
   // An unsaved change to the menu: Bread taken out of Soups.
   await press(button("Remove Bread from Soups"));
   assert.ok(!view.container.textContent?.includes("Bread"));
-  assert.ok(button("Save menu order"), "the menu has a change to save");
+  assert.ok(button("Save"), "the menu has a change to save");
 
   await press(button("Edit Soup"));
   await settle(50);
@@ -84,7 +84,7 @@ test("a product's name opens it for editing; saved, its row changes and the menu
   assert.deepEqual(sent.filter((s) => s.method === "PATCH").map((s) => s.path), ["/v1/products/p-soup"], "only the product was saved, not the menu");
   assert.ok(view.container.textContent?.includes("Pumpkin soup"), "the row shows the saved name");
   assert.ok(!view.container.textContent?.includes("Bread"), "the menu's unsaved change is kept");
-  assert.ok(button("Save menu order"));
+  assert.ok(button("Save"));
   // Leaving still asks about the unsaved menu.
   const asked: string[] = [];
   window.confirm = (q?: string) => (asked.push(q ?? ""), false);

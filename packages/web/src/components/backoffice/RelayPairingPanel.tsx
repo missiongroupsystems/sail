@@ -1,7 +1,7 @@
 "use client";
 
 import { Badge, Button, cx, Icon, InlineError, useLocale } from "@sail/ui";
-import { Check, CircleAlert } from "lucide-react";
+import { Check, ChevronRight, CircleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -120,7 +120,7 @@ export function RelayPairingPanel({ relay, canPair }: { relay: Relay; canPair: b
       {live ? (
         <div className="flex flex-col gap-4">
           <div className="flex flex-col items-start gap-2 rounded-[14px] bg-surface-2 px-5 py-4">
-            <p className="text-caption text-ink-2">On the relay device, start the container with this code</p>
+            <p className="text-caption text-ink-2">Give this code to whoever installs the relay.</p>
             <p className="font-mono text-display text-ink tabular tracking-[0.18em]" aria-label={`Pairing code ${code.data!.code.split("").join(" ")}`}>
               {code.data!.code}
             </p>
@@ -128,16 +128,21 @@ export function RelayPairingPanel({ relay, canPair }: { relay: Relay; canPair: b
               Expires at {clock(code.data!.expires_at)} · {left} left · one use only
             </p>
           </div>
-          <div className="flex flex-col gap-2">
-            <div className="flex items-baseline justify-between gap-3">
-              <p className="text-caption text-ink-2">Install command (docs/runbooks/relay.md). Replace the host, registry and image tag; remove the code variable after the first start.</p>
-              <Button variant="quiet" className="min-h-9 max-sm:min-h-11 shrink-0 text-caption" onPress={copy}>
+          {/* For whoever installs the relay: closed, as the pricing rule's Exclusions are. */}
+          <details className="group">
+            <summary className="inline-flex min-h-8 cursor-default list-none items-center gap-1 rounded-[6px] text-[13px] text-ink-2 outline-none select-none hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
+              <Icon icon={ChevronRight} size={14} className="transition-transform duration-[120ms] group-open:rotate-90" />
+              Technical setup
+            </summary>
+            <div className="flex flex-col gap-2 pt-2">
+              <p className="text-caption text-ink-2">The code is already in this install command (SAIL_RELAY_PAIRING_CODE). Fill in the host, registry and image tag; remove the code line after the first start.</p>
+              <pre className="overflow-x-auto rounded-[12px] bg-surface-2 px-4 py-3 font-mono text-caption leading-[20px] text-ink whitespace-pre">{relayDockerCommand(code.data!.code)}</pre>
+              {copyRefused ? <InlineError error={{ message: "The browser did not allow copying.", remedy: "Select the command above and copy it yourself." }} /> : null}
+              <Button variant="quiet" className="min-h-9 max-sm:min-h-11 self-start text-caption" onPress={copy}>
                 {copied ? "Copied" : "Copy command"}
               </Button>
             </div>
-            {copyRefused ? <InlineError error={{ message: "The browser did not allow copying.", remedy: "Select the command below and copy it yourself." }} /> : null}
-            <pre className="overflow-x-auto rounded-[12px] bg-surface-2 px-4 py-3 font-mono text-caption leading-[20px] text-ink whitespace-pre">{relayDockerCommand(code.data!.code)}</pre>
-          </div>
+          </details>
         </div>
       ) : null}
       {expired ? <p className="text-caption text-ink-2">That code expired. Issue a new one.</p> : null}

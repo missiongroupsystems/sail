@@ -1,7 +1,8 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button, InlineError, TagsField, useLocale, type LocaleFormat, FieldsLocked } from "@sail/ui";
+import { ChevronRight } from "lucide-react";
+import { Button, Icon, InlineError, TagsField, useLocale, type LocaleFormat, FieldsLocked } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -46,7 +47,7 @@ const schemaFor = (merchantLocale: () => string) => z.object({
   cash_variance_threshold: z.string(),
   tips_enabled: z.boolean(),
   business_day_cutoff: z.string().regex(TIME_RE, "Use 24-hour time, like 04:00"),
-  locale: z.string().trim().refine(isLocale, "Enter a language tag, like en-GB or de-DE"),
+  locale: z.string().trim().refine(isLocale, "Enter a code like en-GB"),
   business_registration_label: z.string().trim().min(1, "Enter a label"),
   tax_registration_label: z.string().trim().min(1, "Enter a label"),
   receipt_footer: z.string(),
@@ -136,7 +137,7 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
     >
       {/* Said at the top as well as by Save: the form is long, and a Manager reads it before reaching the button. */}
       {mayEdit.reason ? <p className="-mb-6 text-body text-ink-2">{mayEdit.reason}</p> : null}
-      <SheetSection title="Merchant">
+      <SheetSection title="Business">
         <RhfTextField control={form.control} name="name" label="Name" />
       </SheetSection>
 
@@ -150,15 +151,6 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
             { id: "exclusive", label: "Tax added at the bill", description: "Menu prices are before tax." },
           ]}
         />
-        <RhfSelect
-          control={form.control}
-          name="tax_rounding"
-          label="Tax rounding"
-          items={[
-            { id: "per_line", label: "Per line", description: "Each line's tax is rounded, then added up." },
-            { id: "per_rate", label: "Per rate", description: "Tax is rounded once for each rate on the bill." },
-          ]}
-        />
         <p className="text-caption text-ink-2">
           Rates are set per tax class in{" "}
           <Link href="/settings/tax" className="text-ink underline underline-offset-4">
@@ -166,10 +158,28 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
           </Link>
           .
         </p>
+        {/* Rarely changed, out of the way as the pricing rule's Exclusions are. */}
+        <details className="group">
+          <summary className="inline-flex min-h-8 cursor-default list-none items-center gap-1 rounded-[6px] text-[13px] text-ink-2 outline-none select-none hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
+            <Icon icon={ChevronRight} size={14} className="transition-transform duration-[120ms] group-open:rotate-90" />
+            Advanced
+          </summary>
+          <div className="flex flex-col gap-4 pt-2">
+            <RhfSelect
+              control={form.control}
+              name="tax_rounding"
+              label="Tax rounding"
+              items={[
+                { id: "per_line", label: "Per line", description: "Each line's tax is rounded, then added up." },
+                { id: "per_rate", label: "Per rate", description: "Tax is rounded once for each rate on the bill." },
+              ]}
+            />
+          </div>
+        </details>
       </SheetSection>
 
       <SheetSection title="Money and language" hint={`Amounts are in ${merchant.data.settings.currency}, which cannot change once set.`}>
-        <RhfTextField control={form.control} name="locale" label="Locale" placeholder="en-GB" className="sm:max-w-[240px]" />
+        <RhfTextField control={form.control} name="locale" label="Language and number format" placeholder="en-GB" className="sm:max-w-[240px]" />
       </SheetSection>
 
       <SheetSection title="Cash and day">
@@ -200,10 +210,9 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
         <RhfTextField
           control={form.control}
           name="cash_variance_threshold"
-          label="Cash variance needing a reason"
+          label="Ask for a reason when cash is off by more than"
           numeric
-          description="Closing a shift with the drawer more than this over or short asks for a reason."
-          className="sm:max-w-[240px]"
+          className="sm:max-w-[360px]"
         />
         <RhfSwitch control={form.control} name="tips_enabled" description="Offered on the pay screen; shown on receipts and the Z-report.">
           Offer tips on the POS

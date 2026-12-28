@@ -95,7 +95,7 @@ export function AvailabilityView({ initialRules, outlets, menus }: { initialRule
       <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
         {canCreate.ok ? (
           <Button size="sm" variant="primary" onPress={() => setSheet({ mode: "create" })}>
-          Add availability rule
+          Limit when an item is sold
         </Button>
         ) : null}
       </div>
@@ -189,7 +189,6 @@ function RuleSheet({ state, outlets, sections, byId, onClose }: { state: SheetSt
       onOpenChange={(open) => !open && onClose()}
       isDismissable={!save.isPending}
       title={rule ? "Availability rule" : "New availability rule"}
-      description={rule ? "The target of a rule cannot change; add a new rule for another item." : "Choose what the rule applies to, then narrow where and when it can be ordered."}
       footer={
         <>
           {rule ? (
@@ -241,12 +240,15 @@ function RuleSheet({ state, outlets, sections, byId, onClose }: { state: SheetSt
             )}
           </>
         ) : (
-          <p className="font-medium text-ink [overflow-wrap:anywhere]">{rule.target_kind === "product" ? productName(byId, rule.target_id) : sections.find((s) => s.id === rule.target_id)?.label ?? "Section"}</p>
+          // Shown as text, not a disabled control, so the line under it says why it cannot change.
+          <div>
+            <p className="font-medium text-ink [overflow-wrap:anywhere]">{rule.target_kind === "product" ? productName(byId, rule.target_id) : sections.find((s) => s.id === rule.target_id)?.label ?? "Section"}</p>
+            <p className="text-caption text-ink-2">To change it, add a new rule.</p>
+          </div>
         )}
         </SheetSection>
 
-        {/* One line per group says what unticked means, instead of the same rule under each checkbox list. */}
-        <SheetSection title="Where" hint="Leave unticked for all.">
+        <SheetSection title="Where">
         <CheckboxGroup label="Outlets" value={form.outlet_ids} onChange={(v) => set("outlet_ids", v)} columns={2}>
           {outlets.map((o) => (
             <Checkbox key={o.id} value={o.id}>
@@ -262,7 +264,7 @@ function RuleSheet({ state, outlets, sections, byId, onClose }: { state: SheetSt
           ))}
         </CheckboxGroup>
         </SheetSection>
-        <SheetSection title="When" hint="Leave unticked for all; empty times run from opening to closing.">
+        <SheetSection title="When">
         <CheckboxGroup label="Days" value={form.days} onChange={(v) => set("days", v)} columns={2}>
           {WEEKDAYS.map((d) => (
             <Checkbox key={d.id} value={String(d.id)}>
