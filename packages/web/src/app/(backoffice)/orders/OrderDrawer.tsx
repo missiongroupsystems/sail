@@ -153,7 +153,7 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
     mutationFn: (c) => req(api.POST("/v1/checks/{id}/receipt/print", { params: { path: { id: c.id } }, body: {} })),
     onSuccess: (r, c) => settle(`Receipt for ${c.label} queued on the receipt printer.`, r.warnings),
   });
-  // Get invoice issues it and opens its PDF, as the POS does (review 2, N8).
+  // Create tax invoice issues it and opens its PDF, as the POS does (review 2, N8).
   const issueInvoice = useMutation<{ data: InvoiceIssued; warnings: string[] }, ApiError, CheckSnapshot>({
     mutationFn: async (c) => {
       const r = await req(api.POST("/v1/checks/{id}/invoice", { params: { path: { id: c.id } }, body: {} }));
@@ -202,13 +202,12 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
             ]
               .filter(Boolean)
               .join(" · ")}
-            {/* The second line only for the unusual: a business day that is not the day it opened (after midnight),
-                prices frozen by a payment, or a kitchen count other than once. */}
+            {/* The second line only for the unusual: a business day that is not the day it opened (after midnight), or a
+                kitchen count other than once. */}
             {((parts) =>
               parts.length ? <span className="block text-caption text-ink-3">{parts.map((p, i) => <span key={i}>{i ? " · " : ""}{p}</span>)}</span> : null)(
               [
                 o.business_date !== isoDate(new Date(o.opened_at)) ? <>Business day <BusinessDay value={o.business_date} /></> : null,
-                o.pricing_status === "frozen" ? "prices frozen at first payment" : null,
                 kitchenSends(o.round_count),
               ].filter((x) => x !== null),
             )}
@@ -241,7 +240,6 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
             </div>
           ) : null}
           <InlineError error={actionError} />
-          {readOnly ? <p className="text-caption text-ink-2">Read-only for Servers. Refunds, reopening, receipts and invoices need a Cashier or higher.</p> : null}
 
           <SheetSection label="Totals">
             <Group>
@@ -250,7 +248,7 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
                 rows={[
                   { label: "Subtotal", value: <Money cents={o.totals.subtotal} /> },
                   { label: "Discounts", value: <Money cents={o.totals.discount_total} /> },
-                  { label: "Fees", value: <Money cents={o.totals.fee_total} /> },
+                  { label: "Service charge and fees", value: <Money cents={o.totals.fee_total} /> },
                   ...taxRows(o.totals.taxes, o.totals.tax_mode).before.map((t) => ({ label: t.label, value: <Money cents={t.amount} /> })),
                   { label: <span className="font-heading text-[15px] font-semibold">Total</span>, value: <Money cents={o.totals.total} size="heading" />, strong: true },
                   ...taxRows(o.totals.taxes, o.totals.tax_mode).after.map((t) => ({ label: t.label, value: <Money cents={t.amount} /> })),
@@ -259,7 +257,7 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
                   // A negative balance is money taken beyond the order's total: owed to the guest, with the refund beside it.
                   o.balance < 0
                     ? { label: <span className="font-heading text-[15px] font-semibold">Owed to the guest</span>, value: <Money cents={-o.balance} size="heading" />, strong: true }
-                    : { label: <span className="font-heading text-[15px] font-semibold">Balance</span>, value: <Money cents={o.balance} size="heading" />, strong: true },
+                    : { label: <span className="font-heading text-[15px] font-semibold">Still to pay</span>, value: <Money cents={o.balance} size="heading" />, strong: true },
                 ]}
               />
             </Group>
@@ -339,14 +337,14 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
                       ))}
                     </ul>
                   ) : null}
-                  {/* A bill nothing was paid on is its total: the Unpaid pill says the rest, so no Paid $0.00 and Balance rows. */}
+                  {/* A bill nothing was paid on is its total: the Unpaid pill says the rest, so no Paid $0.00 and Still to pay rows. */}
                   <ValueRows
                     className="px-4 py-3"
                     rows={[
+                      { label: <span className="font-heading text-[15px] font-semibold">Total</span>, value: <Money cents={c.totals.total} size="heading" />, strong: true },
                       ...(c.paid_total === 0 && !c.refunded_total && c.payments.length === 0 ? [] : [{ label: "Paid", value: <Money cents={c.paid_total} /> }]),
                       ...(c.refunded_total ? [{ label: "Refunded", value: <Money cents={-c.refunded_total} /> }] : []),
-                      ...(c.balance && c.balance !== c.totals.total ? [{ label: "Balance", value: <Money cents={c.balance} /> }] : []),
-                      { label: <span className="font-heading text-[15px] font-semibold">Total</span>, value: <Money cents={c.totals.total} size="heading" />, strong: true },
+                      ...(c.balance && c.balance !== c.totals.total ? [{ label: "Still to pay", value: <Money cents={c.balance} /> }] : []),
                     ]}
                   />
                   {!readOnly && paid ? (
@@ -356,11 +354,11 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
                       </Button>
                       {c.invoice_no ? (
                         <Button variant="quiet" className="min-h-9 px-2.5 text-caption max-sm:min-h-11" onPress={() => invoicePdf.mutate(c)} isPending={invoicePdf.isPending && invoicePdf.variables?.id === c.id}>
-                          Download invoice PDF
+                          Tax invoice PDF
                         </Button>
                       ) : (
                         <Button variant="quiet" className="min-h-9 px-2.5 text-caption max-sm:min-h-11" isDisabled={!canInvoice} onPress={() => issueInvoice.mutate(c)} isPending={issueInvoice.isPending && issueInvoice.variables?.id === c.id}>
-                          Get invoice
+                          Create tax invoice
                         </Button>
                       )}
                       {refundable.some((r) => r.id === c.id) ? (
@@ -419,7 +417,7 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
             ) : null}
           </SheetSection>
 
-          <SheetSection label="Adjustments" aside={<span className="text-caption text-ink-3 tabular">{o.adjustments.length}</span>}>
+          <SheetSection label="Discounts and fees" aside={<span className="text-caption text-ink-3 tabular">{o.adjustments.length}</span>}>
             {o.adjustments.length === 0 ? (
               <p className="text-ink-2">No fees or discounts on this order.</p>
             ) : (
@@ -431,8 +429,6 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
                       {/* The sign says fee or discount; the rule's version is the register's, not a fact to act on. */}
                       <span className="text-caption text-ink-2">
                         {[
-                          a.capped ? "capped" : "",
-                          a.frozen ? "frozen" : "",
                           // People by name, from the manual application: the adjustment itself holds their staff ids (live-test C-5).
                           ...((m) => [m?.applied_by ? `by ${m.applied_by}` : "", m?.approved_by ? `approved by ${m.approved_by}` : ""])(o.manual_applications.find((m) => m.id === a.manual_application_id)),
                           a.reason ?? "",
@@ -521,7 +517,7 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
           <SheetSection label="Events" aside={<span className="text-caption text-ink-3 tabular">{shownEvents ? `${shownEvents.length}` : "loading"}</span>}>
             {events.isPending ? <Skeleton lines={3} /> : null}
             <InlineError error={events.error} />
-            {shownEvents && shownEvents.length === 0 ? <p className="text-ink-2">No events for this order in the outlet log.</p> : null}
+            {shownEvents && shownEvents.length === 0 ? <p className="text-ink-2">Nothing recorded yet.</p> : null}
             {(shownEvents ?? []).length ? (
               <Group>
                 <ol className="flex flex-col divide-y divide-rule-subtle">
@@ -543,10 +539,10 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
           </SheetSection>
 
           {canAudit ? (
-            <SheetSection label="Audit" aside={<span className="text-caption text-ink-3 tabular">{audit.data ? `${audit.data.length}` : "loading"}</span>}>
+            <SheetSection label="Activity" aside={<span className="text-caption text-ink-3 tabular">{audit.data ? `${audit.data.length}` : "loading"}</span>}>
               {audit.isPending ? <Skeleton lines={3} /> : null}
               <InlineError error={audit.error} />
-              {audit.data && audit.data.length === 0 ? <p className="text-ink-2">No audit entries name this order.</p> : null}
+              {audit.data && audit.data.length === 0 ? <p className="text-ink-2">Nothing recorded yet.</p> : null}
               {(audit.data ?? []).length ? (
                 <Group>
                   <ol className="flex flex-col divide-y divide-rule-subtle">

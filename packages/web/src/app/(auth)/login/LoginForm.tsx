@@ -29,7 +29,7 @@ function shown(e: ApiError): ApiError {
   const retry = e.details?.retry_after_seconds;
   if (e.code !== "rate_limited" || typeof retry !== "number") return e;
   const minutes = Math.ceil(retry / 60);
-  return new ApiError({ code: e.code, message: "Sign-in is locked after too many failed attempts", remedy: retry < 90 ? `Try again in ${retry} ${retry === 1 ? "second" : "seconds"}.` : `Try again in ${minutes} minutes.` /* plural-ok: 90 s or more is at least 2 minutes */, details: e.details }, e.status);
+  return new ApiError({ code: e.code, message: "Sign-in is locked after too many failed attempts", remedy: retry < 90 ? `Try again in ${retry} ${retry === 1 ? "second" : "seconds"}, or ask an Admin to reset your password.` : `Try again in ${minutes} minutes, or ask an Admin to reset your password.` /* plural-ok: 90 s or more is at least 2 minutes */, details: e.details }, e.status);
 }
 
 export function LoginForm({ mode, nextPath }: { mode: LoginMode; nextPath: string }) {
@@ -61,7 +61,9 @@ export function LoginForm({ mode, nextPath }: { mode: LoginMode; nextPath: strin
   });
 
   if (mode.kind === "unconfigured") {
-    return <InlineError error={{ message: "This server signs in through an external identity provider that the web app is not set up for", remedy: "Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY for the web app." }} />;
+    // The fix is for whoever runs the site, so it goes to the console (and docs/self-hosting.md), not on screen.
+    if (typeof window !== "undefined") console.error("Sail sign-in: the API uses an external identity provider; set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY for the web app (docs/self-hosting.md#an-external-identity-provider).");
+    return <InlineError error={{ message: "Sign-in isn't set up for this site yet. Tell whoever manages it." }} />;
   }
 
   return (

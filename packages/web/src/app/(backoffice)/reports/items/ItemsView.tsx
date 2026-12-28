@@ -22,6 +22,9 @@ const GROUPS: { id: GroupBy; label: string }[] = [
   { id: "staff", label: "By staff" },
 ];
 
+/** The first column names what a row is, as Group by chose. */
+const NAME_HEADER: Record<GroupBy, string> = { item: "Item", category: "Category", staff: "Staff" };
+
 /** Basis points as a percentage with one decimal, in the merchant's number format. */
 function Share({ bps }: { bps: number }) {
   const { number } = useLocale();
@@ -29,15 +32,15 @@ function Share({ bps }: { bps: number }) {
 }
 
 // Refunds have a column so every row adds up (review 2, N6); the tax inside VAT-inclusive prices only where there is some.
-const columnsFor = (rows: MixRow[]): DataTableColumn<MixRow>[] => [
-  { key: "name", header: "Name", isRowHeader: true, sortable: true, render: (r) => <span className="text-ink">{r.name}</span> },
+const columnsFor = (rows: MixRow[], groupBy: GroupBy): DataTableColumn<MixRow>[] => [
+  { key: "name", header: NAME_HEADER[groupBy], isRowHeader: true, sortable: true, render: (r) => <span className="text-ink">{r.name}</span> },
   { key: "quantity", header: "Sold", numeric: true, sortable: true, render: (r) => r.quantity },
-  { key: "gross", header: "Gross", numeric: true, sortable: true, render: (r) => <Money cents={r.gross} /> },
+  { key: "gross", header: "Gross sales", numeric: true, sortable: true, render: (r) => <Money cents={r.gross} /> },
   { key: "discounts", header: "Discounts", numeric: true, sortable: true, render: (r) => <Money cents={r.discounts} /> },
-  ...(rows.some((r) => r.tax !== 0) ? [{ key: "tax", header: "Tax in prices", numeric: true, sortable: true, render: (r: MixRow) => <Money cents={-r.tax} /> }] : []),
-  { key: "refunds", header: "Refunds", numeric: true, sortable: true, render: (r) => <Money cents={-r.refunds} /> },
-  { key: "net", header: "Net", numeric: true, sortable: true, render: (r) => <Money cents={r.net} /> },
-  { key: "share_bps", header: "Share of net", numeric: true, sortable: true, render: (r) => <Share bps={r.share_bps} /> },
+  ...(rows.some((r) => r.tax !== 0) ? [{ key: "tax", header: "Tax included", numeric: true, sortable: true, render: (r: MixRow) => <Money cents={-r.tax} /> }] : []),
+  { key: "refunds", header: "Net refunded", numeric: true, sortable: true, render: (r) => <Money cents={-r.refunds} /> },
+  { key: "net", header: "Net sales", numeric: true, sortable: true, render: (r) => <Money cents={r.net} /> },
+  { key: "share_bps", header: "Share of net sales", numeric: true, sortable: true, render: (r) => <Share bps={r.share_bps} /> },
 ];
 
 export function ItemsView({ outlets, scope, initialOutletId, today, initialRange }: { outlets: Outlet[]; scope: Scope; initialOutletId: string | null; today: string | null; initialRange?: { from: string | null; to: string | null } }) {
@@ -72,7 +75,7 @@ export function ItemsView({ outlets, scope, initialOutletId, today, initialRange
       {report.data ? (
         <div ref={figures}>
         <ReportPrintHead title="Items" scope={[...rangeScope(outlets, range), ["Group", GROUPS.find((g) => g.id === groupBy)!.label]]} />
-        <DataTable aria-label="Items sold" columns={columnsFor(report.data)} rows={report.data} rowKey={(r) => r.key ?? r.name} defaultSort={{ column: "net", direction: "descending" }} emptyState={<EmptyState title="Nothing sold in this range" />} className={report.isPlaceholderData ? "opacity-60" : undefined} />
+        <DataTable aria-label="Items sold" columns={columnsFor(report.data, groupBy)} rows={report.data} rowKey={(r) => r.key ?? r.name} defaultSort={{ column: "net", direction: "descending" }} emptyState={<EmptyState title="Nothing sold in this range" />} className={report.isPlaceholderData ? "opacity-60" : undefined} />
         </div>
       ) : null}
     </>

@@ -28,9 +28,9 @@ const MONEY_KEY = /(^|_)(amount|total|price|tip|tips|float|change|rounding|cents
 type Filters = { action?: string; actor_id?: string; target_kind?: string; from?: string; to?: string };
 
 /** Keys an owner has no use for: ids and internal keys (the target column already names what changed). */
-const HIDDEN_KEY = /(^|_)(id|ids|key)$|^(order_no|sections_replaced|archived|seeded|rule_kind|logo_bytes)$/;
+const HIDDEN_KEY = /(^|_)(id|ids|key)$|^(order_no|archived|seeded|rule_kind|logo_bytes)$/;
 /** Words for the keys whose own name reads poorly. */
-const KEY_WORDS: Record<string, string> = { ip: "IP address", is_default_kitchen: "Default kitchen printer", code_page_cjk: "Chinese, Japanese, Korean names", action: "For", rule_name: "Rule", entered_value: "Value", order_type: "Type", invoice_no: "Invoice", refund_receipt_no: "Receipt", reversed_payments: "Payments reversed", tip_cents: "Tip", rounding_cents: "Rounding", pin_changed: "PIN changed", provider_ref: "Provider reference", takeaway_ref: "Takeaway reference" };
+const KEY_WORDS: Record<string, string> = { ip: "IP address", is_default_kitchen: "Default kitchen printer", code_page_cjk: "Chinese, Japanese, Korean names", action: "For", rule_name: "Rule", entered_value: "Value", order_type: "Type", invoice_no: "Invoice", refund_receipt_no: "Receipt", reversed_payments: "Payments reversed", tip_cents: "Tip", rounding_cents: "Rounding", pin_changed: "PIN changed", provider_ref: "Provider reference", takeaway_ref: "Takeaway reference", sections_replaced: "Sections replaced", variance: "Cash difference", variance_reason: "Reason for the difference" };
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -73,7 +73,7 @@ export function compact(entry: Pick<AuditEntry, "details" | "target_label" | "va
     else shown = String(v);
     parts.push(k === "rule_name" ? shown : `${words}: ${shown}`);
   }
-  if (nested) parts.push(`+${nested} more`);
+  if (nested) parts.push(`and ${nested} more`);
   const text = parts.join(" · ");
   return text.length > 96 ? `${text.slice(0, 95)}…` : text || "—";
 }
@@ -163,7 +163,7 @@ const columns: DataTableColumn<AuditEntry>[] = [
   },
   {
     key: "target",
-    header: "What",
+    header: "On",
     // The register's words for the target: "P-0007 · Bill 1", "Product Kopi"; a target that no longer exists by its kind alone.
     render: (a) => (
       <span className="block min-w-0 break-words">
@@ -252,7 +252,7 @@ export function AuditView({ initialPage, staff, outlets, scope: rendered, initia
           onSelectionChange={set("actor_id")}
           items={[{ id: ANY, label: "Anyone" }, ...staff.map((s) => ({ id: s.id, label: s.name, description: s.active ? undefined : "Inactive" }))]}
         />
-        <Select aria-label="What" variant="toolbar" size="sm" selectedKey={filters.target_kind ?? ANY} onSelectionChange={set("target_kind")} items={[{ id: ANY, label: "Anything" }, ...TARGET_KINDS.map((t) => ({ id: t, label: auditTargetLabel(t) }))]} />
+        <Select aria-label="What" variant="toolbar" size="sm" selectedKey={filters.target_kind ?? ANY} onSelectionChange={set("target_kind")} items={[{ id: ANY, label: "Everything" }, ...TARGET_KINDS.map((t) => ({ id: t, label: auditTargetLabel(t) }))]} />
         <DateField aria-label="From date" prefix="From" value={fromDate} onChange={(v) => applyDates(v, toDate)} className="w-[240px]" />
         <DateField aria-label="To date" prefix="To" value={toDate} onChange={(v) => applyDates(fromDate, v)} className="w-[240px]" />
         {!unfiltered ? (
@@ -263,7 +263,7 @@ export function AuditView({ initialPage, staff, outlets, scope: rendered, initia
       </div>
 
       <DataTable
-        aria-label="Audit log"
+        aria-label="Activity"
         columns={columns}
         rows={rows}
         rowKey={(a) => a.id}

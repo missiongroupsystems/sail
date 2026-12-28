@@ -329,7 +329,7 @@ test("G8: Changes reads in an owner's words, and its filters live in the address
     await page.waitForURL(`${WEB}/today`, { timeout: 30_000 });
   }).toPass({ timeout: 300_000 });
   await page.goto(`${WEB}/audit`);
-  const grid = page.getByRole("grid", { name: "Audit log" });
+  const grid = page.getByRole("grid", { name: "Activity" });
   await expect(grid.getByText(`Archived menu`).first()).toBeVisible();
   await expect(grid.getByText(`Restored menu`).first()).toBeVisible();
   await expect(grid.getByText(m.name).first()).toBeVisible();

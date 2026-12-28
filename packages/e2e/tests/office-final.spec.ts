@@ -70,19 +70,19 @@ test.describe("O1 (A P3): every report downloads as CSV with the screen's figure
     await expect(page).toHaveURL(/from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}/);
     const from = new URL(page.url()).searchParams.get("from")!;
 
-    const collected = await page.locator("dl > div", { has: page.locator("dt", { hasText: /^Collected$/ }) }).first().locator("dd").innerText();
+    const collected = await page.locator("dl > div", { has: page.locator("dt", { hasText: /^Total collected$/ }) }).first().locator("dd").innerText();
     const tenderAmount = await page.getByRole("grid", { name: "Sales by payment method" }).getByRole("row", { name: new RegExp(tender) }).getByRole("gridcell").nth(1).innerText();
     const { name, rows } = await downloadCsv(page);
     expect(name).toBe(`sales-${from}-${from}.csv`);
     expect(rows[0]).toEqual(["Sales"]);
     expect(rows).toContainEqual(["From", from]);
     expect(rows).toContainEqual(["Currency", "SGD"]);
-    expect(rows).toContainEqual(["Collected", plain(collected)]);
+    expect(rows).toContainEqual(["Total collected", plain(collected)]);
     const header = rows.findIndex((r) => r[0] === "Payment method");
-    expect(rows[header]).toEqual(expect.arrayContaining(["Payment method", "Payments", "Amount"]));
+    expect(rows[header]).toEqual(expect.arrayContaining(["Payment method", "Payments", "Paid"]));
     const tenderRow = rows.slice(header + 1).find((r) => r[0] === tender)!;
-    expect(tenderRow[rows[header]!.indexOf("Amount")]).toBe(plain(tenderAmount));
-    const byDay = rows.findIndex((r) => r[0] === "Business date");
+    expect(tenderRow[rows[header]!.indexOf("Paid")]).toBe(plain(tenderAmount));
+    const byDay = rows.findIndex((r) => r[0] === "Date");
     expect(rows[byDay + 1]![0]).toBe(from);
 
     // A refresh keeps a range the owner chose (A P14).
@@ -116,14 +116,14 @@ test.describe("O1 (A P3): every report downloads as CSV with the screen's figure
     await expect(page.getByRole("grid", { name: "Items sold" }).getByRole("rowheader", { name: "Kopi" })).toBeVisible();
     const kopiNet = await page.getByRole("grid", { name: "Items sold" }).getByRole("row", { name: /Kopi/ }).getByRole("gridcell").nth(4).innerText();
     csv = await downloadCsv(page);
-    const head = csv.rows.findIndex((r) => r[0] === "Name");
-    expect(csv.rows[head]).toEqual(["Name", "Sold", "Gross", "Discounts", "Refunds", "Net", "Share of net"]);
+    const head = csv.rows.findIndex((r) => r[0] === "Item");
+    expect(csv.rows[head]).toEqual(["Item", "Sold", "Gross sales", "Discounts", "Net refunded", "Net sales", "Share of net sales"]);
     expect(csv.rows.find((r) => r[0] === "Kopi")![5]).toBe(plain(kopiNet));
 
     await page.goto(`${WEB}/reports/shifts`);
     await expect(page.getByRole("grid", { name: "Shifts" })).toBeVisible();
     csv = await downloadCsv(page);
-    expect(csv.rows).toContainEqual(["Opened", "Business date", "Shift", "Opened by", "Status", "Float", "Expected", "Counted", "Variance", "Closed", "Closed by"]);
+    expect(csv.rows).toContainEqual(["Opened", "Business date", "Shift", "Opened by", "Status", "Float", "Expected", "Counted", "Cash difference", "Closed", "Closed by"]);
     // A closed shift's row: the close time and the closer in their own columns, the time an ISO instant (review 5, V5).
     const shiftsHead = csv.rows.findIndex((r) => r[0] === "Opened" && r.at(-1) === "Closed by");
     for (const r of csv.rows.slice(shiftsHead + 1).filter((x) => x[4] === "Closed")) {
@@ -180,14 +180,14 @@ test.describe("O3 (A P13, P7): the import page", () => {
   });
 });
 
-test("O6 (A P12): the rail has no destination that does nothing; Changes is the audit log", async ({ page }) => {
+test("O6 (A P12): the rail has no destination that does nothing; Activity is the audit log", async ({ page }) => {
   test.setTimeout(300_000);
   await signIn(page);
   const rail = page.getByRole("navigation", { name: "Sections" });
   await expect(rail.getByRole("link", { name: "Assistants" })).toHaveCount(0);
-  await rail.getByRole("link", { name: "Changes" }).click();
+  await rail.getByRole("link", { name: "Activity" }).click();
   await expect(page).toHaveURL(`${WEB}/audit`);
-  await expect(page.getByRole("heading", { level: 1, name: "Changes" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Activity" })).toBeVisible();
   await expect(page.getByText(/arrives in a later phase/)).toHaveCount(0);
   await page.goto(`${WEB}/changes`);
   await expect(page).toHaveURL(`${WEB}/audit`);
@@ -283,7 +283,9 @@ test("O5 (A P11): Forgotten your password? says how to get a reset link without 
   // a `goto` gets, not the 15 s of an ordinary check.
   await expect(page).toHaveURL(`${WEB}/forgot-password`, { timeout: 120_000 });
   await expect(page.getByRole("heading", { level: 1, name: "Forgotten your password?" })).toBeVisible();
-  await expect(page.getByText("MIGRATE_DATABASE_URL=… WEB_APP_URL=… pnpm --filter @sail/server reset-link you@example.com")).toBeVisible();
+  await expect(page.getByText("Ask whoever set up this system for a reset link.")).toBeVisible();
+  // The command is for whoever runs the server, in the self-hosting guide; never on this page.
+  await expect(page.getByText(/reset-link/)).toHaveCount(0);
   await expect(page.getByText(/Ask an Admin for a reset link/)).toHaveCount(0);
   await page.getByRole("link", { name: "Back to sign in" }).click();
   await expect(page).toHaveURL(`${WEB}/login`);

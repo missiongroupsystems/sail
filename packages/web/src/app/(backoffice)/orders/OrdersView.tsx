@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useBusinessDate } from "@/lib/business-date";
 import { label, ORDER_STATUS_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL } from "@/components/backoffice/labels";
 import { OutletChoice, useOutletChoice } from "@/components/backoffice/OutletChoice";
+import { plural } from "@/components/backoffice/register";
 import { req } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { OrderSnapshot, Outlet } from "@/lib/api/types";
@@ -127,13 +128,13 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
     { key: "status", header: "Status", sortable: true, render: (o) => <Badge tone={statusTone(o.status)} icon={statusIcon(o.status)}>{label(ORDER_STATUS_LABEL, o.status)}</Badge> },
     {
       key: "who",
-      header: "Table / customer",
+      header: "Table or guest",
       render: (o) => (
         // One line, so a row is 44px: the covers follow the table in grey. Below 1280px, where Items steps aside, an order
         // with no items says so here, so a row the Completed tile leaves out shows why.
         <span className="whitespace-nowrap">
           <span className="text-ink">{whoFor(o, tableName)}</span>
-          {o.pax ? <span className="text-ink-2"> · {o.pax} pax</span> : null}
+          {o.pax ? <span className="text-ink-2"> · {plural(o.pax, "guest")}</span> : null}
           {itemCount(o) === 0 ? <span className="text-ink-2 xl:hidden"> · 0 items</span> : null}
         </span>
       ),
@@ -141,7 +142,7 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
     { key: "lines", header: "Items", numeric: true, hideBelow: "xl", render: itemCount },
     { key: "total", header: "Total", numeric: true, sortable: true, sortValue: (o) => o.totals.total, render: (o) => <Money cents={o.totals.total} /> },
         // "Paid" only for money that was paid: a cancelled order, or one with nothing on it yet, has no balance to settle (C-8, E-L12).
-    { key: "balance", header: "Balance", numeric: true, render: (o) => (o.status === "cancelled" ? <span className="text-ink-2">Cancelled</span> : o.balance !== 0 ? <Money cents={o.balance} className="font-medium text-status-sent" /> : o.paid_total > 0 ? <span className="text-ink-2">Paid</span> : <span className="text-ink-2">—</span>) },
+    { key: "balance", header: "Still to pay", numeric: true, render: (o) => (o.status === "cancelled" ? <span className="text-ink-2">Cancelled</span> : o.balance !== 0 ? <Money cents={o.balance} className="font-medium text-status-sent" /> : o.paid_total > 0 ? <span className="text-ink-2">Paid</span> : <span className="text-ink-2">—</span>) },
   ];
 
   // One more than is shown, so the cap line says so only when there is an older order.

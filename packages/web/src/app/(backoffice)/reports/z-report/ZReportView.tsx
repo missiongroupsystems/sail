@@ -83,7 +83,7 @@ export function ZReportView({ outlets, scope, initialOutletId, today, initialDat
     ["Business date", date],
     ["Station", stationName(stationId)],
     // The state the screen shows under the title, so a file of a day still open says so (review 2, N11).
-    ...(closedToday ? [["Day", "Closed"] as [string, string]] : date === current ? [["Day", "Still open: figures so far"] as [string, string]] : []),
+    ...(closedToday ? [["Day", "Closed"] as [string, string]] : date === current ? [["Day", "Still open (figures so far)"] as [string, string]] : []),
   ];
 
   return (
@@ -101,7 +101,7 @@ export function ZReportView({ outlets, scope, initialOutletId, today, initialDat
             <ReportExport title="Z-report" scope={exportScope} fileName={`z-report-${date}${stationId ? `-${fileSlug(stationName(stationId))}` : ""}`} target={figures} isDisabled={!report.data || report.isPlaceholderData} />
           <CloseDayButton state={closeState} blocked={!canClose || !outletId || !validDate || stationId !== null || notStarted} onPress={() => setConfirming(true)} />
         </div>
-          <p className="text-caption text-ink-2">{closedAt ? null : !canClose ? rolesFor("business_days.close") : notStarted ? "That business day has not started yet" : stationId ? "Choose All stations to close the day" : "Snapshots this Z-report once every shift is closed"}</p>
+          <p className="text-caption text-ink-2">{closedAt ? null : !canClose ? rolesFor("business_days.close") : notStarted ? "That business day has not started yet" : stationId ? "Choose All stations to close the day" : "Closes the day once every shift is closed"}</p>
         </div>
       </div>
 
@@ -129,7 +129,7 @@ export function ZReportView({ outlets, scope, initialOutletId, today, initialDat
           </>
         }
       >
-        <p>The register snapshots the Z-report as it stands now. Every shift must be closed first.</p>
+        <p>This locks the day's figures. Close every shift first.</p>
         {stillOpen.isPending ? <p className="pt-2">Checking for open orders…</p> : null}
         {stillOpen.data && stillOpen.data.length > 0 ? (
           <div className="pt-3">
@@ -154,7 +154,7 @@ export function ZReportView({ outlets, scope, initialOutletId, today, initialDat
       {/* The day's state under the filters (the day itself is in the date field); on paper the print head says it. */}
       {validDate && outletId && (closedToday || date === current) ? (
         <p className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
-          {closedToday ? <Pill size="sm" tone="paid">Closed</Pill> : <Pill size="sm" tone="seated">Open: figures so far</Pill>}
+          {closedToday ? <Pill size="sm" tone="paid">Closed</Pill> : <Pill size="sm" tone="seated">Day still open</Pill>}
         </p>
       ) : null}
       {outlets.length === 0 ? <EmptyState title="No outlets yet" hint="A Z-report belongs to an outlet." /> : null}

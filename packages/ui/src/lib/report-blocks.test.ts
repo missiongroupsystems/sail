@@ -119,11 +119,11 @@ describe("the Sales and Z-report blocks read top to bottom as sums (review 4, T3
   it("tax in prices (the café, A P3 / C 3): Gross €2,316.40 − Discounts €0.00 + Fees €0.00 = Collected €2,316.40 = net €2,023.09 + VAT €111.31 + €182.00", () => {
     const b = refundBlocks({ gross: 231640, discounts: 0, fees: 0, fees_charged: 0, taxes: [{ name: "VAT 20%", bps: 2000, amount: 18200 }, { name: "VAT 10%", bps: 1000, amount: 11131 }], net: 197848, total: 231640, net_before_refunds: 202309, total_after_refunds: 226645, tax_in_prices: 29331 }, none, "inclusive")!;
     expect(b.before.map((r) => [r.label, r.amount, Boolean(r.strong), Boolean(r.indent)])).toEqual([
-      ["Gross (items)", 231640, false, false],
+      ["Gross sales", 231640, false, false],
       ["Discounts", 0, false, false],
-      ["Fees", 0, false, false],
-      ["Collected", 231640, true, false],
-      ["Of which net before refunds", 202309, false, true],
+      ["Service charge and fees", 0, false, false],
+      ["Total collected", 231640, true, false],
+      ["Of which net sales before refunds", 202309, false, true],
       ["Of which VAT 10%", 11131, false, true],
       ["Of which VAT 20%", 18200, false, true],
     ]);
@@ -147,7 +147,7 @@ describe("the Sales and Z-report blocks read top to bottom as sums (review 4, T3
   it("tax on top (the diner): Gross $218.09 − $6.64 = net $211.45, + fees $0.00 + tax $8.38 + $9.42 = Collected $229.25", () => {
     const b = refundBlocks({ gross: 21809, discounts: -664, fees: 0, fees_charged: 0, taxes: [{ name: "State", bps: 400, amount: 838 }, { name: "Local", bps: 450, amount: 942 }], net: 21145, total: 22925, net_before_refunds: 21145, total_after_refunds: 22925, tax_in_prices: 0 }, none, "exclusive")!;
     expect(b.before.map((r) => r.key)).toEqual(["gross", "discounts", "net_before_refunds", "fees", "tax:0:State", "tax:1:Local", "total"]);
-    // Net before refunds is a subtotal; Collected adds fees and tax to it.
+    // Net sales before refunds is a subtotal; Total collected adds fees and tax to it.
     expect(21809 - 664).toBe(21145);
     expect(21145 + 0 + 838 + 942).toBe(22925);
     readsAsWritten(b.before);

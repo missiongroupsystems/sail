@@ -115,9 +115,9 @@ for (const merchant of ["sg", "eu"] as const) {
     await expect(page.getByRole("heading", { name: "Payments", exact: true })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText("Reversed, not counted")).toHaveCount(0);
     if (merchant === "eu") {
-      await expect(page.getByText("Of which net before refunds", { exact: true })).toBeVisible();
-      await expect(page.getByText("Tax in prices", { exact: true })).toHaveCount(0);
-    } else await expect(page.getByText("Net before refunds", { exact: true })).toBeVisible();
+      await expect(page.getByText("Of which net sales before refunds", { exact: true })).toBeVisible();
+      await expect(page.getByText("Tax included", { exact: true })).toHaveCount(0);
+    } else await expect(page.getByText("Net sales before refunds", { exact: true })).toBeVisible();
     // The keyed card is not a terminal: its net does not claim to be what a terminal shows.
     await expect(page.getByText("Card net, as the terminal shows", { exact: true })).toHaveCount(0);
     await page.waitForTimeout(500);
@@ -137,7 +137,7 @@ test("T3 (eu): the POS Z-report has the same rows, and a reversed payment apart 
   await page.getByRole("group", { name: "Shift section" }).getByRole("button", { name: "Z-report" }).click();
   await expect(page.getByRole("heading", { name: "Z-report" })).toBeVisible();
   await page.getByRole("group", { name: "Report for" }).getByRole("button", { name: "Whole outlet" }).click();
-  await expect(page.getByText("Of which net before refunds", { exact: true })).toBeVisible();
+  await expect(page.getByText("Of which net sales before refunds", { exact: true })).toBeVisible();
   await expect(page.getByText(/taken and reversed$/).first()).toBeVisible();
   await page.waitForTimeout(500);
   await bothThemes(page, "T3-eu-pos-z-report", true);

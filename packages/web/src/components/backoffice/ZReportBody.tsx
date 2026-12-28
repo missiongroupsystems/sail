@@ -54,13 +54,13 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
     <Panel title="Sales" aside={salesAside}>
       <ValueRows
         rows={[
-          { label: "Gross (items)", value: <Money cents={r.sales.gross} /> },
+          { label: "Gross sales", value: <Money cents={r.sales.gross} /> },
           { label: "Discounts", value: <Money cents={-r.sales.discounts} /> },
-          { label: "Refunds (before tax)", value: <Money cents={-r.sales.refunds} /> },
+          { label: "Net refunded", value: <Money cents={-r.sales.refunds} /> },
           { label: "Net sales", value: <Money cents={r.sales.net} />, strong: true },
-          { label: "Fees (before tax)", value: <Money cents={r.sales.fees} /> },
+          { label: "Service charge and fees (before tax)", value: <Money cents={r.sales.fees} /> },
           ...tax.before.map((t) => ({ key: t.key, label: t.label, value: <Money cents={t.amount} /> })),
-          { label: "Collected", value: <Money cents={r.sales.total} />, strong: true },
+          { label: "Total collected", value: <Money cents={r.sales.total} />, strong: true },
           ...tax.after.map((t) => ({ key: t.key, label: t.label, value: <Money cents={t.amount} /> })),
           { label: "Orders completed", value: r.orders.count },
           ...(r.orders.open_count ? [{ label: "Still open", value: r.orders.open_count }] : []),
@@ -77,9 +77,9 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-6">
           {sales}
-          <Panel title="Fees and discounts" body="flush" aside={r.adjustments.length ? `${r.adjustments.length}` : undefined}>
+          <Panel title="Service charge, fees and discounts" body="flush" aside={r.adjustments.length ? `${r.adjustments.length}` : undefined}>
             {r.adjustments.length === 0 ? (
-              <p className="px-5 pt-4 pb-1 text-ink-2">No fees or discounts applied.</p>
+              <p className="px-5 pt-4 pb-1 text-ink-2">No service charge, fees or discounts applied.</p>
             ) : (
               <ul className="flex flex-col divide-y divide-rule-subtle">
                 {r.adjustments.map((a) => (
@@ -119,9 +119,9 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
           </Panel>
 
           {r.reversals?.count ? (
-            <Panel title="Reversed payments" aside={plural(r.reversals.count, "payment")}>
+            <Panel title="Payments taken, then cancelled" aside={plural(r.reversals.count, "payment")}>
               <ValueRows rows={r.reversals.items.map((x) => ({ key: x.payment_id, label: `${x.order_no} · ${x.tender}${x.reason ? ` · ${x.reason.replace(/^reopened: /, "reopened, ")}` : ""}`, value: <Money cents={x.amount} /> }))} />
-              <p className="mt-2 text-caption text-ink-2">Taken and then given back on the terminal or in the register; counted in no figure above.</p>
+              <p className="mt-2 text-caption text-ink-2">Not included in any total above.</p>
             </Panel>
           ) : null}
 
@@ -136,7 +136,7 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
                 { label: "Expected in the drawer", value: <Money cents={r.cash.expected} />, strong: true },
                 { label: "Counted", value: r.cash.counted === null ? <span className="text-ink-2">Not counted yet</span> : <Money cents={r.cash.counted} /> },
                 {
-                  label: "Variance",
+                  label: "Cash difference",
                   value: r.cash.variance === null ? <span className="text-ink-2">After the count</span> : <Money cents={r.cash.variance} signed className={r.cash.variance !== 0 ? "text-status-alert" : "text-status-paid"} />,
                 },
               ]}

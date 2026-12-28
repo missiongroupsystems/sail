@@ -34,23 +34,23 @@ type SalesSummary = {
 };
 
 const dayColumns: DataTableColumn<SalesSummary["by_day"][number]>[] = [
-  { key: "business_date", header: "Business date", isRowHeader: true, render: (d) => <span className="text-ink"><BusinessDay value={d.business_date} /></span> },
+  { key: "business_date", header: "Date", isRowHeader: true, render: (d) => <span className="text-ink"><BusinessDay value={d.business_date} /></span> },
   { key: "orders", header: "Orders", numeric: true, render: (d) => d.orders },
   { key: "covers", header: "Covers", numeric: true, render: (d) => d.covers },
-  { key: "gross", header: "Gross", numeric: true, render: (d) => <Money cents={d.gross} /> },
+  { key: "gross", header: "Gross sales", numeric: true, render: (d) => <Money cents={d.gross} /> },
   { key: "net", header: "Net sales", numeric: true, render: (d) => <Money cents={d.net} /> },
 ];
 const tenderColumns: DataTableColumn<SalesSummary["by_tender"][number]>[] = [
   { key: "tender", header: "Payment method", isRowHeader: true, render: (t) => <span className="text-ink">{t.tender}</span> },
   { key: "count", header: "Payments", numeric: true, render: (t) => t.count },
-  { key: "amount", header: "Amount", numeric: true, render: (t) => <Money cents={t.amount} /> },
+  { key: "amount", header: "Paid", numeric: true, render: (t) => <Money cents={t.amount} /> },
   { key: "rounding", header: "Rounding", numeric: true, render: (t) => <Money cents={t.rounding} signed /> },
   { key: "tips", header: "Tips", numeric: true, render: (t) => <Money cents={t.tips} /> },
 ];
 const categoryColumns: DataTableColumn<SalesSummary["by_category"][number]>[] = [
   { key: "category", header: "Category", isRowHeader: true, render: (c) => <span className="text-ink">{c.category}</span> },
   { key: "quantity", header: "Items", numeric: true, render: (c) => c.quantity },
-  { key: "gross", header: "Gross", numeric: true, render: (c) => <Money cents={c.gross} /> },
+  { key: "gross", header: "Gross sales", numeric: true, render: (c) => <Money cents={c.gross} /> },
   { key: "net", header: "Net sales", numeric: true, render: (c) => <Money cents={c.net} /> },
 ];
 
@@ -111,13 +111,13 @@ export function SalesView({ outlets, scope, initialOutletId, today, initialRange
                 { label: "Orders", value: t.orders },
                 { label: "Covers", value: t.covers },
                 { label: "Items sold", value: t.items },
-                { label: "Gross", value: <Money cents={t.gross} /> },
+                { label: "Gross sales", value: <Money cents={t.gross} /> },
                 { label: "Discounts", value: <Money cents={-t.discounts} /> },
-                { label: "Refunds (before tax)", value: <Money cents={-t.refunds} /> },
+                { label: "Net refunded", value: <Money cents={-t.refunds} /> },
                 { label: "Net sales", value: <Money cents={t.net} />, strong: true },
-                { label: "Service and fees (before tax)", value: <Money cents={t.fees} /> },
+                { label: "Service charge and fees (before tax)", value: <Money cents={t.fees} /> },
                 ...taxRows(report.data.taxes, taxMode).before.map((x) => ({ key: x.key, label: x.label, value: <Money cents={x.amount} /> })),
-                { label: "Collected", value: <Money cents={t.total} />, strong: true },
+                { label: "Total collected", value: <Money cents={t.total} />, strong: true },
                 ...taxRows(report.data.taxes, taxMode).after.map((x) => ({ key: x.key, label: x.label, value: <Money cents={x.amount} /> })),
                 { label: "Cash rounding", value: <Money cents={t.rounding} signed /> },
                 { label: "Tips", value: <Money cents={t.tips} /> },

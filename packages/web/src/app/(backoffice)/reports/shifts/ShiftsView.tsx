@@ -67,7 +67,7 @@ export function ShiftsView({ outlets, scope, initialOutletId, initialStatus, ini
     { key: "float_cents", header: "Float", numeric: true, sortable: true, render: (s) => <Money cents={s.float_cents} /> },
     { key: "expected_cash_cents", header: "Expected", numeric: true, sortable: true, render: (s) => (s.expected_cash_cents === null ? <span className="text-ink-2">—</span> : <Money cents={s.expected_cash_cents} />) },
     { key: "counted_cash_cents", header: "Counted", numeric: true, sortable: true, render: (s) => (s.counted_cash_cents === null ? <span className="text-ink-2">—</span> : <Money cents={s.counted_cash_cents} />) },
-    { key: "variance_cents", header: <span title="Counted minus expected, from the register">Variance</span>, numeric: true, sortable: true, render: variance },
+    { key: "variance_cents", header: "Cash difference", numeric: true, sortable: true, render: variance },
     // Two lines on screen, two columns in the CSV (Closed, Closed by), as Opened and Opened by.
     { key: "closed_at", header: <span data-export-columns="Closed|Closed by">Closed</span>, sortable: true, render: (s) => (s.closed_at ? <span className="flex flex-col leading-5"><time data-export-part dateTime={localIso(s.closed_at, timeZone)} className="tabular whitespace-nowrap text-ink-2" title={dayClock(s.closed_at)}>{clock(s.closed_at)}</time>{s.closed_by ? <span data-export-part className="text-[12.5px] leading-4 text-ink-3">{s.closed_by}</span> : null}</span> : <span className="text-ink-2">—</span>) },
   ];
@@ -107,7 +107,7 @@ export function ShiftsView({ outlets, scope, initialOutletId, initialStatus, ini
           className={shifts.isPlaceholderData ? "opacity-60" : undefined}
           defaultSort={{ column: "opened_at", direction: "descending" }}
           onRowAction={(s) => setOpenId(s.id)}
-          emptyState={<EmptyState variant="centred" title="No shifts" hint="Stations open a shift with a counted float; closed shifts keep their Z figures here." />}
+          emptyState={<EmptyState variant="centred" title="No shifts" hint="Stations open a shift with a counted float; closed shifts keep their totals here." />}
         />
         </div>
       )}
@@ -126,8 +126,8 @@ export function ShiftsView({ outlets, scope, initialOutletId, initialStatus, ini
                   { term: "Float", detail: <Money cents={open.float_cents} />, numeric: true },
                   { term: "Expected cash", detail: open.expected_cash_cents === null ? "—" : <Money cents={open.expected_cash_cents} />, numeric: true },
                   { term: "Counted", detail: open.counted_cash_cents === null ? "—" : <Money cents={open.counted_cash_cents} />, numeric: true },
-                  { term: "Variance", detail: variance(open), numeric: true },
-                  ...(open.variance_reason ? [{ term: "Variance reason", detail: open.variance_reason }] : []),
+                  { term: "Cash difference", detail: variance(open), numeric: true },
+                  ...(open.variance_reason ? [{ term: "Reason for the difference", detail: open.variance_reason }] : []),
                   ...(open.closed_at ? [{ term: "Closed", detail: `${dayClock(open.closed_at)}${open.closed_by ? ` by ${open.closed_by}` : ""}` }] : []),
                 ]}
               />
@@ -137,7 +137,7 @@ export function ShiftsView({ outlets, scope, initialOutletId, initialStatus, ini
                 Float counted by notes and coins: {formatFloatCounts(open.float_counts, money)}
               </p>
             ) : null}
-            {open.summary ? <ZReportBody report={open.summary} stationName={(id) => stationName(id)} /> : <p className="text-ink-2">The Z figures are stored when the shift closes.</p>}
+            {open.summary ? <ZReportBody report={open.summary} stationName={(id) => stationName(id)} /> : <p className="text-ink-2">Totals appear once the shift is closed.</p>}
           </div>
         ) : null}
       </Sheet>

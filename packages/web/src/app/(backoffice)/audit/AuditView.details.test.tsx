@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compact } from "./AuditView";
 
-/** A printer save in the Changes list reads in the sheet's own words (user test T4 #10). */
+/** A printer save in the Activity list reads in the sheet's own words (user test T4 #10). */
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 test("a printer's address reads as IP address, not Ip", () => {
@@ -18,4 +18,16 @@ test("the printer's switches read as the sheet labels them", () => {
 test("a brand's logo reads as the fact, never its bytes or size", () => {
   assert.equal(compact({ details: { name: "Juniper Kitchen", logo: "set", logo_bytes: 2048 }, target_label: "Juniper", value_kind: null }, money), "Name: Juniper Kitchen · Logo set");
   assert.equal(compact({ details: { logo: "removed" }, target_label: "Juniper", value_kind: null }, money), "Logo removed");
+});
+
+test("nested details are counted in words, never as +3 more", () => {
+  const text = compact({ details: { a: { x: 1 }, b: [1], c: { y: 2 }, port: 9100 }, target_label: null, value_kind: null }, money);
+  assert.equal(text, "Port: 9100 · and 3 more");
+});
+
+test("the keys the reviewer saw fall through read as words", () => {
+  const text = compact({ details: { provider_ref: "pi_123", reversed_payments: 2, takeaway_ref: "Ann", sections_replaced: true }, target_label: null, value_kind: null }, money);
+  assert.equal(text, "Provider reference: pi_123 · Payments reversed: 2 · Takeaway reference: Ann · Sections replaced");
+  // A menu saved without new sections says nothing about them.
+  assert.equal(compact({ details: { sections_replaced: false }, target_label: null, value_kind: null }, money), "—");
 });

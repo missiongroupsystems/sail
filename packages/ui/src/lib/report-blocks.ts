@@ -54,27 +54,27 @@ export function refundBlocks(sales: ReportSales, refunds: ReportRefunds, taxMode
   const inclusive = taxMode === "inclusive" && sales.fees_charged !== undefined;
   const before: ReportRow[] = inclusive
     ? [
-        { key: "gross", label: "Gross (items)", amount: sales.gross },
+        { key: "gross", label: "Gross sales", amount: sales.gross },
         { key: "discounts", label: "Discounts", amount: sales.discounts, signed: true },
-        { key: "fees_charged", label: "Fees", amount: sales.fees_charged! },
-        { key: "total", label: "Collected", amount: sales.total, strong: true },
-        { key: "net_before_refunds", label: "Of which net before refunds", amount: netBefore, indent: true },
-        ...(sales.fees ? [{ key: "fees", label: "Of which fees before tax", amount: sales.fees, indent: true }] : []),
+        { key: "fees_charged", label: "Service charge and fees", amount: sales.fees_charged! },
+        { key: "total", label: "Total collected", amount: sales.total, strong: true },
+        { key: "net_before_refunds", label: "Of which net sales before refunds", amount: netBefore, indent: true },
+        ...(sales.fees ? [{ key: "fees", label: "Of which service charge and fees before tax", amount: sales.fees, indent: true }] : []),
         ...sortTaxes(sales.taxes).map((t, i) => ({ key: `tax:${i}:${t.name}`, label: `Of which ${t.name}`, amount: t.amount, indent: true })),
       ]
     : [
-        { key: "gross", label: "Gross (items)", amount: sales.gross },
+        { key: "gross", label: "Gross sales", amount: sales.gross },
         { key: "discounts", label: "Discounts", amount: sales.discounts, signed: true },
-        ...(sales.tax_in_prices ? [{ key: "tax_in_prices", label: "Tax in prices", amount: -sales.tax_in_prices, signed: true }] : []),
-        { key: "net_before_refunds", label: "Net before refunds", amount: netBefore, strong: true },
-        { key: "fees", label: "Fees (before tax)", amount: sales.fees },
+        ...(sales.tax_in_prices ? [{ key: "tax_in_prices", label: "Tax included", amount: -sales.tax_in_prices, signed: true }] : []),
+        { key: "net_before_refunds", label: "Net sales before refunds", amount: netBefore, strong: true },
+        { key: "fees", label: "Service charge and fees (before tax)", amount: sales.fees },
         ...tax.before.map((t) => ({ key: t.key, label: t.label, amount: t.amount })),
-        { key: "total", label: "Collected", amount: sales.total, strong: true },
+        { key: "total", label: "Total collected", amount: sales.total, strong: true },
         ...tax.after.map((t) => ({ key: t.key, label: t.label, amount: t.amount })),
       ];
   const back: ReportRow[] = [
     { key: "refunds.net", label: "Net refunded", amount: refunds.net },
-    { key: "refunds.fees", label: "Fees refunded", amount: refunds.fees },
+    { key: "refunds.fees", label: "Service charge and fees refunded", amount: refunds.fees },
     { key: "refunds.tax", label: "Tax refunded", amount: refunds.tax },
     // Every block lists rates in the one order (lowest first): the refund and tax-due blocks came in the register's (F notes).
     ...sortTaxes(refunds.taxes ?? []).map((t, i) => ({ key: `refunds.tax:${i}:${t.name}`, label: t.name, amount: t.amount, indent: true })),
@@ -138,7 +138,7 @@ export function showsCardNet(tenders: readonly ReportTender[]): boolean {
 export type ReportReconciliation = { tenders: number; sales_total: number; paid_on_other_orders: number; paid_elsewhere: number; held_on_open_orders?: number; paid_for_other_orders?: number; beyond_order_totals?: number };
 
 /**
- * How the payments taken come to the completed sales, one plain row each, so "Collected" and the payments read together:
+ * How the payments taken come to the completed sales, one plain row each, so "Total collected" and the payments read together:
  * payments = collected on completed orders + held on open orders + paid for other orders − paid on another day + taken
  * beyond the orders' totals (owed to guests).
  * Null for a report from before the split, or when there is nothing to explain.
@@ -148,11 +148,11 @@ export function reconciliationRows(r: ReportReconciliation | undefined): ReportR
   const beyond = r.beyond_order_totals ?? 0;
   if (r.held_on_open_orders === 0 && r.paid_for_other_orders === 0 && r.paid_elsewhere === 0 && beyond === 0) return null;
   return [
-    { key: "rec:sales", label: "Collected on completed orders", amount: r.sales_total },
-    ...(r.held_on_open_orders ? [{ key: "rec:open", label: "Held on open orders", amount: r.held_on_open_orders, signed: true }] : []),
-    ...(r.paid_for_other_orders ? [{ key: "rec:other", label: "For orders of another day or station", amount: r.paid_for_other_orders, signed: true }] : []),
-    ...(r.paid_elsewhere ? [{ key: "rec:elsewhere", label: "Paid on another day or station", amount: -r.paid_elsewhere, signed: true }] : []),
-    ...(beyond ? [{ key: "rec:beyond", label: "Taken beyond the orders' totals, owed to guests", amount: beyond, signed: true }] : []),
+    { key: "rec:sales", label: "Total collected", amount: r.sales_total },
+    ...(r.held_on_open_orders ? [{ key: "rec:open", label: "Paid on open orders", amount: r.held_on_open_orders, signed: true }] : []),
+    ...(r.paid_for_other_orders ? [{ key: "rec:other", label: "Paid here, for other days or stations", amount: r.paid_for_other_orders, signed: true }] : []),
+    ...(r.paid_elsewhere ? [{ key: "rec:elsewhere", label: "Paid on other days or stations", amount: -r.paid_elsewhere, signed: true }] : []),
+    ...(beyond ? [{ key: "rec:beyond", label: "Overpaid, owed to guests", amount: beyond, signed: true }] : []),
     { key: "rec:tenders", label: "Payments taken", amount: r.tenders, strong: true },
   ];
 }

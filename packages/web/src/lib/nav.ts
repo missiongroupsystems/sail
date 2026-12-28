@@ -33,7 +33,7 @@ export const SECTIONS: Section[] = [
   { href: "/team", label: "Team", icon: Users, minRole: "manager" },
   { href: "/reports", label: "Reports", icon: ChartNoAxesColumn, minRole: "manager" },
   // The audit log: every change, by whom, approved by whom (audit.list is a Manager's).
-  { href: "/audit", label: "Changes", icon: History, minRole: "manager" },
+  { href: "/audit", label: "Activity", icon: History, minRole: "manager" },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -74,7 +74,7 @@ export const SETTINGS_TABS = [
   { href: "/settings/payment-methods", label: "Payment methods" },
   { href: "/settings/tax", label: "Tax classes" },
   { href: "/settings/void-reasons", label: "Void reasons" },
-  { href: "/settings/merchant", label: "Merchant" },
+  { href: "/settings/merchant", label: "Business" },
 ] as const;
 
 /** Menu section tabs: products, modifiers, menus and sections, availability, sold out. */
