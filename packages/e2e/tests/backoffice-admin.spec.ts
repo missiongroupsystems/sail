@@ -343,8 +343,13 @@ test.describe("back office, as an Admin", () => {
       await signIn(page, SG_ADMIN, "/pricing/rules");
       const handle = page.getByRole("grid", { name: "Discounts: Each line" }).getByRole("button", { name: `Reorder ${names[1]}` });
       await expect(handle).toBeVisible();
+      // The rule checks load after the list and then replace their "Checking" line (with a panel, or with nothing), which
+      // moves both tables: a touch sent at a place measured before that lands beside the handle. Measure once they are in.
+      await expect(page.getByText("Checking the active rule set…")).toHaveCount(0);
       const box = (await handle.boundingBox())!;
       const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const handleAt = (x: number, y: number) => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label") ?? null, { x, y });
+      expect(await handleAt(at.x, at.y)).toBe(`Reorder ${names[1]}`);
       // A screen reader's double tap (a touch with no contact area at the control's centre, as VoiceOver sends) picks the rule up.
       const cdp = await ctx.newCDPSession(page);
       await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...at, radiusX: 0, radiusY: 0, force: 1 }] });
@@ -355,8 +360,7 @@ test.describe("back office, as an Admin", () => {
       // A finger on the handle lands on the handle (the table lets pointers through a drag button; only a mouse should be), so the
       // row under it does not take the tap: the rule's sheet does not open.
       const now = (await handle.boundingBox())!;
-      const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label") ?? null, { x: now.x + now.width / 2, y: now.y + now.height / 2 });
-      expect(hit).toBe(`Reorder ${names[1]}`);
+      expect(await handleAt(now.x + now.width / 2, now.y + now.height / 2)).toBe(`Reorder ${names[1]}`);
       await page.touchscreen.tap(now.x + now.width / 2, now.y + now.height / 2);
       // The sheet opens a frame after a row's tap; give it time to, then check it did not.
       await page.waitForTimeout(500);
