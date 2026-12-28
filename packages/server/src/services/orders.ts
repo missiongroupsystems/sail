@@ -207,9 +207,10 @@ const FrozenVersions = z.array(z.object({ rule_id: z.string(), rule_version: z.n
 
 /**
  * On an order whose pricing is frozen, a rule with a frozen result is applied with the terms it had at the first
- * payment (the version's stored snapshot: kind, level, stacking, tax class, report class, name, scope) and takes only
- * its current place in the order. A rule saved after the payment cannot change what the order owes or how its bill
- * reads. Returns the rules to price with and, for each rule put back to its frozen terms, that version as stored.
+ * payment (the version's stored snapshot: kind, level, stacking, tax class, report class, name, scope) and at the place
+ * it had then (the snapshot's priority). A rule saved or moved after the payment cannot change what the order owes or
+ * how its bill reads: a line discount runs beside live ones and an exclusive one blocks the discounts after it, so its
+ * place is part of its terms. Returns the rules to price with and, for each rule put back to its frozen terms, that version as stored.
  */
 async function withFrozenTerms(order: typeof orders.$inferSelect, rules: PricingRule[], stored: (typeof orderAdjustments.$inferSelect)[]): Promise<{ rules: PricingRule[]; snapshots: Map<string, PricingRule> }> {
   const snapshots = new Map<string, PricingRule>();
@@ -232,7 +233,7 @@ async function withFrozenTerms(order: typeof orders.$inferSelect, rules: Pricing
       continue;
     }
     snapshots.set(rule.id, snap.data);
-    out.push({ ...snap.data, priority: rule.priority });
+    out.push(snap.data);
   }
   return { rules: out, snapshots };
 }
@@ -352,10 +353,9 @@ export async function repriceOrder(orderId: string, at = new Date()): Promise<Pr
   }
   // The engine's own order (line discounts, order discounts, fees; by priority and id), so a paid bill's rows keep their order
   // whether an adjustment came from the engine or was carried over from the paid lines. A rule on its frozen terms runs
-  // at its current place, and its row sits there too.
+  // at its frozen place (its snapshot's priority), and its row sits there too.
   const step = (a: Adjustment) => (a.kind === "fee" ? 2 : a.level === "order" ? 1 : 0);
-  const runAt = new Map(frozen.rules.filter((r) => frozen.snapshots.has(r.id)).map((r) => [r.id, r.priority]));
-  const priority = new Map(adjustments.map((a) => [a, (a.frozen ? runAt.get(a.rule_id) : undefined) ?? RulePriority.parse(a.rule_snapshot).priority]));
+  const priority = new Map(adjustments.map((a) => [a, RulePriority.parse(a.rule_snapshot).priority]));
   const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
   adjustments.sort((a, b) => step(a) - step(b) || priority.get(a)! - priority.get(b)! || cmp(a.rule_id, b.rule_id) || a.rule_version - b.rule_version || cmp(a.manual_application_id ?? "", b.manual_application_id ?? ""));
   const allLines = [...engine.lines, ...lockedPriced];

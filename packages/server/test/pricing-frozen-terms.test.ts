@@ -31,8 +31,11 @@ afterAll(async () => {
 const orderOff = (name: string, amount: number, extra: Record<string, unknown> = {}) => ({ kind: "discount", name, calc: "fixed_per_order", value: { type: "fixed", amount }, scope: { type: "all" }, application: "auto", report_class: "promo", ...extra });
 const packing = (M: SeededMerchant) => ({ kind: "fee", name: "Packing", calc: "fixed_per_order", value: { type: "fixed", amount: 200 }, scope: { type: "all" }, application: "auto", report_class: "packaging_fee", tax_class_id: M.taxClassIds.standard });
 
-/** A merchant with `rules`, and an order of a $40 and a $20 item (9% tax) on two bills with $5 of the first paid: its pricing is frozen. */
-async function partPaid(name: string, rules: Record<string, Record<string, unknown> | ((M: SeededMerchant) => Record<string, unknown>)>) {
+/**
+ * A merchant with `rules`, and an order of a $40 and a $20 item (9% tax) on two bills with $5 of the first paid: its pricing
+ * is frozen. `prices` swaps the items (the first is on the paid bill); `live` names rules that never freeze.
+ */
+async function partPaid(name: string, rules: Record<string, Record<string, unknown> | ((M: SeededMerchant) => Record<string, unknown>)>, opts: { prices?: [number, number]; live?: string[] } = {}) {
   const M = await seedMerchant(db.sql, name);
   const t = M.admin.token;
   const must = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
@@ -41,7 +44,8 @@ async function partPaid(name: string, rules: Record<string, Record<string, unkno
     return r.body;
   };
   const [p1, p2, menu, card] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
-  for (const [id, price] of [[p1, 4000], [p2, 2000]] as const) await must("POST", "/v1/products", { id, name: `Item ${price}`, price });
+  const [price1, price2] = opts.prices ?? [4000, 2000];
+  for (const [id, price] of [[p1, price1], [p2, price2]] as const) await must("POST", "/v1/products", { id, name: `Item ${price}`, price });
   await must("POST", "/v1/menus", { id: menu, brand_id: M.brandId, name: "M", sections: [{ name: "All", items: [p1, p2].map((product_id) => ({ product_id })) }] });
   await must("POST", "/v1/channel-links", { id: randomUUID(), channel: "pos", outlet_id: M.outletId, brand_id: M.brandId, menu_id: menu });
   await must("POST", "/v1/printers", { outlet_id: M.outletId, name: "K", ip: "10.0.0.1", is_default_kitchen: true });
@@ -59,7 +63,7 @@ async function partPaid(name: string, rules: Record<string, Record<string, unkno
   const before = (await must<{ data: Snap }>("GET", `/v1/orders/${orderId}`)).data;
   await must("POST", `/v1/checks/${before.checks[0]!.id}/payments`, { payment_id: randomUUID(), tender_type_id: card, amount: 500 });
   const paid = (await must<{ data: Snap }>("GET", `/v1/orders/${orderId}`)).data;
-  for (const a of paid.adjustments) expect(a.frozen, a.rule_key).toBe(true);
+  for (const a of paid.adjustments) expect(a.frozen, a.rule_key).toBe(!opts.live?.includes(a.rule_key));
 
   /** Save a new version of a rule through the API, as the back office does (no priority: it keeps its place). */
   const edit = async (key: string, change: Record<string, unknown>) => {
@@ -113,7 +117,7 @@ describe("a rule edited after an order's first payment", () => {
     expect(now).toEqual(was);
   });
 
-  it("a reorder still keeps the frozen discount, which takes its new place", async () => {
+  it("a reorder still keeps the frozen discount, which keeps its frozen place", async () => {
     const o = await partPaid("Moved", { "promo:ten": orderOff("Ten off", 1000), "promo:five": orderOff("Five off", 500) });
     const was = await o.stored();
     const all = (await call<{ data: Version[] }>("GET", "/v1/pricing-rules", { token: o.t })).body.data;
@@ -123,8 +127,8 @@ describe("a rule edited after an order's first payment", () => {
     const after = await o.reprice();
     expect(after.totals).toEqual(o.paid.totals);
     expect(after.adjustments.map((a) => [a.rule_key, a.rule_version, a.total])).toEqual([
-      ["promo:five", 1, -500],
       ["promo:ten", 1, -1000],
+      ["promo:five", 1, -500],
     ]);
     // Each row is still the row it was, with the snapshot of the version it was frozen under (its old place included).
     const byKey = (rows: Awaited<ReturnType<typeof o.stored>>) => Object.fromEntries(rows.map((x) => [x.rule_key, x]));
@@ -149,5 +153,48 @@ describe("a rule edited after an order's first payment", () => {
     await db.sql`update pricing_rules set status = 'superseded' where merchant_id = ${o.M.merchantId} and rule_key = 'promo:ten' and version = 1`;
     const after = await o.reprice();
     expect(bill(after)).toEqual(bill(o.paid));
+  });
+});
+
+/**
+ * A frozen rule keeps its place in the order as well as its terms: a line discount runs beside live line discounts, and
+ * an exclusive one blocks every discount after it, so a reorder must not move a frozen rule past a live one.
+ */
+describe("a frozen rule dragged past a live one", () => {
+  // The unpaid item is the $40 one. F: $5 off each item on an order of $30 or more (frozen). E: 10% off (never frozen).
+  const fiveEach = (extra: Record<string, unknown> = {}) => ({ kind: "discount", name: "Five each", calc: "fixed_per_unit", value: { type: "fixed", amount: 500 }, scope: { type: "all" }, application: "auto", report_class: "promo", conditions: { min_spend: { amount: 3000, basis: "order" } }, ...extra });
+  const tenPct = (extra: Record<string, unknown> = {}) => ({ kind: "discount", name: "Ten pct", calc: "percent", value: { type: "fixed", amount: 1000 }, scope: { type: "all" }, application: "auto", report_class: "promo", ...extra });
+  const dragged = async (rules: Record<string, Record<string, unknown>>) => {
+    const o = await partPaid(`Drag${Object.values(rules)[0]!.stacking ?? "s"}`, rules, { prices: [2000, 4000], live: ["promo:e"] });
+    const before = await o.reprice();
+    const all = (await call<{ data: Version[] }>("GET", "/v1/pricing-rules", { token: o.t })).body.data;
+    const seen = Object.fromEntries(all.map((v) => [v.rule_key, v.version]));
+    const r = await call("POST", "/v1/pricing-rules/order", { token: o.t, body: { kind: "discount", order: ["promo:e", "promo:f"], seen } });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const after = await o.reprice();
+    return { before, after };
+  };
+  const rows = (s: Snap) => s.adjustments.map((a) => [a.rule_key, a.frozen, a.total, a.tax_total]);
+
+  it("a stackable frozen discount dragged below a live exclusive one still takes its $5 off the unpaid item", async () => {
+    const { before, after } = await dragged({ "promo:f": fiveEach(), "promo:e": tenPct({ stacking: "exclusive" }) });
+    // Paid $20 item: 2000 - 500 - 150 = 1350 + 9% = 1472 (rounded per line); unpaid $40 item: 4000 - 500 - 350 = 3150 + 9% = 3434.
+    expect(before.totals.total).toBe(1472 + 3434);
+    expect(rows(before)).toEqual([
+      ["promo:f", true, -1000, 0],
+      ["promo:e", false, -500, 0],
+    ]);
+    expect(after.totals).toEqual(before.totals);
+    expect(rows(after)).toEqual(rows(before));
+    expect(bill(after)).toEqual(bill(before));
+  });
+
+  it("an exclusive frozen discount dragged below a live stackable one still blocks it", async () => {
+    const { before, after } = await dragged({ "promo:f": fiveEach({ stacking: "exclusive" }), "promo:e": tenPct() });
+    // F blocks E on both items: 1500 + 9% = 1635; 3500 + 9% = 3815.
+    expect(before.totals.total).toBe(1635 + 3815);
+    expect(after.totals).toEqual(before.totals);
+    expect(rows(after)).toEqual(rows(before));
+    expect(bill(after)).toEqual(bill(before));
   });
 });
