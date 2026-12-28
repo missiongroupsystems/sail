@@ -86,7 +86,7 @@ export function DiscountSheet({ isOpen, onClose, order, rules, actions }: Discou
         <Skeleton lines={4} />
       ) : !rule ? (
         rules.length === 0 ? (
-          <p className="text-body text-ink-2">No discounts set up. Ask a manager.</p>
+          <p className="text-body text-ink-2">No discounts set up. Ask a Manager.</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {rules.map((r) => (

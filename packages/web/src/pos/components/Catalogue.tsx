@@ -1,6 +1,6 @@
 "use client";
 
-import { ALLERGEN_OPTIONS, AmountPad, Button, containsText, FolderTile, fromPrice, QuantityStepper, Sheet, SearchField, SectionRail, Skeleton, Tile, TogglePills, useLocale } from "@sail/ui";
+import { ALLERGEN_OPTIONS, AmountPad, Button, containsText, cx, FolderTile, fromPrice, QuantityStepper, Sheet, SearchField, SectionRail, Skeleton, Tile, TogglePills, useLocale } from "@sail/ui";
 import { useMemo, useState } from "react";
 import type { CompiledProduct, FolderTile as FolderTileData, OrderSnapshot, ProductTile } from "../api/types";
 import type { useOrderActions } from "../hooks/useOrderActions";
@@ -57,7 +57,7 @@ export function Catalogue({ order, actions, activeSeat, waitingLineIds }: Catalo
     if (!product) return notify({ text: `${tile.label} is not on this menu`, remedy: "Add it to this menu in the back office.", tone: "alert", orderId: order.id });
     if (!product.available_now) return notify({ text: `${product.name}: ${product.unavailable_reason ?? "not available"}`, remedy: product.sold_out ? "Choose something else, or restore it from the sold-out list." : "Choose something else.", tone: "info", orderId: order.id });
     // Offline, an item is kept on the order and sent when the register is back; an open price needs a manager's approval through the register.
-    if (offline && product.open_price) return notify({ text: "Offline", remedy: "An open price needs a manager's approval, which needs a connection. Reconnecting…", tone: "alert", orderId: order.id });
+    if (offline && product.open_price) return notify({ text: "Offline", remedy: "An open price needs a Manager's approval, which needs a connection. Reconnecting…", tone: "alert", orderId: order.id });
     const restricted = tileRestriction(tile.access_level, staff.role);
     if (restricted && !product.open_price) return notify({ text: `${product.name} needs ${restricted} or above`, remedy: "Ask someone with that role to add it.", tone: "info", orderId: order.id });
     if (product.open_price) return setPanel({ kind: "open-price", product });
@@ -228,7 +228,7 @@ export function OpenPriceSheet({ product, onClose, onAdd }: { product: CompiledP
       }
     >
       <div className="flex justify-center pt-2">
-        <AmountPad digits={digits} onChange={setDigits} mode="cents" hint="Open price · a manager approves it" />
+        <AmountPad digits={digits} onChange={setDigits} mode="cents" hint="Open price · a Manager approves it" />
       </div>
     </Sheet>
   );
@@ -236,5 +236,6 @@ export function OpenPriceSheet({ product, onClose, onAdd }: { product: CompiledP
 
 /** A guest's allergies for the kitchen: the allergen pills, none chosen to start, one tap each. */
 export function AllergyField({ value, onChange, className }: { value: string[]; onChange: (codes: string[]) => void; className?: string }) {
-  return <TogglePills label="Allergy" labelClassName="text-[16px] font-medium text-ink" options={ALLERGEN_OPTIONS} value={value} onChange={onChange} className={className} />;
+  // The same pills as the back office, at the till's 44px touch height (the pills' own phone size).
+  return <TogglePills label="Allergy" labelClassName="text-[16px] font-medium text-ink" options={ALLERGEN_OPTIONS} value={value} onChange={onChange} className={cx("[&_button]:h-11", className)} />;
 }

@@ -84,7 +84,7 @@ export function ZFigures({ report, title }: { report: { data?: ZReport | ZReport
               <dl>
                 <Row label="Gross sales" cents={r.sales.gross} />
                 <Row label="Discounts" cents={-Math.abs(r.sales.discounts)} />
-                <Row label="Refunds (before tax)" cents={-Math.abs(r.sales.refunds)} />
+                <Row label="Net refunded" cents={-Math.abs(r.sales.refunds)} />
                 <Row label="Net sales" cents={r.sales.net} strong />
                 <Row label="Service charge and fees (before tax)" cents={r.sales.fees} />
                 {tax.before.map((t) => (

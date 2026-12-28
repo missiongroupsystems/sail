@@ -248,7 +248,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
                 {t.tip_cents ? <Line label="Tip given back" value={money(t.tip_cents)} /> : null}
               </Fragment>
             ))}
-            {result.refund.quote.cash_out > 0 ? <Line label="Cash handed back" value={money(result.refund.quote.cash_out)} /> : result.refund.quote.given_back != null ? <Line label="Handed back in all" value={money(result.refund.quote.given_back)} /> : null}
+            {result.refund.quote.cash_out > 0 ? <Line label="Cash to hand back" value={money(result.refund.quote.cash_out)} /> : result.refund.quote.given_back != null ? <Line label="Refunded in all" value={money(result.refund.quote.given_back)} /> : null}
           </dl>
           {result.refund.quote.tenders.some((t) => !t.is_cash) ? <p className="text-body text-ink-2">Card refunds are made on the terminal.</p> : null}
         </div>
@@ -362,7 +362,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
                             <span className="block text-caption text-ink-2 tabular">
                               paid {money(p.amount)}
                               {p.refunded > 0 ? ` · already refunded ${money(p.refunded)}` : ""}
-                              {!p.is_cash ? " · Refund on the terminal, then tap Refunded" : suggested?.rounding_cents ? ` · cash rounding ${money(suggested.rounding_cents)}` : ""}
+                              {!p.is_cash ? " · refund it on the terminal too" : suggested?.rounding_cents ? ` · cash rounding ${money(suggested.rounding_cents)}` : ""}
                             </span>
                           </span>
                           <AriaButton
@@ -411,7 +411,8 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
                   {quote.lines.filter((l) => l.quantity !== 0 || l.base !== 0).map((l) => (
                     <li key={l.line_id} className="flex items-center justify-between gap-3 py-1.5">
                       <span className="text-line text-ink">
-                        {l.quantity} {linesById.get(l.line_id)?.name ?? "Item"}
+                        {l.quantity ? `${l.quantity} ` : ""}
+                        {linesById.get(l.line_id)?.name ?? "Item"}
                       </span>
                       {/* The line's menu price; discounts, fees and tax reversed are the rows below, so the column adds up. */}
                       <Money cents={-l.base} size="line" className="text-ink" />
@@ -463,7 +464,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
             </div>
             {quote && !quoting && quote.given_back != null && quote.given_back !== total ? (
               <div className="mt-1 flex items-center justify-between text-[14.5px]">
-                <span className="text-ink-2">Handed back</span>
+                <span className="text-ink-2">Refunded in all</span>
                 <Money cents={quote.given_back} size="body" className="text-ink" />
               </div>
             ) : null}
@@ -486,7 +487,7 @@ function Line({ label, value }: { label: string; value: string }) {
 
 /**
  * Where the refund goes, as the register quoted it: each payment's amount, its tip given back as its own row (a
- * whole-bill refund only), cash rounding, then what is handed back in all and in cash. Nothing is added up here.
+ * whole-bill refund only), cash rounding, then what is refunded in all and the cash to hand back. Nothing is added up here.
  */
 function TenderRows({ quote }: { quote: RefundQuote }) {
   const { money } = useLocale();
@@ -494,14 +495,14 @@ function TenderRows({ quote }: { quote: RefundQuote }) {
     <dl className="flex flex-col gap-1 rounded-tile bg-surface-2 px-4 py-3 text-[14.5px]" aria-label="Given back">
       {quote.tenders.map((t) => (
         <Fragment key={t.payment_id}>
-          <Line label={`${t.tender}${!t.is_cash ? " · refund on the terminal, then tap Refunded" : ""}`} value={money(t.amount)} />
+          <Line label={`${t.tender}${!t.is_cash ? " · refund it on the terminal too" : ""}`} value={money(t.amount)} />
           {t.tip_cents ? <Line label="Tip given back" value={money(t.tip_cents)} /> : null}
           {t.rounding_cents ? <Line label="Cash rounding" value={money(t.rounding_cents)} /> : null}
         </Fragment>
       ))}
       {/* "In all" only where it is more than one row's figure; cash only where it differs from that (no row says the same amount twice). */}
-      {quote.given_back != null && (quote.tenders.length > 1 || quote.tenders.some((t) => t.tip_cents || t.rounding_cents)) ? <Line label="Handed back in all" value={money(quote.given_back)} /> : null}
-      {quote.cash_out > 0 && (quote.given_back == null || quote.cash_out !== quote.given_back || quote.tenders.length > 1) ? <Line label="Cash handed back" value={money(quote.cash_out)} /> : null}
+      {quote.given_back != null && (quote.tenders.length > 1 || quote.tenders.some((t) => t.tip_cents || t.rounding_cents)) ? <Line label="Refunded in all" value={money(quote.given_back)} /> : null}
+      {quote.cash_out > 0 && (quote.given_back == null || quote.cash_out !== quote.given_back || quote.tenders.length > 1) ? <Line label="Cash to hand back" value={money(quote.cash_out)} /> : null}
     </dl>
   );
 }

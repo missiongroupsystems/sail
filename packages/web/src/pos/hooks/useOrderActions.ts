@@ -490,7 +490,7 @@ export function useOrderActions(orderId: string) {
           });
           return b.done.then(mine);
         };
-        const snap = input.openPrice != null ? await withApproval({ action: "lines.add_open_price", target_kind: "order", target_id: orderId, args: { lines: [{ line_id: lineId, product_id: input.product.id, quantity: input.quantity, open_price: input.openPrice }] } }, `Add ${input.product.name} at ${money(input.openPrice)}`, "Open price · needs a manager", queued) : await queued(null);
+        const snap = input.openPrice != null ? await withApproval({ action: "lines.add_open_price", target_kind: "order", target_id: orderId, args: { lines: [{ line_id: lineId, product_id: input.product.id, quantity: input.quantity, open_price: input.openPrice }] } }, `Add ${input.product.name} at ${money(input.openPrice)}`, "Open price · needs a Manager", queued) : await queued(null);
         if (!snap) {
           dropPendingLine(qc, orderId, lineId);
           return null;
@@ -1153,7 +1153,7 @@ export function useOrderActions(orderId: string) {
     async (checkId: string) => {
       try {
         const jobs = await reg.printReceipt(api, checkId);
-        notify({ text: jobs.length ? `Printing the receipt on ${jobs[0]!.printer_name}` : "Receipt sent", tone: "success", orderId }, 4000);
+        notify({ text: jobs.length ? `Receipt sent to ${jobs[0]!.printer_name}` : "Receipt sent", tone: "success", orderId }, 4000);
         return jobs;
       } catch (e) {
         fail(e);
@@ -1271,7 +1271,7 @@ export function useOrderActions(orderId: string) {
     async (refundId: string) => {
       try {
         const jobs = await reg.printRefundReceipt(api, refundId);
-        notify({ text: jobs.length ? `Printing the refund receipt on ${jobs[0]!.printer_name}` : "Refund receipt sent", tone: "success", orderId }, 4000);
+        notify({ text: jobs.length ? `Refund receipt sent to ${jobs[0]!.printer_name}` : "Refund receipt sent", tone: "success", orderId }, 4000);
         return jobs;
       } catch (e) {
         fail(e);
@@ -1348,7 +1348,7 @@ export function useOrderActions(orderId: string) {
       try {
         const jobs = await reg.reprintJob(api, jobId);
         void qc.invalidateQueries({ queryKey: ["pos", "print-jobs"] });
-        notify({ text: jobs.length ? `Reprinting on ${jobs[0]!.printer_name}` : "Reprint sent", tone: "success", orderId }, 4000);
+        notify({ text: jobs.length ? `Reprint sent to ${jobs[0]!.printer_name}` : "Reprint sent", tone: "success", orderId }, 4000);
         return jobs;
       } catch (e) {
         fail(e);
