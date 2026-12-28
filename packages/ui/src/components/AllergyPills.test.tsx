@@ -41,4 +41,14 @@ describe("AllergyPills", () => {
     // The same chip, word for word in its classes.
     expect(html.replace(/no prawns/g, "X")).toBe(chip.replace(/Peanuts/g, "X"));
   });
+
+  it("a note that already says allergy is shown in the same chip without the word added", () => {
+    for (const note of ["Peanut allergy", "allergic to nuts", "Allergie: Sesam", "Nussallergie"]) {
+      const html = renderToStaticMarkup(<AllergyNote note={note} />);
+      expect(html.replace(/<[^>]+>/g, ""), note).toBe(note);
+      expect(html, note).toContain(`aria-label="${note}"`);
+      expect(html, note).toContain("text-status-alert");
+      expect(html, note).toContain("lucide-triangle-alert");
+    }
+  });
 });

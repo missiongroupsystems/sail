@@ -23,6 +23,13 @@ const ALLERGY = new RegExp(
     "sul(?:ph|f)ite|sul(?:ph|f)ur ?dioxide",
     // German, as the first words are, each as a whole word: "Ei" and "Eier" are egg, "Eis" (ice) and "Ein" are not.
     "\\b(?:milch|fisch|senf|sellerie|weizen|soja|ei(?:er)?)\\b|meeresfr[üu]chte|krebstiere|schalentiere",
+    // More German, inside longer words ("Walnusskern", "Hummerkrabben", "Schlagsahne", "Sojasoße"). Nuss alone only at a
+    // word's start ("Nuss", "Nusskuchen"), so not "Genuss", nor "Kokosnuss" and "Muskatnuss" (coconut and nutmeg).
+    "walnuss|haselnuss|mandel|\\bnuss|garnele|krabbe|hummer|auster|muschel|tintenfisch|scampi",
+    // Egg in German compounds; "eier" anywhere ("Wachteleier"), but not in "Feier", "Geier", "Meier" or "Schleier".
+    "eigelb|eiwei|r(?:ü|ue?)hrei|spiegelei|(?<!f|g|m|schl)eier|milchprod|sahne|soja|unvertr(?:ä|ae)gl",
+    // Grains and sulphur dioxide, as whole words: "rye", "barley", "oat" and "oats" (not "goat", "boat" or "float"), "SO2".
+    "\\b(?:rye|barley|oats?|so2)\\b",
   ].join("|"),
   "i",
 );

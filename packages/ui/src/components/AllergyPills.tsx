@@ -56,24 +56,34 @@ export function AllergyPills({ codes, tone = "quiet", size = "sm", labelled = fa
 }
 
 /** "⚠ Allergy · Peanuts, Milk": the word, then what it is about, wrapping inside the chip rather than truncating. */
-function LabelledChip({ text, tone, size, className }: { text: string; tone: "quiet" | "alert"; size: "sm" | "lg"; className?: string }) {
+function LabelledChip({ text, tone, size, label = true, className }: { text: string; tone: "quiet" | "alert"; size: "sm" | "lg"; label?: boolean; className?: string }) {
   return (
-    <span role="group" aria-label={`Allergy: ${text}`} data-allergy className={cx("flex", className)}>
+    <span role="group" aria-label={label ? `Allergy: ${text}` : text} data-allergy className={cx("flex", className)}>
       <span aria-hidden className={cx("inline-flex max-w-full items-center gap-1.5 rounded-chip leading-tight font-medium", LABELLED[size], TONE[tone])}>
         {tone === "alert" ? <Icon icon={AlertTriangle} size={size === "lg" ? 17 : 13} className={cx("shrink-0", SIZE[size].icon)} /> : null}
         <span className="min-w-0 break-words">
-          <span className="font-semibold">Allergy</span>
-          {` · ${text}`}
+          {label ? (
+            <>
+              <span className="font-semibold">Allergy</span>
+              {` · ${text}`}
+            </>
+          ) : (
+            text
+          )}
         </span>
       </span>
     </span>
   );
 }
 
+/** A note that already says the word ("Peanut allergy", "allergic to shellfish", "Nussallergie") needs no "Allergy" before it. */
+const SAYS_ALLERGY = /allerg/i;
+
 /**
  * A typed note that speaks of an allergy (`mentionsAllergy`), in the labelled chip's form: "⚠ Allergy · no prawns", so a
- * note and a flagged allergen read the same where food is made. The note is shown whole, as typed.
+ * note and a flagged allergen read the same where food is made. A note that already says allergy shows in the same
+ * chip without the word added ("⚠ Peanut allergy", not "Allergy · Peanut allergy"). The note is shown whole, as typed.
  */
 export function AllergyNote({ note, size = "lg", className }: { note: string; size?: "sm" | "lg"; className?: string }) {
-  return <LabelledChip text={note} tone="alert" size={size} className={className} />;
+  return <LabelledChip text={note} tone="alert" size={size} label={!SAYS_ALLERGY.test(note)} className={className} />;
 }

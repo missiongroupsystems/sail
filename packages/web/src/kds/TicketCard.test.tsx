@@ -296,3 +296,18 @@ test("a typed note that speaks of an allergy reads 'Allergy · no prawns' in the
   // A voided line's note is struck, not flagged.
   assert.doesNotMatch(render(ticket({ status: "new", bumped_at: null, lines: [line({ notes: "no prawns", voided_quantity: 2 }), line({ id: "l2" })] }), false), /Allergy · no prawns/);
 });
+
+test("a note that already says allergy shows in the same alert chip without 'Allergy ·' before it", () => {
+  for (const note of ["Peanut allergy", "allergic to shellfish", "Allergie: Sesam", "ALLERGY - no nuts"]) {
+    const html = render(ticket({ status: "new", bumped_at: null, lines: [line({ notes: note })] }), false);
+    const chip = html.match(/<span role="group" aria-label="([^"]*)" data-allergy[^>]*>(.*?)<\/span><\/span><\/span>/);
+    assert.ok(chip, note);
+    assert.equal(chip![1], note, note);
+    assert.match(chip![2]!, /rounded-chip[^"]*bg-status-alert-tint text-status-alert/, note);
+    assert.match(chip![2]!, /<svg[^>]*class="lucide lucide-triangle-alert/, note);
+    assert.equal(text(chip![2]!), note, note);
+    assert.doesNotMatch(html, /Allergy · /, note);
+  }
+  // A note that does not say the word keeps it.
+  assert.match(text(render(ticket({ status: "new", bumped_at: null, lines: [line({ notes: "no prawns" })] }), false)), /Allergy · no prawns/);
+});

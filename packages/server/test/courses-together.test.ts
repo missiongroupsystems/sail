@@ -116,14 +116,14 @@ describe("a dine-in order sent course by course", () => {
   let orderId: string;
   let lines: string[];
 
-  it("hold_later prints Starters with 'Held: Mains 1 · Desserts 1' at the Kitchen printer only, and the Hot line's ticket lists them held", async () => {
+  it("hold_later prints Starters with 'Held: Mains 1, Desserts 1' at the Kitchen printer only, and the Hot line's ticket lists them held", async () => {
     orderId = await open(ids.t1);
     lines = await add(orderId, [ids.soup, ids.steak, ids.cake, ids.kopi]);
     const r = await fire(orderId, { hold_later: true });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(where(await printed(orderId))).toEqual([
       ["Bar", "kitchen", ["1  Kopi"]],
-      ["Kitchen", "kitchen", ["-- Starters --", "1  SOUP", "Held: Mains 1 · Desserts 1"]],
+      ["Kitchen", "kitchen", ["-- Starters --", "1  SOUP", "Held: Mains 1, Desserts 1"]],
     ]);
     expect(await heldAt(orderId, ids.hot)).toEqual([[{ course_no: 2, name: "Mains", quantity: 1 }, { course_no: 3, name: "Desserts", quantity: 1 }]]);
     // The bar holds nothing of its own, so it hears of none of the kitchen's held courses.
@@ -159,7 +159,7 @@ describe("a dine-in order sent course by course", () => {
 });
 
 describe("a guest's round accepted with hold_later", () => {
-  it("prints the same: Starters with 'Held: Mains 1 · Desserts 1' at the Kitchen printer, Mains next with 'Held: Desserts 1'", async () => {
+  it("prints the same: Starters with 'Held: Mains 1, Desserts 1' at the Kitchen printer, Mains next with 'Held: Desserts 1'", async () => {
     const orderId = await open(ids.t2);
     const { roundId } = await waitingRound(ids.t2, [ids.soup, ids.steak, ids.cake, ids.kopi]);
     // Waiting, the round prints nothing and is held nowhere.
@@ -168,7 +168,7 @@ describe("a guest's round accepted with hold_later", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(where(await printed(orderId))).toEqual([
       ["Bar", "kitchen", ["1  Kopi"]],
-      ["Kitchen", "kitchen", ["-- Starters --", "1  SOUP", "Held: Mains 1 · Desserts 1"]],
+      ["Kitchen", "kitchen", ["-- Starters --", "1  SOUP", "Held: Mains 1, Desserts 1"]],
     ]);
     expect(await heldAt(orderId, ids.hot)).toEqual([[{ course_no: 2, name: "Mains", quantity: 1 }, { course_no: 3, name: "Desserts", quantity: 1 }]]);
     expect(await heldAt(orderId, ids.bar)).toEqual([[]]);

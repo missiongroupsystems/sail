@@ -13,6 +13,7 @@ import type { AllDayItem, KitchenTicket, Station } from "@/pos/api/types";
 import { OutletStream } from "@/pos/events/stream";
 import { useNow } from "@/pos/lib/device";
 import { useThemeScheduler } from "@/pos/lib/theme";
+import { GREY_PILL } from "@/pos/components/styles";
 import { PairingScreen } from "@/pos/screens/PairingScreen";
 import { useThemeStore, type ThemeMode } from "@/pos/state/ui";
 import { boardChange, boardRefresher, coursesOn, heldOwners } from "./courses";
@@ -96,12 +97,13 @@ function Board({ station }: { station: Station }) {
 
 /**
  * The register did not give this screen its settings. An outage keeps the pairing and says the board comes back by
- * itself. A refusal or an error offers Try again first and pairing again second, quietly: a tap on the only button must
- * not unpair a wall screen that a manager then has to pair with a code. The heading says the pairing is gone only when
- * the answer says so (a 401). The register's own words are never shown to the cook.
+ * itself. A refusal or an error offers Try again as the one button, and pairing again below it as a quiet text action
+ * that asks before it unpairs: a wall screen unpaired by a stray tap needs a manager and a new code. The heading says
+ * the pairing is gone only when the answer says so (a 401). The register's own words are never shown to the cook.
  */
 function NotReached({ station, error, retrying, onRetry }: { station: Station; error: unknown; retrying: boolean; onRetry: () => void }) {
   const unpair = useDisplayStore((s) => s.unpair);
+  const [confirmUnpair, setConfirmUnpair] = useState(false);
   const outage = registerUnreachable(error);
   return (
     <section aria-labelledby="kds-not-reached" className="flex w-full max-w-[440px] flex-col gap-6">
@@ -112,16 +114,32 @@ function NotReached({ station, error, retrying, onRetry }: { station: Station; e
         </h1>
         {outage ? <p className="mt-2 text-[14.5px] text-ink-2">Tickets come back by themselves.</p> : null}
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button variant="secondary" size="lg" isPending={retrying} onPress={onRetry}>
+      <div>
+        <Button variant="primary" size="lg" isPending={retrying} onPress={onRetry}>
           Try again
         </Button>
-        {outage ? null : (
-          <Button variant="quiet" size="lg" onPress={unpair}>
+      </div>
+      {/* Pairing again stops this screen showing tickets until a manager enters a new code, so one tap only asks (as on
+          the lock screen), and it sits apart from Try again as a quiet text action. */}
+      {outage ? null : confirmUnpair ? (
+        <div className="mt-6 flex flex-col gap-3 rounded-tile border border-rule bg-surface p-4" role="group" aria-label="Pair this screen again">
+          <p className="text-body text-ink wrap-anywhere">This screen stops showing {station.name} until it is paired again with a new code from the back office.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="destructive" size="lg" onPress={unpair}>
+              Unpair this screen
+            </Button>
+            <Button variant="quiet" size="lg" onPress={() => setConfirmUnpair(false)} className={GREY_PILL}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-6">
+          <Button variant="quiet" size="md" onPress={() => setConfirmUnpair(true)} className="px-0! font-normal text-ink-2 underline underline-offset-4 data-[hovered]:bg-transparent data-[pressed]:bg-transparent">
             Pair again
           </Button>
-        )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }

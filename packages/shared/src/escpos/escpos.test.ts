@@ -365,7 +365,9 @@ describe("templates (golden text at both widths)", () => {
       it("held courses with counts, as the kitchen display says them; a job queued with names alone still prints them", () => {
         const counted = renderKitchenTicket({ ...heldCoursedTicket, held_courses: [{ name: "Mains", quantity: 2 }, { name: "Desserts", quantity: 1 }] }, profile);
         fitsColumns(counted.text);
-        expect(counted.text).toContain("Held: Mains 2 · Desserts 1");
+        expect(counted.text).toContain("Held: Mains 2, Desserts 1");
+        // Plain ASCII, so it prints the same on every printer code page (no middle dot).
+        expect(counted.text).not.toContain("\u00b7");
         expect(counted.text.indexOf("Held: Mains 2")).toBeLessThan(counted.text.indexOf("Copy 1 of 1"));
         // The old shape (string[]), as a job written before the counts carries it: unchanged.
         expect(renderKitchenTicket(heldCoursedTicket, profile).text).toContain("Held: Mains, Desserts");

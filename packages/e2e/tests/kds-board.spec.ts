@@ -123,7 +123,7 @@ for (const viewport of [{ width: 1180, height: 820 }, { width: 1920, height: 108
 test.describe("the display at 1180×820", () => {
   test.use({ viewport: { width: 1180, height: 820 } });
 
-  test("a short register outage keeps the pairing, retries by itself and offers Try again; a refusal offers Try again first, and pairing again quietly (T9-2)", async ({ page, watch }) => {
+  test("a short register outage keeps the pairing, retries by itself and offers Try again; a refusal offers Try again, and pairing again quietly with a second tap to confirm (T9-2)", async ({ page, watch }) => {
     test.setTimeout(300_000);
     const display = await pair(page);
     const merchant = /\/v1\/merchant(\?|$)/;
@@ -198,7 +198,7 @@ test.describe("the display at 1180×820", () => {
       await up();
     });
 
-    await test.step("a refusal that says nothing of the pairing: a neutral heading, Try again first, Pair again quiet, never the register's words", async () => {
+    await test.step("a refusal that says nothing of the pairing: a neutral heading, Try again the one button, Pair again quiet and apart, never the register's words", async () => {
       await down(403, { code: "forbidden", message: "This station may not read the merchant", remedy: "Ask an Admin to check the station." });
       await page.reload();
       await expect(page.getByRole("heading", { name: "Something went wrong" })).toBeVisible();
@@ -208,12 +208,35 @@ test.describe("the display at 1180×820", () => {
       await expect(repair).toBeVisible();
       // Try again comes first, in reading order.
       expect(await page.getByRole("region", { name: "Something went wrong" }).getByRole("button").allInnerTexts()).toEqual(["Try again", "Pair again"]);
+      // Try again is the primary button; Pair again is a quiet text action below it, well clear of it.
+      const [retryBox, repairBox] = [await retry.boundingBox(), await repair.boundingBox()];
+      expect(repairBox!.y - (retryBox!.y + retryBox!.height), "Pair again sits well below Try again").toBeGreaterThanOrEqual(40);
+      expect(await retry.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(await repair.evaluate((el) => getComputedStyle(el).backgroundColor));
       await expect(page.getByText("This station may not read the merchant")).toHaveCount(0);
       await page.waitForTimeout(3000);
       expect(reads, "a refusal is not retried by itself").toBe(1);
+      // One tap on Pair again only asks: the screen stays paired until the second tap, and Cancel takes the question back.
+      await repair.click();
+      const ask = page.getByRole("group", { name: "Pair this screen again" });
+      await expect(ask.getByText(`This screen stops showing ${display.name} until it is paired again`)).toBeVisible();
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem("sail.kds.station") ?? "{}").state?.token)).toBeTruthy();
+      await ask.getByRole("button", { name: "Cancel" }).click();
+      await expect(ask).toHaveCount(0);
+      await expect(repair).toBeVisible();
       await up();
       await retry.click();
       await expect(tickets).toBeVisible();
+    });
+
+    await test.step("Pair again, then Unpair this screen: the second tap unpairs it and the pairing screen shows", async () => {
+      await down(403, { code: "forbidden", message: "This station may not read the merchant" });
+      await page.reload();
+      await repair.click();
+      await page.getByRole("group", { name: "Pair this screen again" }).getByRole("button", { name: "Unpair this screen" }).click();
+      await expect(page.getByRole("heading", { name: "Pair this screen to a station" })).toBeVisible();
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem("sail.kds.station") ?? "{}").state?.token ?? null)).toBeNull();
+      await up();
+      await pair(page);
     });
 
     await test.step("a 401 means the pairing is gone: the screen goes back to pairing by itself", async () => {

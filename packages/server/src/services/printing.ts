@@ -140,7 +140,7 @@ export async function createKitchenJobs(input: { order: typeof orders.$inferSele
   const sending = new Set(input.lines.map((l) => l.id));
   const held = courseCtx.held.filter((l) => !sending.has(l.id));
   // Counted as the kitchen display counts them (heldCourses: the items of each course's held lines), so the paper and the
-  // screen say the same "Held: Mains 2 · Desserts 1".
+  // screen give the same counts: "Held: Mains 2, Desserts 1" (plain ASCII, so every printer code page prints it).
   const heldBy = new Map<string, { name: string; quantity: number }[]>();
   for (const r of routeLines(all, held, input.order, input.stationId)) heldBy.set(r.printer.id, heldCourses(r.lines, courseCtx.names).map(({ name, quantity }) => ({ name, quantity })));
   const routed = routeLines(all, input.lines, input.order, input.stationId);

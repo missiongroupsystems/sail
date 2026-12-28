@@ -73,12 +73,12 @@ function outletBlock(h: TicketHeader, opts: { largeName: boolean }): DocLine[] {
 }
 
 /**
- * The held courses as the kitchen display says them, "Mains 2 · Desserts 1"; a job queued before the counts names the
+ * The held courses as the kitchen display says them, "Mains 2, Desserts 1"; a job queued before the counts names the
  * courses alone, "Mains, Desserts", as it always printed.
  */
 function heldLine(held: NonNullable<KitchenTicket["held_courses"]>): string {
   if (held.every((h) => typeof h === "string")) return held.join(", ");
-  return held.map((h) => (typeof h === "string" ? h : `${h.name} ${h.quantity}`)).join(" · ");
+  return held.map((h) => (typeof h === "string" ? h : `${h.name} ${h.quantity}`)).join(", ");
 }
 
 function timeAndJob(h: TicketHeader, cols: number): DocLine[] {
