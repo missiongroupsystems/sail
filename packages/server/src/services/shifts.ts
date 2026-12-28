@@ -88,12 +88,14 @@ export async function zReport(scope: Scope, cashCounts: { float: number; counted
   // One scope for a station's report: an order belongs to the station that settled it (took its last payment), or to
   // the station that opened it while nothing is paid. The tenders are what the station took, so its sales, Collected and
   // tenders cover the same orders; an order paid at two stations shows up in `reconciliation`.
-  const orderWhere = and(eq(orders.outletId, scope.outletId), eq(orders.businessDate, scope.businessDate), scope.stationId ? sql`coalesce((select p.station_id from payments p where p.order_id = ${orders.id} and p.status = 'recorded' order by p.created_at desc, p.id desc limit 1), ${orders.stationId}) = ${scope.stationId}` : sql`true`);
+  // A shift's report, the same way: an order belongs to the shift that took its last payment (an order nothing is paid on
+  // yet belongs to no shift), so a shift's sales are its own, not its day's or station's.
+  const orderWhere = and(eq(orders.outletId, scope.outletId), eq(orders.businessDate, scope.businessDate), scope.shiftId ? sql`(select p.shift_id from payments p where p.order_id = ${orders.id} and p.status = 'recorded' order by p.created_at desc, p.id desc limit 1) = ${scope.shiftId}` : scope.stationId ? sql`coalesce((select p.station_id from payments p where p.order_id = ${orders.id} and p.status = 'recorded' order by p.created_at desc, p.id desc limit 1), ${orders.stationId}) = ${scope.stationId}` : sql`true`);
   const completed = and(orderWhere, eq(orders.status, "completed"));
   // `is_check` once per order (a materialized row set), as in the sales summary: the inlined view runs its probes per mention.
   const [o] = await tx()<{ count: number; covers: number; gross: number; discounts: number; fees: number; fees_charged: number; tax: number; net: number; total: number }[]>`
     with ro as materialized (select r.is_check, r.pax, r.subtotal, r.discount_total, r.fees_net, r.fee_total, r.tax_total, r.net_sales, r.total from report_orders r
-      where r.outlet_id = ${scope.outletId} and r.business_date = ${scope.businessDate} ${scope.stationId ? tx()`and coalesce((select p.station_id from payments p where p.order_id = r.order_id and p.status = 'recorded' order by p.created_at desc, p.id desc limit 1), r.station_id) = ${scope.stationId}` : tx()``})
+      where r.outlet_id = ${scope.outletId} and r.business_date = ${scope.businessDate} ${scope.shiftId ? tx()`and (select p.shift_id from payments p where p.order_id = r.order_id and p.status = 'recorded' order by p.created_at desc, p.id desc limit 1) = ${scope.shiftId}` : scope.stationId ? tx()`and coalesce((select p.station_id from payments p where p.order_id = r.order_id and p.status = 'recorded' order by p.created_at desc, p.id desc limit 1), r.station_id) = ${scope.stationId}` : tx()``})
     select (count(*) filter (where is_check))::int as count, coalesce(sum(pax) filter (where is_check),0)::bigint as covers, coalesce(sum(subtotal),0)::bigint as gross, coalesce(sum(discount_total),0)::bigint as discounts,
            coalesce(sum(fees_net),0)::bigint as fees, coalesce(sum(fee_total),0)::bigint as fees_charged, coalesce(sum(tax_total),0)::bigint as tax, coalesce(sum(net_sales),0)::bigint as net, coalesce(sum(total),0)::bigint as total
     from ro`;
@@ -102,7 +104,7 @@ export async function zReport(scope: Scope, cashCounts: { float: number; counted
   const taxes = await tx()<TaxBreakdown[]>`
     select t->>'name' as name, (t->>'bps')::int as bps, coalesce(sum((t->>'taxable')::bigint),0)::bigint as taxable, coalesce(sum((t->>'amount')::bigint),0)::bigint as amount
     from orders o, jsonb_array_elements(o.taxes) t
-    where o.outlet_id = ${scope.outletId} and o.business_date = ${scope.businessDate} and o.status = 'completed' ${scope.stationId ? tx()`and coalesce((select p.station_id from payments p where p.order_id = o.id and p.status = 'recorded' order by p.created_at desc, p.id desc limit 1), o.station_id) = ${scope.stationId}` : tx()``}
+    where o.outlet_id = ${scope.outletId} and o.business_date = ${scope.businessDate} and o.status = 'completed' ${scope.shiftId ? tx()`and (select p.shift_id from payments p where p.order_id = o.id and p.status = 'recorded' order by p.created_at desc, p.id desc limit 1) = ${scope.shiftId}` : scope.stationId ? tx()`and coalesce((select p.station_id from payments p where p.order_id = o.id and p.status = 'recorded' order by p.created_at desc, p.id desc limit 1), o.station_id) = ${scope.stationId}` : tx()``}
     group by 1, 2 order by 2, 1`;
   const [open] = await db().select({ n: sql<number>`count(*)::int` }).from(orders).where(and(orderWhere, sql`${orders.status} in ('open','fired','ready','out_for_delivery')`));
   const adj = await db()
@@ -195,8 +197,7 @@ export async function zReport(scope: Scope, cashCounts: { float: number; counted
     cash: { float: cashCounts.float, cash_payments: drawerPayments, rounding, tips: cashTips, refunds: drawerRefunds, expected, counted: cashCounts.counted, variance: cashCounts.counted == null ? null : cashCounts.counted - expected, open_shifts: await openDrawers(scope, cashCounts.openShifts) },
     voids: voidRows[0] ?? { count: 0, quantity: 0, value: 0 },
     refunds: { count: refunds.count, amount: refunds.amount, net: refunds.net, fees: refunds.amount - refunds.net - refunds.tax, tax: refunds.tax, tips: refunds.tips, taxes: refunds.taxes },
-    // Sales here are scoped by outlet, day and station, refunds by shift when one is named: a shift's tax due would mix the
-    // two, so it is given only for a day or a station-day.
+    // Tax due is a period's figure: it is given only for a day or a station-day, not for a shift.
     tax_due: scope.shiftId ? [] : taxDue(taxes, refunds.taxes),
     reversals: {
       count: reversed.length,
