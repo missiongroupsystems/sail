@@ -184,7 +184,7 @@ describe("reconciliationRows", () => {
       ["Total billed", 8_000],
       ["Paid on open orders", 2_000],
       ["Paid here, billed another day or station", 1_000],
-      ["Billed here, paid another day, station or shift", -1_500],
+      ["Billed here, paid elsewhere", -1_500],
       ["Overpaid, owed to guests", 500],
       ["Payments taken", 10_000],
     ]);

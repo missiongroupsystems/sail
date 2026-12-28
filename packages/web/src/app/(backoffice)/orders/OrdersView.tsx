@@ -144,8 +144,8 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
     { key: "total", header: "Total", numeric: true, sortable: true, sortValue: (o) => o.totals.total, render: (o) => <Money cents={o.totals.total} /> },
         // "Paid" only for money that was paid: a cancelled order, or one with nothing on it yet, has no balance to settle (C-8, E-L12).
     { key: "balance", header: "Still to pay", numeric: true, render: (o) => (o.status === "cancelled" ? <span className="text-ink-2">Cancelled</span> : o.balance < 0 ? (
-          // Taken beyond the total: owed to the guest, never a negative sum still to pay. The signed balance on the outer
-          // element is what a CSV export writes, as before the words were added.
+          // Taken beyond the total: owed to the guest, never a negative sum still to pay. The outer element keeps the
+          // register's signed balance.
           <span className="whitespace-nowrap text-ink" data-cents={o.balance}>
             <Money cents={balanceParts(o.balance).cents} /> owed to the guest
           </span>
