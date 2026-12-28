@@ -465,7 +465,8 @@ export type ZReport = {
   adjustments: { rule_key: string; name: string; kind: string; report_class: string; total: number; count: number }[];
   tenders: { tender_type_id: string; tender: string; is_cash: boolean; terminal?: boolean; count: number; amount: number; rounding: number; tips: number; refunds?: number; reversed?: number; net?: number }[];
   cash: { float: number; cash_payments: number; rounding: number; tips: number; refunds: number; expected: number; counted: number | null; variance: number | null; open_shifts?: { count: number; float: number; expected: number } };
-  voids: { count: number; quantity: number; value: number };
+  /** Null on a shift's report: a void is not recorded against a shift. */
+  voids: { count: number; quantity: number; value: number } | null;
   /** `net`, `fees`, `tax`, `tips` and `taxes` split the refunded amount; absent on older stored reports. */
   refunds: { count: number; amount: number; net?: number; fees?: number; tax?: number; tips?: number; taxes?: TaxAmount[] };
   tax_due?: TaxAmount[];

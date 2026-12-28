@@ -312,8 +312,10 @@ export async function dailySummaryPdf(input: { outletName: string; businessDate:
   }
   section("Fees and discounts by reporting class");
   for (const a of input.summary.adjustments_by_class) row(`${a.report_class} (${a.kind}, ${a.count})`, formatCents(a.total));
-  section("Voids");
-  row(`${input.z.voids.count} void${input.z.voids.count === 1 ? "" : "s"}, ${input.z.voids.quantity} item(s)`, formatCents(input.z.voids.value));
+  if (input.z.voids) {
+    section("Voids");
+    row(`${input.z.voids.count} void${input.z.voids.count === 1 ? "" : "s"}, ${input.z.voids.quantity} item(s)`, formatCents(input.z.voids.value));
+  }
   section("By order type");
   for (const t of input.summary.by_order_type) row(`${t.order_type} (${t.orders})`, formatCents(t.net));
   numberPages(pdf, fonts, rgb(0.37, 0.35, 0.33), safe(title));

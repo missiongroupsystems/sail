@@ -140,9 +140,9 @@ export type ReportReconciliation = { tenders: number; sales_total: number; paid_
 /**
  * How the payments taken come to the completed sales, one plain row each, so the completed orders' total and the payments
  * read together: payments = total billed (the completed orders, the same figure as the Sales block's) + paid on open
- * orders + paid here for orders billed another day or station − billed here but paid elsewhere (another day, station or shift) +
- * overpaid (owed to guests). "Here" is the report's own scope (a day, a station or a shift), so the rows stay true on
- * each: an order is billed on its day and station, and a shift's own orders may be paid in another shift.
+ * orders + paid here for orders billed elsewhere (another day, station or shift) − billed here but paid elsewhere (another
+ * day, station or shift) + overpaid (owed to guests). "Here" is the report's own scope (a day, a station or a shift), so
+ * the rows stay true on each: an order is billed on its own day, at the station and in the shift that took its last payment.
  * Null for a report from before the split, or when there is nothing to explain.
  */
 export function reconciliationRows(r: ReportReconciliation | undefined): ReportRow[] | null {
@@ -152,7 +152,7 @@ export function reconciliationRows(r: ReportReconciliation | undefined): ReportR
   return [
     { key: "rec:sales", label: "Total billed", amount: r.sales_total },
     ...(r.held_on_open_orders ? [{ key: "rec:open", label: "Paid on open orders", amount: r.held_on_open_orders, signed: true }] : []),
-    ...(r.paid_for_other_orders ? [{ key: "rec:other", label: "Paid here, billed another day or station", amount: r.paid_for_other_orders, signed: true }] : []),
+    ...(r.paid_for_other_orders ? [{ key: "rec:other", label: "Paid here, billed elsewhere", amount: r.paid_for_other_orders, signed: true }] : []),
     ...(r.paid_elsewhere ? [{ key: "rec:elsewhere", label: "Billed here, paid elsewhere", amount: -r.paid_elsewhere, signed: true }] : []),
     ...(beyond ? [{ key: "rec:beyond", label: "Overpaid, owed to guests", amount: beyond, signed: true }] : []),
     { key: "rec:tenders", label: "Payments taken", amount: r.tenders, strong: true },

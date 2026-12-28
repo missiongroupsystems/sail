@@ -114,20 +114,23 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
                 ))}
               </ul>
             )}
-            <ValueRows
-              className={r.adjustments.length ? "border-t border-rule-subtle px-5 py-3" : "px-5 pt-1 pb-3"}
-              rows={[
-                { label: "Voided items", value: `${r.voids.quantity} on ${plural(r.voids.count, "line")}` },
-                { label: "Voided value", value: <Money cents={r.voids.value} /> },
-              ]}
-            />
+            {/* A shift's report has no voids: a void is not recorded against a shift. */}
+            {r.voids ? (
+              <ValueRows
+                className={r.adjustments.length ? "border-t border-rule-subtle px-5 py-3" : "px-5 pt-1 pb-3"}
+                rows={[
+                  { label: "Voided items", value: `${r.voids.quantity} on ${plural(r.voids.count, "line")}` },
+                  { label: "Voided value", value: <Money cents={r.voids.value} /> },
+                ]}
+              />
+            ) : null}
           </Panel>
         </div>
 
         <div className="flex min-w-0 flex-col gap-6">
           <Panel title="Payments" aside={r.tenders.length ? plural(r.tenders.reduce((n, t) => n + t.count, 0), "payment") : undefined}>
             {r.tenders.length === 0 ? (
-              <p className="text-ink-2">No payments on this day.</p>
+              <p className="text-ink-2">{r.scope.shift_id ? "No payments in this shift." : "No payments on this day."}</p>
             ) : (
               r.tenders.map((t: Tender, i: number) => <ValueRows key={t.tender_type_id} className={i ? "mt-1.5 border-t border-rule-subtle pt-1.5" : undefined} rows={blockRows(tenderRows(t))} />)
             )}

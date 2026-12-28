@@ -160,7 +160,8 @@ export type ZReport = {
   adjustments: { rule_key: string; name: string; kind: string; report_class: string; total: number; count: number }[];
   tenders: { tender_type_id: string; tender: string; is_cash: boolean; terminal?: boolean; count: number; amount: number; rounding: number; tips: number; refunds?: number; reversed?: number; net?: number }[];
   cash: { float: number; cash_payments: number; rounding: number; tips: number; refunds: number; expected: number; counted: number | null; variance: number | null; open_shifts?: { count: number; float: number; expected: number } };
-  voids: { count: number; quantity: number; value: number };
+  /** Null on a shift's report: a void is not recorded against a shift. */
+  voids: { count: number; quantity: number; value: number } | null;
   /** `net`, `fees`, `tax`, `tips` and `taxes` arrive with the before/after-refunds figures; until then only `count` and `amount`. */
   refunds: { count: number; amount: number; net?: number; fees?: number; tax?: number; tips?: number; taxes?: TaxAmount[] };
   /** The tax due by component (`sales.taxes` less `refunds.taxes`), as the register computed it; absent on older stored reports. */
