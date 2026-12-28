@@ -269,8 +269,8 @@ const pairingErrors: { name: string; says: string; answer: (route: import("@play
     { code: "validation", message: "This code is for a kitchen display station", remedy: "Open /kds on the screen and enter the code there." },
     { code: "validation", message: "This code is for a POS station", remedy: "Use a code from a kitchen display station, or open /pos on the iPad." },
   ].map((body) => ({ name: body.message, says: `${body.message}. ${body.remedy}`, answer: (route: import("@playwright/test").Route) => route.fulfill({ status: body.code === "validation" ? 400 : 401, contentType: "application/json", body: JSON.stringify(body) }) })),
-  { name: "a 5xx with no body", says: "The register replied with status 503. Try again.", answer: (route) => route.fulfill({ status: 503, body: "" }) },
-  { name: "no reply (the client's network error)", says: "The register could not be reached. Check the connection and that the API is running, then try again.", answer: (route) => route.abort("connectionrefused") },
+  { name: "a 5xx with no body", says: "Something went wrong (status 503). Try again.", answer: (route) => route.fulfill({ status: 503, body: "" }) },
+  { name: "no reply (the client's network error)", says: "Can't connect. Check the network.", answer: (route) => route.abort("connectionrefused") },
 ];
 
 test.describe("the pairing error at the narrowest supported sizes", () => {

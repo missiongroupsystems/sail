@@ -295,7 +295,7 @@ test("a kitchen ticket event re-reads the order only when it has courses, and th
 });
 
 test("course writes: what a refusal or a lost reply means, on a first tap and on a retry", () => {
-  const offline = new ApiError({ code: "unavailable", message: "The register could not be reached" }, 0);
+  const offline = new ApiError({ code: "unavailable", message: "Can't connect" }, 0);
   const noAnswer = ApiError.noAnswer(true);
   const conflict = refused(409, "version_conflict");
   const processing = new ApiError({ code: "state_conflict", message: "A request with this Idempotency-Key is still being processed", remedy: "Retry in a moment with the same key." }, 409);

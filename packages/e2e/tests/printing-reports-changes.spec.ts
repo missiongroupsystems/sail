@@ -181,9 +181,9 @@ test.describe("printing, reports and changes", () => {
     watch.allow({ status: 503, url: /\/print-jobs/, why: "the test refuses the read" });
     watch.allowConsole(/503|Failed to load resource/);
     const { outletId } = devLocal();
-    await page.route(/\/v1\/outlets\/[^/]+\/print-jobs/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "The register is not answering", remedy: "Try again in a moment." }) }));
+    await page.route(/\/v1\/outlets\/[^/]+\/print-jobs/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "Not answering", remedy: "Try again in a moment." }) }));
     await signInAdmin(page, `/printing/jobs?outlet=${outletId}`);
-    await expect(page.getByRole("alert").filter({ hasText: "not answering" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Not answering" })).toBeVisible();
     await settledShot(page, "jobs-api-error");
     // No table at all: an empty one would say there are no jobs when the read failed.
     await expect(page.getByRole("grid", { name: "Print jobs" })).toHaveCount(0);

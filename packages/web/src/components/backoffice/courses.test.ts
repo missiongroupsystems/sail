@@ -110,9 +110,9 @@ test("a refusal of the course list is said beside the list in the register's wor
 });
 
 test("only the register's course refusals are said beside the list; any other failure of the save stays at the foot", () => {
-  const failed = new ApiError({ code: "internal", message: "The register replied with status 500", remedy: "Try again." }, 500);
+  const failed = new ApiError({ code: "internal", message: "Something went wrong (status 500)", remedy: "Try again." }, 500);
   assert.equal(courseRefusal(failed, true), null, "a 500");
-  const unreachable = new ApiError({ code: "network", message: "The register could not be reached", remedy: "Check the connection and try again." }, 0);
+  const unreachable = new ApiError({ code: "network", message: "Can't connect", remedy: "Check the network." }, 0);
   assert.equal(courseRefusal(unreachable, true), null, "a network failure");
   const otherConflict = new ApiError({ code: "state_conflict", message: "The merchant was changed by someone else", details: { allowed_transitions: ["reload"] } }, 409);
   assert.equal(courseRefusal(otherConflict, true), null, "a conflict that is not the shorten refusal");

@@ -313,7 +313,7 @@ test("POS: a pairing ended elsewhere goes straight to pairing and says why, once
 
 test("POS: a PIN sign-in the register does not answer is bounded and the pad is ready again (B-P15)", async ({ page, watch }) => {
   test.setTimeout(240_000);
-  watch.allowConsole(/did not reply|aborted|signal/i);
+  watch.allowConsole(/no reply|aborted|signal/i);
   const { stationId } = devLocal();
   const { data } = await register<{ data: { code: string } }>("POST", `/v1/stations/${stationId}/pairing-code`, {});
   await page.goto(`${WEB}/pos`);
@@ -327,7 +327,7 @@ test("POS: a PIN sign-in the register does not answer is bounded and the pad is 
   });
   const started = Date.now();
   await keyIn(page, "PIN keys", "333333");
-  await expect(page.getByText(/did not reply within 8 seconds/)).toBeVisible({ timeout: 11_000 });
+  await expect(page.getByText(/No reply after 8 seconds/)).toBeVisible({ timeout: 11_000 });
   expect(Date.now() - started).toBeLessThan(11_000);
   await page.unroute(/\/v1\/stations\/sessions$/);
   await keyIn(page, "PIN keys", "333333");

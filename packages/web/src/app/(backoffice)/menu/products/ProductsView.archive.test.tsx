@@ -90,9 +90,9 @@ test("a failed archive's error goes when select mode is left", async () => {
   await settle(20);
   await press(button("Archive 1 product"));
   await settle(30);
-  assert.ok(document.body.textContent?.includes("The register replied with status 409"), "the error shows while selecting");
+  assert.ok(document.body.textContent?.includes("Something went wrong (status 409)"), "the error shows while selecting");
 
   await press(button("Done selecting"));
   await settle(20);
-  assert.ok(!document.body.textContent?.includes("The register replied with status 409"), "the error leaves with select mode");
+  assert.ok(!document.body.textContent?.includes("Something went wrong (status 409)"), "the error leaves with select mode");
 });

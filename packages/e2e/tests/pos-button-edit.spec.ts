@@ -299,7 +299,7 @@ test("POS: a station with no buttons of its own makes them with its first save; 
 
     await test.step("a menu that cannot be read is said, with Retry, not placeholders for ever", async () => {
       watch.allow({ status: 503, url: /\/v1\/channel-links\/[^/]+\/menu/, why: "the menu held back on purpose" });
-      await page.route(/\/v1\/channel-links\/[^/]+\/menu/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "The register is busy" }) }));
+      await page.route(/\/v1\/channel-links\/[^/]+\/menu/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "Busy. Try again in a moment." }) }));
       await page.reload();
       const pin = page.getByRole("group", { name: "PIN keys" });
       await expect(pin.or(page.getByRole("navigation", { name: "Destinations" })).first()).toBeVisible({ timeout: 60_000 });
@@ -308,7 +308,7 @@ test("POS: a station with no buttons of its own makes them with its first save; 
       await page.getByRole("button", { name: "Takeaway order", exact: true }).click();
       await openEditor(page);
       // The editor's own Retry, next to its error line (another banner, such as printing, can offer one too).
-      const retry = page.getByText("The register is busy").locator("xpath=ancestor::*[following-sibling::button][1]/following-sibling::button[1]");
+      const retry = page.getByText("Busy. Try again in a moment.").locator("xpath=ancestor::*[following-sibling::button][1]/following-sibling::button[1]");
       await expect(retry).toBeVisible({ timeout: 30_000 });
       await shots(page, "8-menu-not-read");
       await page.unroute(/\/v1\/channel-links\/[^/]+\/menu/);

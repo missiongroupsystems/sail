@@ -31,13 +31,13 @@ export class ApiError extends Error {
       return new ApiError({ code: b.code ?? "internal", message: b.message, remedy: b.remedy, details: b.details }, status);
     }
     return new ApiError(
-      { code: status === 401 ? "unauthenticated" : status >= 500 ? "internal" : "validation", message: `The register replied with status ${status}`, remedy: status === 401 ? "Sign in again." : "Try again." },
+      { code: status === 401 ? "unauthenticated" : status >= 500 ? "internal" : "validation", message: `Something went wrong (status ${status})`, remedy: status === 401 ? "Sign in again." : "Try again." },
       status,
     );
   }
 
   static timeout(ms: number): ApiError {
-    return new ApiError({ code: "unavailable", message: `The register did not reply within ${Math.round(ms / 1000)} seconds` /* plural-ok: timeouts are several seconds */, remedy: "Check the connection and try again." }, 0);
+    return new ApiError({ code: "unavailable", message: `No reply after ${Math.round(ms / 1000)} seconds` /* plural-ok: timeouts are several seconds */, remedy: "Try again." }, 0);
   }
 
   /** Not sent: the session these requests belonged to has ended in this tab (sign-out, POS lock). */
@@ -51,11 +51,11 @@ export class ApiError extends Error {
    */
   static noAnswer(processing = false): ApiError {
     // `processing`: the register is still working on the first request (the same key is in progress there).
-    return new ApiError({ code: "unavailable", message: "The register did not answer", remedy: "It may not have gone through. Check the screen, then try again.", details: { outcome_unknown: true, ...(processing ? { processing: true } : {}) } }, 0);
+    return new ApiError({ code: "unavailable", message: "No reply", remedy: "It may not have gone through. Check the screen, then try again.", details: { outcome_unknown: true, ...(processing ? { processing: true } : {}) } }, 0);
   }
 
   static network(cause: unknown): ApiError {
-    return new ApiError({ code: "unavailable", message: "The register could not be reached", remedy: "Check the connection and that the API is running, then try again." }, 0, { cause });
+    return new ApiError({ code: "unavailable", message: "Can't connect", remedy: "Check the network." }, 0, { cause });
   }
 
   get isUnauthenticated(): boolean {

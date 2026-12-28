@@ -184,7 +184,7 @@ test("E-M7: a Cashier opening Team or Audit in the back office is told why, not 
   for (const path of ["/team", "/audit"]) {
     await page.goto(`${WEB}${path}`);
     await expect(page.getByText(/needs a Manager or above/).first()).toBeVisible();
-    await expect(page.getByText("The register did not reply")).toHaveCount(0);
+    await expect(page.getByText(/^No reply/)).toHaveCount(0);
   }
 });
 
