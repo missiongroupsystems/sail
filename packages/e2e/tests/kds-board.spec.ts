@@ -57,8 +57,8 @@ async function settled(board: Locator): Promise<number> {
   }
   return last;
 }
-const before = (page: Page) => page.locator("header").getByRole("button", { name: /^\d+ before$/ });
-const more = (page: Page) => page.locator("header").getByRole("button", { name: /^\d+ more$/ });
+const before = (page: Page) => page.locator("header").getByRole("button", { name: /^\d+ older$/ });
+const more = (page: Page) => page.locator("header").getByRole("button", { name: /^\d+ newer$/ });
 
 for (const viewport of [{ width: 1180, height: 820 }, { width: 1920, height: 1080 }]) {
   test.describe(`a board of more than one screen at ${viewport.width}×${viewport.height}`, () => {
@@ -109,7 +109,7 @@ for (const viewport of [{ width: 1180, height: 820 }, { width: 1920, height: 108
             const size = (l: Locator) => l.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
             const bar = page.locator("header");
             expect(await size(bar.getByRole("heading", { level: 1 }))).toBeGreaterThanOrEqual(22);
-            expect(await size(bar.getByRole("button", { name: "Done", exact: true }))).toBeGreaterThanOrEqual(18);
+            expect(await size(bar.getByRole("button", { name: "Bumped", exact: true }))).toBeGreaterThanOrEqual(18);
             expect(await size(bar.getByRole("button", { name: /^Recall/ }))).toBeGreaterThanOrEqual(18);
           });
         }
@@ -123,7 +123,7 @@ for (const viewport of [{ width: 1180, height: 820 }, { width: 1920, height: 108
 test.describe("the display at 1180×820", () => {
   test.use({ viewport: { width: 1180, height: 820 } });
 
-  test("a short register outage keeps the pairing, retries by itself and offers Try again; only a refusal offers re-pairing (T9-2)", async ({ page, watch }) => {
+  test("a short register outage keeps the pairing, retries by itself and offers Try again; a refusal offers Try again, and pairing again quietly with a second tap to confirm (T9-2)", async ({ page, watch }) => {
     test.setTimeout(300_000);
     const display = await pair(page);
     const merchant = /\/v1\/merchant(\?|$)/;
@@ -141,14 +141,16 @@ test.describe("the display at 1180×820", () => {
     };
     const up = () => page.unroute(merchant);
     const tickets = page.getByRole("region", { name: "Tickets" });
-    const repair = page.getByRole("button", { name: "Pair this screen again" });
+    const repair = page.getByRole("button", { name: "Pair again" });
 
     await test.step("the register is down as the screen starts: it says so quietly, names its station, and keeps trying", async () => {
       await down(503, { code: "unavailable", message: "The register is restarting", remedy: "Try again in a moment." });
       await page.reload();
-      await expect(page.getByRole("heading", { name: "The register is not answering" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "No connection" })).toBeVisible();
       await expect(page.getByText(display.name, { exact: true })).toBeVisible();
-      await expect(page.getByText("This screen is still paired.", { exact: false })).toBeVisible();
+      await expect(page.getByText("Tickets come back by themselves.", { exact: true })).toBeVisible();
+      // The register's own words are never shown to the cook.
+      await expect(page.getByText("The register is restarting")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
       await expect(repair).toHaveCount(0);
       // Two more reads by itself within a few seconds (1 s, then 2 s).
@@ -164,7 +166,7 @@ test.describe("the display at 1180×820", () => {
     await test.step("Try again reads at once, without waiting for the next try", async () => {
       await down(503, { code: "unavailable", message: "The register is restarting" });
       await page.reload();
-      await expect(page.getByRole("heading", { name: "The register is not answering" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "No connection" })).toBeVisible();
       // After the third failed read the next one is 4 s away.
       await expect.poll(() => reads, { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
       await up();
@@ -186,7 +188,7 @@ test.describe("the display at 1180×820", () => {
       await expect(retry).toBeVisible();
       // A read the screen made by itself is on the wire: the screen stays as it is, and so does the button.
       await expect.poll(() => waiting, { timeout: 10_000 }).toBe(1);
-      expect(await page.getByRole("heading", { name: "The register is not answering" }).isVisible(), "the outage stays on screen").toBe(true);
+      expect(await page.getByRole("heading", { name: "No connection" }).isVisible(), "the outage stays on screen").toBe(true);
       expect(await retry.isVisible() && (await retry.getAttribute("data-pending")) === null, "Try again is not busy").toBe(true);
       expect(waiting, "still during the screen's own read").toBe(1);
       await expect.poll(() => waiting, { timeout: 10_000 }).toBe(0);
@@ -196,18 +198,45 @@ test.describe("the display at 1180×820", () => {
       await up();
     });
 
-    await test.step("a refusal shows the register's words, Try again, and pairing again as the quiet last resort", async () => {
+    await test.step("a refusal that says nothing of the pairing: a neutral heading, Try again the one button, Pair again quiet and apart, never the register's words", async () => {
       await down(403, { code: "forbidden", message: "This station may not read the merchant", remedy: "Ask an Admin to check the station." });
       await page.reload();
-      await expect(page.getByRole("heading", { name: "The register refused this screen" })).toBeVisible();
-      await expect(page.getByRole("alert").filter({ hasText: "This station may not read the merchant" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Something went wrong" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "This screen needs pairing again" })).toHaveCount(0);
+      const retry = page.getByRole("button", { name: "Try again" });
+      await expect(retry).toBeVisible();
       await expect(repair).toBeVisible();
+      // Try again comes first, in reading order.
+      expect(await page.getByRole("region", { name: "Something went wrong" }).getByRole("button").allInnerTexts()).toEqual(["Try again", "Pair again"]);
+      // Try again is the primary button; Pair again is a quiet text action below it, well clear of it.
+      const [retryBox, repairBox] = [await retry.boundingBox(), await repair.boundingBox()];
+      expect(repairBox!.y - (retryBox!.y + retryBox!.height), "Pair again sits well below Try again").toBeGreaterThanOrEqual(40);
+      expect(await retry.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(await repair.evaluate((el) => getComputedStyle(el).backgroundColor));
+      await expect(page.getByText("This station may not read the merchant")).toHaveCount(0);
       await page.waitForTimeout(3000);
       expect(reads, "a refusal is not retried by itself").toBe(1);
+      // One tap on Pair again only asks: the screen stays paired until the second tap, and Cancel takes the question back.
+      await repair.click();
+      const ask = page.getByRole("group", { name: "Pair this screen again" });
+      await expect(ask.getByText(`This screen stops showing ${display.name} until it is paired again`)).toBeVisible();
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem("sail.kds.station") ?? "{}").state?.token)).toBeTruthy();
+      await ask.getByRole("button", { name: "Cancel" }).click();
+      await expect(ask).toHaveCount(0);
+      await expect(repair).toBeVisible();
       await up();
-      await page.getByRole("button", { name: "Try again" }).click();
+      await retry.click();
       await expect(tickets).toBeVisible();
+    });
+
+    await test.step("Pair again, then Unpair this screen: the second tap unpairs it and the pairing screen shows", async () => {
+      await down(403, { code: "forbidden", message: "This station may not read the merchant" });
+      await page.reload();
+      await repair.click();
+      await page.getByRole("group", { name: "Pair this screen again" }).getByRole("button", { name: "Unpair this screen" }).click();
+      await expect(page.getByRole("heading", { name: "Pair this screen to a station" })).toBeVisible();
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem("sail.kds.station") ?? "{}").state?.token ?? null)).toBeNull();
+      await up();
+      await pair(page);
     });
 
     await test.step("a 401 means the pairing is gone: the screen goes back to pairing by itself", async () => {
@@ -216,6 +245,40 @@ test.describe("the display at 1180×820", () => {
       await expect(page.getByRole("heading", { name: "Pair this screen to a station" })).toBeVisible();
       await up();
     });
+  });
+
+  test("the Bumped list runs latest first, so its page buttons say newer to the left and older to the right", async ({ page }) => {
+    test.setTimeout(600_000);
+    const sent = await sendTickets(16);
+    try {
+      // Bumped in the order sent: the last one sent is the latest bumped, first in the list.
+      for (const s of sent) {
+        const { data } = await register<{ data: { id: string }[] }>("GET", `/v1/outlets/${outletId}/kitchen-tickets?order_id=${s.orderId}`);
+        for (const t of data) await register("POST", `/v1/kitchen-tickets/${t.id}/bump`, {});
+      }
+      await pair(page);
+      await page.locator("header").getByRole("button", { name: "Bumped", exact: true }).click();
+      const tickets = page.getByRole("region", { name: "Tickets" });
+      const latest = tickets.getByRole("button", { name: new RegExp(`^Recall ${sent.at(-1)!.orderNo},`) });
+      await expect(latest).toBeVisible();
+      const board = scroller(page);
+      // The latest bump is the first card, at the left edge; what lies past the right edge is older.
+      expect((await latest.boundingBox())!.x).toBeLessThan((await tickets.locator("[data-ticket]").nth(1).boundingBox())!.x + 1);
+      const older = page.locator("header").getByRole("button", { name: /^\d+ older$/ });
+      const newer = page.locator("header").getByRole("button", { name: /^\d+ newer$/ });
+      await expect(older).toBeVisible();
+      await expect(newer).toHaveCount(0);
+      // Page across to the older bumps: what is now past the left edge is newer, the latest among it.
+      await older.click();
+      await expect(newer).toBeVisible();
+      expect(await settled(board)).toBeGreaterThan(0);
+      await expect.poll(async () => (await latest.boundingBox())!.x < (await board.boundingBox())!.x).toBe(true);
+      await newer.click();
+      await expect(newer).toHaveCount(0);
+      await expect.poll(() => scrollLeft(board)).toBe(0);
+    } finally {
+      for (const s of sent) await settleOrder(s.orderId);
+    }
   });
 
   test("the bar's Recall passes over a bumped ticket with nothing left to make (T9-3)", async ({ page }) => {
