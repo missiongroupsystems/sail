@@ -15,13 +15,15 @@ export function blockRows(rows: ReportRow[]) {
 
 /**
  * A cash difference (counted less expected) that says its own sign: "$5.00 short" or "$5.00 over"; zero stays "$0.00".
- * Green at zero, the alert colour otherwise. Used by the Z-report and Shifts.
+ * Green at zero, the alert colour otherwise. Used by the Z-report and Shifts. The outer element carries the signed
+ * difference as `data-cents`, so a CSV export (report-csv's cellText stops there) writes "-5.00", a number a spreadsheet
+ * can add, while the screen reads "$5.00 short".
  */
 export function CashDifference({ cents }: { cents: number }) {
   const { cents: amount, word } = cashDifferenceParts(cents);
   if (!word) return <Money cents={cents} signed className="text-status-paid" />;
   return (
-    <span className="whitespace-nowrap text-status-alert">
+    <span className="whitespace-nowrap text-status-alert" data-cents={cents}>
       <Money cents={amount} /> {word}
     </span>
   );
@@ -75,7 +77,7 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
           { label: "Net sales", value: <Money cents={r.sales.net} />, strong: true },
           { label: "Service charge and fees (before tax)", value: <Money cents={r.sales.fees} /> },
           ...tax.before.map((t) => ({ key: t.key, label: t.label, value: <Money cents={t.amount} /> })),
-          { label: "Total collected", value: <Money cents={r.sales.total} />, strong: true },
+          { label: "Total billed", value: <Money cents={r.sales.total} />, strong: true },
           ...tax.after.map((t) => ({ key: t.key, label: t.label, value: <Money cents={t.amount} /> })),
           { label: "Orders completed", value: r.orders.count },
           ...(r.orders.open_count ? [{ label: "Still open", value: r.orders.open_count }] : []),
@@ -136,7 +138,7 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
           {r.reversals?.count ? (
             <Panel title="Payments reversed" aside={plural(r.reversals.count, "payment")}>
               <ValueRows rows={r.reversals.items.map((x) => ({ key: x.payment_id, label: `${x.order_no} · ${x.tender}${x.reason ? ` · ${x.reason.replace(/^reopened: /, "reopened, ")}` : ""}`, value: <Money cents={x.amount} /> }))} />
-              <p className="mt-2 text-caption text-ink-2">Taken, then given back. Not in any total above.</p>
+              <p className="mt-2 text-caption text-ink-2">Voided or reversed. Not in any total above.</p>
             </Panel>
           ) : null}
 

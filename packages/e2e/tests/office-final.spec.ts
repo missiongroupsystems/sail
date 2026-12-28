@@ -70,14 +70,14 @@ test.describe("O1 (A P3): every report downloads as CSV with the screen's figure
     await expect(page).toHaveURL(/from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}/);
     const from = new URL(page.url()).searchParams.get("from")!;
 
-    const collected = await page.locator("dl > div", { has: page.locator("dt", { hasText: /^Total collected$/ }) }).first().locator("dd").innerText();
+    const billed = await page.locator("dl > div", { has: page.locator("dt", { hasText: /^Total billed$/ }) }).first().locator("dd").innerText();
     const tenderAmount = await page.getByRole("grid", { name: "Sales by payment method" }).getByRole("row", { name: new RegExp(tender) }).getByRole("gridcell").nth(1).innerText();
     const { name, rows } = await downloadCsv(page);
     expect(name).toBe(`sales-${from}-${from}.csv`);
     expect(rows[0]).toEqual(["Sales"]);
     expect(rows).toContainEqual(["From", from]);
     expect(rows).toContainEqual(["Currency", "SGD"]);
-    expect(rows).toContainEqual(["Total collected", plain(collected)]);
+    expect(rows).toContainEqual(["Total billed", plain(billed)]);
     const header = rows.findIndex((r) => r[0] === "Payment method");
     expect(rows[header]).toEqual(expect.arrayContaining(["Payment method", "Payments", "Amount"]));
     const tenderRow = rows.slice(header + 1).find((r) => r[0] === tender)!;
@@ -129,6 +129,8 @@ test.describe("O1 (A P3): every report downloads as CSV with the screen's figure
     for (const r of csv.rows.slice(shiftsHead + 1).filter((x) => x[4] === "Closed")) {
       expect(r[9], r.join(",")).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
       expect(r[10], r.join(",")).not.toMatch(/\d{4}-\d{2}/);
+      // The cash difference is the signed decimal a spreadsheet adds up ("-5.00"), never the screen's "5.00 short".
+      expect(r[8], r.join(",")).toMatch(/^-?\d+\.\d{2}$/);
     }
 
     await page.goto(`${WEB}/reports/print-health`);
