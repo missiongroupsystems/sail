@@ -135,6 +135,14 @@ describe("a rule edited after an order's first payment", () => {
     expect(byKey(await o.stored())).toEqual(byKey(was));
   });
 
+  it("a frozen rule whose snapshot no longer reads prices with its current terms and says so, and the order still prices", async () => {
+    const o = await partPaid("BadSnap", { "promo:ten": orderOff("Ten off", 1000) });
+    expect((await o.edit("promo:ten", { name: "Spring deal" })).status).toBe(201);
+    await db.sql`update order_adjustments set rule_snapshot = ${db.sql.json({ unreadable: true })} where order_id = ${o.orderId}`;
+    const result = await withTransaction(() => repriceOrder(o.orderId));
+    expect(result.warnings).toContain("frozen terms of rule promo:ten version 1 could not be read; priced with its current terms (version 2)");
+  });
+
   it("a discount cannot become a fee: a new version of a rule keeps its kind, and the frozen order is unchanged", async () => {
     const o = await partPaid("Kind", { "promo:ten": orderOff("Ten off", 1000) });
     expect(o.paid.totals.total).toBe(5450);

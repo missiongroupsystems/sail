@@ -210,11 +210,13 @@ const FrozenVersions = z.array(z.object({ rule_id: z.string(), rule_version: z.n
  * payment (the version's stored snapshot: kind, level, stacking, tax class, report class, name, scope) and at the place
  * it had then (the snapshot's priority). A rule saved or moved after the payment cannot change what the order owes or
  * how its bill reads: a line discount runs beside live ones and an exclusive one blocks the discounts after it, so its
- * place is part of its terms. Returns the rules to price with and, for each rule put back to its frozen terms, that version as stored.
+ * place is part of its terms. Returns the rules to price with, for each rule put back to its frozen terms that version as
+ * stored, and a warning for each frozen rule whose terms could not be read.
  */
-async function withFrozenTerms(order: typeof orders.$inferSelect, rules: PricingRule[], stored: (typeof orderAdjustments.$inferSelect)[]): Promise<{ rules: PricingRule[]; snapshots: Map<string, PricingRule> }> {
+async function withFrozenTerms(order: typeof orders.$inferSelect, rules: PricingRule[], stored: (typeof orderAdjustments.$inferSelect)[]): Promise<{ rules: PricingRule[]; snapshots: Map<string, PricingRule>; warnings: string[] }> {
   const snapshots = new Map<string, PricingRule>();
-  if (!order.pricingFrozenAt) return { rules, snapshots };
+  const warnings: string[] = [];
+  if (!order.pricingFrozenAt) return { rules, snapshots, warnings };
   const frozenVersion = new Map(FrozenVersions.parse(order.frozenAdjustments ?? []).map((f) => [f.rule_id, f.rule_version]));
   const out: PricingRule[] = [];
   for (const rule of rules) {
@@ -225,17 +227,18 @@ async function withFrozenTerms(order: typeof orders.$inferSelect, rules: Pricing
     }
     // The adjustment row written under that version holds its snapshot; the rule's own version row is the same terms.
     // Every version row is kept, so a snapshot is always found; were one missing or no longer readable, the rule as it
-    // is now still prices the order rather than the order failing to price.
+    // is now still prices the order (an old order stays payable) and the result says so.
     const row = stored.find((s) => s.ruleKey === rule.id && s.ruleVersion === v)?.ruleSnapshot ?? (await ruleVersions(order.merchantId, rule.id)).find((r) => r.version === v)?.body;
     const snap = row ? PricingRuleSchema.safeParse({ ...(row as Record<string, unknown>), id: rule.id, version: v }) : null;
     if (!snap?.success) {
+      warnings.push(`frozen terms of rule ${rule.id} version ${v} could not be read; priced with its current terms (version ${rule.version})`);
       out.push(rule);
       continue;
     }
     snapshots.set(rule.id, snap.data);
     out.push(snap.data);
   }
-  return { rules: out, snapshots };
+  return { rules: out, snapshots, warnings };
 }
 
 /**
@@ -374,7 +377,7 @@ export async function repriceOrder(orderId: string, at = new Date()): Promise<Pr
     adjustments,
     totals,
     trace: locked.size ? [...engine.trace, { step: 7, title: "Paid bills", entries: [{ outcome: "info", detail: `${locked.size} line${locked.size === 1 ? "" : "s"} on paid bills kept their stored amounts; capped rules priced the unpaid lines with their remaining cap` }] }] : engine.trace,
-    warnings: engine.warnings,
+    warnings: frozen.warnings.length ? [...frozen.warnings, ...engine.warnings] : engine.warnings,
     pricing_status: engine.pricing_status,
   };
 
