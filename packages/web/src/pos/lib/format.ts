@@ -38,7 +38,7 @@ export function needsSignedIn(role: string): string {
 export function describeRuleValue(rule: ManualRule, money: LocaleFormat["money"]): string {
   if (rule.value.type === "fixed") {
     if (rule.calc === "percent") return formatBpsText(rule.value.amount);
-    return rule.value.amount === 0 ? "Removes" : money(rule.value.amount);
+    return rule.value.amount === 0 ? "Removes a charge" : money(rule.value.amount);
   }
   const { min, max } = rule.value;
   return rule.calc === "percent" ? `${formatBpsText(min)}–${formatBpsText(max)}` : `${money(min)}–${money(max)}`;

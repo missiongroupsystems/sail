@@ -58,7 +58,7 @@ export function PrintBanner({ wrap = (b) => b }: { wrap?: (banner: ReactNode) =>
       >
         {text}
       </Banner>)}
-      <Sheet labelledClose isOpen={details} onOpenChange={(o) => (!o ? setDetails(false) : undefined)} title="Tickets waiting" description={alerts.relayOffline ? "The print box has not reported. Tickets stay queued and print when it is back." : "By printer, oldest first. The last error is the printer's own report."} width="lg">
+      <Sheet labelledClose isOpen={details} onOpenChange={(o) => (!o ? setDetails(false) : undefined)} title="Tickets waiting" description={alerts.relayOffline ? "The print box has not reported. Tickets wait and print when it is back." : "By printer, oldest first. The last error is the printer's own report."} width="lg">
         <div className="flex flex-col gap-6">
           {alerts.groups.map((g) => (
             <section key={g.printerId}>

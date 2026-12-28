@@ -38,7 +38,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     upstream = await fetch(url, { method: request.method, headers, body, cache: "no-store", signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS) });
   } catch {
     return Response.json(
-      { code: "unavailable", message: "The register could not be reached", remedy: "Check that the API is running and try again." },
+      { code: "unavailable", message: "Can't connect", remedy: "Check the network." },
       { status: 503 },
     );
   }

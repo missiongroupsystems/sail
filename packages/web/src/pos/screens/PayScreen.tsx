@@ -456,7 +456,11 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   const due = figures?.due_cents ?? amount;
   const verb = tender.is_cash ? `Charge ${money(due)} cash` : onTerminal ? `Send ${money(due)} to the terminal` : `Charge ${money(due)} by ${tender.name}`;
   // A tip still being checked has no confirmed total yet: the button never shows the amount without it (D notes, B WebKit).
-  const label = tipping && !figures && !localStop ? "Checking the tip…" : `${verb}${part && left != null ? ` · ${money(left)} left` : ""}`;
+  const checkingTip = tipping && !figures && !localStop;
+  const leftText = part && left != null ? ` · ${money(left)} left` : "";
+  const label = checkingTip ? "Checking the tip…" : `${verb}${leftText}`;
+  // A long method name is cut with an ellipsis inside the button; the amounts either side of it always show (same text as label).
+  const named = !checkingTip && !tender.is_cash && !onTerminal;
   // Too little cash for the rounded amount comes back from the dry run as a validation error, which blocks the button with its remedy.
   // Cash and a tip wait for the dry run, so the button never shows a figure the register has not confirmed.
   const waitingForRegister = (tender.is_cash || tipping) && !figures;
@@ -702,8 +706,16 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
             <div className="flex shrink-0 items-center gap-2 pt-1">
               {/* A tender marked as needing approval asks a Manager (the register's paymentRole), whoever is signed in below that. */}
               {tender.requires_approval && !roleAtLeast(staff.role, "manager") ? <Badge tone="bill">Manager approval</Badge> : !canPay ? <Badge tone="bill">Cashier approval</Badge> : null}
-              <Button size="lg" variant="primary" isDisabled={blocked} isPending={busy} onPress={onTerminal ? sendToTerminal : pay} className="min-h-14 flex-1 px-6 text-[17px]">
-                {label}
+              <Button size="lg" variant="primary" isDisabled={blocked} isPending={busy} onPress={onTerminal ? sendToTerminal : pay} className="min-h-14 min-w-0 flex-1 px-6 text-[17px]">
+                {named ? (
+                  <span className="flex min-w-0 max-w-full">
+                    <span className="shrink-0 whitespace-pre">{`Charge ${money(due)} by `}</span>
+                    <span className="min-w-0 truncate">{tender.name}</span>
+                    {leftText ? <span className="shrink-0 whitespace-pre">{leftText}</span> : null}
+                  </span>
+                ) : (
+                  label
+                )}
               </Button>
             </div>
           </section>

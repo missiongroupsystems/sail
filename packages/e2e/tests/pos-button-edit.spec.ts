@@ -159,7 +159,7 @@ test("POS: a manager colours, renames, duplicates and reorders the buttons, and 
       await page.getByRole("button", { name: "Save" }).click();
       await expect(page.getByText("Someone else changed these buttons. Your changes are not saved.")).toBeVisible();
       await expect(grid(page).getByRole("button").nth(1)).toContainText("Nasi Lemak");
-      await page.getByRole("button", { name: "Use the latest" }).click();
+      await page.getByRole("button", { name: "Discard mine, use latest" }).click();
       await expect(first(page)).toContainText("Nasi Lemak");
       await page.getByRole("button", { name: "Cancel" }).click();
       await expect(page.getByText("Menu buttons", { exact: true })).toHaveCount(0);

@@ -60,7 +60,7 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
     setPages(draft.pages);
     setPhotos(Boolean(draft.show_photos));
   };
-  // The buttons arrive after edit mode opened (a cold cache), or after Use the latest found none yet: a fresh base ends stale.
+  // The buttons arrive after edit mode opened (a cold cache), or after "Discard mine, use latest" found none yet: a fresh base ends stale.
   useEffect(() => {
     if (base || !stored) return;
     seed(stored);
@@ -190,7 +190,7 @@ export function ButtonEditor({ order }: { order: OrderSnapshot }) {
                 <InlineError error={stale ? sentences(error.message, "Your changes are not saved.") : error} className="min-w-0 flex-1" />
                 {stale ? (
                   <Button variant="secondary" size="md" onPress={() => void reload()}>
-                    Use the latest
+                    Discard mine, use latest
                   </Button>
                 ) : null}
               </>

@@ -398,7 +398,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
                 </ul>
                 {split ? (
                   <Button size="md" variant="quiet" onPress={() => setSplit(null)} className="self-start">
-                    Reset amounts
+                    Back to suggested
                   </Button>
                 ) : null}
                 {(quote?.tenders ?? []).some((t) => !t.is_cash) ? <TextField label="Terminal reference (optional)" value={reference} onChange={setReference} inputClassName="min-h-14 text-line" className="max-w-[360px]" maxLength={80} mono /> : null}

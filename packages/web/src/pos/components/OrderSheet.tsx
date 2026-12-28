@@ -139,6 +139,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
         label: a.name,
         cents: a.total,
         kind: "adjustment",
+        note: a.capped ? "Capped" : null,
         onRemove: manual && !a.frozen && !closed ? () => void actions.removeDiscount(manual.id, { name: a.name, min_role: rule?.min_role ?? "server", override_allowed: rule?.override_allowed ?? true }) : undefined,
         removeDisabled: offline,
       };

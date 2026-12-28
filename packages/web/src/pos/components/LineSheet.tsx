@@ -249,7 +249,7 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
               <div className="flex flex-wrap gap-2">
                 {[null, ...Array.from({ length: seats }, (_, i) => i + 1)].map((s) => (
                   <Button key={s ?? "shared"} size="lg" variant={s === seat ? "primary" : "quiet"} onPress={() => setSeat(s)} className={"min-w-14" + (s === seat ? "" : " " + GREY_PILL)}>
-                    {s ?? "Table"}
+                    {s ?? "Shared"}
                   </Button>
                 ))}
                 <Button size="lg" variant="quiet" onPress={() => setSeat(seats + 1)} className="rounded-chip">

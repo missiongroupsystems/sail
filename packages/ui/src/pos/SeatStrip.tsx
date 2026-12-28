@@ -9,7 +9,7 @@ import { Icon } from "../components/Icon";
 export type SeatStripProps = {
   /** Number of seats shown as chips. */
   seats: number;
-  /** The active seat; `null` means Table (no seat). New lines go to the active seat. */
+  /** The active seat; `null` means Shared (no seat). New lines go to the active seat. */
   active: number | null;
   onChange: (seat: number | null) => void;
   onAddSeat?: () => void;
@@ -28,7 +28,7 @@ const round = "flex min-w-11 shrink-0 justify-center px-3";
 const shared = "grid min-w-min grid-cols-[minmax(0,4px)_auto_minmax(0,4px)] px-2";
 
 /**
- * The seat strip: Table, 1…N, and +. Only shown when the station has seats turned on. A big table's seats scroll
+ * The seat strip: Shared, 1…N, and +. Only shown when the station has seats turned on. A big table's seats scroll
  * sideways inside the strip, and the active seat is scrolled into view when it changes.
  */
 export function SeatStrip({ seats, active, onChange, onAddSeat, className }: SeatStripProps) {
@@ -73,7 +73,7 @@ export function SeatStrip({ seats, active, onChange, onAddSeat, className }: Sea
             onPress={() => onChange(seat)}
             className={cx(chip, seat == null ? shared : round, selected ? "bg-primary text-on-primary" : "bg-surface-2 text-ink-2 data-[hovered]:text-ink")}
           >
-            {seat ?? <span className="col-start-2">Table</span>}
+            {seat ?? <span className="col-start-2">Shared</span>}
           </AriaButton>
         );
       })}
