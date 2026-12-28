@@ -28,14 +28,21 @@ export function roundRemoved(round: Pick<GuestRound, "status" | "line_ids">, vie
   return !view.lines.some((l) => round.line_ids.includes(l.id));
 }
 
+/** Whether any line is on the bill (not in a round waiting for staff, and not removed): only then are the table's figures worth showing. */
+export function hasBilledLines(view: Pick<OrderView, "lines" | "rounds"> | null | undefined): boolean {
+  // Held by staff at the POS is on the bill; only a line of a round still waiting for staff is not.
+  const waiting = new Set((view?.rounds ?? []).filter((r) => r.status === "pending").flatMap((r) => r.line_ids));
+  return (view?.lines ?? []).some((l) => l.status !== "voided" && !(l.status === "held" && waiting.has(l.id)));
+}
+
 /**
- * Whether to tell the guest how to pay. Not once the table's order is cancelled or completed, nor when this phone's
- * rounds are on no order any more (its only round was rejected and the order closed): nothing is owed. Before the phone
- * has sent anything, the line says how paying works.
+ * Whether to tell the guest how to pay: only once something is on the table's bill, while the order is open and the bill
+ * has not been asked for yet. Not before anything is ordered, nor while the only round still waits for staff.
  */
-export function showsPayPrompt(view: Pick<OrderView, "order" | "rounds"> | null | undefined): boolean {
-  if (view?.order) return view.order.status !== "cancelled" && view.order.status !== "completed";
-  return (view?.rounds.length ?? 0) === 0;
+export function showsPayPrompt(view: Pick<OrderView, "order" | "rounds" | "lines"> | null | undefined): boolean {
+  const order = view?.order;
+  if (!order || order.status === "cancelled" || order.status === "completed" || order.bill_requested) return false;
+  return hasBilledLines(view);
 }
 
 /**

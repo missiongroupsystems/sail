@@ -5,7 +5,7 @@ import { Ban, Check, CheckCheck, ChefHat, ChevronRight, CircleAlert, ReceiptText
 import type { ReactNode } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import type { ApiError } from "@/lib/api";
-import { roundRemoved, roundStage, showsPayPrompt } from "@/lib/status";
+import { hasBilledLines, roundRemoved, roundStage, showsPayPrompt } from "@/lib/status";
 import type { GuestStreamStatus } from "@/lib/stream";
 import type { GuestLine, GuestRound, GuestSession, OrderView } from "@/lib/types";
 import { Dock, PageHeader } from "./Shell";
@@ -241,13 +241,6 @@ export function WaitingTotal({ round }: { round: GuestRound }) {
       <Money cents={round.waiting_total} size="body" className="shrink-0 text-[13.5px] text-ink-2" />
     </p>
   );
-}
-
-/** Whether any line is on the bill (not in a round waiting for staff, and not removed): only then are the table's figures worth showing. */
-export function hasBilledLines(view: OrderView | null | undefined): boolean {
-  // Held by staff at the POS is on the bill; only a line of a round still waiting for staff is not.
-  const waiting = new Set((view?.rounds ?? []).filter((r) => r.status === "pending").flatMap((r) => r.line_ids));
-  return (view?.lines ?? []).some((l) => l.status !== "voided" && !(l.status === "held" && waiting.has(l.id)));
 }
 
 /** Whether a round is waiting for staff: the table's figures are then only what is on the bill so far. */

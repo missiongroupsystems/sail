@@ -35,8 +35,8 @@ test("a QR round rejected on the order it opened: the phone asks for no payment,
     await phone.getByRole("button", { name: /^Review order, 1 item/ }).click();
     await phone.getByRole("button", { name: /^Send/ }).first().click();
     await expect(phone.getByRole("heading", { name: "Order sent" })).toBeVisible();
-    // Before the rejection something is owed, and the phone says how to pay.
-    await expect(phone.getByText("Pay at the counter, or ask for the bill.")).toBeVisible();
+    // While the round waits for staff nothing is on the bill yet, so the phone does not say how to pay.
+    await expect(phone.getByText("Pay at the counter, or ask for the bill.")).toHaveCount(0);
 
     const rounds = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${outletId}/rounds?status=pending`);
     const seated = await register<{ data: { tables: { id: string; order: { id: string; order_no: string } | null }[] } }>("GET", `/v1/outlets/${outletId}/floor`);

@@ -3,11 +3,11 @@
 import { BrandButton, Icon, InlineError, Pill, useLocale, type RoundStage } from "@sail/ui";
 import { ReceiptText, Utensils } from "lucide-react";
 import type { ApiError } from "@/lib/api";
-import { lineStatusLabel, lineStatusTone, nothingToPay, roundRemoved, roundStage, shownStatus, showsPayPrompt } from "@/lib/status";
+import { hasBilledLines, lineStatusLabel, lineStatusTone, nothingToPay, roundRemoved, roundStage, shownStatus, showsPayPrompt } from "@/lib/status";
 import type { GuestLine, GuestOrder, GuestSession, OrderView } from "@/lib/types";
 import { Dock, PageHeader } from "./Shell";
 import { TotalsPanel } from "./TotalsPanel";
-import { hasBilledLines, hasWaitingRound, LineText, NoLines, PayLine, removedPill, RoundHead, stagePill, WaitingTotal } from "./StatusView";
+import { hasWaitingRound, LineText, NoLines, PayLine, removedPill, RoundHead, stagePill, WaitingTotal } from "./StatusView";
 
 export type OurTableViewProps = {
   session: GuestSession;
