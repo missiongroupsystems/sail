@@ -7,7 +7,7 @@ import { Button, Icon, InlineError, Sheet, TagsField, FieldsLocked } from "@sail
 import { ChevronRight } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, type FieldErrors, useForm } from "react-hook-form";
 import { z } from "zod";
 import { ORDER_TYPES, ORDER_TYPE_LABEL } from "@/components/backoffice/labels";
 import { SOURCE_LABEL, type CreatedJob, type Printer, type PrinterCreate, type PrinterPatch } from "@/components/backoffice/register";
@@ -107,11 +107,13 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
       setAdvancedOpen(false);
     }
   }, [state, reset]);
-  // A field in Advanced with an error opens it, so the error shows and the focus can land on it.
-  const advancedInvalid = !!(form.formState.errors.port || form.formState.errors.supports_status);
-  useEffect(() => {
-    if (advancedInvalid) setAdvancedOpen(true);
-  }, [advancedInvalid]);
+  // A save with a bad port opens Advanced so the error shows; when the port is the only error, the focus goes to it on
+  // the next frame, once the just-opened details lets a field inside take it.
+  const onInvalid = (errors: FieldErrors<Values>) => {
+    if (!errors.port) return;
+    setAdvancedOpen(true);
+    if (Object.keys(errors).length === 1) requestAnimationFrame(() => form.setFocus("port"));
+  };
 
   const role = form.watch("role");
   const stationId = form.watch("station_id");
@@ -140,7 +142,7 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
     mutationFn: () => req(api.POST("/v1/printers/{id}/test", { params: { path: { id: printer!.id } }, body: {} })),
     onSuccess: async (r) => {
       await qc.invalidateQueries({ queryKey: ["print-jobs"] });
-      setTestNote("Test page sent.");
+      setTestNote(`Test page queued for ${printer!.name}.`);
       if (r.warnings.length) setWarnings(r.warnings);
     },
   });
@@ -173,7 +175,7 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
         </>
       }
     >
-      <form id="printer-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v), (errors) => (errors.port || errors.supports_status) && setAdvancedOpen(true))} className="flex flex-col gap-8">
+      <form id="printer-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v), onInvalid)} className="flex flex-col gap-8">
         <fieldset disabled={!canEdit} className="contents">
         <FieldsLocked locked={!canEdit}>
           <FormSection>
@@ -210,7 +212,7 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
           </FormSection>
 
           {role === "kitchen" ? (
-            <FormSection variant="label" title="What prints here" hint={isDefaultKitchen ? undefined : "Blank means everything."}>
+            <FormSection variant="label" title="What prints here" hint="Blank means everything.">
               <Controller
                 control={form.control}
                 name="include_tags"

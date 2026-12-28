@@ -57,7 +57,7 @@ export function useJobMutations(onDone?: Done) {
   });
   const reroute = useMutation<{ data: CreatedJob[]; warnings: string[] }, ApiError, { jobIds: string[]; printerId: string | null }>({
     mutationFn: ({ jobIds, printerId }) => req(api.POST("/v1/print-jobs/reroute", { body: { job_ids: jobIds, printer_id: printerId } })),
-    onSuccess: (r) => settle(r.data, (t, p) => `Sent ${t} to ${p}`, r.warnings),
+    onSuccess: (r) => settle(r.data, (t, p) => `Queued ${t} for ${p}`, r.warnings),
   });
   return { reprint, reroute };
 }

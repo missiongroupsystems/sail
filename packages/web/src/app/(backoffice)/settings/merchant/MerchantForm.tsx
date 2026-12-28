@@ -109,12 +109,6 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: toValues(merchant.data, moneyText) });
   const reset = form.reset;
   useEffect(() => reset(toValues(merchant.data, moneyText)), [merchant.data, moneyText, reset]);
-  // A field in Advanced with an error opens it, so the error shows and the focus can land on it.
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const advancedInvalid = !!form.formState.errors.tax_rounding;
-  useEffect(() => {
-    if (advancedInvalid) setAdvancedOpen(true);
-  }, [advancedInvalid]);
 
   const save = useMutation<Merchant, ApiError, { body: MerchantSettingsPatch }>({
     mutationFn: async ({ body }) => (await req(api.PATCH("/v1/merchant/settings", { body }))).data,
@@ -138,7 +132,7 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
           return;
         }
         save.mutate({ body: toPatch(v, varianceThreshold, merchant.data.settings.course_names ?? []) });
-      }, (errors) => errors.tax_rounding && setAdvancedOpen(true))}
+      })}
       className="flex max-w-[640px] flex-col gap-10"
     >
       {/* Said at the top as well as by Save: the form is long, and a Manager reads it before reaching the button. */}
@@ -165,7 +159,7 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
           .
         </p>
         {/* Rarely changed, out of the way as the pricing rule's Exclusions are. */}
-        <details className="group" open={advancedOpen} onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
+        <details className="group">
           <summary className="inline-flex min-h-8 cursor-default list-none items-center gap-1 rounded-[6px] text-[13px] text-ink-2 outline-none select-none hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
             <Icon icon={ChevronRight} size={14} className="transition-transform duration-[120ms] group-open:rotate-90" />
             Advanced

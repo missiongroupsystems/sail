@@ -11,8 +11,10 @@ import { PrinterSheet } from "./PrinterSheet";
 
 /**
  * The printer sheet keeps the port and the status check in a closed Advanced. A save with a bad port opens it, so the
- * error shows and the focus lands on the field, instead of a Save that seems to do nothing. "What prints here" says
- * "Blank means everything." except on the default kitchen printer, whose blank tags take only the leftovers.
+ * error shows, instead of a Save that seems to do nothing; the focus on Port is checked in a real browser, in
+ * printing-reports-changes.spec.ts. "What prints here" always says "Blank means everything." (order types and
+ * Ordered on mean all when blank on any printer); the default kitchen printer's tags field says its blank takes only the
+ * leftovers.
  */
 
 const settings = { currency: "SGD", currency_exponent: 2, locale: "en-GB", timezone: "UTC" };
@@ -41,7 +43,7 @@ async function open(p: Printer) {
 
 const advanced = () => [...document.querySelectorAll("details")].find((d) => d.querySelector("summary")?.textContent?.trim() === "Advanced")!;
 
-test("a save with a bad port opens Advanced, shows the error there and puts the focus on Port; nothing is sent", async () => {
+test("a save with a bad port opens Advanced and shows the error there; nothing is sent", async () => {
   const { view, sent } = await open(printer());
   assert.equal(advanced().open, false, "closed to start with");
   await type("Port", "70000");
@@ -49,8 +51,6 @@ test("a save with a bad port opens Advanced, shows the error there and puts the 
   await settle(50);
   assert.equal(advanced().open, true, "the error opens it");
   assert.match(advanced().textContent!, /Ports run from 1 to 65535/);
-  const port = advanced().querySelector("input")!;
-  assert.equal(document.activeElement, port, "the focus is on Port");
   assert.equal(sent.filter((s) => s.method !== "GET").length, 0, "nothing is saved");
   await view.unmount();
 });
@@ -65,12 +65,12 @@ test("Advanced stays closed on a save with nothing wrong in it", async () => {
   await view.unmount();
 });
 
-test("What prints here: Blank means everything, except on the default kitchen printer", async () => {
+test("What prints here: Blank means everything on every printer; the default kitchen printer's tags say what blank takes", async () => {
   const one = await open(printer());
   assert.match(document.body.textContent!, /Blank means everything\./);
   await one.view.unmount();
   const two = await open(printer({ is_default_kitchen: true }));
-  assert.doesNotMatch(document.body.textContent!, /Blank means everything/);
+  assert.match(document.body.textContent!, /Blank means everything\./, "order types and Ordered on still mean all when blank");
   assert.ok(document.querySelector('[placeholder="Items no other printer takes"]'), "the field's placeholder says what blank takes");
   await two.view.unmount();
 });

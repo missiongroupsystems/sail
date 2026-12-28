@@ -130,6 +130,30 @@ test.describe("printing, reports and changes", () => {
     }
   });
 
+  test("Printers: a save with a bad port opens Advanced, shows the error and puts the focus on Port", async ({ page }) => {
+    const printer = await newPrinter("PRC port");
+    try {
+      await signInAdmin(page, "/printing/printers");
+      await page.getByRole("row").filter({ hasText: "PRC port" }).click();
+      const sheet = page.getByRole("dialog");
+      const advanced = sheet.locator("details").filter({ has: page.locator("summary", { hasText: "Advanced" }) });
+      await expect(advanced).not.toHaveAttribute("open", "");
+      // A bad port typed, then Advanced closed again before Save.
+      await advanced.locator("summary").click();
+      await sheet.getByLabel("Port", { exact: true }).fill("70000");
+      await advanced.locator("summary").click();
+      await expect(advanced).not.toHaveAttribute("open", "");
+      await sheet.getByRole("button", { name: "Save changes" }).click();
+      await expect(advanced).toHaveAttribute("open", "");
+      await expect(advanced.getByText("Ports run from 1 to 65535")).toBeVisible();
+      await expect(sheet.getByLabel("Port", { exact: true })).toBeFocused();
+      await settledShot(page, "printer-bad-port");
+      await expect(sheet).toBeVisible();
+    } finally {
+      await register("PATCH", `/v1/printers/${printer.id}`, { archived: true });
+    }
+  });
+
   test("Reports: the shift sheet shows the float by denomination as money", async ({ page }) => {
     const { outletId } = devLocal();
     const shift = await register<{ data: { id: string } }>("POST", "/v1/shifts", { outlet_id: outletId, station_id: null, name: "PRC float", float_cents: 21_500, float_counts: { "10000": 2, "500": 3 } });

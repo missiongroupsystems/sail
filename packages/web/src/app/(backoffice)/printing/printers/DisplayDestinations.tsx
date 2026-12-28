@@ -184,7 +184,7 @@ function DestinationSheet({ state, outletId, canEdit, onClose }: { state: SheetS
           <FormSection>
             <RhfTextField control={form.control} name="name" label="Name" placeholder="Hot line" autoFocus={!destination} />
           </FormSection>
-          <FormSection variant="label" title="What shows here" hint={isDefault ? undefined : "Blank means everything."}>
+          <FormSection variant="label" title="What shows here" hint="Blank means everything.">
             <Controller control={form.control} name="include_tags" render={({ field }) => <TagsField label="Items tagged" value={field.value} onChange={field.onChange} placeholder={isDefault ? "Items no other kitchen view takes" : "kitchen, grill, bar…"} isDisabled={!canEdit} />} />
             <Controller control={form.control} name="exclude_tags" render={({ field }) => <TagsField label="Except items tagged" value={field.value} onChange={field.onChange} placeholder="drinks…" isDisabled={!canEdit} />} />
             <RhfCheckboxGroup control={form.control} name="order_types" label="Order types" columns={2} options={ORDER_TYPES.map((t) => ({ id: t, label: ORDER_TYPE_LABEL[t]! }))} />
