@@ -372,7 +372,7 @@ test("T8 5, 6: the refund sheet shows no amount the register did not quote: a la
   await sheet.getByRole("button", { name: "Customer changed mind" }).click();
   await sheet.getByRole("button", { name: "Next: back to" }).click();
   await expect(sheet.getByText(/No reply/).first()).toBeVisible();
-  await expect(summary.locator("div").filter({ hasText: /^Refund/ }).last()).toContainText("—");
+  await expect(summary.locator("div").filter({ has: page.getByText("Refund", { exact: true }) })).toContainText("—");
   await expect(sheet.getByRole("button", { name: /^Refund — to / })).toBeVisible();
   await bothThemes(page, "T8-5-refund-quote-error");
   await page.unroute(/\/refunds\/quote$/);
