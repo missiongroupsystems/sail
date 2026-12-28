@@ -80,7 +80,8 @@ test("R new 2: the POS Z-report keeps one basis per block, with the back office'
   await expect(figures.getByRole("heading", { name: "Refunds", exact: true })).toBeVisible();
   await expect(figures.getByText(/^Refunded \(\d+ refunds?\)$/)).toBeVisible();
   await expect(figures.getByRole("heading", { name: "After refunds", exact: true })).toBeVisible();
-  for (const label of ["Net sales before refunds", "Total collected", "Net refunded", "Net sales", "Collected after refunds"]) await expect(figures.getByText(label, { exact: true })).toBeVisible();
+  for (const label of ["Net sales before refunds", "Total collected", "Net refunded", "Net sales", "Collected after refunds"]) await expect(figures.getByText(label, { exact: true }).first()).toBeVisible();
+  // Total collected is also the first row of the payments reconciliation when there is one: the same figure, so the same name.
   // Net sales sits in the after-refunds block only, never beside the before-refunds Collected.
   await expect(figures.getByText("Refunds (before tax)", { exact: true })).toHaveCount(0);
 });
