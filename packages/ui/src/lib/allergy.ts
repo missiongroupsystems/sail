@@ -26,13 +26,18 @@ const ALLERGY = new RegExp(
     // More German, inside longer words ("Walnusskern", "Hummerkrabben", "Schlagsahne", "Sojasoße"). Nuss alone only at a
     // word's start ("Nuss", "Nusskuchen"), so not "Genuss", nor "Kokosnuss" and "Muskatnuss" (coconut and nutmeg).
     "walnuss|haselnuss|mandel|\\bnuss|garnele|krabbe|hummer|auster|muschel|tintenfisch|scampi",
-    // Egg in German compounds; "eier" anywhere ("Wachteleier"), but not in "Feier", "Geier", "Meier" or "Schleier".
-    "eigelb|eiwei|r(?:ü|ue?)hrei|spiegelei|(?<!f|g|m|schl)eier|milchprod|sahne|soja|unvertr(?:ä|ae)gl",
+    // Egg in German compounds: "eier" at a word's start ("Eiernudeln", "Eierspeise"), so not "Feier", "Geier", "Meier" or
+    // "Schleier", and the egg compounds by name ("Wachteleier", "Hühnereier"). No lookbehind: Safari before 16.4 throws
+    // on it when the module loads, which would break the till, the kitchen display and guest ordering on an older iPad.
+    "eigelb|eiwei|r(?:ü|ue?)hrei|spiegelei|\\beier|wachtelei|h(?:ü|ue?)hnerei|g(?:ä|ae?)nseei|enteneier|milchprod|sahne|soja|unvertr(?:ä|ae)gl",
     // Grains and sulphur dioxide, as whole words: "rye", "barley", "oat" and "oats" (not "goat", "boat" or "float"), "SO2".
     "\\b(?:rye|barley|oats?|so2)\\b",
   ].join("|"),
   "i",
 );
+
+/** The pattern's source, for the test that keeps it free of syntax older browsers cannot parse. */
+export const ALLERGY_PATTERN_SOURCE = ALLERGY.source;
 
 export function mentionsAllergy(note: string | null | undefined): boolean {
   return !!note && ALLERGY.test(note);

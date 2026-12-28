@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mentionsAllergy } from "./allergy";
+import { ALLERGY_PATTERN_SOURCE, mentionsAllergy } from "./allergy";
 
 describe("mentionsAllergy", () => {
   it("finds an allergy or intolerance in a kitchen note", () => {
@@ -49,6 +49,7 @@ describe("mentionsAllergy", () => {
       "Walnuss", "Walnusskern", "Haselnuss", "Haselnüsse", "Mandel", "Mandeln", "Mandelmilch", "Nuss", "Nusskuchen", "Nussallergie",
       "Garnele", "Garnelen", "Krabbe", "Hummerkrabben", "Hummer", "Auster", "Austern", "Muschel", "Miesmuscheln", "Tintenfisch", "Scampi",
       "Eigelb", "Eiweiß", "Eiweiss", "Rührei", "Ruehrei", "Spiegelei", "Eier", "Eiernudeln", "Wachteleier", "Hühnereier",
+      "Huehnereier", "Wachtelei", "Eierspeise", "Eiersalat", "Rühreier", "Spiegeleier", "Gänseeier", "Enteneier",
       "Milchprodukte", "Sahne", "Schlagsahne", "Soja", "Sojasoße", "Laktoseunverträglichkeit", "Unverträglichkeit", "Unvertraeglichkeit",
       "rye", "rye bread", "barley", "oat", "oats", "oat milk", "SO2", "contains SO2",
     ];
@@ -62,6 +63,7 @@ describe("mentionsAllergy", () => {
       "eggplant", "nutmeg", "butternut", "coconut", "doughnut", "chestnut", "extra cheese", "medium rare", "no onions",
       "Eis", "Reis", "Eimer", "Seife", "Eiswürfel", "Reiswein", "Eisbein", "Eiche", "goat", "goat cheese", "boat", "float",
       "Genuss", "Kokosnuss", "Muskatnuss", "Geburtstagsfeier", "Feiertag",
+      "Feier", "Geier", "Meier", "Schleier", "Enteneintopf",
     ];
     for (const n of controls) expect(mentionsAllergy(n), n).toBe(false);
   });
@@ -96,6 +98,11 @@ describe("mentionsAllergy", () => {
         expect(mentionsAllergy(v), v).toBe(true);
       }
     }
+  });
+  it("uses no lookbehind, which older Safari cannot parse", () => {
+    // Safari and iOS before 16.4 throw a SyntaxError on a RegExp with lookbehind when the module loads, which would break
+    // the whole page (till, kitchen display, guest ordering) on an older iPhone or iPad.
+    expect(ALLERGY_PATTERN_SOURCE).not.toMatch(/\(\?<[=!]/);
   });
   it("answers at once on a long note with no match (linear time)", () => {
     const long = "a".repeat(200_000) + " eis reis goat ".repeat(2_000);
