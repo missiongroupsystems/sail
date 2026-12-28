@@ -444,7 +444,7 @@ function GuestAppInner({ token }: { token: string }) {
   if (phase.kind === "ended" && phase.cancelled) {
     // Ended because staff cancelled the order (and turned down any round still waiting): say so, not a timeout.
     return (
-      <Notice place={placeRef.current} icon={Ban} title="This order was cancelled" body="Nothing waiting was sent to the kitchen. Please ask a member of staff.">
+      <Notice place={placeRef.current} icon={Ban} title="This order was cancelled" body="Please ask a member of staff.">
         <BrandButton variant="accent" onPress={startAgain}>
           Order again
         </BrandButton>
@@ -453,7 +453,7 @@ function GuestAppInner({ token }: { token: string }) {
   }
   if (phase.kind === "ended") {
     return (
-      <Notice place={placeRef.current} icon={Clock} title="This visit has ended" body="Scan the QR code on your table to order again.">
+      <Notice place={placeRef.current} icon={Clock} title="This visit has ended">
         <BrandButton variant="accent" onPress={startAgain}>
           Order again
         </BrandButton>
