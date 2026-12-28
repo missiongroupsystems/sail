@@ -362,6 +362,15 @@ describe("templates (golden text at both widths)", () => {
         expect(out.text).not.toContain("HOLD");
       });
 
+      it("held courses with counts, as the kitchen display says them; a job queued with names alone still prints them", () => {
+        const counted = renderKitchenTicket({ ...heldCoursedTicket, held_courses: [{ name: "Mains", quantity: 2 }, { name: "Desserts", quantity: 1 }] }, profile);
+        fitsColumns(counted.text);
+        expect(counted.text).toContain("Held: Mains 2 · Desserts 1");
+        expect(counted.text.indexOf("Held: Mains 2")).toBeLessThan(counted.text.indexOf("Copy 1 of 1"));
+        // The old shape (string[]), as a job written before the counts carries it: unchanged.
+        expect(renderKitchenTicket(heldCoursedTicket, profile).text).toContain("Held: Mains, Desserts");
+      });
+
       it("void ticket for a coursed line: the heading too", () => {
         const out = renderKitchenTicket(coursedVoid, profile);
         expect(out.text).toMatchSnapshot();
@@ -889,6 +898,9 @@ describe("schemas", () => {
     expect(KitchenTicketSchema.safeParse({ ...kitchenTicket, header: { ...dineInHeader, printed_at: "yesterday" } }).success).toBe(false);
     expect(KitchenTicketSchema.safeParse({ ...kitchenTicket, lines: [] }).success).toBe(false);
     expect(KitchenTicketSchema.parse(heldCoursedTicket)).toEqual(heldCoursedTicket);
+    const counted = { ...heldCoursedTicket, held_courses: [{ name: "Mains", quantity: 2 }] };
+    expect(KitchenTicketSchema.parse(counted)).toEqual(counted);
+    expect(KitchenTicketSchema.safeParse({ ...heldCoursedTicket, held_courses: [{ name: "", quantity: 2 }] }).success).toBe(false);
     expect(KitchenTicketSchema.safeParse({ ...coursedTicket, lines: [{ quantity: 1, name: "Satay", modifiers: [], course: { course_no: 7, name: "Late" } }] }).success).toBe(false);
     expect(KitchenTicketSchema.safeParse({ ...coursedTicket, lines: [{ quantity: 1, name: "Satay", modifiers: [], course: { course_no: 1, name: "" } }] }).success).toBe(false);
     expect(BillDocumentSchema.safeParse({ ...receiptExclusive, totals: { ...receiptExclusive.totals, total: 52.66 } }).success).toBe(false);

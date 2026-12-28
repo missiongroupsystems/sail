@@ -281,8 +281,8 @@ describe("a station printer's footer", () => {
     const footer = (printer: string) => kitchen.filter((j) => j.printer_id === printer).map((j) => j.text.split("\n").filter((r) => r.includes("Held:")).map((r) => r.trim()));
     // The steak would route to the Terrace printer (its station, the kitchen tag) and the Kitchen printer; the bread,
     // with no tag, only to the Pass printer, which got nothing now and so prints nothing.
-    expect(footer(ids.floorPrinter)).toEqual([["Held: Mains"]]);
-    expect(footer(ids.kitchenPrinter)).toEqual([["Held: Mains"]]);
+    expect(footer(ids.floorPrinter)).toEqual([["Held: Mains 1"]]);
+    expect(footer(ids.kitchenPrinter)).toEqual([["Held: Mains 1"]]);
     expect(footer(ids.passPrinter)).toEqual([]);
   });
 });

@@ -72,6 +72,15 @@ function outletBlock(h: TicketHeader, opts: { largeName: boolean }): DocLine[] {
   return out;
 }
 
+/**
+ * The held courses as the kitchen display says them, "Mains 2 · Desserts 1"; a job queued before the counts names the
+ * courses alone, "Mains, Desserts", as it always printed.
+ */
+function heldLine(held: NonNullable<KitchenTicket["held_courses"]>): string {
+  if (held.every((h) => typeof h === "string")) return held.join(", ");
+  return held.map((h) => (typeof h === "string" ? h : `${h.name} ${h.quantity}`)).join(" · ");
+}
+
 function timeAndJob(h: TicketHeader, cols: number): DocLine[] {
   return columns(formatDateTime(h.printed_at, h.time_zone, h.locale), `Job ${h.job_id}`, cols).map((t) => text(t));
 }
@@ -131,7 +140,7 @@ export function buildKitchenTicketDocument(data: KitchenTicket, cols: number): D
   }
   doc.push(text(rule(cols)));
   if (data.held_courses?.length) {
-    for (const t of wrap(`Held: ${data.held_courses.join(", ")}`, cols, { indent: 6 })) doc.push(text(t, { bold: true }));
+    for (const t of wrap(`Held: ${heldLine(data.held_courses)}`, cols, { indent: 6 })) doc.push(text(t, { bold: true }));
     doc.push(text(rule(cols)));
   }
 

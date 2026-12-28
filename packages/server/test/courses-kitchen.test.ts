@@ -213,8 +213,9 @@ describe("held courses, routed per destination", () => {
     expect(kitchen.map((j) => j.printer_id).sort()).toEqual([ids.kitchenPrinter, ids.barPrinter].sort());
     const k = kitchen.find((j) => j.printer_id === ids.kitchenPrinter)!.text;
     const b = kitchen.find((j) => j.printer_id === ids.barPrinter)!.text;
-    expect(k).toContain("Held: Mains, Desserts");
-    expect(b).toContain("Held: Desserts");
+    // Counted as the display counts them (held_courses above): one steak, two cakes at the kitchen; the port at the bar.
+    expect(k).toContain("Held: Mains 1 · Desserts 2");
+    expect(b).toContain("Held: Desserts 1");
     expect(b).not.toContain("Mains");
     expect(k).not.toContain("Port");
     for (const j of kitchen) expect(j.text).not.toMatch(/Steak|Cake/);
