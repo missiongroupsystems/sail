@@ -189,7 +189,7 @@ function RuleSheet({ state, outlets, sections, byId, onClose }: { state: SheetSt
       onOpenChange={(open) => !open && onClose()}
       isDismissable={!save.isPending}
       title={rule ? "Availability rule" : "New availability rule"}
-      description="Blank means all day, every outlet."
+      description="Blank means all day, everywhere."
       footer={
         <>
           {rule ? (
@@ -241,7 +241,11 @@ function RuleSheet({ state, outlets, sections, byId, onClose }: { state: SheetSt
             )}
           </>
         ) : (
-          <p className="font-medium text-ink [overflow-wrap:anywhere]">{rule.target_kind === "product" ? productName(byId, rule.target_id) : sections.find((s) => s.id === rule.target_id)?.label ?? "Section"}</p>
+          // Shown as text, not a disabled control, so the line under it says why it cannot change.
+          <div>
+            <p className="font-medium text-ink [overflow-wrap:anywhere]">{rule.target_kind === "product" ? productName(byId, rule.target_id) : sections.find((s) => s.id === rule.target_id)?.label ?? "Section"}</p>
+            <p className="text-caption text-ink-2">To change it, add a new rule.</p>
+          </div>
         )}
         </SheetSection>
 

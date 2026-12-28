@@ -76,7 +76,7 @@ export function RelaysView({ outlets, scope, initialOutletId, initialRelays, ini
           {relays.isPending ? (
             <Skeleton lines={3} />
           ) : rows.length === 0 ? (
-            <EmptyState variant="quiet" title="No relay at this outlet" hint={admin ? "Select Add relay, then Pair." : "An Admin adds and pairs relays."} />
+            <EmptyState variant="quiet" title="No relay at this outlet" hint={admin ? undefined : "An Admin adds and pairs relays."} />
           ) : (
             <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {rows.map((r) => (

@@ -430,7 +430,6 @@ function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; bra
         <EmptyState
           variant="quiet"
           title="No sections yet"
-          hint="Only products in a section are sold."
           action={
             mayEdit.ok ? (
               <div className="flex flex-wrap justify-center gap-2">
