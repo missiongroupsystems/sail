@@ -134,12 +134,12 @@ test.describe("back office and POS together", () => {
       await expect(sheet.getByRole("textbox", { name: "Base price", exact: true })).toHaveAttribute("aria-required", "true");
     });
 
-    await test.step("what a Component is shows where it is chosen, and the money hints stay on the form", async () => {
-      // The Kind meaning lives in the option: the list says what a Component is; the closed field shows the choice only.
+    await test.step("what an Option is shows where it is chosen, and the money hints stay on the form", async () => {
+      // The Kind meaning lives in the option: the list says what an Option is; the closed field shows the choice only.
       await sheet.getByRole("button", { name: /Kind/ }).click();
-      await expect(page.getByRole("option", { name: /Component/ })).toContainText("Only sold as an option");
-      await page.getByRole("option", { name: /Component/ }).click();
-      await expect(sheet.getByRole("button", { name: /Kind/ })).toContainText("Component");
+      await expect(page.getByRole("option", { name: /^Option/ })).toContainText("Only sold as an option");
+      await page.getByRole("option", { name: /^Option/ }).click();
+      await expect(sheet.getByRole("button", { name: /Kind/ })).toContainText("Option");
       await expect(sheet.getByText("Only sold as an option")).toHaveCount(0);
       await sheet.getByRole("button", { name: /Kind/ }).click();
       await page.getByRole("option", { name: /^Product/ }).click();

@@ -327,7 +327,7 @@ function ComponentsEditor({ value, onChange, errors }: { value: ComponentValues;
       {value.length === 0 ? <p className="text-caption text-ink-2">No taxes: exempt, nothing is printed.</p> : null}
       {value.map((c, i) => (
         <div key={i} className="grid items-start gap-3 sm:grid-cols-[1fr_140px_auto]">
-          <TextField label={i === 0 ? "Name on receipts" : undefined} aria-label={i === 0 ? undefined : `Tax ${i + 1} name`} placeholder="Standard rate" value={c.name} onChange={(name) => update(i, { name })} isInvalid={!!errors?.[i]?.name} errorMessage={errors?.[i]?.name?.message} />
+          <TextField label={i === 0 ? "Name on receipts" : undefined} aria-label={i === 0 ? undefined : `Tax ${i + 1} name`} placeholder="Sales tax" value={c.name} onChange={(name) => update(i, { name })} isInvalid={!!errors?.[i]?.name} errorMessage={errors?.[i]?.name?.message} />
           <RateField label={i === 0 ? "Rate" : undefined} aria-label={i === 0 ? undefined : `Tax ${i + 1} rate`} value={c.bps} onChange={(bps) => update(i, { bps })} isInvalid={!!errors?.[i]?.bps} errorMessage={errors?.[i]?.bps?.message} />
           <Button variant="quiet" iconOnly aria-label={`Remove ${c.name || `tax ${i + 1}`}`} onPress={() => onChange(value.filter((_, j) => j !== i))} isDisabled={locked} className={i === 0 ? "sm:mt-7" : undefined}>
             <Icon icon={X} size={16} />

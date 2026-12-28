@@ -103,7 +103,7 @@ export function ChannelsView({ initialLinks, outlets, brands, menus, scope: rend
         ) : null}
       </div>
       <DataTable
-        aria-label="Channel links"
+        aria-label="Live menus"
         columns={columns}
         rows={links.data ?? []}
         isLoading={links.isPending}
@@ -140,6 +140,7 @@ function LinkSheet({ state, outlets, brands, menus, onClose }: { state: SheetSta
   }, [link, outletBrand, setValue, form]);
   const brandId = useWatch({ control: form.control, name: "brand_id" });
   const channel = useWatch({ control: form.control, name: "channel" });
+  const enabled = useWatch({ control: form.control, name: "enabled" });
   const brandMenus = menus.filter((m) => m.brand_id === brandId && !m.archived);
 
   const settle = async () => {
@@ -162,15 +163,14 @@ function LinkSheet({ state, outlets, brands, menus, onClose }: { state: SheetSta
       isOpen={state !== null}
       onOpenChange={(open) => !open && onClose()}
       isDismissable={!save.isPending}
-      title={link ? `${CHANNEL_LABEL[link.channel]} link` : "Put a menu live"}
-      description={link ? undefined : "One link per channel, outlet and brand."}
+      title={link ? `${CHANNEL_LABEL[link.channel]} at ${outlets.find((o) => o.id === link.outlet_id)?.name ?? "an outlet"}` : "Put a menu live"}
       footer={
         <>
           <Button variant="secondary" className={greyPill} onPress={onClose} isDisabled={save.isPending}>
             Cancel
           </Button>
           <Button variant="primary" type="submit" form="link-form" isDisabled={!mayEdit.ok} isPending={save.isPending}>
-            {link ? "Save changes" : "Put live"}
+            {link ? "Save changes" : enabled ? "Put live" : "Save"}
           </Button>
         </>
       }

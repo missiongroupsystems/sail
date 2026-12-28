@@ -34,19 +34,23 @@ const Schema = z
 type Values = z.infer<typeof Schema>;
 
 /**
- * What the currency and language fields suggest with no region chosen: the device's own language and number format,
- * and the currency of the region preset in the same country, if there is one. Known only in the browser.
+ * What the currency and language fields suggest with no region chosen, from what the device itself says: its language
+ * and number format when that names a country, and the currency of the region preset in that country, or in the
+ * preset whose time zone is the device's. A language alone (plain "en") names no country, so it suggests none:
+ * the fields then stay blank rather than guess one. Known only in the browser.
  */
-function deviceSuggestion(): { locale: string; currency: string } {
+function deviceSuggestion(zone: string): { locale: string; currency: string } {
   const locale = new Intl.DateTimeFormat().resolvedOptions().locale;
   let country: string | undefined;
   try {
-    country = new Intl.Locale(locale).maximize().region;
+    country = new Intl.Locale(locale).region;
   } catch {
     country = undefined;
   }
-  const same = PRESETS.find((p) => p.locale && p.currency && new Intl.Locale(p.locale).region === country);
-  return { locale: locale.includes("-") ? locale : (same?.locale ?? ""), currency: same?.currency ?? "" };
+  const byCountry = country ? PRESETS.find((p) => p.locale && p.currency && new Intl.Locale(p.locale).region === country) : undefined;
+  const byZone = PRESETS.find((p) => p.locale && p.currency && p.time_zone_suggestion === zone);
+  if (country) return { locale, currency: byCountry?.currency ?? "" };
+  return { locale: byZone?.locale ?? "", currency: byZone?.currency ?? "" };
 }
 
 export function SetupForm({ withPassword }: { withPassword: boolean }) {
@@ -66,7 +70,7 @@ export function SetupForm({ withPassword }: { withPassword: boolean }) {
     const zone = deviceTimeZone();
     setValue("time_zone", zone);
     setValue("preset", PRESETS.find((p) => p.time_zone_suggestion === zone)?.key ?? "blank");
-    setSuggested(deviceSuggestion());
+    setSuggested(deviceSuggestion(zone));
   }, [setValue]);
   // A region suggests its time zone; the field stays editable.
   useEffect(() => {

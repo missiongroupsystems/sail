@@ -294,7 +294,7 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
               label="Kind"
               items={[
                 { id: "product", label: "Product" },
-                { id: "component", label: "Component", description: "Only sold as an option" },
+                { id: "component", label: "Option", description: "Only sold as an option" },
               ]}
             />
             <RhfTextField control={form.control} name="kitchen_name" label="Kitchen name" placeholder="Same as name" />

@@ -20,6 +20,8 @@ type Upload = { name: string; text: string; headers: string[]; rows: number; ent
 const NONE = "__none__";
 const ANY = "__any__";
 const RUNNING = new Set(["queued", "running"]);
+/** An import the server refused over renames (error_code renames_not_confirmed), in this page's words; the server's own sentence speaks of a dry run and apply. */
+const RENAMES_REFUSED = { message: "Nothing was imported: the products to rename are not the ones you confirmed.", remedy: "Check again, tick the renames to confirm them, then import." };
 
 const STATUS_LABEL: Record<ImportJob["status"], string> = { queued: "Queued", running: "Running", dry_run_complete: "Checked", applied: "Imported", failed: "Failed" };
 
@@ -171,7 +173,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
     },
     { key: "status", header: "Status", render: (j) => statusDot(j) },
     { key: "files", header: "Files", render: (j) => <Quiet className="font-mono text-[12.5px]">{j.file_names.join(", ")}</Quiet> },
-    { key: "summary", header: "Result", render: (j) => <span className="text-ink-2 tabular">{j.report ? summarise(j.report) : summariseCounts(j.report_summary) ?? j.error ?? "—"}</span> },
+    { key: "summary", header: "Result", render: (j) => <span className="text-ink-2 tabular">{j.report ? summarise(j.report) : summariseCounts(j.report_summary) ?? (j.error_code === "renames_not_confirmed" ? RENAMES_REFUSED.message : j.error) ?? "—"}</span> },
   ];
 
   return (
@@ -422,9 +424,9 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
       {RUNNING.has(job.status) ? <p className="text-ink-2">The files are being processed. This page refreshes every few seconds.</p> : null}
       {/* An apply the server refused over renames (not confirmed, or not in the dry run it applies). */}
       {job.error && job.error_code === "renames_not_confirmed" ? (
-        // The server's message says what to do: a fresh dry run lists the renames as they are now.
+        // Said in this page's words (Check, Import); a fresh check lists the renames as they are now.
         <div className="flex flex-col items-start gap-3">
-          <InlineError error={{ message: job.error }} />
+          <InlineError error={RENAMES_REFUSED} />
           {onDryRun ? <Button isPending={dryRunning} isDisabled={dryRunning} onPress={onDryRun}>Check again</Button> : <p className="text-[13px] text-ink-2">Choose the files again to check them again.</p>}
         </div>
       ) : job.error ? (

@@ -2,7 +2,7 @@ import { req } from "@/lib/api";
 import { getScope, orSignIn, requireApi, scopedOutlets } from "@/lib/api.server";
 import { ChannelsView } from "./ChannelsView";
 
-export const metadata = { title: "Where menus are live" };
+export const metadata = { title: "Channels" };
 
 export default async function ChannelsPage() {
   const api = await requireApi();

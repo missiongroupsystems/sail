@@ -35,7 +35,7 @@ export function SetupChecklist({ outletId, tableCount }: { outletId: string; tab
   const onMenu = menuDetails.some((q) => q.data?.sections.some((s) => s.items.length > 0));
   const displays = (stations.data ?? []).filter((s) => s.kind === "display");
   const steps: Step[] = [
-    { id: "products", title: "Add the products you sell", hint: "Sides and extras are products too.", href: "/menu/products", action: "Products", done: (products.data ?? []).length > 0 },
+    { id: "products", title: "Add the products you sell", hint: "Sides and extras are products too, of kind Option.", href: "/menu/products", action: "Products", done: (products.data ?? []).length > 0 },
     { id: "menu", title: "Put them on a menu, in a section", hint: "Only products in a menu section are sold. Select Save when you are done.", href: "/menu/menus", action: "Menus & sections", done: onMenu },
     { id: "link", title: "Put the menu live on the till", hint: "Choose which menu this outlet's till sells.", href: "/settings/channels", action: "Channels", done: (links.data ?? []).some((l) => l.enabled) },
     { id: "tables", title: "Add your tables", hint: "Dine-in orders start from a table on the floor plan.", href: "/floor", action: "Floor & QR", done: (tableCount ?? 0) > 0 },

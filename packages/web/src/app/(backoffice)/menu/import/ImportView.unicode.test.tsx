@@ -115,7 +115,7 @@ test("a dry run that would rename products lists them and asks for one tick befo
   await f.view.unmount();
 });
 
-test("an apply the server refuses over renames shows its message alone and offers the dry run again", async () => {
+test("an import the server refuses over renames says so in the page's words and offers the check again", async () => {
   // Its own id: an identical apply of the test above, sent within a second, would share that one's answer (lib/api.ts).
   const twoFiles = { ...job, id: "55555555-5555-4555-8555-555555555555", file_names: ["a.csv", "b.csv"], report: { ...report, renamed_products: [{ file: "a.csv", row: 2, old_name: "Iced lemon tea", new_name: "Teh" }, { file: "b.csv", row: 2, old_name: "Kopi", new_name: "Kopi O" }] } };
   const refused = { ...twoFiles, id: "33333333-3333-4333-8333-333333333333", status: "failed", dry_run: false, report: { ...twoFiles.report, entities: { products: { creates: 0, updates: 0, unchanged: 0, rejected: [] } } }, error: 'Nothing was applied: the import would rename a product the dry run did not list, so a product changed since the dry run (b.csv row 3: "Kopi O" → "Kopi"). Run a dry run again, check the renames, tick to confirm them and apply.', error_code: "renames_not_confirmed" };
@@ -132,11 +132,12 @@ test("an apply the server refuses over renames shows its message alone and offer
   assert.deepEqual(rows, ["a.csv · Row 2Iced lemon tea→Teh", "b.csv · Row 2Kopi→Kopi O"]);
   await press(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
   await press(button("Import 3 changes"));
-  const refusal = () => [...document.querySelectorAll('[role="alert"]')].find((a) => a.textContent!.includes("Nothing was applied"));
+  const refusal = () => [...document.querySelectorAll('[role="alert"]')].find((a) => a.textContent!.includes("Nothing was imported"));
   await until(() => !!refusal());
   const alert = refusal()!;
-  assert.ok(alert, "the server's message is shown");
-  assert.match(alert.textContent!, /b\.csv row 3: "Kopi O" → "Kopi"/);
+  assert.ok(alert, "the refusal is shown");
+  assert.match(alert.textContent!, /Check again, tick the renames to confirm them, then import\./);
+  assert.doesNotMatch(document.body.textContent!, /dry run|apply/i, "the server's words for the steps are not shown");
   assert.doesNotMatch(document.body.textContent!, /Fix the export or the mapping/);
   const posts = () => f.sent.filter((s) => s.method === "POST" && s.path === "/v1/imports").length;
   const before = posts();
