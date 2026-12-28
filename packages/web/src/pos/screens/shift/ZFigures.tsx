@@ -146,7 +146,7 @@ export function ZFigures({ report, title }: { report: { data?: ZReport | ZReport
                   <dd className="text-caption text-ink-2 tabular">{n}</dd>
                 </div>
               ))}
-              <Row label={`Voids · ${r.voids.count} (${r.voids.quantity} ${r.voids.quantity === 1 ? "item" : "items"})`} cents={r.voids.value} />
+              {r.voids ? <Row label={`Voids · ${r.voids.count} (${r.voids.quantity} ${r.voids.quantity === 1 ? "item" : "items"})`} cents={r.voids.value} /> : null}
               <Row label={`Refunds · ${r.refunds.count}`} cents={-r.refunds.amount} />
             </dl>
           </section>
