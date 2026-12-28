@@ -33,3 +33,21 @@ describe("BillDocumentView: the seller's legal name", () => {
     expect(render(doc) + "\n").toBe(readFileSync(new URL("./golden/BillDocumentView.receipt.html", import.meta.url), "utf8"));
   });
 });
+
+describe("BillDocumentView: the row for what a tender paid", () => {
+  const paid = { tender: "Card", amount: 1600, charged: 1150 };
+  it("says Charged on a receipt, as the printed receipt does", () => {
+    const html = render({ ...doc, payments: [paid] });
+    expect(html).toContain("Charged");
+    expect(html).not.toContain("Refunded");
+  });
+
+  it("says Refunded with the amount given back, unsigned, on a refund receipt", () => {
+    const html = render({ ...doc, kind: "refund_receipt", payments: [{ tender: "Card", amount: -1600, charged: -1150 }] });
+    expect(html).toMatch(/<span[^>]*>Refunded<\/span>/);
+    expect(html).not.toContain("Charged");
+    // The amount's own text, tags stripped: 11.50 with no minus sign before it.
+    const row = html.slice(html.indexOf("Refunded")).replace(/<[^>]+>/g, " ");
+    expect(row).toMatch(/^Refunded\s+\$?\s*11\.50/);
+  });
+});
