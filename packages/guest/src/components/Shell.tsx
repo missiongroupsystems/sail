@@ -2,7 +2,7 @@
 
 import { Icon } from "@sail/ui";
 import { ChevronLeft } from "lucide-react";
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { Button as AriaButton } from "react-aria-components";
 
 /**
@@ -53,10 +53,20 @@ export function useOnline(): boolean {
  * it says so above them, before a send has to fail to tell the guest (final review C Low); `keeps` when the screen has
  * items not sent yet, which stay on the phone.
  */
-export function Dock({ children, keeps = false }: { children: ReactNode; keeps?: boolean }) {
+export function Dock({ children, keeps = false, onHeight }: { children: ReactNode; keeps?: boolean; onHeight?: (height: number) => void }) {
   const online = useOnline();
+  // Its height as it is now (the offline line, a wait line, a wrapped caption), for a page to keep its end clear of it.
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !onHeight) return;
+    const ro = new ResizeObserver(() => onHeight(el.getBoundingClientRect().height));
+    ro.observe(el);
+    onHeight(el.getBoundingClientRect().height);
+    return () => ro.disconnect();
+  }, [onHeight]);
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30">
+    <div ref={ref} className="fixed inset-x-0 bottom-0 z-30">
       <div className="mx-auto w-full max-w-[480px] border-t border-rule-subtle bg-surface px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
         {online ? null : (
           <p role="status" className="pb-2.5 text-center text-[13.5px] leading-snug text-ink-2">

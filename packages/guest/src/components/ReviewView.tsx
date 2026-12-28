@@ -81,11 +81,16 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
   const goneKeys = new Set(items.filter((i) => { const p = menu.products[i.product_id]; return !p || p.sold_out || !p.available_now; }).map((i) => i.key));
   const generalError = error && !badKey && error.kind !== "table_not_open" && error.kind !== "rate_limited" ? error.error : null;
 
+  const [dockHeight, setDockHeight] = useState(0);
+  // At least the page's usual 160px, more when the dock is taller, with a 24px gap above it.
+  const dockClear = dockHeight ? Math.max(160, Math.ceil(dockHeight) + 24) : 0;
+
   return (
     <>
       <PageHeader title="Review order" subtitle={`Table ${session.table.name}`} onBack={onBack} backLabel="Back to the menu" />
 
-      <main className="flex w-full flex-col gap-7 px-4 pb-40 pt-2">
+      {/* The page ends clear of the dock however tall it grows: offline, waiting to send again, the caption wrapped. */}
+      <main className="flex w-full flex-col gap-7 px-4 pb-40 pt-2" style={dockClear ? { paddingBottom: dockClear } : undefined}>
         {!canOrder ? <StaffBanner className="mt-2" /> : null}
         {generalError ? <InlineError error={generalError} className="mt-2" /> : null}
 
@@ -144,7 +149,7 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
                   {itemError ? <InlineError error={{ message: itemError.message, remedy: itemError.remedy ?? (error?.kind === "group" ? "Tap Edit to choose." : null) }} /> : null}
                   {/* Wraps rather than widening the page: stepper, Edit and Remove fit one row at 360 px, and never push past it. */}
                   <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                    {/* A sold-out or unavailable line cannot grow: its + is off, and Remove is the way on (S other). */}
+                    {/* An unavailable line (sold out or closed) cannot grow: its + is off, and Remove is the way on (S other). */}
                     <GuestStepper value={item.quantity} onChange={(q) => (sending ? undefined : onQuantity(item.key, q))} min={1} max={goneKeys.has(item.key) ? item.quantity : maxQuantity(menu, item.product_id)} label={`Quantity of ${item.name}`} />
                     <span className="ml-auto flex items-center">
                       {/* The way to change the choices or the note, 44px tall (D-N2). */}
@@ -181,14 +186,14 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
             </BrandButton>
             <AriaTextField value={guestName} onChange={onGuestName} maxLength={40} autoComplete="given-name" isDisabled={sending} className="flex flex-col gap-3">
               <Label className="font-display text-[16px] font-semibold tracking-tight text-ink">Name for staff (optional)</Label>
-              <Input className="h-12 w-full scroll-mb-40 rounded-sheet border border-transparent bg-surface-2 px-4 text-[16px] text-ink outline-none placeholder:text-ink-3 focus:border-rule-strong focus:bg-surface disabled:text-ink-disabled" />
+              <Input style={dockClear ? { scrollMarginBottom: dockClear } : undefined} className="h-12 w-full scroll-mb-40 rounded-sheet border border-transparent bg-surface-2 px-4 text-[16px] text-ink outline-none placeholder:text-ink-3 focus:border-rule-strong focus:bg-surface disabled:text-ink-disabled" />
             </AriaTextField>
           </>
         ) : null}
       </main>
 
       {items.length > 0 ? (
-        <Dock keeps>
+        <Dock keeps onHeight={setDockHeight}>
           <div className="flex flex-col gap-2">
             {/* Before anything is sent: the guest pays after the meal, and how the prices are taxed. */}
             <p className="text-center text-caption text-balance text-ink-2">You pay after your meal. {priceNote(tax)}</p>
