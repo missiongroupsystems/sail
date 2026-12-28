@@ -1,15 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../src/modules.js";
 import { buildApp, type App } from "../src/app.js";
 import { withTransaction } from "../src/db/client.js";
 import { repriceOrder } from "../src/services/orders.js";
+import { logger } from "../src/logger.js";
 import { api, freshDb, seedMerchant, type SeededMerchant, type TestDb } from "./helpers.js";
 
 /**
  * An order part paid has its pricing frozen. A rule edited afterwards (a new kind, stacking, tax class, name or report
- * class) does not change that order: the frozen rule keeps the terms it had at the first payment and only takes its
- * new place in the order.
+ * class) does not change that order: the frozen rule keeps the terms and the place it had at the first payment.
  */
 let db: TestDb;
 let app: App;
@@ -135,12 +135,34 @@ describe("a rule edited after an order's first payment", () => {
     expect(byKey(await o.stored())).toEqual(byKey(was));
   });
 
-  it("a frozen rule whose snapshot no longer reads prices with its current terms and says so, and the order still prices", async () => {
+  it("a frozen rule whose stored snapshot no longer reads takes its frozen terms from its version row", async () => {
     const o = await partPaid("BadSnap", { "promo:ten": orderOff("Ten off", 1000) });
     expect((await o.edit("promo:ten", { name: "Spring deal" })).status).toBe(201);
     await db.sql`update order_adjustments set rule_snapshot = ${db.sql.json({ unreadable: true })} where order_id = ${o.orderId}`;
     const result = await withTransaction(() => repriceOrder(o.orderId));
-    expect(result.warnings).toContain("frozen terms of rule promo:ten version 1 could not be read; priced with its current terms (version 2)");
+    expect(result.warnings).toEqual([]);
+    const after = (await o.must<{ data: Snap }>("GET", `/v1/orders/${o.orderId}`)).data;
+    expect(bill(after)).toEqual(bill(o.paid));
+  });
+
+  it("a frozen rule whose terms cannot be read at all is logged for the server, never shown to staff, and the order still prices", async () => {
+    const o = await partPaid("BadBoth", { "promo:ten": orderOff("Ten off", 1000) });
+    expect((await o.edit("promo:ten", { name: "Spring deal" })).status).toBe(201);
+    await db.sql`update order_adjustments set rule_snapshot = ${db.sql.json({ unreadable: true })} where order_id = ${o.orderId}`;
+    // Version rows cannot be edited (a trigger refuses it): this damages one past the trigger, as a bad restore could.
+    await db.sql.begin(async (q) => {
+      await q`set local session_replication_role = replica`;
+      await q`update pricing_rules set body = ${q.json({ unreadable: true })} where merchant_id = ${o.M.merchantId} and rule_key = 'promo:ten' and version = 1`;
+    });
+    const warn = vi.spyOn(logger, "warn");
+    try {
+      const result = await withTransaction(() => repriceOrder(o.orderId));
+      expect(warn).toHaveBeenCalledWith({ order_id: o.orderId, rule_id: "promo:ten", frozen_version: 1, current_version: 2 }, expect.stringMatching(/frozen terms/));
+      expect(result.warnings.filter((w) => /promo:ten|version|frozen/i.test(w))).toEqual([]);
+      expect(result.totals.total).toBe(o.paid.totals.total);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("a discount cannot become a fee: a new version of a rule keeps its kind, and the frozen order is unchanged", async () => {
@@ -204,5 +226,83 @@ describe("a frozen rule dragged past a live one", () => {
     expect(after.totals).toEqual(before.totals);
     expect(rows(after)).toEqual(rows(before));
     expect(bill(after)).toEqual(bill(before));
+  });
+});
+
+/**
+ * Reordering rules after an order's first payment never changes that order, whatever is dragged and however the
+ * renumbering falls: every rule runs on it at the place it had at the first payment, a rule with no frozen result too.
+ * The unpaid item is the $40 one (9% tax). F: $5 off each item on an order of $30 or more (frozen at the payment). E: 10%
+ * off (never frozen). X: a discount whose minimum spend no order here reaches, there only to hold a place.
+ */
+describe("a reorder after the first payment never changes the order", () => {
+  const fiveEach = (extra: Record<string, unknown> = {}) => ({ kind: "discount", name: "Five each", calc: "fixed_per_unit", value: { type: "fixed", amount: 500 }, scope: { type: "all" }, application: "auto", report_class: "promo", conditions: { min_spend: { amount: 3000, basis: "order" } }, ...extra });
+  const tenPct = (extra: Record<string, unknown> = {}) => ({ kind: "discount", name: "Ten pct", calc: "percent", value: { type: "fixed", amount: 1000 }, scope: { type: "all" }, application: "auto", report_class: "promo", ...extra });
+  const never = (extra: Record<string, unknown> = {}) => fiveEach({ name: "Never", conditions: { min_spend: { amount: 9_000_000, basis: "order" } }, ...extra });
+
+  type Full = Snap & { lines: { id: string; amounts: unknown; taxes: unknown }[]; checks: unknown[] };
+  /** Everything the order owes and shows: totals and tax, each line's amounts, every adjustment row (id, version, order, amounts) and the bills. */
+  const whole = (s: Snap) => {
+    const f = s as Full;
+    return { ...bill(s), totals: f.totals, lines: f.lines.map((l) => ({ id: l.id, amounts: l.amounts, taxes: l.taxes })), checks: f.checks };
+  };
+  const unpaid = (s: Snap) => (s as Full).lines.map((l) => (l.amounts as { total: number }).total)[1];
+
+  /** Freeze an order with `rules`, reorder the line discounts to `order`, and read the order before and after. */
+  const reorder = async (name: string, rules: Record<string, Record<string, unknown>>, order: string[]) => {
+    const o = await partPaid(name, rules, { prices: [2000, 4000], live: ["promo:e"] });
+    const before = await o.reprice();
+    const wasRows = await o.stored();
+    const all = (await call<{ data: Version[] }>("GET", "/v1/pricing-rules", { token: o.t })).body.data;
+    const seen = Object.fromEntries(all.filter((v) => v.status === "active").map((v) => [v.rule_key, v.version]));
+    const r = await call<{ data: { changes: { rule_key: string; from: number; to: number }[] } }>("POST", "/v1/pricing-rules/order", { token: o.t, body: { kind: "discount", order, seen } });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const after = await o.reprice();
+    const now = (await call<{ data: Version[] }>("GET", "/v1/pricing-rules", { token: o.t })).body.data;
+    const priorities = Object.fromEntries(now.filter((v) => v.status === "active").map((v) => [v.rule_key, v.body.priority]));
+    return { before, after, wasRows, rows: await o.stored(), priorities, reprice: o.reprice };
+  };
+
+  it("F dragged up past a live rule, which the reorder renumbers (E 50 -> 70): the order is unchanged", async () => {
+    const r = await reorder("UpPast", { "promo:e": tenPct(), "promo:f": fiveEach({ stacking: "exclusive" }) }, ["promo:f", "promo:e"]);
+    expect(r.priorities).toEqual({ "promo:e": 70, "promo:f": 60 });
+    // E then F: 4000 - 400 - 500 = 3100 + 9% = 3379.
+    expect(unpaid(r.before)).toBe(3379);
+    expect(whole(r.after)).toEqual(whole(r.before));
+    expect(r.rows).toEqual(r.wasRows);
+    // And it stays so at every later reprice.
+    expect(whole(await r.reprice())).toEqual(whole(r.before));
+  });
+
+  it("F dragged down past E among packed numbers, which renumbers E (11 -> 5): the order is unchanged", async () => {
+    const r = await reorder(
+      "Packed",
+      { "promo:a": never({ priority: 0 }), "promo:f": fiveEach({ priority: 10 }), "promo:e": tenPct({ stacking: "exclusive", priority: 11 }), "promo:b": never({ priority: 12 }) },
+      ["promo:a", "promo:e", "promo:f", "promo:b"],
+    );
+    expect(r.priorities).toEqual({ "promo:a": 0, "promo:e": 5, "promo:f": 10, "promo:b": 12 });
+    // F then E: 4000 - 500 - 350 = 3150 + 9% = 3434.
+    expect(unpaid(r.before)).toBe(3434);
+    expect(whole(r.after)).toEqual(whole(r.before));
+    expect(r.rows).toEqual(r.wasRows);
+  });
+
+  it("a live rule dragged above a frozen one: the order is unchanged", async () => {
+    const r = await reorder("LiveUp", { "promo:f": fiveEach({ stacking: "exclusive" }), "promo:x": never(), "promo:e": tenPct() }, ["promo:e", "promo:f", "promo:x"]);
+    expect(r.priorities["promo:e"]).toBeLessThan(50);
+    expect(r.priorities).toMatchObject({ "promo:f": 50, "promo:x": 60 });
+    // F blocks E: 4000 - 500 = 3500 + 9% = 3815.
+    expect(unpaid(r.before)).toBe(3815);
+    expect(whole(r.after)).toEqual(whole(r.before));
+    expect(r.rows).toEqual(r.wasRows);
+  });
+
+  it("a live rule dragged below a frozen one: the order is unchanged", async () => {
+    const r = await reorder("LiveDown", { "promo:e": tenPct(), "promo:f": fiveEach({ stacking: "exclusive" }), "promo:x": never() }, ["promo:f", "promo:e", "promo:x"]);
+    expect(r.priorities).toMatchObject({ "promo:f": 60, "promo:x": 70 });
+    expect(r.priorities["promo:e"]).toBeGreaterThan(60);
+    expect(unpaid(r.before)).toBe(3379);
+    expect(whole(r.after)).toEqual(whole(r.before));
+    expect(r.rows).toEqual(r.wasRows);
   });
 });
