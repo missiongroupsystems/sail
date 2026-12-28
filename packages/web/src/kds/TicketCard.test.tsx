@@ -244,11 +244,23 @@ test("Ready by has its own line in ink, not the grey meta line", () => {
   assert.match(html, /<span class="min-w-0 text-\[16px\] [^"]*font-semibold text-ink[^"]*">Ready by 19:30<\/span>/);
 });
 
-test("a late ticket says so with its red timer only: no Late pill; no In progress pill", () => {
+test("a late ticket says so with its red timer only: no Late pill", () => {
   const late = render(ticket({ status: "new", bumped_at: null, changed: false, fired_at: "2026-11-29T14:30:00.000Z" }), false);
   assert.match(late, /bg-status-alert text-surface">30:00</);
   assert.doesNotMatch(text(late), /Late/);
-  assert.doesNotMatch(text(render(ticket({ status: "in_progress", bumped_at: null }), false)), /In progress/);
+});
+
+test("a ticket started through the API (kitchen_tickets.start) says In progress, a new one says nothing", () => {
+  assert.match(text(render(ticket({ status: "in_progress", bumped_at: null }), false)), /In progress/);
+  assert.match(text(render(ticket({ status: "in_progress", bumped_at: null, recalled_at: "2026-11-29T14:50:00.000Z" }), false)), /In progress/);
+  assert.doesNotMatch(text(render(ticket({ status: "new", bumped_at: null }), false)), /In progress/);
+});
+
+test("the order type says how to pack it, at a modifier's size in ink", () => {
+  for (const [type, label] of [["takeaway", "Takeaway"], ["delivery", "Delivery"], ["pickup", "Pickup"]] as const) {
+    const html = render(ticket({ status: "new", bumped_at: null, order_type: type, table_name: null }), false);
+    assert.match(html, new RegExp(`<span class="block text-\\[16px\\] [^"]*text-ink min-\\[1600px\\]:text-\\[19px\\]">${label}</span>`));
+  }
 });
 
 test("a seat is at a modifier's size in the secondary ink", () => {
@@ -267,10 +279,20 @@ test("a voided line shows the footer's Voided pill, not bare red text, and quiet
   assert.match(done, new RegExp(`<span class="${PILL} [^"]*bg-surface-2 text-ink-2 mt-1 [^"]*">.*?Voided</span>`));
 });
 
-test("an allergy note keeps its emphasis and leads with the warning sign; another note has none", () => {
-  const html = render(ticket({ status: "new", bumped_at: null, lines: [line({ notes: "Nut allergy" })] }), false);
-  const note = html.match(/<span class="block text-\[14\.5px\][^"]*font-semibold text-status-alert">(.*?)<\/span>/)?.[1] ?? "";
-  assert.match(note, /^<svg[^>]*class="lucide lucide-triangle-alert[^>]*aria-hidden="true"/);
-  assert.match(note, /Nut allergy$/);
-  assert.match(render(ticket({ status: "new", bumped_at: null, lines: [line({ notes: "Extra spicy" })] }), false), /italic text-status-sent">Extra spicy<\/span>/);
+test("a typed note that speaks of an allergy reads 'Allergy · no prawns' in the flagged allergen's chip; another note stays a note", () => {
+  const html = render(ticket({ status: "new", bumped_at: null, lines: [line({ notes: "no prawns" })] }), false);
+  const chip = html.match(/<span role="group" aria-label="Allergy: no prawns" data-allergy[^>]*>(.*?)<\/span><\/span><\/span>/)?.[1] ?? "";
+  assert.match(chip, /rounded-chip[^"]*bg-status-alert-tint text-status-alert/);
+  assert.match(chip, /<svg[^>]*class="lucide lucide-triangle-alert/);
+  assert.equal(text(chip), "Allergy · no prawns");
+  // The structured chip, for the same look.
+  const flagged = render(ticket({ status: "new", bumped_at: null, lines: [line({ allergy_flags: ["peanuts"] })] }), false);
+  assert.match(flagged, /rounded-chip[^"]*bg-status-alert-tint text-status-alert/);
+  // The card's name says it too.
+  assert.match(html, /aria-label="Bump [^"]*Laksa, allergy: no prawns"/);
+  const plain = render(ticket({ status: "new", bumped_at: null, lines: [line({ notes: "Extra spicy" })] }), false);
+  assert.match(plain, /italic text-status-sent">Extra spicy<\/span>/);
+  assert.doesNotMatch(plain, /data-allergy/);
+  // A voided line's note is struck, not flagged.
+  assert.doesNotMatch(render(ticket({ status: "new", bumped_at: null, lines: [line({ notes: "no prawns", voided_quantity: 2 }), line({ id: "l2" })] }), false), /Allergy · no prawns/);
 });

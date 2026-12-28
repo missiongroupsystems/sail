@@ -41,19 +41,7 @@ const LABELLED = {
 export function AllergyPills({ codes, tone = "quiet", size = "sm", labelled = false, className }: AllergyPillsProps) {
   const names = allergenNames(codes ?? []);
   if (!names.length) return null;
-  if (labelled) {
-    return (
-      <span role="group" aria-label={`Allergy: ${names.join(", ")}`} data-allergy className={cx("flex", className)}>
-        <span aria-hidden className={cx("inline-flex max-w-full items-center gap-1.5 rounded-chip leading-tight font-medium", LABELLED[size], TONE[tone])}>
-          {tone === "alert" ? <Icon icon={AlertTriangle} size={size === "lg" ? 17 : 13} className={cx("shrink-0", SIZE[size].icon)} /> : null}
-          <span className="min-w-0 break-words">
-            <span className="font-semibold">Allergy</span>
-            {` · ${names.join(", ")}`}
-          </span>
-        </span>
-      </span>
-    );
-  }
+  if (labelled) return <LabelledChip text={names.join(", ")} tone={tone} size={size} className={className} />;
   return (
     <span role="group" aria-label={`Allergy: ${names.join(", ")}`} data-allergy className={cx("flex flex-wrap items-center gap-1", className)}>
       {/* An allergy is never colour alone where it is cooked: the warning sign leads it. */}
@@ -65,4 +53,27 @@ export function AllergyPills({ codes, tone = "quiet", size = "sm", labelled = fa
       ))}
     </span>
   );
+}
+
+/** "⚠ Allergy · Peanuts, Milk": the word, then what it is about, wrapping inside the chip rather than truncating. */
+function LabelledChip({ text, tone, size, className }: { text: string; tone: "quiet" | "alert"; size: "sm" | "lg"; className?: string }) {
+  return (
+    <span role="group" aria-label={`Allergy: ${text}`} data-allergy className={cx("flex", className)}>
+      <span aria-hidden className={cx("inline-flex max-w-full items-center gap-1.5 rounded-chip leading-tight font-medium", LABELLED[size], TONE[tone])}>
+        {tone === "alert" ? <Icon icon={AlertTriangle} size={size === "lg" ? 17 : 13} className={cx("shrink-0", SIZE[size].icon)} /> : null}
+        <span className="min-w-0 break-words">
+          <span className="font-semibold">Allergy</span>
+          {` · ${text}`}
+        </span>
+      </span>
+    </span>
+  );
+}
+
+/**
+ * A typed note that speaks of an allergy (`mentionsAllergy`), in the labelled chip's form: "⚠ Allergy · no prawns", so a
+ * note and a flagged allergen read the same where food is made. The note is shown whole, as typed.
+ */
+export function AllergyNote({ note, size = "lg", className }: { note: string; size?: "sm" | "lg"; className?: string }) {
+  return <LabelledChip text={note} tone="alert" size={size} className={className} />;
 }

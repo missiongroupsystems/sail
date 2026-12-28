@@ -15,6 +15,14 @@ const ALLERGY = new RegExp(
     "wheat|mustard|celery|celeriac|lupin",
     // Tree nuts by name; each matches its plural.
     "almond|cashew|walnut|hazelnut|pistachio|pecan|macadamia|brazil ?nut",
+    // Seafood and more molluscs by name; "anchov" covers anchovy and anchovies.
+    "sea ?food|calamari|octopus|anchov|cockle|whelk|langoustine|abalone",
+    // Egg in a compound ("eggless", "eggwhites", "eggnog"), never "eggplant"; groundnut; tahini (sesame paste).
+    "\\begg(?!plant)|groundnut|tahini",
+    // Sulphites, either spelling, and sulphur dioxide.
+    "sul(?:ph|f)ite|sul(?:ph|f)ur ?dioxide",
+    // German, as the first words are, each as a whole word: "Ei" and "Eier" are egg, "Eis" (ice) and "Ein" are not.
+    "\\b(?:milch|fisch|senf|sellerie|weizen|soja|ei(?:er)?)\\b|meeresfr[üu]chte|krebstiere|schalentiere",
   ].join("|"),
   "i",
 );

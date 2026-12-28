@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AllergyPills } from "./AllergyPills";
+import { AllergyNote, AllergyPills } from "./AllergyPills";
 
 const pills = (html: string) => [...html.matchAll(/<span aria-hidden="true" class="([^"]*)">([^<]*)<\/span>/g)].map((m) => ({ cls: m[1]!, text: m[2]! }));
 
@@ -31,5 +31,14 @@ describe("AllergyPills", () => {
 
   it("labelled shows nothing for a line with no flags", () => {
     expect(renderToStaticMarkup(<AllergyPills codes={[]} labelled />)).toBe("");
+  });
+
+  it("a typed allergy note reads as the labelled chip does: the word, then the note as typed", () => {
+    const html = renderToStaticMarkup(<AllergyNote note="no prawns" />);
+    const chip = renderToStaticMarkup(<AllergyPills codes={["peanuts"]} tone="alert" size="lg" labelled />);
+    expect(html.replace(/<[^>]+>/g, "")).toBe("Allergy · no prawns");
+    expect(html).toContain('aria-label="Allergy: no prawns"');
+    // The same chip, word for word in its classes.
+    expect(html.replace(/no prawns/g, "X")).toBe(chip.replace(/Peanuts/g, "X"));
   });
 });

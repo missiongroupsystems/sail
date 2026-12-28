@@ -1,5 +1,5 @@
-import { ALLERGY_NOTE_CLASS, AllergyPills, cx, Icon, mentionsAllergy, Pill, useLocale } from "@sail/ui";
-import { AlertTriangle, Ban, Pencil, RotateCcw } from "lucide-react";
+import { AllergyNote, AllergyPills, cx, mentionsAllergy, Pill, useLocale } from "@sail/ui";
+import { Ban, Flame, Pencil, RotateCcw } from "lucide-react";
 import { Fragment } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { allergenNames } from "@sail/shared";
@@ -53,9 +53,12 @@ export function TicketCard({ ticket: t, now, warn, late, pending, onBump, recall
   // The Done list shows the courses as sent, but never what is still held: that may no longer be true.
   const heldCourses = showHeld && !recall && t.held_courses?.length ? t.held_courses : null;
   const held = heldCourses ? heldText(heldCourses) : null;
-  // A line's flags are inside the one button, so its name says them: "..., Laksa, allergy: Peanuts, Milk".
-  const allergies = t.lines.flatMap((l) => (l.quantity - l.voided_quantity > 0 && l.allergy_flags?.length ? [`${l.name}, allergy: ${allergenNames(l.allergy_flags).join(", ")}`] : []));
-  const state = recall ? (inert ? { label: cancelled ? "Cancelled" : "Voided", tone: "neutral" as const, icon: Ban } : null) : cancelled ? { label: "Cancelled", tone: "alert" as const, icon: Ban } : voided ? { label: "Voided", tone: "alert" as const, icon: Ban } : t.status === "recalled" ? { label: "Recalled", tone: "seated" as const, icon: RotateCcw } : null;
+  // A line's flags and an allergy note are inside the one button, so its name says them: "..., Laksa, allergy: Peanuts, Milk".
+  const allergies = t.lines.flatMap((l) => {
+    if (l.quantity - l.voided_quantity <= 0) return [];
+    return [...(l.allergy_flags?.length ? [`${l.name}, allergy: ${allergenNames(l.allergy_flags).join(", ")}`] : []), ...(mentionsAllergy(l.notes) ? [`${l.name}, allergy: ${l.notes}`] : [])];
+  });
+  const state = recall ? (inert ? { label: cancelled ? "Cancelled" : "Voided", tone: "neutral" as const, icon: Ban } : null) : cancelled ? { label: "Cancelled", tone: "alert" as const, icon: Ban } : voided ? { label: "Voided", tone: "alert" as const, icon: Ban } : t.status === "recalled" ? { label: "Recalled", tone: "seated" as const, icon: RotateCcw } : t.status === "in_progress" ? { label: "In progress", tone: "sent" as const, icon: Flame } : null;
   return (
     <AriaButton
       data-ticket
@@ -94,7 +97,8 @@ export function TicketCard({ ticket: t, now, warn, late, pending, onBump, recall
             {t.round_no > 1 ? <span className="shrink-0 rounded-full bg-surface-2 px-2.5 py-1 text-[14.5px] leading-none font-medium text-ink tabular min-[1600px]:text-[17px]">Round {t.round_no}</span> : null}
           </span>
         ) : null}
-        {orderType ? <span className="block text-[13px] text-ink-2 min-[1600px]:text-[15px]">{orderType}</span> : null}
+        {/* How to pack it, at a modifier's size in ink. */}
+        {orderType ? <span className="block text-[16px] leading-tight font-medium text-ink min-[1600px]:text-[19px]">{orderType}</span> : null}
       </span>
       {/* Changed is news for the cook making it; on a ticket already done it is not. */}
       {t.changed && !clear && !recall ? (
@@ -165,12 +169,11 @@ function TicketLine({ line: l, quiet }: { line: KitchenTicketLine; quiet: boolea
             {m}
           </span>
         ))}
-        {l.notes ? (
-          <span className={cx("block text-[14.5px] leading-[1.3] break-words min-[1600px]:text-[17px]", struck ? "font-medium italic text-ink-2 line-through" : allergy ? ALLERGY_NOTE_CLASS : "font-medium italic text-status-sent")}>
-            {/* An allergy is never colour and weight alone: the warning sign leads it. */}
-            {allergy ? <Icon icon={AlertTriangle} size={15} className="mr-1 inline-block align-[-2px] min-[1600px]:size-[17px]" /> : null}
-            {l.notes}
-          </span>
+        {/* A note that speaks of an allergy reads as a flagged allergen does: "⚠ Allergy · no prawns". */}
+        {l.notes && allergy ? (
+          <AllergyNote note={l.notes} className="my-1" />
+        ) : l.notes ? (
+          <span className={cx("block text-[14.5px] leading-[1.3] break-words min-[1600px]:text-[17px]", struck ? "font-medium italic text-ink-2 line-through" : "font-medium italic text-status-sent")}>{l.notes}</span>
         ) : null}
         {struck || l.voided_quantity > 0 ? (
           <Pill size="sm" tone={quiet ? "neutral" : "alert"} icon={Ban} className="mt-1 min-[1600px]:h-7 min-[1600px]:px-2.5 min-[1600px]:text-[13px]">
