@@ -11,7 +11,7 @@ import { appendEvent } from "../lib/events.js";
 import type { Principal } from "../auth/principal.js";
 import { businessDayInputs, printLocale } from "./business-day.js";
 import { activeDestinations, createKitchenTickets, ticketBusinessDay } from "./kitchen.js";
-import { courseContextForFire, sentCourse } from "./course-tickets.js";
+import { courseContextForFire, heldCourses, sentCourse } from "./course-tickets.js";
 import { routeLines } from "./kitchen-routing.js";
 
 export { printerMatches, routeLines, type RouteTarget } from "./kitchen-routing.js";
@@ -139,8 +139,10 @@ export async function createKitchenJobs(input: { order: typeof orders.$inferSele
   // The order's courses still held, by printer: each printer hears only of the held lines that would route to it.
   const sending = new Set(input.lines.map((l) => l.id));
   const held = courseCtx.held.filter((l) => !sending.has(l.id));
-  const heldBy = new Map<string, string[]>();
-  for (const r of routeLines(all, held, input.order, input.stationId)) heldBy.set(r.printer.id, [...new Set(r.lines.map((l) => l.course_no))].sort((a, b) => a - b).map((n) => courseCtx.names[n - 1]!));
+  // Counted as the kitchen display counts them (heldCourses: the items of each course's held lines), so the paper and the
+  // screen give the same counts: "Held: Mains 2, Desserts 1" (plain ASCII, so every printer code page prints it).
+  const heldBy = new Map<string, { name: string; quantity: number }[]>();
+  for (const r of routeLines(all, held, input.order, input.stationId)) heldBy.set(r.printer.id, heldCourses(r.lines, courseCtx.names).map(({ name, quantity }) => ({ name, quantity })));
   const routed = routeLines(all, input.lines, input.order, input.stationId);
   const shown = routeLines(displays, input.lines, input.order, null);
   const warnings: string[] = [];

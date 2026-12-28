@@ -134,7 +134,8 @@ describe("the course on a ticket line is copied when the line is sent", () => {
     // Bread has no tag: it goes to the Pass printer, alone, with no heading at all.
     const pass = kitchen.find((j) => j.printer_id === ids.passPrinter)!.text;
     const rows = pass.split("\n").map((r) => r.trimEnd());
-    const from = rows.findIndex((r) => r.includes("Job ")) + 1;
+    // The row after the printed time (a kitchen ticket prints no job id).
+    const from = rows.findIndex((r) => /\b\d{4}, \d{1,2}[:.]\d{2}/.test(r)) + 1;
     expect(rows.slice(from, rows.findIndex((r, i) => i > from && /^-+$/.test(r)) + 1)).toEqual(["-".repeat(48), "1  Bread", "-".repeat(48)]);
   });
 
@@ -212,8 +213,9 @@ describe("held courses, routed per destination", () => {
     expect(kitchen.map((j) => j.printer_id).sort()).toEqual([ids.kitchenPrinter, ids.barPrinter].sort());
     const k = kitchen.find((j) => j.printer_id === ids.kitchenPrinter)!.text;
     const b = kitchen.find((j) => j.printer_id === ids.barPrinter)!.text;
-    expect(k).toContain("Held: Mains, Desserts");
-    expect(b).toContain("Held: Desserts");
+    // Counted as the display counts them (held_courses above): one steak, two cakes at the kitchen; the port at the bar.
+    expect(k).toContain("Held: Mains 1, Desserts 2");
+    expect(b).toContain("Held: Desserts 1");
     expect(b).not.toContain("Mains");
     expect(k).not.toContain("Port");
     for (const j of kitchen) expect(j.text).not.toMatch(/Steak|Cake/);

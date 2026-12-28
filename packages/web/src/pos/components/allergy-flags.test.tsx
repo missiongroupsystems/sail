@@ -176,25 +176,27 @@ test("the kitchen display shows the flags in the alert tone, led by the warning 
       <TicketCard ticket={ticket} now={Date.parse("2026-11-29T14:22:00.000Z")} warn={8} late={15} pending={false} onBump={() => {}} />
     </LocaleProvider>,
   );
-  const group = html.match(/<span role="group" aria-label="Allergy: Peanuts, Milk"[^>]*>(.*?)<\/span><\/span>/)?.[1] ?? "";
-  assert.match(group, /^<svg[^>]*lucide-triangle-alert/);
-  assert.match(group, /bg-status-alert-tint text-status-alert[^>]*>Peanuts</);
+  // One chip that says the word: "Allergy · Peanuts, Milk", led by the warning sign inside it.
+  const group = html.match(/<span role="group" aria-label="Allergy: Peanuts, Milk"[^>]*>(.*?)<\/span><\/span><\/span>/)?.[1] ?? "";
+  assert.match(group, /^<span aria-hidden="true" class="[^"]*bg-status-alert-tint text-status-alert"><svg[^>]*lucide-triangle-alert/);
+  assert.equal(group.replace(/<[^>]+>/g, ""), "Allergy · Peanuts, Milk");
   assert.equal(html.match(/data-allergy/g)?.length, 1);
 });
 
 const kline = (over: Partial<KitchenTicket["lines"][number]>): KitchenTicket["lines"][number] => ({ id: "l1", order_line_id: "ol1", product_id: "p1", name: "Laksa", quantity: 1, voided_quantity: 0, modifiers: [], notes: null, allergy_flags: [], seat_no: null, source: "pos", ...over });
 const kticket = (lines: KitchenTicket["lines"]) => ({ id: "t1", outlet_id: "o1", destination_id: "d1", destination_name: "Hot", order_id: "ord1", order_no: "P-0007", order_type: "dine_in", table_name: "4", customer_name: null, ready_by: null, pax: 2, round_no: 1, server_name: "Sam", status: "new", changed: false, fired_at: "2026-11-29T14:20:00.000Z", started_at: null, bumped_at: null, recalled_at: null, cancelled_at: null, lines }) as unknown as KitchenTicket;
 const card = (t: KitchenTicket) => staticRow(<TicketCard ticket={t} now={Date.parse("2026-11-29T14:22:00.000Z")} warn={8} late={15} pending={false} onBump={() => {}} />);
-const pillClasses = (html: string) => [...html.matchAll(/<span aria-hidden="true" class="([^"]*bg-status-alert-tint[^"]*)">([^<]*)</g)].map((m) => ({ cls: m[1]!, text: m[2]! }));
+const pillClasses = (html: string) => [...html.matchAll(/<span aria-hidden="true" class="([^"]*bg-status-alert-tint[^"]*)">(.*?)<\/span><\/span>/g)].map((m) => ({ cls: m[1]!, text: m[2]!.replace(/<[^>]+>/g, "") }));
 
-test("on the kitchen display the flags are at the modifier lines' size, and grow on a wide screen as the line text does", () => {
+test("on the kitchen display the flags chip is legible, and grows on a wide screen as the line text does", () => {
   const html = card(kticket([kline({ allergy_flags: ["peanuts"], modifiers: ["Less spicy"] })]));
   const [pill] = pillClasses(html);
   assert.ok(pill, html);
   assert.match(pill.cls, /\btext-\[14\.5px\]/);
   assert.match(pill.cls, /min-\[1600px\]:text-\[17px\]/);
   assert.doesNotMatch(pill.cls, /text-\[11\.5px\]/);
-  assert.match(html, /class="[^"]*\btext-\[14\.5px\][^"]*min-\[1600px\]:text-\[17px\][^"]*">Less spicy</);
+  // A modifier is full ink at about the dish's size.
+  assert.match(html, /class="[^"]*\btext-\[16px\][^"]*min-\[1600px\]:text-\[19px\][^"]*text-ink">Less spicy</);
 });
 
 test("the ticket's name says each flagged line's allergies, so a screen reader hears them; a voided line's are left out", () => {
@@ -205,8 +207,9 @@ test("the ticket's name says each flagged line's allergies, so a screen reader h
 
 test("a kitchen line with all 14 flags shows every one, wrapping", () => {
   const html = card(kticket([kline({ allergy_flags: [...ALLERGEN_CODES] })]));
-  assert.deepEqual(pillClasses(html).map((p) => p.text), allergenNames([...ALLERGEN_CODES]));
-  assert.match(html, /<span role="group" aria-label="Allergy: [^"]*" data-allergy="true" class="[^"]*\bflex-wrap\b/);
+  assert.deepEqual(pillClasses(html).map((p) => p.text), [`Allergy · ${allergenNames([...ALLERGEN_CODES]).join(", ")}`]);
+  assert.match(pillClasses(html)[0]!.cls, /\bmax-w-full\b/);
+  assert.match(html, /<span class="min-w-0 break-words"><span class="font-semibold">Allergy<\/span>/);
   assert.match(html.match(/aria-label="([^"]*)"/)?.[1] ?? "", /Laksa, allergy: Gluten, .*, Molluscs$/);
 });
 

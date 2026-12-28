@@ -103,7 +103,9 @@ describe("kitchen printing through the relay", () => {
     expect(kitchenJob.text).toMatch(/LAKSA/);
     expect(kitchenJob.text).toMatch(/LESS SPICY/i);
     expect(kitchenJob.text).toMatch(/S1/);
-    expect(kitchenJob.text).toContain(kitchenJob.id.slice(0, 8));
+    // The job's id is for support, not the cook: a kitchen ticket does not print it.
+    expect(kitchenJob.text).not.toContain(kitchenJob.id.slice(0, 8));
+    expect(kitchenJob.text).not.toMatch(/Job /);
     expect(kitchenJob.text).not.toMatch(/Kopi/);
     expect(jobs.body.data.every((j) => j.status === "queued")).toBe(true);
   });
