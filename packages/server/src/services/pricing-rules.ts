@@ -132,11 +132,16 @@ export async function createRuleVersion(merchantId: string, input: { rule_key: s
   const now = opts.now ?? new Date();
   const parsed = PricingRuleSchema.parse({ ...input.body, id: input.rule_key, version: 1 });
   const [latest] = await db()
-    .select({ version: pricingRules.version })
+    .select({ version: pricingRules.version, body: pricingRules.body })
     .from(pricingRules)
     .where(and(eq(pricingRules.merchantId, merchantId), eq(pricingRules.ruleKey, input.rule_key)))
     .orderBy(desc(pricingRules.version))
     .limit(1);
+  // A discount stays a discount and a fee a fee: an order frozen at its first payment keeps a rule's old terms, and
+  // reports and refunds read a rule's adjustments as one kind.
+  const was = (latest?.body as { kind?: string } | undefined)?.kind;
+  if (was && was !== parsed.kind)
+    throw AppError.validation(`This rule is a ${was}; it cannot become a ${parsed.kind}`, { remedy: `Add a new ${parsed.kind} instead.`, details: { field: "body.kind", kind: was } });
   // The register prices with the version that started last. A new version dated before the one already in effect would
   // show as active while the register kept the other, so it is refused. Starting before a version still scheduled is
   // fine: that one takes over at its own time.
