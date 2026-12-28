@@ -53,7 +53,8 @@ export function MenuItemRow({ name, description, price, priceFrom, state, reason
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className={cx("font-display text-[16px] leading-snug font-medium break-words", dim ? "text-ink-3" : "text-ink")}>{name}</span>
         {description ? <span className="line-clamp-2 text-[13.5px] leading-snug text-ink-3">{description}</span> : null}
-        {state === "unavailable" && reason ? <span className="text-caption text-ink-3">{reason}</span> : null}
+        {/* With no reason shown (the section's line says it), a screen reader still hears it on the dish. */}
+        {state === "unavailable" ? reason ? <span className="text-caption text-ink-3">{reason}</span> : <span className="sr-only">Not available right now</span> : null}
         {note && !dim ? <span className="text-caption font-medium text-status-sent">{note}</span> : null}
         {state === "sold_out" ? null : priceFrom ? (
           <span className={cx("mt-0.5 text-[15px]", dim ? "text-ink-3" : "text-ink-2")}>

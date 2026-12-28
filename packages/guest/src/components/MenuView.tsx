@@ -6,7 +6,7 @@ import { Button as AriaButton, Input, SearchField } from "react-aria-components"
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BasketItem } from "@/lib/basket";
 import { guestOrderable, searchGuestMenu } from "@/lib/menu-search";
-import { itemState, SECTION_CLOSED } from "@/lib/menu-state";
+import { itemState, NOT_AVAILABLE } from "@/lib/menu-state";
 import type { CompiledMenu, CompiledProduct, CompiledSection, GuestSession, OrderView } from "@/lib/types";
 import { roundStage } from "@/lib/status";
 import { stagePill } from "./StatusView";
@@ -321,14 +321,14 @@ export function MenuView({ session, menu, canOrder, basketItems, basketQuote, or
             <h2 id={`heading-${section.id}`} className="px-4 pt-6 pb-1 font-display text-[19px] font-semibold tracking-tight text-ink">
               {section.name}
             </h2>
-            {!section.available_now ? <p className="px-4 text-caption text-ink-3">{SECTION_CLOSED}</p> : null}
+            {!section.available_now ? <p className="px-4 text-caption text-ink-3">{NOT_AVAILABLE}</p> : null}
             <div className="flex flex-col divide-y divide-rule-subtle">{renderItems(section)}</div>
             {children.map((sub) => (
               <div key={sub.id} aria-labelledby={`heading-${sub.id}`} role="group">
                 <h3 id={`heading-${sub.id}`} className="px-4 pt-5 pb-1 font-display text-[16px] font-semibold tracking-tight text-ink">
                   {sub.name}
                 </h3>
-                {!sub.available_now ? <p className="px-4 text-caption text-ink-3">{SECTION_CLOSED}</p> : null}
+                {!sub.available_now ? <p className="px-4 text-caption text-ink-3">{NOT_AVAILABLE}</p> : null}
                 <div className="flex flex-col divide-y divide-rule-subtle">{renderItems(sub)}</div>
               </div>
             ))}
