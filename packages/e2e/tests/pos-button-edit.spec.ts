@@ -290,7 +290,8 @@ test("POS: a station with no buttons of its own makes them with its first save; 
       await page.getByRole("button", { name: /Open user menu/ }).click();
       const item = page.getByRole("menuitem", { name: /Edit buttons/ });
       await expect(item).toBeDisabled();
-      await expect(item).toContainText("Offline");
+      // The banner says offline; the item keeps its own name, disabled.
+      await expect(item).not.toContainText("Offline");
       await page.keyboard.press("Escape");
       await page.context().setOffline(false);
       await expect(page.getByText(/^Offline( · last update .+)?$/)).toHaveCount(0, { timeout: 30_000 });

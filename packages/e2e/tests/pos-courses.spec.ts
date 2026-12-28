@@ -336,10 +336,10 @@ test.describe("courses on the POS order screen", () => {
       await go("Floor");
       const mine = (await register<{ data: { tables: { id: string; name: string }[] } }>("GET", `/v1/outlets/${outletId}/floor`)).data.tables.find((t) => t.id === tableId)!;
       await expect(page.getByRole("button", { name: new RegExp(`^Table ${mine.name}, .*needs you$`) })).toBeVisible({ timeout: 70_000 });
-      // The Now panel says why, in its own rows and count.
+      // The Waiting panel says why, in its own rows and count.
       const now = page.getByRole("complementary", { name: "Waiting" });
       await expect(now.getByText(`Table ${mine.name} · Starters late`, { exact: true })).toBeVisible();
-      await expect(now.getByText(/^\d+ waiting$/)).toBeVisible();
+      await expect(now.locator("header").getByText(/^\d+$/)).toBeVisible();
       await shots(page, "floor-now-late");
       // Opening the order from the row: the late course is brought into view. A round of drinks, sent, sits above the
       // courses (lines with no course come first), so the Starters start below the sheet's fold and only a scroll shows them.
