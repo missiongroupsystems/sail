@@ -100,7 +100,7 @@ export function PrintersView({ outlets, scope, initialOutletId, initialPrinters,
 
   const test = useMutation<{ data: CreatedJob[]; warnings: string[] }, ApiError, Printer>({
     mutationFn: (p) => req(api.POST("/v1/printers/{id}/test", { params: { path: { id: p.id } }, body: {} })),
-    onSuccess: (r, p) => setNote({ text: `Test ticket queued on ${p.name}${r.data[0] ? ` · job ${r.data[0].id.slice(0, 8)}` : ""}. It prints when the relay picks it up.`, warnings: r.warnings }),
+    onSuccess: (r, p) => setNote({ text: `Test page queued for ${p.name}.`, warnings: r.warnings }),
   });
 
   const columns: DataTableColumn<Printer>[] = [

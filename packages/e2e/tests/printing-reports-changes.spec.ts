@@ -130,6 +130,30 @@ test.describe("printing, reports and changes", () => {
     }
   });
 
+  test("Printers: a save with a bad port opens Advanced, shows the error and puts the focus on Port", async ({ page }) => {
+    const printer = await newPrinter("PRC port");
+    try {
+      await signInAdmin(page, "/printing/printers");
+      await page.getByRole("row").filter({ hasText: "PRC port" }).click();
+      const sheet = page.getByRole("dialog");
+      const advanced = sheet.locator("details").filter({ has: page.locator("summary", { hasText: "Advanced" }) });
+      await expect(advanced).not.toHaveAttribute("open", "");
+      // A bad port typed, then Advanced closed again before Save.
+      await advanced.locator("summary").click();
+      await sheet.getByLabel("Port", { exact: true }).fill("70000");
+      await advanced.locator("summary").click();
+      await expect(advanced).not.toHaveAttribute("open", "");
+      await sheet.getByRole("button", { name: "Save changes" }).click();
+      await expect(advanced).toHaveAttribute("open", "");
+      await expect(advanced.getByText("Ports run from 1 to 65535")).toBeVisible();
+      await expect(sheet.getByLabel("Port", { exact: true })).toBeFocused();
+      await settledShot(page, "printer-bad-port");
+      await expect(sheet).toBeVisible();
+    } finally {
+      await register("PATCH", `/v1/printers/${printer.id}`, { archived: true });
+    }
+  });
+
   test("Reports: the shift sheet shows the float by denomination as money", async ({ page }) => {
     const { outletId } = devLocal();
     const shift = await register<{ data: { id: string } }>("POST", "/v1/shifts", { outlet_id: outletId, station_id: null, name: "PRC float", float_cents: 21_500, float_counts: { "10000": 2, "500": 3 } });
@@ -197,7 +221,7 @@ test.describe("printing, reports and changes", () => {
     await register("PATCH", `/v1/display-destinations/${d.id}`, { archived: true });
     try {
       await signInAdmin(page, `/printing/printers?outlet=${outletId}`);
-      const displays = page.getByRole("region", { name: "Kitchen displays" });
+      const displays = page.getByRole("region", { name: "Kitchen views" });
       await expect(displays.getByRole("row").first()).toBeVisible();
       await expect(displays.getByRole("row").filter({ hasText: name })).toHaveCount(0);
       await displays.getByText("Show archived").click();
@@ -206,7 +230,7 @@ test.describe("printing, reports and changes", () => {
       await displays.scrollIntoViewIfNeeded();
       await settledShot(page, "displays-archived");
       await row.click();
-      await page.getByRole("dialog").getByRole("button", { name: "Restore destination" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Restore view" }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(row).not.toContainText("Archived");
     } finally {
@@ -226,6 +250,7 @@ test.describe("printing, reports and changes", () => {
       await page.getByRole("button", { name: new RegExp(name) }).click();
       const sheet = page.getByRole("dialog");
       await sheet.getByRole("button", { name: "Pair", exact: true }).click();
+      await sheet.getByText("Technical setup").click();
       await sheet.getByRole("button", { name: "Copy command" }).click();
       await expect(sheet.getByRole("alert")).toContainText("did not allow copying");
       await settledShot(page, "relay-copy-refused");

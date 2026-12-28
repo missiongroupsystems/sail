@@ -3,10 +3,11 @@
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PRINTER_HOST, PRINTER_HOST_HINT } from "@sail/shared";
-import { Button, InlineError, Sheet, TagsField, FieldsLocked } from "@sail/ui";
+import { Button, Icon, InlineError, Sheet, TagsField, FieldsLocked } from "@sail/ui";
+import { ChevronRight } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, type FieldErrors, useForm } from "react-hook-form";
 import { z } from "zod";
 import { ORDER_TYPES, ORDER_TYPE_LABEL } from "@/components/backoffice/labels";
 import { SOURCE_LABEL, type CreatedJob, type Printer, type PrinterCreate, type PrinterPatch } from "@/components/backoffice/register";
@@ -96,19 +97,27 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
   const form = useForm<Values>({ resolver: zodResolver(Schema), defaultValues: defaults(printer) });
   const [warnings, setWarnings] = useState<string[]>([]);
   const [testNote, setTestNote] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const reset = form.reset;
   useEffect(() => {
     if (state) {
       reset(defaults(state.mode === "edit" ? state.printer : null));
       setWarnings([]);
       setTestNote(null);
+      setAdvancedOpen(false);
     }
   }, [state, reset]);
+  // A save with a bad port opens Advanced so the error shows; when the port is the only error, the focus goes to it on
+  // the next frame, once the just-opened details lets a field inside take it.
+  const onInvalid = (errors: FieldErrors<Values>) => {
+    if (!errors.port) return;
+    setAdvancedOpen(true);
+    if (Object.keys(errors).length === 1) requestAnimationFrame(() => form.setFocus("port"));
+  };
 
   const role = form.watch("role");
   const stationId = form.watch("station_id");
   const isDefaultKitchen = form.watch("is_default_kitchen");
-  const supportsStatus = form.watch("supports_status");
   const backups = printers.filter((p) => p.id !== printer?.id && !p.archived && p.role === role);
 
   const settle = async (w: string[]) => {
@@ -133,7 +142,7 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
     mutationFn: () => req(api.POST("/v1/printers/{id}/test", { params: { path: { id: printer!.id } }, body: {} })),
     onSuccess: async (r) => {
       await qc.invalidateQueries({ queryKey: ["print-jobs"] });
-      setTestNote(`Test ticket queued${r.data[0] ? ` · job ${r.data[0].id.slice(0, 8)}` : ""}. It prints when the relay picks it up; see Print jobs.`);
+      setTestNote(`Test page queued for ${printer!.name}.`);
       if (r.warnings.length) setWarnings(r.warnings);
     },
   });
@@ -147,7 +156,6 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
       isDismissable={!busy}
       width="lg"
       title={printer ? printer.name : "New printer"}
-      description={printer ? <span className="font-mono">{printer.ip}:{printer.port}</span> : undefined}
       footer={
         <>
           {printer && canEdit ? (
@@ -166,15 +174,12 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
         </>
       }
     >
-      <form id="printer-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} className="flex flex-col gap-8">
+      <form id="printer-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v), onInvalid)} className="flex flex-col gap-8">
         <fieldset disabled={!canEdit} className="contents">
         <FieldsLocked locked={!canEdit}>
           <FormSection>
             <RhfTextField control={form.control} name="name" label="Name" placeholder="Kitchen · Wok" autoFocus={!printer} />
-            <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-              <RhfTextField control={form.control} name="ip" label="IP address" placeholder="192.168.1.50" mono description="Give the printer a fixed or reserved address on the LAN." />
-              <RhfTextField control={form.control} name="port" label="Port" numeric inputMode="numeric" />
-            </div>
+            <RhfTextField control={form.control} name="ip" label="IP address" placeholder="192.168.1.50" mono description="Use an address that does not change. Set this on your router." />
             <div className="grid gap-3 sm:grid-cols-2">
               <RhfSelect
                 control={form.control}
@@ -190,8 +195,8 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
                 name="paper_width"
                 label="Paper width"
                 items={[
-                  { id: "80mm", label: "80 mm", description: "48 columns" },
-                  { id: "58mm", label: "58 mm", description: "32 columns" },
+                  { id: "80mm", label: "80 mm" },
+                  { id: "58mm", label: "58 mm" },
                 ]}
               />
             </div>
@@ -206,15 +211,15 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
           </FormSection>
 
           {role === "kitchen" ? (
-            <FormSection variant="label" title="Routing" hint="Items go to every printer whose tags they carry; the rest go to the default printer. Unticked means all.">
+            <FormSection variant="label" title="What prints here" hint="No box ticked means all.">
               <Controller
                 control={form.control}
                 name="include_tags"
-                render={({ field }) => <TagsField label="Include tags" value={field.value} onChange={field.onChange} placeholder={isDefaultKitchen ? "Items no other printer takes" : "All items"} isDisabled={!canEdit} />}
+                render={({ field }) => <TagsField label="Items tagged" value={field.value} onChange={field.onChange} placeholder={isDefaultKitchen ? "Items no other printer takes" : "All items"} isDisabled={!canEdit} />}
               />
-              <Controller control={form.control} name="exclude_tags" render={({ field }) => <TagsField label="Exclude tags" value={field.value} onChange={field.onChange} placeholder="drinks…" isDisabled={!canEdit} />} />
+              <Controller control={form.control} name="exclude_tags" render={({ field }) => <TagsField label="Except items tagged" value={field.value} onChange={field.onChange} placeholder="drinks…" isDisabled={!canEdit} />} />
               <RhfCheckboxGroup control={form.control} name="order_types" label="Order types" columns={2} options={ORDER_TYPES.map((t) => ({ id: t, label: ORDER_TYPE_LABEL[t]! }))} />
-              <RhfCheckboxGroup control={form.control} name="sources" label="Sources" columns={2} options={(["pos", "guest"] as const).map((s) => ({ id: s, label: SOURCE_LABEL[s]! }))} />
+              <RhfCheckboxGroup control={form.control} name="sources" label="Ordered on" columns={2} options={(["pos", "guest"] as const).map((s) => ({ id: s, label: SOURCE_LABEL[s]! }))} />
               <RhfSwitch control={form.control} name="is_default_kitchen" description="Receives items that match no other printer. One per outlet.">
                 Default kitchen printer
               </RhfSwitch>
@@ -231,9 +236,6 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
                 items={[{ id: NONE, label: "No backup" }, ...backups.map((p) => ({ id: p.id, label: p.name, description: `${p.ip}:${p.port}` }))]}
               />
             </div>
-            <RhfSwitch control={form.control} name="supports_status" description={supportsStatus ? undefined : "For printers that do not answer the DLE EOT query; the relay then prints without checking paper and cover."}>
-              Supports status
-            </RhfSwitch>
             <RhfSwitch control={form.control} name="code_page_cjk">
               Print Chinese, Japanese, Korean names
             </RhfSwitch>
@@ -243,12 +245,25 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
             <RhfSwitch control={form.control} name="beep">
               Beep on kitchen tickets
             </RhfSwitch>
+            {/* Rarely changed: the port and the status check, out of the way as the pricing rule's Exclusions are. */}
+            <details className="group" open={advancedOpen} onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
+              <summary className="inline-flex min-h-8 cursor-default list-none items-center gap-1 rounded-[6px] text-[13px] text-ink-2 outline-none select-none hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
+                <Icon icon={ChevronRight} size={14} className="transition-transform duration-[120ms] group-open:rotate-90" />
+                Advanced
+              </summary>
+              <div className="flex flex-col gap-4 pt-2">
+                <RhfTextField control={form.control} name="port" label="Port" numeric inputMode="numeric" className="sm:max-w-[160px]" />
+                <RhfSwitch control={form.control} name="supports_status">
+                  Check paper and cover before printing
+                </RhfSwitch>
+              </div>
+            </details>
           </FormSection>
         </FieldsLocked>
         </fieldset>
 
         {printer && !printer.archived ? (
-          <FormSection variant="label" title="Test print" hint="Queues a ticket reading TEST PRINT with the printer's address. Admin only.">
+          <FormSection>
             <div className="flex flex-wrap items-center gap-3">
               <Button onPress={() => test.mutate()} isPending={test.isPending} isDisabled={!canEdit}>
                 Test print

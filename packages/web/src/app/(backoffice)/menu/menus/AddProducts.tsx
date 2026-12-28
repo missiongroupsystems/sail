@@ -4,6 +4,7 @@ import { Button, Checkbox, Dialog, InlineError, Money, Select, Skeleton, TextFie
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { greyPill } from "@/components/office/parts";
 import type { Category, Product } from "@/lib/api/types";
+import { categoryTreeOf } from "../products/ProductsView";
 
 /** The parts of a section of the menu's draft that adding products reads and changes. */
 type SectionLike = { id: string; name: string; parent_id: string | null; items: string[] };
@@ -20,13 +21,26 @@ const nameKey = (s: string) => fold(tidy(s));
 /** A name as shown and given to a new section: spaces trimmed and runs of them made one. */
 const tidy = (s: string) => s.trim().replace(/\s+/g, " ");
 
-/** The rows the picker shows: not already in the section, matching the search and the category, by name. */
-export function pickerRows(candidates: Product[], exclude: readonly string[], q: string, categoryId: string | null, locale: string): Product[] {
+/** The rows the picker shows: not already in the section, matching the search and in one of the categories, by name. */
+export function pickerRows(candidates: Product[], exclude: readonly string[], q: string, categoryIds: ReadonlySet<string> | null, locale: string): Product[] {
   const typed = fold(q.trim());
   const out = new Set(exclude);
   return candidates
-    .filter((p) => !out.has(p.id) && (!categoryId || p.category_id === categoryId) && (!typed || fold(p.name).includes(typed) || (p.sku ? fold(p.sku).includes(typed) : false)))
+    .filter((p) => !out.has(p.id) && (!categoryIds || (p.category_id !== null && categoryIds.has(p.category_id))) && (!typed || fold(p.name).includes(typed) || (p.sku ? fold(p.sku).includes(typed) : false)))
     .sort(byName(locale));
+}
+
+/** A category option of the filter: a parent stands for itself and its sub-categories. */
+export type CategoryOption = { id: string; label: string; ids: ReadonlySet<string> };
+
+/** The filter's options, as the Products page lists them: each parent then its sub-categories as "Parent › Child", only those with products. */
+export function categoryOptions(categories: Category[], used: ReadonlySet<string | null>): CategoryOption[] {
+  return categoryTreeOf(categories).flatMap((top) => {
+    const kids = top.children.filter((c) => used.has(c.id));
+    if (!used.has(top.id) && !kids.length) return [];
+    const parent = { id: top.id, label: top.name, ids: new Set([top.id, ...top.children.map((c) => c.id)]) };
+    return [parent, ...kids.map((c) => ({ id: c.id, label: `${top.name} › ${c.name}`, ids: new Set([c.id]) }))];
+  });
 }
 
 /** One row: the categories of one name (see `nameKey`), what goes in, and the top-level section of that name if any. */
@@ -170,17 +184,15 @@ export function ProductPicker({
   const [live, closing] = useLive(isOpen);
   // Nothing is worked out while the picker is closed.
   const all = useMemo(() => (isOpen ? pickerRows(candidates, exclude, "", null, locale) : []), [isOpen, candidates, exclude, locale]);
-  const usedCategories = useMemo(() => {
-    const used = new Set(all.map((p) => p.category_id));
-    return categories.filter((c) => used.has(c.id));
-  }, [categories, all]);
+  const usedCategories = useMemo(() => categoryOptions(categories, new Set(all.map((p) => p.category_id))), [categories, all]);
   // A filter whose category has nothing left to add (its last product just went in) goes back to all categories.
   const filterGone = categoryId !== null && !usedCategories.some((c) => c.id === categoryId);
   useEffect(() => {
     if (filterGone) setCategoryId(null);
   }, [filterGone]);
   const filter = filterGone ? null : categoryId;
-  const rows = useMemo(() => (isOpen ? pickerRows(candidates, exclude, q, filter, locale) : []), [isOpen, candidates, exclude, q, filter, locale]);
+  const filterIds = useMemo(() => usedCategories.find((c) => c.id === filter)?.ids ?? null, [usedCategories, filter]);
+  const rows = useMemo(() => (isOpen ? pickerRows(candidates, exclude, q, filterIds, locale) : []), [isOpen, candidates, exclude, q, filterIds, locale]);
   const highlighted = q.trim() ? (rows[Math.min(active, rows.length - 1)] ?? null) : null;
   const rowId = (id: string) => `${listId}-${id}`;
   // The highlighted row stays in view as the arrow keys move it.
@@ -275,7 +287,7 @@ export function ProductPicker({
               className="w-full sm:w-[200px]"
               selectedKey={filter ?? "all"}
               onSelectionChange={live((k: string | null) => setCategoryId(k === "all" ? null : k))}
-              items={[{ id: "all", label: "All categories" }, ...usedCategories.map((c) => ({ id: c.id, label: c.name }))]}
+              items={[{ id: "all", label: "All categories" }, ...usedCategories.map((c) => ({ id: c.id, label: c.label }))]}
             />
           ) : null}
         </div>

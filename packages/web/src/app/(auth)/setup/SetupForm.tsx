@@ -29,7 +29,7 @@ const Schema = z
   .superRefine((v, ctx) => {
     if (v.withPassword && v.password.length < 12) ctx.addIssue({ code: "custom", path: ["password"], message: "Use at least 12 characters" });
     if (v.preset === "blank" && !/^[A-Za-z]{3}$/.test(v.currency)) ctx.addIssue({ code: "custom", path: ["currency"], message: "Enter a three-letter currency code" });
-    if (v.preset === "blank" && !v.locale) ctx.addIssue({ code: "custom", path: ["locale"], message: "Enter a locale, for example en-GB" });
+    if (v.preset === "blank" && !v.locale) ctx.addIssue({ code: "custom", path: ["locale"], message: "Enter a code like en-GB" });
   });
 type Values = z.infer<typeof Schema>;
 
@@ -92,11 +92,11 @@ export function SetupForm({ withPassword }: { withPassword: boolean }) {
           description="Sets up tax, payment methods and cash for the region."
           items={PRESETS.map((p) => ({ id: p.key, label: p.name }))}
         />
-        <RhfTextField control={form.control} name="time_zone" label="Time zone" description="For example Asia/Singapore or Europe/London." />
+        <RhfTextField control={form.control} name="time_zone" label="Time zone" />
         {preset === "blank" ? (
           <div className="grid gap-4 sm:grid-cols-2">
             <RhfTextField control={form.control} name="currency" label="Currency" placeholder="GBP" maxLength={3} />
-            <RhfTextField control={form.control} name="locale" label="Locale" placeholder="en-GB" />
+            <RhfTextField control={form.control} name="locale" label="Language and number format" placeholder="en-GB" />
           </div>
         ) : null}
         <RhfTextField control={form.control} name="outlet_name" label="First outlet" />

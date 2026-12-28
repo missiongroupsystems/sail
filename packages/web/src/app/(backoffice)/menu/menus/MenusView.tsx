@@ -379,11 +379,14 @@ function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; bra
         </div>
         {mayEdit.ok ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button onPress={() => addSection(null)}>
-            <Icon icon={Plus} size={16} /> Add section
-          </Button>
+          {/* With no sections, Add section sits in the empty state beside Start from categories instead. */}
+          {tops.length ? (
+            <Button onPress={() => addSection(null)}>
+              <Icon icon={Plus} size={16} /> Add section
+            </Button>
+          ) : null}
           <Button variant="primary" isDisabled={!dirty} isPending={save.isPending} onPress={() => save.mutate(sections)}>
-            {dirty ? "Save menu order" : "Saved"}
+            {dirty ? "Save" : "Saved"}
           </Button>
           {/* Archiving sits out of the way, at the row's quiet end, and asks once (A P15). */}
           <MenuTrigger>
@@ -424,7 +427,22 @@ function MenuEditor({ summary, brands, categories }: { summary: MenuSummary; bra
       <ReadOnly.Provider value={!mayEdit.ok}>
       <EditProduct.Provider value={canEditProduct.ok ? (product) => setProductSheet({ mode: "edit", product }) : null}>
       {tops.length === 0 ? (
-        <EmptyState variant="quiet" title="No sections yet" hint="Select Add section, then search products to add them. The POS and the guest app show only products in a section. Drag the handle to reorder, then Save menu order." />
+        <EmptyState
+          variant="quiet"
+          title="No sections yet"
+          action={
+            mayEdit.ok ? (
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button variant="primary" onPress={() => setFromCategories(true)}>
+                  Start from categories
+                </Button>
+                <Button onPress={() => addSection(null)}>
+                  <Icon icon={Plus} size={16} /> Add section
+                </Button>
+              </div>
+            ) : null
+          }
+        />
       ) : (
         <DragEnd.Provider value={onDragEnd}>
           <SortList ids={tops.map((s) => `sec:${s.id}`)}>

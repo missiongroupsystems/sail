@@ -93,7 +93,7 @@ export function TaxClassesView({ initialClasses, outlets }: { initialClasses: Ta
       ),
     },
     { key: "rate", header: "Rate", render: (c) => componentsText(defaultRate(c)?.components ?? []) },
-    { key: "rates", header: "Outlet and order-type rates", numeric: true, render: (c) => c.rates.length - 1 || "—" },
+    { key: "rates", header: "Other rates", numeric: true, render: (c) => c.rates.length - 1 || "—" },
   ];
 
   return (
@@ -214,11 +214,11 @@ function TaxClassSheet({ isOpen, taxClass, outlets, onClose }: { isOpen: boolean
       <div className="flex flex-col gap-8">
         <form id="tax-class-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} className="flex flex-col gap-8">
           <SheetSection>
-            <RhfTextField control={form.control} name="name" label="Name" placeholder="Standard rate" autoFocus={!taxClass} description="Shown in the back office only; receipts print the component names." />
+            <RhfTextField control={form.control} name="name" label="Name" placeholder="Standard rate" autoFocus={!taxClass} description="Shown in the back office only; receipts print the tax names." />
           </SheetSection>
           {taxClass ? null : (
             <>
-              <SheetSection title="Default rate" hint="Applies at every outlet and order type. No components means exempt.">
+              <SheetSection title="Default rate" hint="Applies at every outlet and order type. No taxes means exempt.">
                 <Controller control={form.control} name="components" render={({ field }) => <ComponentsEditor value={field.value} onChange={field.onChange} errors={form.formState.errors.components} />} />
               </SheetSection>
               <RhfSwitch control={form.control} name="is_default">
@@ -231,7 +231,7 @@ function TaxClassSheet({ isOpen, taxClass, outlets, onClose }: { isOpen: boolean
         </form>
 
         {taxClass ? (
-          <SheetSection title="Rates" hint="The most specific rate applies: outlet and order type, then outlet, then order type, then the default. Orders already open keep their rates.">
+          <SheetSection title="Rates" hint="Outlet or order-type rates override the default.">
             {rate ? (
               <RateEditor key={rate === "new" ? "new" : rate.id} taxClass={taxClass} rate={rate === "new" ? null : rate} outlets={outlets} onDone={() => setRate(null)} />
             ) : (
@@ -324,18 +324,18 @@ function ComponentsEditor({ value, onChange, errors }: { value: ComponentValues;
   const update = (i: number, patch: Partial<ComponentValues[number]>) => onChange(value.map((c, j) => (j === i ? { ...c, ...patch } : c)));
   return (
     <div className="flex flex-col gap-3">
-      {value.length === 0 ? <p className="text-caption text-ink-2">No components: exempt, nothing is printed.</p> : null}
+      {value.length === 0 ? <p className="text-caption text-ink-2">No taxes: exempt, nothing is printed.</p> : null}
       {value.map((c, i) => (
         <div key={i} className="grid items-start gap-3 sm:grid-cols-[1fr_140px_auto]">
-          <TextField label={i === 0 ? "Name on receipts" : undefined} aria-label={i === 0 ? undefined : `Component ${i + 1} name`} placeholder="VAT 20%" value={c.name} onChange={(name) => update(i, { name })} isInvalid={!!errors?.[i]?.name} errorMessage={errors?.[i]?.name?.message} />
-          <RateField label={i === 0 ? "Rate" : undefined} aria-label={i === 0 ? undefined : `Component ${i + 1} rate`} value={c.bps} onChange={(bps) => update(i, { bps })} isInvalid={!!errors?.[i]?.bps} errorMessage={errors?.[i]?.bps?.message} />
-          <Button variant="quiet" iconOnly aria-label={`Remove ${c.name || `component ${i + 1}`}`} onPress={() => onChange(value.filter((_, j) => j !== i))} isDisabled={locked} className={i === 0 ? "sm:mt-7" : undefined}>
+          <TextField label={i === 0 ? "Name on receipts" : undefined} aria-label={i === 0 ? undefined : `Tax ${i + 1} name`} placeholder="Sales tax" value={c.name} onChange={(name) => update(i, { name })} isInvalid={!!errors?.[i]?.name} errorMessage={errors?.[i]?.name?.message} />
+          <RateField label={i === 0 ? "Rate" : undefined} aria-label={i === 0 ? undefined : `Tax ${i + 1} rate`} value={c.bps} onChange={(bps) => update(i, { bps })} isInvalid={!!errors?.[i]?.bps} errorMessage={errors?.[i]?.bps?.message} />
+          <Button variant="quiet" iconOnly aria-label={`Remove ${c.name || `tax ${i + 1}`}`} onPress={() => onChange(value.filter((_, j) => j !== i))} isDisabled={locked} className={i === 0 ? "sm:mt-7" : undefined}>
             <Icon icon={X} size={16} />
           </Button>
         </div>
       ))}
       <Button variant="quiet" onPress={() => onChange([...value, { name: "", bps: null }])} isDisabled={locked} className="self-start">
-        <Icon icon={Plus} size={16} /> Add a component
+        <Icon icon={Plus} size={16} /> Add a tax
       </Button>
     </div>
   );

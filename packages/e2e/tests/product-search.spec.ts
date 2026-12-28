@@ -46,5 +46,5 @@ test("the product picker's rows are left-aligned, with the price at the right; t
   for (const n of [0, 1]) await results.getByRole("listitem").nth(n).locator("label").click();
   await picker.getByRole("button", { name: "Add 2 products" }).click();
   await expect(picker).toBeHidden();
-  await expect(page.getByRole("button", { name: "Save menu order" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
 });

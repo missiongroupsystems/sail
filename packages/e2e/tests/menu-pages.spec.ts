@@ -221,7 +221,7 @@ test.describe("Menu pages as an Admin", () => {
     await keyboardMove(page, page.getByRole("button", { name: `Reorder ${p1.name}` }), "ArrowDown");
     await expect.poll(items).toEqual([`Reorder ${p2.name}`, `Reorder ${p1.name}`]);
 
-    await page.getByRole("button", { name: "Save menu order" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
     const saved = (await register<{ data: Menu }>("GET", `/v1/menus/${menu.id}`)).data;
     const tops = saved.sections.filter((s) => !s.parent_id).sort((x, y) => x.sort - y.sort);
@@ -523,7 +523,7 @@ test.describe("Menu pages as an Admin", () => {
     // An unsaved change first: the two products swapped.
     await keyboardMove(page, page.getByRole("button", { name: `Reorder ${p1.name}` }), "ArrowDown");
     await expect.poll(items).toEqual([`Reorder ${p2.name}`, `Reorder ${p1.name}`]);
-    await expect(page.getByRole("button", { name: "Save menu order" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
 
     await page.getByRole("button", { name: `Edit ${p1.name}` }).click();
     const sheet = page.getByRole("dialog", { name: p1.name });
@@ -537,13 +537,13 @@ test.describe("Menu pages as an Admin", () => {
 
     await expect(page.getByRole("button", { name: `Edit ${renamed}` })).toBeVisible();
     await expect.poll(items).toEqual([`Reorder ${p2.name}`, `Reorder ${renamed}`]);
-    await expect(page.getByRole("button", { name: "Save menu order" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
     await shot(page, shotPath("menus-product-renamed"));
     expect((await register<{ data: Product }>("GET", `/v1/products/${p1.id}`)).data.name).toBe(renamed);
     // The menu itself is as it was until the order is saved.
     const stored = (await register<{ data: Menu }>("GET", `/v1/menus/${menu.id}`)).data;
     expect(stored.sections[0]!.items.slice().sort((x, y) => x.sort - y.sort).map((i) => i.product_id)).toEqual([p1.id, p2.id]);
-    await page.getByRole("button", { name: "Save menu order" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
   });
 });

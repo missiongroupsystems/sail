@@ -613,7 +613,7 @@ function TablePanel({ table, areas, onSave, saving, canRotateQr, denied, refusal
       {denied ? <p className="text-[12.5px] text-ink-3">{denied}</p> : null}
       <section className="flex flex-col gap-2.5 border-t border-rule-subtle pt-4">
         <SectionLabel>QR code</SectionLabel>
-        {canRotateQr ? <RotateQrButton table={table} canRotate /> : <p className="text-[12.5px] text-ink-3">The code on {table.name} is printed on the QR sheet. Downloading the sheet and rotating a code need an Admin.</p>}
+        {canRotateQr ? <RotateQrButton table={table} canRotate /> : <p className="text-[12.5px] text-ink-3">The code on {table.name} is printed on the QR sheet. Downloading the sheet and replacing a code need an Admin.</p>}
       </section>
     </form>
   );

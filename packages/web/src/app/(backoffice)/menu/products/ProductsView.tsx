@@ -240,7 +240,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
       width: "2fr",
       // The columns keep their widths (steadyColumns), so a long name wraps inside its own instead of running over SKU.
       className: "whitespace-normal!",
-      // A pill marks the exception only: a Component among products, an archived row when archived ones are shown.
+      // A pill marks the exception only: an Option among products, an archived row when archived ones are shown.
       render: (p) => (
         <span className="flex items-center gap-3">
           {withPhotos ? <ProductPhoto src={p.image ? photoSrc(p.image.url) : null} size={36} className="size-9 rounded-[8px]" /> : null}
@@ -248,7 +248,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
             <span className="min-w-0 font-medium text-ink [overflow-wrap:anywhere]">{p.name}</span>
             {p.kind === "component" ? (
               <Pill size="sm" tone="seated">
-                Component
+                Option
               </Pill>
             ) : null}
             {p.archived ? (
@@ -328,7 +328,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
           items={[
             { id: ANY, label: "All kinds" },
             { id: "product", label: "Products only" },
-            { id: "component", label: "Components only", description: "Modifier options and parts of other items." },
+            { id: "component", label: "Options only" },
           ]}
         />
         <TextField size="sm" aria-label="Tag" value={tag} onChange={setTag} placeholder="Tag" className="w-[80px] xl:w-[96px]" />

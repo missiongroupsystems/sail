@@ -46,18 +46,18 @@ type Done = (message: string, warnings: string[]) => void;
 /** Reprint and reroute mutations for one outlet's jobs; both invalidate every print-job query. */
 export function useJobMutations(onDone?: Done) {
   const qc = useQueryClient();
-  const settle = async (created: CreatedJob[], verb: string, warnings: string[]) => {
+  const settle = async (created: CreatedJob[], say: (tickets: string, printers: string) => string, warnings: string[]) => {
     await qc.invalidateQueries({ queryKey: ["print-jobs"] });
     const names = Array.from(new Set(created.map((j) => j.printer_name)));
-    onDone?.(`${verb} ${plural(created.length, "ticket")} on ${names.join(", ") || "the printer"}`, warnings);
+    onDone?.(say(plural(created.length, "ticket"), names.join(", ") || "the printer"), warnings);
   };
   const reprint = useMutation<{ data: CreatedJob[]; warnings: string[] }, ApiError, string>({
     mutationFn: (id) => req(api.POST("/v1/print-jobs/{id}/reprint", { params: { path: { id } }, body: {} })),
-    onSuccess: (r) => settle(r.data, "Queued a reprint of", r.warnings),
+    onSuccess: (r) => settle(r.data, (t, p) => `Queued a reprint of ${t} on ${p}`, r.warnings),
   });
   const reroute = useMutation<{ data: CreatedJob[]; warnings: string[] }, ApiError, { jobIds: string[]; printerId: string | null }>({
     mutationFn: ({ jobIds, printerId }) => req(api.POST("/v1/print-jobs/reroute", { body: { job_ids: jobIds, printer_id: printerId } })),
-    onSuccess: (r) => settle(r.data, "Rerouted", r.warnings),
+    onSuccess: (r) => settle(r.data, (t, p) => `Queued ${t} for ${p}`, r.warnings),
   });
   return { reprint, reroute };
 }
@@ -90,16 +90,16 @@ export function RerouteDialog({ jobs, printers, isOpen, onClose, onReroute, isPe
     >
       <div className="flex flex-col gap-3 pt-2">
         <p>
-          {source ? `Waiting on ${source.name}.` : `From ${plural(sources.length, "printer")}.`} The originals are marked rerouted; new tickets print on the printer you choose.
+          {source ? `Waiting on ${source.name}.` : `From ${plural(sources.length, "printer")}.`} They print on the printer you choose.
         </p>
         {candidates.length === 0 ? (
           <InlineError error={{ message: `No other ${source ? `${source.role} ` : ""}printer at this outlet.`, remedy: "Add one in Printers first." }} />
         ) : (
           <Select
-            label="Target printer"
+            label="Printer"
             selectedKey={chosen}
             onSelectionChange={setTarget}
-            items={candidates.map((p) => ({ id: p.id, label: p.name, description: p.id === backup?.id ? `Configured backup · ${p.ip}:${p.port}` : `${p.ip}:${p.port}` }))}
+            items={candidates.map((p) => ({ id: p.id, label: p.name, description: p.id === backup?.id ? `Backup · ${p.ip}:${p.port}` : `${p.ip}:${p.port}` }))}
           />
         )}
         <InlineError error={error} />
@@ -143,7 +143,7 @@ export function JobRowActions({ job, printers, onDone, compact }: { job: PrintJo
       </Button>
       {isWaiting(job) ? (
         <Button variant="quiet" className={cls} onPress={() => setRerouting(true)}>
-          Reroute
+          Print elsewhere
         </Button>
       ) : null}
       {rerouting ? (

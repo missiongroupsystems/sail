@@ -51,7 +51,8 @@ type Values = z.infer<typeof Schema>;
 function defaults(g: ModifierGroup | null): Values {
   return {
     name: g?.name ?? "",
-    min_select: String(g?.min_select ?? 0),
+    // Zero reads as the placeholder, Optional.
+    min_select: g?.min_select ? String(g.min_select) : "",
     max_select: g?.max_select === null || g?.max_select === undefined ? "" : String(g.max_select),
     max_per_modifier: String(g?.max_per_modifier ?? 1),
     options: (g?.options ?? []).slice().sort((a, b) => a.sort - b.sort).map((o) => ({ product_id: o.product_id, price_override: o.price_override, child_group_id: o.child_group_id, is_default: o.is_default })),
@@ -97,10 +98,10 @@ export function ModifierGroupsView({ initialGroups }: { initialGroups: ModifierG
           {g.archived ? <Pill size="sm" tone="neutral">Archived</Pill> : null}
         </span>
       ) },
-    { key: "rule", header: "Rule", render: (g) => <Quiet>{rule(g)}</Quiet> },
-    { key: "max_per_modifier", header: "Max per option", numeric: true, render: (g) => g.max_per_modifier },
+    { key: "rule", header: "Choices", render: (g) => <Quiet>{rule(g)}</Quiet> },
+    { key: "max_per_modifier", header: "Most of one option", numeric: true, render: (g) => g.max_per_modifier },
     { key: "options", header: "Options", numeric: true, sortable: true, sortValue: (g) => g.options.length, render: (g) => g.options.length },
-    { key: "nested", header: "Nested", render: (g) => (g.options.some((o) => o.child_group_id) ? "Yes" : "—") },
+    { key: "nested", header: "Then ask", render: (g) => (g.options.some((o) => o.child_group_id) ? "Yes" : "—") },
   ];
 
   return (
@@ -128,7 +129,7 @@ export function ModifierGroupsView({ initialGroups }: { initialGroups: ModifierG
         defaultSort={{ column: "name", direction: "ascending" }}
         onRowAction={(g) => setSheet({ mode: "edit", group: g })}
         rowClassName={(g) => (g.archived ? "text-ink-2" : undefined)}
-        emptyState={<EmptyState variant="centred" title="No modifier groups yet" hint="Select Add modifier group. Options are products of kind Component." />}
+        emptyState={<EmptyState variant="centred" title="No modifier groups yet" />}
       />
       <GroupSheet state={sheet} groups={groups.data} onClose={() => setSheet(null)} />
     </>
@@ -211,9 +212,9 @@ export function GroupSheet({ state, groups, onClose, onCreated, nested = false }
           <RhfTextField control={form.control} name="name" label="Name" placeholder="Milk" autoFocus={!group} />
           {/* Bottom-aligned: in the narrower sheet over a product, the first label takes two lines. */}
           <div className="grid items-end gap-4 sm:grid-cols-3">
-            <RhfTextField control={form.control} name="min_select" label="Minimum choices (0 = optional)" numeric inputMode="numeric" />
+            <RhfTextField control={form.control} name="min_select" label="Minimum choices" numeric inputMode="numeric" placeholder="Optional" />
             <RhfTextField control={form.control} name="max_select" label="Maximum choices" numeric inputMode="numeric" placeholder="No limit" />
-            <RhfTextField control={form.control} name="max_per_modifier" label="Max per option" numeric inputMode="numeric" />
+            <RhfTextField control={form.control} name="max_per_modifier" label="Most of one option" numeric inputMode="numeric" />
           </div>
         </SheetSection>
 
@@ -240,9 +241,9 @@ export function GroupSheet({ state, groups, onClose, onCreated, nested = false }
                         <thead>
                           <tr className="text-left text-[12.5px] text-ink-3">
                             <th className="px-3 py-2 font-medium border-b border-rule-subtle">Option</th>
-                            <th className="px-3 py-2 font-medium border-b border-rule-subtle">Price override</th>
+                            <th className="px-3 py-2 font-medium border-b border-rule-subtle">Price</th>
                             <th className="px-3 py-2 font-medium border-b border-rule-subtle">Default</th>
-                            <th className="px-3 py-2 font-medium border-b border-rule-subtle">Nested group</th>
+                            <th className="px-3 py-2 font-medium border-b border-rule-subtle">Then ask</th>
                             <th className="px-3 py-2 font-medium border-b border-rule-subtle">
                               <span className="sr-only">Order</span>
                             </th>
@@ -264,7 +265,7 @@ export function GroupSheet({ state, groups, onClose, onCreated, nested = false }
                                 </td>
                                 <td className="py-2 pr-2 pl-3">
                                   {/* A refused override says why at the field rather than the form failing silently (live-test E-M9). */}
-                                  <MoneyField aria-label={`Price override for ${productName(byId, o.product_id)}`} value={o.price_override} onChange={(c) => update(i, { price_override: c })} placeholder="product price" className="w-[140px]" isInvalid={Boolean(form.formState.errors.options?.[i]?.price_override)} errorMessage={form.formState.errors.options?.[i]?.price_override?.message} />
+                                  <MoneyField aria-label={`Price for ${productName(byId, o.product_id)}`} value={o.price_override} onChange={(c) => update(i, { price_override: c })} placeholder="Same as product" className="w-[176px]" isInvalid={Boolean(form.formState.errors.options?.[i]?.price_override)} errorMessage={form.formState.errors.options?.[i]?.price_override?.message} />
                                 </td>
                                 <td className="py-2 pr-2 pl-3">
                                   <Checkbox aria-label={`${productName(byId, o.product_id)} is chosen by default`} isSelected={o.is_default} onChange={(v) => update(i, { is_default: v })} className="py-0">
@@ -273,11 +274,11 @@ export function GroupSheet({ state, groups, onClose, onCreated, nested = false }
                                 </td>
                                 <td className="py-2 pr-2 pl-3">
                                   <Select
-                                    aria-label={`Nested group for ${productName(byId, o.product_id)}`}
+                                    aria-label={`Then ask after ${productName(byId, o.product_id)}`}
                                     selectedKey={o.child_group_id ?? NONE}
                                     onSelectionChange={(k) => update(i, { child_group_id: k === NONE ? null : k })}
                                     items={[{ id: NONE, label: "None" }, ...otherGroups.map((g) => ({ id: g.id, label: g.name }))]}
-                                    className="w-[180px]"
+                                    className="w-[160px]"
                                   />
                                 </td>
                                 <td className="py-2 pr-2">
@@ -302,7 +303,7 @@ export function GroupSheet({ state, groups, onClose, onCreated, nested = false }
                   ) : null}
                   <ProductSearch
                     label="Add an option"
-                    placeholder="Search products and components"
+                    placeholder="Search products and options"
                     exclude={list.map((o) => o.product_id)}
                     errorMessage={form.formState.errors.options?.message}
                     onPick={(p) => field.onChange([...list, { product_id: p.id, price_override: null, child_group_id: null, is_default: false }])}
