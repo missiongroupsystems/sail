@@ -127,7 +127,7 @@ test("an allergy flagged on the POS and from the guest's phone reaches the kitch
         await phone.goto(`${GUEST}/t/${qr.data.url.split("/t/")[1]!}`);
         await phone.getByRole("button", { name: /^Laksa,/ }).click();
         const sheet = phone.getByRole("dialog", { name: "Laksa" });
-        const allergy = sheet.getByRole("toolbar", { name: "Tell the kitchen about an allergy" });
+        const allergy = sheet.getByRole("toolbar", { name: "Allergies" });
         await expect(allergy.getByRole("button")).toHaveCount(14);
         await expect(allergy.getByRole("button", { pressed: true })).toHaveCount(0);
         await allergy.getByRole("button", { name: "Sesame" }).click();

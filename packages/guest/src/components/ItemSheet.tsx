@@ -177,7 +177,7 @@ export function ItemSheet({ isOpen, onOpenChange, menu, product, editing, groupE
       <div className="flex flex-col gap-6">
         <Money cents={product.price} size="heading" className="font-heading text-[18px] font-semibold text-ink" />
         {groups.map((g) => renderGroup(g))}
-        <TogglePills label="Tell the kitchen about an allergy" labelClassName="font-display text-[16px] font-semibold text-ink" options={ALLERGEN_OPTIONS} value={allergies} onChange={setAllergies} />
+        <TogglePills label="Allergies" labelClassName="font-display text-[16px] font-semibold text-ink" options={ALLERGEN_OPTIONS} value={allergies} onChange={setAllergies} />
         <AriaTextField value={notes} onChange={setNotes} maxLength={200} className="flex flex-col gap-2">
           <Label className="flex items-baseline justify-between gap-3">
             <span className="font-display text-[16px] font-semibold text-ink">Note for the kitchen</span>
