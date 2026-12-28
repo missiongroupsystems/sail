@@ -373,9 +373,9 @@ test.describe("back office 1440×900", () => {
     await sheet;
     const session = await fetch(`${API}/v1/guest/sessions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, device_id: `device-${crypto.randomUUID()}` }) });
     expect(session.status, "the code printed before the download still opens the table").toBe(201);
-    await page.getByRole("button", { name: "Rotate every code…" }).click();
+    await page.getByRole("button", { name: "Replace every QR code…" }).click();
     const confirm = page.getByRole("alertdialog");
-    await expect(confirm).toContainText("The cards on the tables stop working at once");
+    await expect(confirm).toContainText("Old printed codes stop working at once");
     await confirm.getByRole("button", { name: "Keep the codes" }).click();
     await expect(confirm).toBeHidden();
   });

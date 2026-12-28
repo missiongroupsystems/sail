@@ -59,7 +59,7 @@ test("L1: Manager and Server open a table's details on Floor & QR, read only, an
     await expect(panel.getByRole("button", { name: /^(Archive|Restore)$/ })).toBeDisabled();
     await expect(panel.getByText("Changing this needs an Admin.")).toBeVisible();
     // The table's code itself is an Admin's (it lets a phone order at the table): the panel says where it is instead.
-    await expect(panel.getByText(`The code on ${name} is printed on the QR sheet. Downloading the sheet and rotating a code need an Admin.`)).toBeVisible();
+    await expect(panel.getByText(`The code on ${name} is printed on the QR sheet. Downloading the sheet and replacing a code need an Admin.`)).toBeVisible();
     await expect(enabledFields(panel)).toHaveCount(0);
     await page.context().clearCookies();
   }

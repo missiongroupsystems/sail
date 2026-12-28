@@ -349,13 +349,13 @@ test("Menus: a change made while the save is on the wire stays, still to save", 
     await route.continue();
   });
   const saved = page.waitForResponse((r) => r.url().endsWith(`/api/v1/menus/${menu.id}`) && r.request().method() === "PATCH");
-  await page.getByRole("button", { name: "Save menu order" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("button", { name: `Remove ${p1.name} from Section A` }).click();
   release();
   await saved;
-  await expect(page.getByRole("button", { name: "Save menu order" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
   await expect(page.getByRole("button", { name: `Remove ${p1.name} from Section A` })).toHaveCount(0);
-  await page.getByRole("button", { name: "Save menu order" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
   const items = (await register<{ data: { sections: { items: unknown[] }[] } }>("GET", `/v1/menus/${menu.id}`)).data.sections[0]!.items;
   expect(items).toHaveLength(0);

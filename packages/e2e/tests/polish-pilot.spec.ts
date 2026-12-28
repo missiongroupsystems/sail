@@ -116,7 +116,7 @@ test.describe("POS", () => {
 test.describe("back office and POS together", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("A3: the product form marks what is required and says what Kind, Deposit item and Open price mean", async ({ page }) => {
+  test("A3: the product form marks what is required and says what Kind and Open price mean", async ({ page }) => {
     test.setTimeout(300_000);
     await signIn(page);
     await page.goto(`${WEB}/menu/products`);
@@ -137,13 +137,13 @@ test.describe("back office and POS together", () => {
     await test.step("what a Component is shows where it is chosen, and the money hints stay on the form", async () => {
       // The Kind meaning lives in the option: the list says what a Component is; the closed field shows the choice only.
       await sheet.getByRole("button", { name: /Kind/ }).click();
-      await expect(page.getByRole("option", { name: /Component/ })).toContainText("Used inside other items, not sold alone");
+      await expect(page.getByRole("option", { name: /Component/ })).toContainText("Only sold as an option");
       await page.getByRole("option", { name: /Component/ }).click();
       await expect(sheet.getByRole("button", { name: /Kind/ })).toContainText("Component");
-      await expect(sheet.getByText("Used inside other items, not sold alone")).toHaveCount(0);
+      await expect(sheet.getByText("Only sold as an option")).toHaveCount(0);
       await sheet.getByRole("button", { name: /Kind/ }).click();
       await page.getByRole("option", { name: /^Product/ }).click();
-      await expect(sheet.getByText("Adds the container deposit from Pricing.")).toBeVisible();
+      await expect(sheet.getByRole("switch", { name: "Charge container deposit" })).toBeVisible();
       await expect(sheet.getByText("Staff enter the price when they add the item.")).toBeVisible();
     });
 
@@ -539,16 +539,16 @@ test.describe("back office and POS together", () => {
         await expect(sheet).toBeHidden();
       });
 
-      await test.step("a new kitchen display saves, on the outlet's brand like every station", async () => {
+      await test.step("a new kitchen screen saves, on the outlet's brand like every station", async () => {
         // The closing sheet keeps its own Add station for a moment; the page's button comes first.
         await page.getByRole("button", { name: "Add station" }).first().click();
         const sheet = page.getByRole("dialog", { name: "New station" });
         await sheet.getByLabel("Name").fill(display);
         await sheet.getByRole("button", { name: /Kind/ }).click();
-        await page.getByRole("option", { name: /Kitchen display/ }).click();
+        await page.getByRole("option", { name: /Kitchen screen/ }).click();
         await sheet.getByRole("button", { name: "Add station" }).click();
         await expect(sheet).toBeHidden();
-        await expect(page.getByRole("row", { name: new RegExp(display) })).toContainText("Kitchen display");
+        await expect(page.getByRole("row", { name: new RegExp(display) })).toContainText("Kitchen screen");
         const all = await register<{ data: { name: string; brand_id: string | null }[] }>("GET", `/v1/outlets/${outletId}/stations`);
         expect(all.data.find((s) => s.name === display)?.brand_id).toBe(brandId);
       });

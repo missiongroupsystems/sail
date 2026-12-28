@@ -168,7 +168,7 @@ test("E-N3, E-N4, E-N2: an overnight availability rule saves, is marked next day
     await officeSignIn(page);
     await page.goto(`${WEB}/menu/availability`);
     const add = async (from: string, until: string) => {
-      await page.getByRole("button", { name: "Add availability rule" }).click();
+      await page.getByRole("button", { name: "Limit when an item is sold" }).click();
       const sheet = page.getByRole("dialog", { name: "New availability rule" });
       await sheet.getByRole("searchbox", { name: "Product" }).fill("Kopi");
       await sheet.getByRole("list", { name: "Results" }).getByRole("button").first().click();
@@ -180,7 +180,7 @@ test("E-N3, E-N4, E-N2: an overnight availability rule saves, is marked next day
     const refused = await add("10:00", "10:00");
     await expect(refused.getByText("The window ends when it starts")).toBeVisible();
     await refused.getByRole("button", { name: "Cancel" }).click();
-    await page.getByRole("button", { name: "Add availability rule" }).click();
+    await page.getByRole("button", { name: "Limit when an item is sold" }).click();
     await expect(page.getByRole("dialog", { name: "New availability rule" }).getByText("The window ends when it starts")).toHaveCount(0);
     await page.getByRole("dialog", { name: "New availability rule" }).getByRole("button", { name: "Cancel" }).click();
     const saved = await add("22:00", "02:00");

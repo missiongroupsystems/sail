@@ -95,7 +95,7 @@ export function AvailabilityView({ initialRules, outlets, menus }: { initialRule
       <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
         {canCreate.ok ? (
           <Button size="sm" variant="primary" onPress={() => setSheet({ mode: "create" })}>
-          Add availability rule
+          Limit when an item is sold
         </Button>
         ) : null}
       </div>
@@ -189,7 +189,7 @@ function RuleSheet({ state, outlets, sections, byId, onClose }: { state: SheetSt
       onOpenChange={(open) => !open && onClose()}
       isDismissable={!save.isPending}
       title={rule ? "Availability rule" : "New availability rule"}
-      description={rule ? "The target of a rule cannot change; add a new rule for another item." : "Choose what the rule applies to, then narrow where and when it can be ordered."}
+      description="Blank means all day, every outlet."
       footer={
         <>
           {rule ? (
@@ -245,8 +245,8 @@ function RuleSheet({ state, outlets, sections, byId, onClose }: { state: SheetSt
         )}
         </SheetSection>
 
-        {/* One line per group says what unticked means, instead of the same rule under each checkbox list. */}
-        <SheetSection title="Where" hint="Leave unticked for all.">
+        {/* The sheet's one line says what blank means, for every group below. */}
+        <SheetSection title="Where">
         <CheckboxGroup label="Outlets" value={form.outlet_ids} onChange={(v) => set("outlet_ids", v)} columns={2}>
           {outlets.map((o) => (
             <Checkbox key={o.id} value={o.id}>
@@ -262,7 +262,7 @@ function RuleSheet({ state, outlets, sections, byId, onClose }: { state: SheetSt
           ))}
         </CheckboxGroup>
         </SheetSection>
-        <SheetSection title="When" hint="Leave unticked for all; empty times run from opening to closing.">
+        <SheetSection title="When">
         <CheckboxGroup label="Days" value={form.days} onChange={(v) => set("days", v)} columns={2}>
           {WEEKDAYS.map((d) => (
             <Checkbox key={d.id} value={String(d.id)}>

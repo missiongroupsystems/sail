@@ -405,8 +405,8 @@ test.describe("back office, as an Admin", () => {
   test("channel link: a sixth table request label says Up to 5, not nothing", async ({ page }) => {
     test.setTimeout(300_000);
     await signIn(page, SG_ADMIN, "/settings/channels");
-    const sheet = page.getByRole("dialog", { name: "New channel link" });
-    await openWith(page.getByRole("button", { name: "Add channel link" }), sheet);
+    const sheet = page.getByRole("dialog", { name: "Put a menu live" });
+    await openWith(page.getByRole("button", { name: "Put a menu live" }), sheet);
     await sheet.getByRole("button", { name: /Channel/ }).click();
     await page.getByRole("option", { name: "Scan to order" }).click();
     const labels = sheet.getByRole("textbox", { name: "Table request labels" });
@@ -421,10 +421,10 @@ test.describe("back office, as an Admin", () => {
     await sheet.getByRole("button", { name: "Cancel" }).click();
   });
 
-  test("payment methods: the list numbers the methods 1..n, the sheet edits that place, and a move renumbers them", async ({ page }) => {
+  test("payment methods: the list numbers the methods 1..n, Move up and Move down change that place, and the sheet has no number to type", async ({ page }) => {
     test.setTimeout(300_000);
     const name = `Voucher ${stamp()}`;
-    const places = async () => (await register<{ data: { id: string; archived: boolean }[] }>("GET", "/v1/tender-types")).data.filter((t) => !t.archived).map((t) => t.id);
+    const places = async () => (await register<{ data: { id: string; archived: boolean; sort: number }[] }>("GET", "/v1/tender-types")).data.filter((t) => !t.archived).sort((a, b) => a.sort - b.sort).map((t) => t.id);
     // Created at a place beyond the last: it goes last.
     const made = await register<{ data: { id: string } }>("POST", "/v1/tender-types", { name, is_cash: false, opens_drawer: false, is_terminal: false, requires_approval: true, requires_reference: false, sort: 999 });
     try {
@@ -440,28 +440,24 @@ test.describe("back office, as an Admin", () => {
       await snap(page, "payment-methods");
       const cell = row.locator("> :first-child");
       await expect(cell).toHaveText(String(n));
-      const sheet = page.getByRole("dialog", { name });
-      const field = sheet.getByRole("textbox", { name: "Order" });
-      await openWith(row.getByRole("rowheader"), sheet);
-      await expect(field).toHaveValue(String(n));
-      // 0, 00 and a place beyond the last are refused with the field's message.
-      for (const typed of ["0", "00", String(n + 1)]) {
-        await field.fill(typed);
-        await sheet.getByRole("button", { name: "Save changes" }).click();
-        await expect(sheet.getByText(`From 1 to ${n}`)).toBeVisible();
-      }
-      // Moved to the top: it reads 1, the others follow on 2..n, and the register (and so the POS) lists it first.
-      await field.fill("1");
-      await snap(page, "payment-method-sheet");
-      await sheet.getByRole("button", { name: "Save changes" }).click();
-      await expect(sheet).toBeHidden();
-      await expect(cell).toHaveText("1");
+      await expect(row.getByRole("button", { name: `Move ${name} down` })).toBeDisabled();
+      // Moved up one place: it reads n - 1, the register (and so the POS) lists it there, and the list stays 1..n.
+      await row.getByRole("button", { name: `Move ${name} up` }).click();
+      await expect(cell).toHaveText(String(n - 1));
       await expect(firstCells).toHaveText(Array.from({ length: n }, (_, i) => String(i + 1)));
-      expect((await places())[0]).toBe(made.data.id);
-      // An unchanged save moves nothing.
-      const before = await places();
+      await expect.poll(async () => (await places()).indexOf(made.data.id)).toBe(n - 2);
+      // And back down: last again, and the move survives a reload.
+      await row.getByRole("button", { name: `Move ${name} down` }).click();
+      await expect(cell).toHaveText(String(n));
+      await page.reload();
+      await expect(cell).toHaveText(String(n));
+      expect((await places()).at(-1)).toBe(made.data.id);
+      // The sheet edits the method, not its place: no Order field, and a save moves nothing.
+      const sheet = page.getByRole("dialog", { name });
       await openWith(row.getByRole("rowheader"), sheet);
-      await expect(field).toHaveValue("1");
+      await expect(sheet.getByRole("textbox", { name: "Order" })).toHaveCount(0);
+      await snap(page, "payment-method-sheet");
+      const before = await places();
       await sheet.getByRole("button", { name: "Save changes" }).click();
       await expect(sheet).toBeHidden();
       expect(await places()).toEqual(before);

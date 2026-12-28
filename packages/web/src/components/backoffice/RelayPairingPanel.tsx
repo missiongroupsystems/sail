@@ -120,7 +120,7 @@ export function RelayPairingPanel({ relay, canPair }: { relay: Relay; canPair: b
       {live ? (
         <div className="flex flex-col gap-4">
           <div className="flex flex-col items-start gap-2 rounded-[14px] bg-surface-2 px-5 py-4">
-            <p className="text-caption text-ink-2">On the relay device, start the container with this code</p>
+            <p className="text-caption text-ink-2">Enter this code on the print relay.</p>
             <p className="font-mono text-display text-ink tabular tracking-[0.18em]" aria-label={`Pairing code ${code.data!.code.split("").join(" ")}`}>
               {code.data!.code}
             </p>
@@ -128,16 +128,20 @@ export function RelayPairingPanel({ relay, canPair }: { relay: Relay; canPair: b
               Expires at {clock(code.data!.expires_at)} · {left} left · one use only
             </p>
           </div>
-          <div className="flex flex-col gap-2">
-            <div className="flex items-baseline justify-between gap-3">
-              <p className="text-caption text-ink-2">Install command (docs/runbooks/relay.md). Replace the host, registry and image tag; remove the code variable after the first start.</p>
-              <Button variant="quiet" className="min-h-9 max-sm:min-h-11 shrink-0 text-caption" onPress={copy}>
-                {copied ? "Copied" : "Copy command"}
-              </Button>
+          {/* For whoever installs the relay: closed, as the pricing rule's Exclusions are. */}
+          <details className="group">
+            <summary className="cursor-default text-body text-ink-2 underline-offset-4 hover:underline">Technical setup</summary>
+            <div className="mt-3 flex flex-col gap-2">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-caption text-ink-2">Install command (docs/runbooks/relay.md). Replace the host, registry and image tag; remove the code variable after the first start.</p>
+                <Button variant="quiet" className="min-h-9 max-sm:min-h-11 shrink-0 text-caption" onPress={copy}>
+                  {copied ? "Copied" : "Copy command"}
+                </Button>
+              </div>
+              {copyRefused ? <InlineError error={{ message: "The browser did not allow copying.", remedy: "Select the command below and copy it yourself." }} /> : null}
+              <pre className="overflow-x-auto rounded-[12px] bg-surface-2 px-4 py-3 font-mono text-caption leading-[20px] text-ink whitespace-pre">{relayDockerCommand(code.data!.code)}</pre>
             </div>
-            {copyRefused ? <InlineError error={{ message: "The browser did not allow copying.", remedy: "Select the command below and copy it yourself." }} /> : null}
-            <pre className="overflow-x-auto rounded-[12px] bg-surface-2 px-4 py-3 font-mono text-caption leading-[20px] text-ink whitespace-pre">{relayDockerCommand(code.data!.code)}</pre>
-          </div>
+          </details>
         </div>
       ) : null}
       {expired ? <p className="text-caption text-ink-2">That code expired. Issue a new one.</p> : null}

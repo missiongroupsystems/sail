@@ -140,7 +140,7 @@ test.describe("O1 (A P3): every report downloads as CSV with the screen's figure
 });
 
 test.describe("O3 (A P13, P7): the import page", () => {
-  test("history has the page's width and follows the report; a run with nothing to apply cannot be applied", async ({ page }, info) => {
+  test("history has the page's width and follows the report; a run with nothing to import cannot be imported", async ({ page }, info) => {
     test.setTimeout(300_000);
     await signIn(page);
     await page.goto(`${WEB}/menu/import`);
@@ -148,17 +148,17 @@ test.describe("O3 (A P13, P7): the import page", () => {
     // Every row refused: nothing to create or update.
     writeFileSync(file, "sku,name,price,kind\nX-1,,abc,widget\n");
     await page.locator("input[type=file]").setInputFiles(file);
-    await page.getByRole("button", { name: /Run a dry run/ }).click();
-    const apply = page.getByRole("button", { name: /^Apply 0 changes$/ });
+    await page.getByRole("button", { name: /^Check \d+ files?$/ }).click();
+    const apply = page.getByRole("button", { name: /^Import 0 changes$/ });
     await expect(apply).toBeDisabled();
-    await expect(page.getByText("Nothing to apply: every row is unchanged or rejected.")).toBeVisible();
+    await expect(page.getByText("Nothing to import: every row is unchanged or rejected.")).toBeVisible();
     // The rejected row says every problem it has.
     const reason = page.getByRole("grid", { name: "Rejected rows" }).getByRole("row").nth(1);
     await expect(reason).toContainText("name is required");
     await expect(reason).toContainText('kind "widget" is not product or component');
     // The history row says what the report says as soon as the report has it.
     const latest = page.getByRole("grid", { name: "Import jobs" }).getByRole("row").nth(1);
-    await expect(latest).toContainText("Dry run complete", { timeout: 2_000 });
+    await expect(latest).toContainText("Checked", { timeout: 2_000 });
     // Five readable columns: the history spans the page, not a crushed side column.
     const grid = await page.getByRole("grid", { name: "Import jobs" }).boundingBox();
     expect(grid!.width).toBeGreaterThan(800);

@@ -1,4 +1,4 @@
-import { button, choose, mount, press, settle, stubRegister, type } from "../../../../../test/dom";
+import { button, choose, mount, options, press, settle, stubRegister, type } from "../../../../../test/dom";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { act, useState } from "react";
@@ -13,7 +13,7 @@ import { ScopeStateProvider } from "@/components/ScopeState";
 import { MenusView } from "./MenusView";
 import { pickerRows, ProductPicker } from "./AddProducts";
 
-/** Many products into a section at once, and sections built from categories: both edit the draft, saved by Save menu order. */
+/** Many products into a section at once, and sections built from categories: both edit the draft, saved by Save. */
 
 const settings = { currency: "SGD", currency_exponent: 2, locale: "en-GB", timezone: "UTC" };
 const brands = [{ id: "brand-a", name: "First" }] as unknown as Brand[];
@@ -99,7 +99,7 @@ const addProductsTo = async (section: string) => {
   await settle(20);
 };
 const saved = async (sent: ReturnType<typeof stubRegister>) => {
-  await press(button("Save menu order"));
+  await press(button("Save"));
   await settle(50);
   const patches = sent.filter((s) => s.method === "PATCH" && s.path === "/v1/menus/m-1");
   assert.equal(patches.length, 1, "one save");
@@ -190,7 +190,7 @@ test("sections from categories: one per ticked category, an existing one gains o
   assert.match(bakes.id!, /^[0-9a-f-]{36}$/);
 });
 
-test("nothing is sent until Save menu order", async () => {
+test("nothing is sent until Save", async () => {
   const { sent } = await open();
   await choose(button("More for this menu"), "Add sections from categories");
   await press(button("Add sections"));
@@ -199,7 +199,7 @@ test("nothing is sent until Save menu order", async () => {
   await press(button("Add 7 products"));
   await settle(20);
   assert.deepEqual(sent.filter((s) => s.method !== "GET"), []);
-  assert.ok(button("Save menu order"));
+  assert.ok(button("Save"));
 });
 
 test("the picker's search ignores case and accents and reads SKUs", () => {
@@ -569,4 +569,33 @@ test("once close is asked for, the held rows, Select all, Cancel and Escape chan
   await finish();
   await fromCategories();
   assert.equal(dialog()!.querySelectorAll('input[type="checkbox"]:not(:checked)').length, 0, "every category ticked again");
+});
+
+test("the picker's category filter: a parent takes in its sub-categories, and sub-categories read Parent › Child", async () => {
+  const cats = [category("c-drinks", "Drinks", 0), { ...category("c-coffee", "Coffee", 0), parent_id: "c-drinks" }, { ...category("c-tea", "Tea", 1), parent_id: "c-drinks" }, category("c-bakes", "Bakes", 1)] as Category[];
+  const list = [product("p-juice", "Juice", "c-drinks"), product("p-latte", "Latte", "c-coffee"), product("p-tea", "Green tea", "c-tea"), product("p-muffin", "Muffin", "c-bakes")];
+  await open({ sections: [sec("s-all", "All", [])], products: list, categories: cats });
+  await addProductsTo("All");
+  await press(button("All categories", dialog()!));
+  assert.deepEqual(
+    options().map((o) => o.textContent),
+    ["All categories", "Drinks", "Drinks › Coffee", "Drinks › Tea", "Bakes"],
+  );
+  await press(options().find((o) => o.textContent === "Drinks")!);
+  await settle(20);
+  assert.deepEqual(rowNames("Products"), ["Green tea", "Juice", "Latte"], "Drinks and both of its sub-categories");
+  await choose(button("Drinks", dialog()!), "Drinks › Coffee");
+  assert.deepEqual(rowNames("Products"), ["Latte"]);
+});
+
+test("an empty menu offers Start from categories beside Add section, and it opens the same dialog", async () => {
+  await open({ sections: [] });
+  assert.deepEqual(
+    [...document.querySelectorAll("button")].map((b) => b.textContent?.trim()).filter((t) => t === "Add section" || t === "Start from categories"),
+    ["Start from categories", "Add section"],
+    "one Add section, in the empty state",
+  );
+  await press(button("Start from categories"));
+  await settle(20);
+  assert.ok(dialog()?.textContent?.includes("Add sections from categories"));
 });

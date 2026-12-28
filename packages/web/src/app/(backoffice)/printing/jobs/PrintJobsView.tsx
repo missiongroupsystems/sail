@@ -107,7 +107,7 @@ export function PrintJobsView({ outlets, scope, initialOutletId, initialPrinters
         </div>
         {waiting.length > 0 ? (
           <Button size="sm" onPress={() => setRerouteAll(true)}>
-            Reroute {plural(waiting.length, "waiting ticket")}
+            Print {plural(waiting.length, "waiting ticket")} elsewhere
           </Button>
         ) : null}
       </div>
@@ -115,7 +115,7 @@ export function PrintJobsView({ outlets, scope, initialOutletId, initialPrinters
       {late.length > 0 ? (
         <p className="mb-3 flex items-center gap-2 text-body text-ink" role="status">
           <Badge tone="alert">{late.length}</Badge>
-          {late.length === 1 ? "ticket has" : "tickets have"} not printed within 10 seconds. Reroute to the backup or retry.
+          {late.length === 1 ? "ticket has" : "tickets have"} not printed within 10 seconds. Print elsewhere or reprint.
         </p>
       ) : null}
       {note ? (

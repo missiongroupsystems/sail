@@ -328,7 +328,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
           items={[
             { id: ANY, label: "All kinds" },
             { id: "product", label: "Products only" },
-            { id: "component", label: "Components only", description: "Modifier options and parts of other items." },
+            { id: "component", label: "Options only" },
           ]}
         />
         <TextField size="sm" aria-label="Tag" value={tag} onChange={setTag} placeholder="Tag" className="w-[80px] xl:w-[96px]" />

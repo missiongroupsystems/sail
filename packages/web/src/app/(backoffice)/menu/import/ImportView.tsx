@@ -21,7 +21,7 @@ const NONE = "__none__";
 const ANY = "__any__";
 const RUNNING = new Set(["queued", "running"]);
 
-const STATUS_LABEL: Record<ImportJob["status"], string> = { queued: "Queued", running: "Running", dry_run_complete: "Dry run complete", applied: "Applied", failed: "Failed" };
+const STATUS_LABEL: Record<ImportJob["status"], string> = { queued: "Queued", running: "Running", dry_run_complete: "Checked", applied: "Imported", failed: "Failed" };
 
 function statusDot(j: { status: ImportJob["status"]; dry_run: boolean }) {
   switch (j.status) {
@@ -29,9 +29,9 @@ function statusDot(j: { status: ImportJob["status"]; dry_run: boolean }) {
     case "running":
       return <Pill size="sm" tone="sent">{STATUS_LABEL[j.status]}</Pill>;
     case "dry_run_complete":
-      return <Pill size="sm" tone="seated">Dry run complete</Pill>;
+      return <Pill size="sm" tone="seated">{STATUS_LABEL.dry_run_complete}</Pill>;
     case "applied":
-      return <Pill size="sm" tone="paid">Applied</Pill>;
+      return <Pill size="sm" tone="paid">{STATUS_LABEL.applied}</Pill>;
     case "failed":
       return <Pill size="sm" tone="alert">Failed</Pill>;
   }
@@ -161,11 +161,11 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
       render: (j) =>
         j.dry_run ? (
           <Pill size="sm" tone="neutral">
-            Dry run
+            Check
           </Pill>
         ) : (
           <Pill size="sm" tone="paid">
-            Apply
+            Import
           </Pill>
         ),
     },
@@ -271,15 +271,14 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
         {uploads.length ? (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
-              <TextField label="Brand legacy ID (option)" value={brandLegacyId} onChange={setBrandLegacyId} mono />
-              <TextField label="Outlet legacy ID (option)" value={outletLegacyId} onChange={setOutletLegacyId} mono />
+              <TextField label="Brand legacy ID (optional)" value={brandLegacyId} onChange={setBrandLegacyId} mono />
+              <TextField label="Outlet legacy ID (optional)" value={outletLegacyId} onChange={setOutletLegacyId} mono />
             </div>
             <Warnings warnings={problems} tone="blocking" />
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-[13px] text-ink-2">A dry run changes nothing.</span>
+            <div className="flex flex-wrap items-center justify-end gap-3">
               {/* Once a report offers Apply, that is the page's one primary action and a new dry run steps back. */}
               <Button variant={job.data?.dry_run && job.data.status === "dry_run_complete" ? undefined : "primary"} isDisabled={problems.length > 0 || !canImport.ok} isPending={dryRun.isPending} onPress={() => dryRun.mutate()}>
-                Run a dry run on {uploads.length} {uploads.length === 1 ? "file" : "files"}
+                Check {uploads.length} {uploads.length === 1 ? "file" : "files"}
               </Button>
             </div>
             {canImport.reason ? <p className="text-[13px] text-ink-2">{canImport.reason}</p> : null}
@@ -324,7 +323,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
           rowKey={(j) => j.id}
           onRowAction={(j) => setJobId(j.id)}
           rowClassName={(j) => (j.id === jobId ? "bg-surface-2/60" : undefined)}
-          emptyState={<EmptyState variant="centred" title="No imports yet" hint="Choose CSV files above to start a dry run." />}
+          emptyState={<EmptyState variant="centred" title="No imports yet" hint="Choose CSV files above to check them." />}
         />
         <InlineError error={jobs.error} />
       </section>
@@ -415,7 +414,7 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
         layout="grid"
         items={[
           { term: "Status", detail: statusDot(job) },
-          { term: "Run", detail: job.dry_run ? "Dry run: nothing was changed" : "Applied to the register" },
+          { term: "Run", detail: job.dry_run ? "Check: nothing was changed" : "Imported" },
           { term: "Files", detail: job.file_names.join(", ") },
           { term: "Finished", detail: job.finished_at ? dayClock(job.finished_at) : "—" },
         ]}
@@ -426,10 +425,10 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
         // The server's message says what to do: a fresh dry run lists the renames as they are now.
         <div className="flex flex-col items-start gap-3">
           <InlineError error={{ message: job.error }} />
-          {onDryRun ? <Button isPending={dryRunning} isDisabled={dryRunning} onPress={onDryRun}>Run the dry run again</Button> : <p className="text-[13px] text-ink-2">Choose the files again to run the dry run again.</p>}
+          {onDryRun ? <Button isPending={dryRunning} isDisabled={dryRunning} onPress={onDryRun}>Check again</Button> : <p className="text-[13px] text-ink-2">Choose the files again to check them again.</p>}
         </div>
       ) : job.error ? (
-        <InlineError error={{ message: job.error, remedy: "Fix the export or the mapping and run the dry run again." }} />
+        <InlineError error={{ message: job.error, remedy: "Fix the export or the mapping and check again." }} />
       ) : null}
 
       {report ? (
@@ -516,11 +515,11 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
                 </div>
               ) : null}
               <div className="min-w-0 flex-1 basis-[220px]">
-                <p className="font-medium text-ink">Apply this import</p>
-                <p className="text-[13px] text-ink-2">{!canApply ? "Only an Admin can apply an import." : nothingToApply ? "Nothing to apply: every row is unchanged or rejected." : "Runs the same files and mapping for real. Rejected rows stay out."}</p>
+                <p className="font-medium text-ink">Ready to import</p>
+                <p className="text-[13px] text-ink-2">{!canApply ? "Only an Admin can import." : nothingToApply ? "Nothing to import: every row is unchanged or rejected." : "Imports the same files with the same mapping. Rejected rows stay out."}</p>
               </div>
               <Button variant="primary" isDisabled={!canApply || nothingToApply || (renames.length > 0 && !renamesChecked)} isPending={applying} onPress={() => onApply(renames.length > 0 && renamesChecked)}>
-                Apply {totals.creates + totals.updates} {totals.creates + totals.updates === 1 ? "change" : "changes"}
+                Import {totals.creates + totals.updates} {totals.creates + totals.updates === 1 ? "change" : "changes"}
               </Button>
               <InlineError error={applyError} className="basis-full" />
             </div>

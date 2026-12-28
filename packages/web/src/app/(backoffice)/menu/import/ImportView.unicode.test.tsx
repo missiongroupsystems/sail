@@ -55,7 +55,7 @@ async function until(ready: () => boolean) {
   for (let waited = 0; !ready() && waited < 2000; waited += 10) await settle(10);
 }
 const mappedTo = (field: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="Column for ${field}"]`)?.textContent?.trim() ?? null;
-const dryRunButton = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith("Run a dry run"))!;
+const dryRunButton = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith("Check "))!;
 
 test("before a file is chosen, each entity's required columns and a template to download", async () => {
   const f = await open();
@@ -105,11 +105,11 @@ test("a dry run that would rename products lists them and asks for one tick befo
   await settle(50);
   const list = document.querySelector('ul[aria-label="Renamed products"]')!;
   assert.match(list.textContent!, /Row 2.*Iced lemon tea.*Beef noodle 牛肉麵/);
-  const apply = button("Apply 3 changes");
+  const apply = button("Import 3 changes");
   assert.equal(apply.disabled, true);
   await press(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
-  assert.equal(button("Apply 3 changes").disabled, false);
-  await press(button("Apply 3 changes"));
+  assert.equal(button("Import 3 changes").disabled, false);
+  await press(button("Import 3 changes"));
   const applied = f.sent.find((s) => s.method === "POST" && s.path === `/v1/imports/${job.id}/apply`);
   assert.deepEqual(applied?.body, { confirm_renames: true }, "the tick goes to the server, which refuses renames without it");
   await f.view.unmount();
@@ -131,7 +131,7 @@ test("an apply the server refuses over renames shows its message alone and offer
   const rows = [...document.querySelectorAll('ul[aria-label="Renamed products"] li')].map((li) => li.textContent);
   assert.deepEqual(rows, ["a.csv · Row 2Iced lemon tea→Teh", "b.csv · Row 2Kopi→Kopi O"]);
   await press(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
-  await press(button("Apply 3 changes"));
+  await press(button("Import 3 changes"));
   const refusal = () => [...document.querySelectorAll('[role="alert"]')].find((a) => a.textContent!.includes("Nothing was applied"));
   await until(() => !!refusal());
   const alert = refusal()!;
@@ -151,15 +151,15 @@ test("an apply the server refuses over renames shows its message alone and offer
     if ((init?.method ?? (input instanceof Request ? input.method : "GET")) === "POST" && String(input instanceof Request ? input.url : input).endsWith("/v1/imports")) await held;
     return real(input, init);
   }) as typeof fetch;
-  await press(button("Run the dry run again"));
-  assert.equal(button("Run the dry run again").disabled, true, "disabled while the dry run is queued");
-  await press(button("Run the dry run again"));
+  await press(button("Check again"));
+  assert.equal(button("Check again").disabled, true, "disabled while the dry run is queued");
+  await press(button("Check again"));
   release();
   globalThis.fetch = real;
-  await until(() => posts() > before && !refusal() && document.body.textContent!.includes("Apply 3 changes"));
+  await until(() => posts() > before && !refusal() && document.body.textContent!.includes("Import 3 changes"));
   assert.equal(posts(), before + 1, "a new dry run of the same files is queued");
   assert.equal(refusal(), undefined, "its report takes the refusal's place");
-  assert.ok(button("Apply 3 changes"));
+  assert.ok(button("Import 3 changes"));
   await f.view.unmount();
 });
 
@@ -170,7 +170,7 @@ test("a refusal is told by its code: the same words without it offer no dry run 
   await press(dryRunButton());
   await until(() => /Nothing was applied/.test(document.body.textContent!));
   assert.match(document.body.textContent!, /Fix the export or the mapping/);
-  assert.equal([...document.querySelectorAll("button")].find((b) => b.textContent === "Run the dry run again"), undefined);
+  assert.equal([...document.querySelectorAll("button")].find((b) => b.textContent === "Check again"), undefined);
   await f.view.unmount();
 });
 
@@ -200,14 +200,14 @@ test("the rename tick is cleared for a new dry run", async () => {
   await press(dryRunButton());
   await settle(50);
   await press(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
-  assert.equal(button("Apply 3 changes").disabled, false);
+  assert.equal(button("Import 3 changes").disabled, false);
   // The file is changed and run again.
   await f.drop("products.csv", "sku,name,price\n0001,Beef noodle 牛肉麵,13.00\n");
   await press(dryRunButton());
   await settle(50);
   assert.ok(f.sent.some((s) => s.method === "GET" && s.path === `/v1/imports/${second.id}`), "the second dry run's report is shown");
   assert.equal(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked, false);
-  assert.equal(button("Apply 3 changes").disabled, true);
+  assert.equal(button("Import 3 changes").disabled, true);
   await f.view.unmount();
 });
 
