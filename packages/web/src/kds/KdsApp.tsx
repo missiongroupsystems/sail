@@ -16,7 +16,8 @@ import { useThemeScheduler } from "@/pos/lib/theme";
 import { PairingScreen } from "@/pos/screens/PairingScreen";
 import { useThemeStore, type ThemeMode } from "@/pos/state/ui";
 import { boardChange, boardRefresher, coursesOn, heldOwners } from "./courses";
-import { registerUnreachable, retryDelay } from "./recovery";
+import { pageWords } from "./paging";
+import { registerUnreachable, retryDelay, unpairedBy } from "./recovery";
 import { kdsApi } from "./api";
 import { useDisplayStore } from "./state";
 import { DONE_LIMIT, TicketCard, ticketTitle, toClear } from "./TicketCard";
@@ -95,7 +96,9 @@ function Board({ station }: { station: Station }) {
 
 /**
  * The register did not give this screen its settings. An outage keeps the pairing and says the board comes back by
- * itself; a refusal offers one thing, pairing again. The register's own words are never shown to the cook.
+ * itself. A refusal or an error offers Try again first and pairing again second, quietly: a tap on the only button must
+ * not unpair a wall screen that a manager then has to pair with a code. The heading says the pairing is gone only when
+ * the answer says so (a 401). The register's own words are never shown to the cook.
  */
 function NotReached({ station, error, retrying, onRetry }: { station: Station; error: unknown; retrying: boolean; onRetry: () => void }) {
   const unpair = useDisplayStore((s) => s.unpair);
@@ -105,17 +108,16 @@ function NotReached({ station, error, retrying, onRetry }: { station: Station; e
       <div>
         <Eyebrow>{station.name}</Eyebrow>
         <h1 id="kds-not-reached" className="mt-1 font-heading text-[26px] leading-tight font-semibold tracking-[-0.02em] text-ink">
-          {outage ? "No connection" : "This screen needs pairing again"}
+          {outage ? "No connection" : unpairedBy(error) ? "This screen needs pairing again" : "Something went wrong"}
         </h1>
         {outage ? <p className="mt-2 text-[14.5px] text-ink-2">Tickets come back by themselves.</p> : null}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        {outage ? (
-          <Button variant="secondary" size="lg" isPending={retrying} onPress={onRetry}>
-            Try again
-          </Button>
-        ) : (
-          <Button variant="secondary" size="lg" onPress={unpair}>
+        <Button variant="secondary" size="lg" isPending={retrying} onPress={onRetry}>
+          Try again
+        </Button>
+        {outage ? null : (
+          <Button variant="quiet" size="lg" onPress={unpair}>
             Pair again
           </Button>
         )}
@@ -237,6 +239,7 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
   useEffect(() => resetAct(), [view, resetAct]);
   const pendingId = act.isPending ? act.variables?.id : null;
   const board = useBoardPages(tickets.data);
+  const words = pageWords(view);
   const open = useMemo(() => tickets.data?.data ?? [], [tickets.data]);
   // The one ticket of each order's tickets here that says which courses are still held: on the board only.
   const showsHeld = useMemo(() => (view === "board" ? heldOwners(open, toClear) : new Set<string>()), [view, open]);
@@ -276,9 +279,9 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
             ) : null}
           </>
         )}
-        {/* Tickets past the screen's edge: how many, and a page across to them (final review B-P10). */}
-        {board.before > 0 ? <PageButton icon={ChevronLeft} count={board.before} word="older" onPress={() => board.page(-1)} /> : null}
-        {board.after > 0 ? <PageButton icon={ChevronRight} count={board.after} word="newer" onPress={() => board.page(1)} trailing /> : null}
+        {/* Tickets past the screen's edge: how many, and a page across to them (final review B-P10), named by the view's order. */}
+        {board.before > 0 ? <PageButton icon={ChevronLeft} count={board.before} word={words.before} onPress={() => board.page(-1)} /> : null}
+        {board.after > 0 ? <PageButton icon={ChevronRight} count={board.after} word={words.after} onPress={() => board.page(1)} trailing /> : null}
         </div>
         <AriaButton
           isDisabled={!last || act.isPending}

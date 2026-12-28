@@ -123,7 +123,7 @@ for (const viewport of [{ width: 1180, height: 820 }, { width: 1920, height: 108
 test.describe("the display at 1180×820", () => {
   test.use({ viewport: { width: 1180, height: 820 } });
 
-  test("a short register outage keeps the pairing, retries by itself and offers Try again; a refusal offers only pairing again (T9-2)", async ({ page, watch }) => {
+  test("a short register outage keeps the pairing, retries by itself and offers Try again; a refusal offers Try again first, and pairing again quietly (T9-2)", async ({ page, watch }) => {
     test.setTimeout(300_000);
     const display = await pair(page);
     const merchant = /\/v1\/merchant(\?|$)/;
@@ -198,17 +198,21 @@ test.describe("the display at 1180×820", () => {
       await up();
     });
 
-    await test.step("a refusal says the screen needs pairing again and offers that one thing, never the register's words", async () => {
+    await test.step("a refusal that says nothing of the pairing: a neutral heading, Try again first, Pair again quiet, never the register's words", async () => {
       await down(403, { code: "forbidden", message: "This station may not read the merchant", remedy: "Ask an Admin to check the station." });
       await page.reload();
-      await expect(page.getByRole("heading", { name: "This screen needs pairing again" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Something went wrong" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "This screen needs pairing again" })).toHaveCount(0);
+      const retry = page.getByRole("button", { name: "Try again" });
+      await expect(retry).toBeVisible();
       await expect(repair).toBeVisible();
+      // Try again comes first, in reading order.
+      expect(await page.getByRole("region", { name: "Something went wrong" }).getByRole("button").allInnerTexts()).toEqual(["Try again", "Pair again"]);
       await expect(page.getByText("This station may not read the merchant")).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
       await page.waitForTimeout(3000);
       expect(reads, "a refusal is not retried by itself").toBe(1);
       await up();
-      await page.reload();
+      await retry.click();
       await expect(tickets).toBeVisible();
     });
 
@@ -218,6 +222,40 @@ test.describe("the display at 1180×820", () => {
       await expect(page.getByRole("heading", { name: "Pair this screen to a station" })).toBeVisible();
       await up();
     });
+  });
+
+  test("the Bumped list runs latest first, so its page buttons say newer to the left and older to the right", async ({ page }) => {
+    test.setTimeout(600_000);
+    const sent = await sendTickets(16);
+    try {
+      // Bumped in the order sent: the last one sent is the latest bumped, first in the list.
+      for (const s of sent) {
+        const { data } = await register<{ data: { id: string }[] }>("GET", `/v1/outlets/${outletId}/kitchen-tickets?order_id=${s.orderId}`);
+        for (const t of data) await register("POST", `/v1/kitchen-tickets/${t.id}/bump`, {});
+      }
+      await pair(page);
+      await page.locator("header").getByRole("button", { name: "Bumped", exact: true }).click();
+      const tickets = page.getByRole("region", { name: "Tickets" });
+      const latest = tickets.getByRole("button", { name: new RegExp(`^Recall ${sent.at(-1)!.orderNo},`) });
+      await expect(latest).toBeVisible();
+      const board = scroller(page);
+      // The latest bump is the first card, at the left edge; what lies past the right edge is older.
+      expect((await latest.boundingBox())!.x).toBeLessThan((await tickets.locator("[data-ticket]").nth(1).boundingBox())!.x + 1);
+      const older = page.locator("header").getByRole("button", { name: /^\d+ older$/ });
+      const newer = page.locator("header").getByRole("button", { name: /^\d+ newer$/ });
+      await expect(older).toBeVisible();
+      await expect(newer).toHaveCount(0);
+      // Page across to the older bumps: what is now past the left edge is newer, the latest among it.
+      await older.click();
+      await expect(newer).toBeVisible();
+      expect(await settled(board)).toBeGreaterThan(0);
+      await expect.poll(async () => (await latest.boundingBox())!.x < (await board.boundingBox())!.x).toBe(true);
+      await newer.click();
+      await expect(newer).toHaveCount(0);
+      await expect.poll(() => scrollLeft(board)).toBe(0);
+    } finally {
+      for (const s of sent) await settleOrder(s.orderId);
+    }
   });
 
   test("the bar's Recall passes over a bumped ticket with nothing left to make (T9-3)", async ({ page }) => {
