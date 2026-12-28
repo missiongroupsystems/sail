@@ -43,7 +43,7 @@ function open(editing: BasketItem | null = null) {
   const group = document.querySelector<HTMLElement>('[role="dialog"] [role="toolbar"]')!;
   const pill = (name: string) => [...group.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === name)!;
   const pressed = () => [...group.querySelectorAll<HTMLButtonElement>('button[aria-pressed="true"]')].map((b) => b.textContent);
-  const add = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => /^(Add|Update)/.test(b.getAttribute("aria-label") ?? b.textContent ?? ""))!;
+  const add = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => /^(Add|Save)/.test(b.getAttribute("aria-label") ?? b.textContent ?? ""))!;
   return { group, pill, pressed, add, added };
 }
 
