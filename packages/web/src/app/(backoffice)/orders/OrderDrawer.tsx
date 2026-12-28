@@ -240,6 +240,7 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
             </div>
           ) : null}
           <InlineError error={actionError} />
+          {readOnly ? <p className="text-caption text-ink-2">View only. A Cashier or above can refund, reopen and print receipts and invoices.</p> : null}
 
           <SheetSection label="Totals">
             <Group>
@@ -529,9 +530,14 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
                         {dayClock(e.occurred_at)}
                       </span>
                       <span className="text-caption text-ink">{eventLabel(e.type, e.payload)}</span>
+                      {/* Who, then why: the dot only between two of them, never before the first. */}
                       <span className="text-caption text-ink-2">
-                        {typeof e.actor === "object" && e.actor && "name" in e.actor && e.actor.name ? ` · ${String(e.actor.name)}` : ""}
-                        {e.reason && typeof e.reason === "object" && "text" in e.reason && e.reason.text ? ` · ${String(e.reason.text)}` : ""}
+                        {[
+                          typeof e.actor === "object" && e.actor && "name" in e.actor && e.actor.name ? String(e.actor.name) : "",
+                          e.reason && typeof e.reason === "object" && "text" in e.reason && e.reason.text ? String(e.reason.text) : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </span>
                     </li>
                   ))}
@@ -555,8 +561,8 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
                         </span>
                         <span className="text-caption text-ink">{auditActionLabel(a.action)}</span>
                         <span className="text-caption text-ink-2">
+                          {/* The name alone, as Order history above says it. */}
                           {a.actor_name ?? a.actor_type}
-                          {a.actor_role ? ` (${a.actor_role})` : ""}
                           {a.approver_name ? ` · approved by ${a.approver_name}` : ""}
                           {a.reason ? ` · ${a.reason}` : ""}
                         </span>

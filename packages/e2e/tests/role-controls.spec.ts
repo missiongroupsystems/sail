@@ -73,6 +73,8 @@ test.describe("controls a role may not use", () => {
         await shot(page, shotPath(`order-drawer-${role}`));
         await expect(drawer.getByText("Activity", { exact: true })).toHaveCount(0);
         await expect(drawer.getByRole("alert")).toHaveCount(0);
+        // A Server is told why the drawer has no refund, reopen or print buttons; a Cashier has them and no such line.
+        await expect(drawer.getByText(/^View only\. A Cashier or above can/)).toHaveCount(role === "server" ? 1 : 0);
       }
       await page.context().clearCookies();
       await openOrderAs(page, "manager", order.data.id);
