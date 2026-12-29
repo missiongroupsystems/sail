@@ -11,7 +11,7 @@ import { SessionProvider, type Session } from "@/lib/session-context";
 import { ScopeStateProvider } from "@/components/ScopeState";
 import { OrdersView } from "./OrdersView";
 
-/** Orders on Today agrees with Today's "Open now": it lists an order still open from an earlier day, and counts it as open only. */
+/** Orders' cards are the register's counts, never counts of the rows on screen, and Today lists an order still open from an earlier day. */
 
 const settings = { currency: "SGD", currency_exponent: 2, locale: "en-GB", timezone: "UTC" };
 const scope: Scope = { brandId: "brand-a", outletId: "o-1" };
@@ -25,13 +25,19 @@ const order = (order_no: string, business_date: string, status: string, pax: num
 });
 const all = [order("P-0003", "2026-12-12", "fired", 2), order("P-0002", "2026-12-12", "completed", 3), order("P-0001", "2026-12-11", "open", 4), order("P-0000", "2026-12-11", "completed", 5)];
 
-async function open() {
+const OPEN = ["open", "fired"];
+async function open(orders = all) {
+  const asked: URLSearchParams[] = [];
   stubRegister((method, path) => {
     if (path.startsWith("/v1/outlets/o-1/floor")) return { data: { business_date: "2026-12-12" } };
     if (path.startsWith("/v1/outlets/o-1/orders")) {
       const q = new URL(path, "http://x").searchParams;
-      const data = all.filter((o) => (!q.get("business_date") || o.business_date === q.get("business_date")) && (q.get("open_only") !== "true" || o.status !== "completed") && (!q.get("status") || o.status === q.get("status")));
-      return { data, next_cursor: null };
+      asked.push(q);
+      const day = (o: (typeof all)[number]) => o.business_date === q.get("business_date");
+      const match = orders.filter((o) => (day(o) || (q.get("include_open") === "true" && OPEN.includes(o.status))) && (q.get("open_only") !== "true" || OPEN.includes(o.status)) && (!q.get("status") || o.status === q.get("status")));
+      const done = match.filter((o) => o.status === "completed");
+      const counts = { orders: match.length, open: match.length - done.length, completed: done.length, covers: done.reduce((n, o) => n + o.pax, 0) };
+      return { data: [...match.filter((o) => !day(o)), ...match.filter(day)].slice(0, Number(q.get("limit"))), next_cursor: null, counts };
     }
     return method === "GET" ? { data: [], next_cursor: null } : undefined;
   });
@@ -51,14 +57,14 @@ async function open() {
   );
   await settle(50);
   const text = () => view.container.textContent ?? "";
-  return { text, listed: () => text().match(/P-\d{4}/g) ?? [] };
+  return { text, asked, listed: (): string[] => text().match(/P-\d{4}/g) ?? [] };
 }
 
-test("an order still open from yesterday is listed first with its date and counted as open; Completed and Guests stay today's", async () => {
+test("an order still open from yesterday is listed first with its date and counted as open; Completed and Guests are today's completed orders", async () => {
   const { text, listed } = await open();
   assert.deepEqual(listed(), ["P-0001", "P-0003", "P-0002"]);
   assert.match(text(), /P-000111 Dec/);
-  assert.match(text(), /^Open2Completed1Guests5/);
+  assert.match(text(), /^Open2Completed1Guests3/);
 });
 
 test("the Open tab has it too; the Completed tab lists today's only", async () => {
@@ -69,4 +75,19 @@ test("the Open tab has it too; the Completed tab lists today's only", async () =
   await press(button("Completed"));
   await settle(50);
   assert.deepEqual(listed(), ["P-0002"]);
+});
+
+test("on a day of more than 200 orders the cards and the tab count them all, in one read, and the Open tab finds an order the list left out", async () => {
+  const busy = [...Array.from({ length: 225 }, (_, i) => order(`P-${1000 + i}`, "2026-12-12", "completed", 2)), ...all];
+  const { text, listed, asked } = await open(busy);
+  assert.equal(asked.length, 1);
+  assert.equal(listed().length, 200);
+  assert.ok(!listed().includes("P-0003"));
+  assert.match(text(), /^Open2Completed226Guests453/);
+  assert.match(text(), /All228/);
+  assert.match(text(), /Showing the first 200\./);
+  await press(button("Open"));
+  await settle(50);
+  assert.deepEqual(listed(), ["P-0001", "P-0003"]);
+  assert.match(text(), /^Open2/);
 });

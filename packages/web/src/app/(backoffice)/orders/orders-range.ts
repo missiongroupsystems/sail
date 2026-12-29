@@ -10,14 +10,6 @@ export function rangeValid(from: string, to: string, today: string | null): bool
 }
 
 /**
- * Today's list: the business day's orders, after any order still open from another day. Those come first, as each is one
- * somebody has forgotten, and Today's "Open now" counts them.
- */
-export function withStillOpen<T extends { business_date: string }>(day: T[], open: T[], today: string): T[] {
-  return [...open.filter((o) => o.business_date !== today), ...day];
-}
-
-/**
  * The rows to show from a list asked for `limit + 1`: at most `limit`, and whether there were more (the cap line).
  * Nothing at all while the range is invalid, so an earlier range's rows, counts and cap never stand under its message.
  */
