@@ -76,7 +76,7 @@ export function price(orderIn: PricingOrderInput, rulesIn: readonly PricingRuleI
     title: "Base prices",
     entries: states.map((s) => ({
       outcome: "info",
-      detail: `${s.line.name ?? s.line.line_id}: (${m(s.unitPrice)} + ${m(s.modifiersPerUnit)} modifiers) × ${s.line.quantity}${
+      detail: `${s.line.name ?? s.line.line_id}: (${m(s.unitPrice)} + ${m(s.modifiersPerUnit)} options) × ${s.line.quantity}${
         s.line.open_price != null ? " (open price)" : s.line.prices.by_order_type?.[order.order_type] != null ? ` (${order.order_type} price)` : ""
       }`,
       amount: s.base,
