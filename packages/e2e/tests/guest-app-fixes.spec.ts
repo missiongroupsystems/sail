@@ -378,6 +378,45 @@ test("Review: five items fit on a phone, every control 44px, and nothing runs pa
   }
 });
 
+test("a send saved without a clear answer: the phone says it may not have gone through, shows it under the table's orders, and a changed repeat is not sent twice", async ({ page, watch }) => {
+  const rounds = /\/v1\/guest\/rounds$/;
+  watch.allow({ status: 503, url: rounds, why: "the order is saved, then answered 503 on purpose" });
+  watch.allow({ status: 409, url: rounds, why: "its lines are already saved" });
+  watch.allow({ status: 429, url: rounds, why: "the repeat may fall inside the phone's ten seconds" });
+  const { token, orderId } = await seatedTable();
+  try {
+    await page.goto(`${GUEST}/t/${token}`);
+    await page.route(rounds, async (route) => {
+      const res = await route.fetch();
+      expect(res.status()).toBe(201);
+      await route.fulfill({ status: 503, json: { code: "overloaded", message: "The register did not finish this in time" } });
+    });
+    await sendKopi(page);
+    const unclear = page.getByRole("alert").filter({ hasText: "Your order may not have gone through" });
+    await expect(unclear).toContainText("Check your table's orders, or ask a member of staff, before you order again.");
+    await expect(page.getByText(/wasn't sent/)).toHaveCount(0);
+    await shot(page, shots("send-unclear"));
+    await page.unroute(rounds);
+    await page.getByRole("button", { name: "Back to the menu" }).click();
+    await page.getByRole("button", { name: /: see everything the table has ordered$/ }).click();
+    await expect(page.getByRole("heading", { name: "Table orders" })).toBeVisible();
+    await expect(page.getByText(/1 × Kopi/)).toBeVisible();
+    // A name makes it a new send of lines the register already holds.
+    await page.goBack();
+    await page.getByRole("button", { name: /^Review order, 1 item/ }).click();
+    await page.getByRole("textbox", { name: "Name for staff (optional)" }).fill("Ana");
+    const send = page.getByRole("button", { name: "Send 1 item to the kitchen", exact: true });
+    const already = page.getByText("Some of this order may already be sent", { exact: true });
+    await expect(async () => {
+      if (await send.isEnabled()) await send.click();
+      await expect(already).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 40_000 });
+    await shot(page, shots("send-repeated"));
+  } finally {
+    await settleOrder(orderId);
+  }
+});
+
 test("a second round within the phone's ten seconds: Send waits and says for how long", async ({ page, watch }) => {
   watch.allow({ status: 429, url: /\/v1\/guest\/rounds$/, why: "the second round inside the phone's ten seconds is refused" });
   const { token, orderId } = await seatedTable();
@@ -430,7 +469,7 @@ test("a refused staff request and a sold-out line show in the inline notice, not
     await expect(bill.getByRole("alert")).toBeEmpty();
     await sheet.getByRole("button", { name: "Ask for the bill" }).click();
     const refused = bill.getByRole("alert");
-    await expect(refused).toHaveText("Your request wasn't sentTry again, or ask staff in person.");
+    await expect(refused).toHaveText("Your request may not have gone throughTry again, or ask staff in person.");
     // One alert: the notice inside does not add a second.
     await expect(bill.getByRole("alert")).toHaveCount(1);
     expect(await refused.locator("> div").evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(await tokenColour(page, "--status-alert-tint"));

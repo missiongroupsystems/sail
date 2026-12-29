@@ -63,16 +63,14 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
       setRetryIn(0);
       return;
     }
-    setRetryIn(error.retryIn);
+    let left = error.retryIn;
+    setRetryIn(left);
     const t = setInterval(() => {
-      setRetryIn((n) => {
-        if (n <= 1) {
-          clearInterval(t);
-          clearError.current();
-          return 0;
-        }
-        return n - 1;
-      });
+      left -= 1;
+      setRetryIn(Math.max(0, left));
+      if (left > 0) return;
+      clearInterval(t);
+      clearError.current();
     }, 1000);
     return () => clearInterval(t);
   }, [error]);

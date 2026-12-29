@@ -9,7 +9,7 @@ import { API_URL, ApiError, createGuestApi, createSession, getMenu, getOrder, su
 import { createBasketStore, type BasketItem } from "@/lib/basket";
 import { useBrandRoot } from "@/lib/brand";
 import { QueryProvider, keys } from "@/lib/query";
-import { plainError } from "@/lib/plain-error";
+import { outcomeUnknown, plainError } from "@/lib/plain-error";
 import { offendingKey, type SendError } from "@/lib/send-errors";
 import { clearSession, deviceId, loadSession, saveSession } from "@/lib/storage";
 import { GuestStream, type GuestStreamStatus } from "@/lib/stream";
@@ -84,13 +84,6 @@ function GuestAppInner({ token }: { token: string }) {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<SendError | null>(null);
   const clearSendError = useCallback(() => setSendError(null), []);
-  // "We can't reach the restaurant" is about the connection: once the phone is back online it goes, and Send is there to
-  // try again (final2 C Low: it stayed after the connection returned).
-  useEffect(() => {
-    const back = () => setSendError((e) => (e?.error.code === "unavailable" ? null : e));
-    window.addEventListener("online", back);
-    return () => window.removeEventListener("online", back);
-  }, []);
   const openItem = useCallback((productId: string, editKey: string | null) => setItemSheet((cur) => ({ productId, editKey, open: true, nonce: (cur?.nonce ?? 0) + 1 })), []);
   const closeItem = useCallback(() => setItemSheet((cur) => (cur ? { ...cur, open: false } : null)), []);
 
@@ -422,6 +415,8 @@ function GuestAppInner({ token }: { token: string }) {
         void menuQuery.refetch();
       } else {
         setSendError({ kind: "general", error: err });
+        // The order may be saved, and the guest is told to check: the table's orders are read again, not left as they were.
+        if (outcomeUnknown(err)) void queryClient.invalidateQueries({ queryKey: keys.order(session.session_id) });
       }
     } finally {
       setSending(false);
