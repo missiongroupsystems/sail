@@ -117,7 +117,7 @@ export const payments = pgTable(
     reversedBy: uuid("reversed_by"),
     reversedReason: text("reversed_reason"),
   },
-  (t) => [index("payments_check_idx").on(t.checkId), index("payments_outlet_date_idx").on(t.outletId, t.businessDate), index("payments_shift_idx").on(t.shiftId)],
+  (t) => [index("payments_check_idx").on(t.checkId), index("payments_outlet_date_idx").on(t.outletId, t.businessDate), index("payments_shift_idx").on(t.shiftId), index("payments_order_idx").on(t.orderId)],
 );
 
 /** Gap-free document numbering per merchant, incremented inside the transaction. */
