@@ -16,7 +16,7 @@ const pass = p("Pass", { is_default_kitchen: true });
 
 test("over every order, a printer limited to some is named with its limit, and the printer that takes the rest", () => {
   assert.equal(printsToText([p("Delivery kitchen", { include_tags: ["kitchen"], order_types: ["delivery"] }), pass], ["kitchen"]), "Delivery kitchen (delivery only), otherwise Pass");
-  assert.equal(printsToText([p("QR", { include_tags: ["kitchen"], sources: ["guest"] }), p("Bar station", { include_tags: ["kitchen"], station_id: "s" }), pass], ["kitchen"]), "QR (scan to order only), Bar station (one station only), otherwise Pass");
+  assert.equal(printsToText([p("QR", { include_tags: ["kitchen"], sources: ["guest"] }), p("Bar station", { include_tags: ["kitchen"], station_id: "s" }), pass], ["kitchen"]), "QR (QR ordering only), Bar station (one station only), otherwise Pass");
   assert.equal(printsToText([p("Delivery kitchen", { include_tags: ["kitchen"], order_types: ["delivery", "dine_in"] })], ["kitchen"]), "Delivery kitchen (delivery, dine-in only), otherwise no printer");
 });
 
@@ -29,7 +29,7 @@ test("over every order, a printer that takes all orders needs no 'otherwise'", (
 test("over every order, a limited printer that is also the default kitchen printer is named once, without its limit", () => {
   const both = p("Kitchen", { include_tags: ["kitchen"], order_types: ["delivery"], is_default_kitchen: true });
   assert.equal(printsToText([both], ["kitchen"]), "Kitchen");
-  assert.equal(printsToText([p("QR", { include_tags: ["kitchen"], sources: ["guest"] }), both], ["kitchen"]), "QR (scan to order only), Kitchen");
+  assert.equal(printsToText([p("QR", { include_tags: ["kitchen"], sources: ["guest"] }), both], ["kitchen"]), "QR (QR ordering only), Kitchen");
 });
 
 test("routed tags are the kitchen printers' include tags, once each, sorted", () => {

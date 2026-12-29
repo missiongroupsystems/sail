@@ -187,7 +187,7 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
                 label="Role"
                 items={[
                   { id: "kitchen", label: "Kitchen", description: "Kitchen and void tickets, routed by tags." },
-                  { id: "receipt", label: "Receipt", description: "Bills, receipts, refund receipts and the Z-report." },
+                  { id: "receipt", label: "Receipt", description: "Bills, receipts, refund receipts and the end of day report." },
                 ]}
               />
               <RhfSelect
@@ -220,7 +220,7 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
               <Controller control={form.control} name="exclude_tags" render={({ field }) => <TagsField label="Except items tagged" value={field.value} onChange={field.onChange} placeholder="drinks…" isDisabled={!canEdit} />} />
               <RhfCheckboxGroup control={form.control} name="order_types" label="Order types" columns={2} options={ORDER_TYPES.map((t) => ({ id: t, label: ORDER_TYPE_LABEL[t]! }))} />
               <RhfCheckboxGroup control={form.control} name="sources" label="Ordered on" columns={2} options={(["pos", "guest"] as const).map((s) => ({ id: s, label: SOURCE_LABEL[s]! }))} />
-              <RhfSwitch control={form.control} name="is_default_kitchen" description="Receives items that match no other printer. One per outlet.">
+              <RhfSwitch control={form.control} name="is_default_kitchen" description={isDefaultKitchen ? "Prints every item no other printer takes, whatever is set above." : "Prints items no other printer takes. One per outlet."}>
                 Default kitchen printer
               </RhfSwitch>
             </FormSection>
@@ -232,7 +232,7 @@ export function PrinterSheet({ state, outletId, printers, stations, canEdit, onC
               <RhfSelect
                 control={form.control}
                 name="backup_printer_id"
-                label="Backup printer if this fails"
+                label="If this fails, print on"
                 items={[{ id: NONE, label: "No backup" }, ...backups.map((p) => ({ id: p.id, label: p.name, description: `${p.ip}:${p.port}` }))]}
               />
             </div>

@@ -77,10 +77,10 @@ export const SETTINGS_TABS = [
   { href: "/settings/merchant", label: "Business" },
 ] as const;
 
-/** Menu section tabs: products, modifiers, menus and sections, availability, sold out. */
+/** Menu section tabs: products, options, menus and sections, availability, sold out. */
 export const MENU_TABS = [
   { href: "/menu/products", label: "Products" },
-  { href: "/menu/modifiers", label: "Modifier groups" },
+  { href: "/menu/modifiers", label: "Options" },
   { href: "/menu/menus", label: "Menus & sections" },
   { href: "/menu/categories", label: "Categories" },
   { href: "/menu/availability", label: "Availability" },
@@ -97,10 +97,10 @@ export const PRICING_TABS = [
   { href: "/pricing/customers", label: "Customers & groups" },
 ] as const;
 
-/** Printing section tabs: printers, relays, the print job queue. */
+/** Printing section tabs: printers, print hubs, the print job queue. */
 export const PRINTING_TABS = [
   { href: "/printing/printers", label: "Printers" },
-  { href: "/printing/relays", label: "Relays" },
+  { href: "/printing/relays", label: "Print hubs" },
   { href: "/printing/jobs", label: "Print jobs" },
 ] as const;
 

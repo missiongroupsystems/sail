@@ -69,7 +69,7 @@ describe("the products file's course column", () => {
     const Off = await seedMerchant(db.sql, "Courses import off");
     const off = await run(Off, withCourse, "SKU,Name,Price,Course\nC1,Soup,5.00,Starters\nC2,Bread,3.00,\n");
     expect(off.creates).toBe(1);
-    expect(off.rejected.map((x) => x.reason)).toEqual([expect.stringContaining('course "Starters": courses are off, so add course names in Settings > Merchant first')]);
+    expect(off.rejected.map((x) => x.reason)).toEqual([expect.stringContaining('course "Starters": courses are off, so add course names in Settings > Business first')]);
     expect(await defaults(Off)).toEqual({ C2: null });
   });
 

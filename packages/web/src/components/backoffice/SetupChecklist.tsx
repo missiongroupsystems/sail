@@ -43,7 +43,7 @@ export function SetupChecklist({ outletId, tableCount }: { outletId: string; tab
     { id: "pair", title: `${PAIR_BUTTON} as a POS`, hint: `On the station, choose ${PAIR_BUTTON}, then open /pos on the device and enter the code.`, href: "/settings/stations", action: "Stations", done: (stations.data ?? []).some((s) => s.kind === "pos" && s.paired) },
     { id: "shift", title: "Open a shift before taking cash", hint: "Cash goes into a drawer that is counted when the shift closes, so the register refuses cash until a shift is open. On the POS, go to Shift and open one with its float. Card payments need no shift.", href: "/pos", action: "POS", done: (shifts.data ?? []).length > 0 },
     ...(displays.length
-      ? [{ id: "kds", title: "Choose what each kitchen screen shows", hint: "On its station, tick what it shows.", href: "/settings/stations", action: "Stations", done: displays.every((s) => s.display_destination_ids.length > 0) }]
+      ? [{ id: "kds", title: "Choose what each kitchen display shows", hint: "On its station, tick what it shows.", href: "/settings/stations", action: "Stations", done: displays.every((s) => s.display_destination_ids.length > 0) }]
       : []),
   ];
   const left = steps.filter((s) => !s.done).length;

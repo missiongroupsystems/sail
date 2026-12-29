@@ -76,21 +76,21 @@ export function RerouteDialog({ jobs, printers, isOpen, onClose, onReroute, isPe
     <Dialog
       isOpen={isOpen}
       onOpenChange={(open) => !open && onClose()}
-      title={`Send ${plural(jobs.length, "ticket")} to another printer`}
+      title={`Print ${plural(jobs.length, "ticket")} on another printer`}
       footer={
         <>
           <Button variant="quiet" onPress={onClose} isDisabled={isPending}>
             Cancel
           </Button>
           <Button variant="primary" isDisabled={!chosen} isPending={isPending} onPress={() => onReroute(chosen)}>
-            {chosenPrinter ? `Send to ${chosenPrinter.name}` : "Send"}
+            {chosenPrinter ? `Print on ${chosenPrinter.name}` : "Print"}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3 pt-2">
         <p>
-          {source ? `Waiting on ${source.name}.` : `From ${plural(sources.length, "printer")}.`} They print on the printer you choose.
+          {source ? `Waiting on ${source.name}.` : `From ${plural(sources.length, "printer")}.`} {jobs.length === 1 ? "It prints" : "They print"} on the printer you choose.
         </p>
         {candidates.length === 0 ? (
           <InlineError error={{ message: `No other ${source ? `${source.role} ` : ""}printer at this outlet.`, remedy: "Add one in Printers first." }} />
@@ -116,7 +116,7 @@ export function JobPreviewDialog({ job, printers, onClose }: { job: PrintJob | n
     <Dialog isOpen={job !== null} onOpenChange={(open) => !open && onClose()} title={job ? label(PRINT_JOB_KIND_LABEL, job.kind) : "Ticket"} closeButton className="max-w-[560px]">
       {job ? (
         <div className="flex flex-col gap-3 pt-1 pb-3">
-          <TicketPreview text={job.text} paperWidth={printer?.paper_width ?? "80mm"} caption={`${printer?.name ?? "Printer"} · ${dayClock(job.created_at)} · copy ${job.copy_no} of ${job.copies} · job ${job.id.slice(0, 8)}`} />
+          <TicketPreview text={job.text} paperWidth={printer?.paper_width ?? "80mm"} caption={`${printer?.name ?? "Printer"} · ${dayClock(job.created_at)} · copy ${job.copy_no} of ${job.copies}`} />
         </div>
       ) : null}
     </Dialog>
@@ -143,7 +143,7 @@ export function JobRowActions({ job, printers, onDone, compact }: { job: PrintJo
       </Button>
       {isWaiting(job) ? (
         <Button variant="quiet" className={cls} onPress={() => setRerouting(true)}>
-          Print elsewhere
+          Print on another printer
         </Button>
       ) : null}
       {rerouting ? (

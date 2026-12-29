@@ -38,7 +38,9 @@ export function CourseList({ names, onChange, disabled, invalid, error }: { name
             </li>
           ))}
         </ol>
-      ) : null}
+      ) : (
+        <p className="text-body text-ink-2">Courses let staff send a table's food in stages, such as starters, then mains.</p>
+      )}
       {invalid ? <p className="text-caption text-status-alert">{invalid}</p> : null}
       <InlineError error={error ?? null} />
       <Button

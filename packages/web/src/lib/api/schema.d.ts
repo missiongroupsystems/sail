@@ -21597,6 +21597,16 @@ export interface operations {
                              * @enum {string|null}
                              */
                             error_code: "renames_not_confirmed" | null;
+                            /** @description With error_code renames_not_confirmed: every rename that refused the apply, the same ones the error names (which stops at 20). Null otherwise, and for a job refused before this was added. */
+                            refused_renames: {
+                                /** @description The file the row is in (absent in reports made before it was added). */
+                                file?: string;
+                                row: number;
+                                /** @description The product the row renames (absent in reports made before it was added). */
+                                product_id?: string;
+                                old_name: string;
+                                new_name: string;
+                            }[] | null;
                             created_by: string | null;
                             created_at: string;
                             finished_at: string | null;
@@ -21792,6 +21802,16 @@ export interface operations {
                              * @enum {string|null}
                              */
                             error_code: "renames_not_confirmed" | null;
+                            /** @description With error_code renames_not_confirmed: every rename that refused the apply, the same ones the error names (which stops at 20). Null otherwise, and for a job refused before this was added. */
+                            refused_renames: {
+                                /** @description The file the row is in (absent in reports made before it was added). */
+                                file?: string;
+                                row: number;
+                                /** @description The product the row renames (absent in reports made before it was added). */
+                                product_id?: string;
+                                old_name: string;
+                                new_name: string;
+                            }[] | null;
                             created_by: string | null;
                             created_at: string;
                             finished_at: string | null;
@@ -21992,6 +22012,16 @@ export interface operations {
                              * @enum {string|null}
                              */
                             error_code: "renames_not_confirmed" | null;
+                            /** @description With error_code renames_not_confirmed: every rename that refused the apply, the same ones the error names (which stops at 20). Null otherwise, and for a job refused before this was added. */
+                            refused_renames: {
+                                /** @description The file the row is in (absent in reports made before it was added). */
+                                file?: string;
+                                row: number;
+                                /** @description The product the row renames (absent in reports made before it was added). */
+                                product_id?: string;
+                                old_name: string;
+                                new_name: string;
+                            }[] | null;
                             created_by: string | null;
                             created_at: string;
                             finished_at: string | null;

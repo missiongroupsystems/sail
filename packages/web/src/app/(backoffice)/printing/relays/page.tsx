@@ -2,7 +2,7 @@ import { req } from "@/lib/api";
 import { getScope, orSignIn, requireApi, scopedOutlets } from "@/lib/api.server";
 import { RelaysView } from "./RelaysView";
 
-export const metadata = { title: "Relays" };
+export const metadata = { title: "Print hubs" };
 
 export default async function RelaysPage() {
   const api = await requireApi();

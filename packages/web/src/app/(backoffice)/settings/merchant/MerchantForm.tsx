@@ -13,6 +13,8 @@ import { SheetSection } from "@/components/office/parts";
 import { CourseList } from "@/components/backoffice/CourseList";
 import { courseNamesError, courseNamesPatch, courseRefusal } from "@/components/backoffice/courses";
 import { RhfSelect, RhfSwitch, RhfTextField } from "@/components/forms/fields";
+import { RhfLocaleField } from "@/components/forms/place-fields";
+import { isFullLocale, LOCALE_ERROR } from "@/components/forms/place-suggestions";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Merchant, MerchantSettingsPatch } from "@/lib/api/types";
@@ -28,15 +30,7 @@ function roundingItems(money: LocaleFormat["money"]) {
   ];
 }
 
-function isLocale(tag: string): boolean {
-  try {
-    return Intl.getCanonicalLocales(tag).length === 1;
-  } catch {
-    return false;
-  }
-}
-
-/** The form's rules. `merchantLocale` is the stored locale: course names are told apart in it, as the importer does. */
+/** The form's rules. `merchantLocale` is the stored locale: it may stay as it is, and course names are told apart in it, as the importer does. */
 const schemaFor = (merchantLocale: () => string) => z.object({
   name: z.string().trim().min(1, "Enter the merchant's name"),
   tax_mode: z.enum(["inclusive", "exclusive"]),
@@ -47,7 +41,7 @@ const schemaFor = (merchantLocale: () => string) => z.object({
   cash_variance_threshold: z.string(),
   tips_enabled: z.boolean(),
   business_day_cutoff: z.string().regex(TIME_RE, "Use 24-hour time, like 04:00"),
-  locale: z.string().trim().refine(isLocale, "Enter a code like en-GB"),
+  locale: z.string().trim().refine((v) => v === merchantLocale() || isFullLocale(v), LOCALE_ERROR),
   business_registration_label: z.string().trim().min(1, "Enter a label"),
   tax_registration_label: z.string().trim().min(1, "Enter a label"),
   receipt_footer: z.string(),
@@ -170,8 +164,8 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
               name="tax_rounding"
               label="Tax rounding"
               items={[
-                { id: "per_line", label: "Per line", description: "Each line's tax is rounded, then added up." },
-                { id: "per_rate", label: "Per rate", description: "Tax is rounded once for each rate on the bill." },
+                { id: "per_line", label: "Round each item's tax", description: "0.014 + 0.014 is taken as 0.01 + 0.01 = 0.02." },
+                { id: "per_rate", label: "Round the bill's tax once", description: "Once for each tax rate: 0.014 + 0.014 = 0.028, so 0.03." },
               ]}
             />
           </div>
@@ -179,7 +173,7 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
       </SheetSection>
 
       <SheetSection title="Money and language" hint={`Amounts are in ${merchant.data.settings.currency}, which cannot change once set.`}>
-        <RhfTextField control={form.control} name="locale" label="Language and number format" placeholder="en-GB" className="sm:max-w-[240px]" />
+        <RhfLocaleField control={form.control} name="locale" label="Language and number format" placeholder="en-GB" className="sm:max-w-[320px]" />
       </SheetSection>
 
       <SheetSection title="Cash and day">
@@ -214,7 +208,7 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
           numeric
           className="sm:max-w-[360px]"
         />
-        <RhfSwitch control={form.control} name="tips_enabled" description="Offered on the pay screen; shown on receipts and the Z-report.">
+        <RhfSwitch control={form.control} name="tips_enabled" description="Offered on the pay screen; shown on receipts and the end of day report.">
           Offer tips on the POS
         </RhfSwitch>
         <RhfTextField

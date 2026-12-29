@@ -8,7 +8,7 @@ import { merchantLocale } from "@/lib/locale";
 import { SessionProvider, type Session } from "@/lib/session-context";
 import { ProductSheet, type ProductSheetState } from "./ProductSheet";
 
-/** The product sheet's explanations, its "Prints to" read-out, the question before typed input is dropped, a new modifier group made from it, and its allergens. */
+/** The product sheet's explanations, its "Prints to" read-out, the question before typed input is dropped, a new option group made from it, and its allergens. */
 
 const settings = { currency: "SGD", currency_exponent: 2, locale: "en-GB", timezone: "UTC" };
 const printer = (id: string, name: string, over: Record<string, unknown> = {}) => ({ id, outlet_id: "o-1", name, ip: "10.0.0.1", port: 9100, paper_width: "80mm", role: "kitchen", station_id: null, include_tags: [], exclude_tags: [], order_types: [], sources: [], copies: 1, backup_printer_id: null, is_default_kitchen: false, supports_status: true, code_page_cjk: false, cut: true, beep: false, archived: false, ...over });
@@ -142,12 +142,12 @@ for (const how of ["Cancel", "Close", "Escape"] as const) {
   });
 }
 
-test("New modifier group opens over the product, and Escape closes only it", async () => {
+test("New option group opens over the product, and Escape closes only it", async () => {
   const s = await open({ mode: "edit", product: soup });
-  await press(button("New modifier group", sheet()));
+  await press(button("New option group", sheet()));
   await settle(50);
   assert.equal(sheets().length, 2, "a second sheet over the first");
-  assert.match(sheets()[1]!.textContent ?? "", /New modifier group/);
+  assert.match(sheets()[1]!.textContent ?? "", /New option group/);
   await escape(document.activeElement as HTMLElement);
   await settle(50);
   assert.equal(sheets().length, 1, "the group sheet closed");

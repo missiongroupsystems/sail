@@ -56,8 +56,8 @@ const AUDIT_ACTION: Record<string, string> = {
   "outlets.create": "Added outlet", "outlets.update": "Changed outlet", "stations.create": "Added station", "stations.update": "Changed station",
   "stations.pairing_code": "Made a station pairing code", "stations.pair": "Paired a station", "staff.create": "Added staff", "staff.update": "Changed staff",
   "staff.invite": "Invited staff", "staff.reset_password": "Reset a password", "staff.revoke_access": "Revoked access",
-  "products.create": "Added product", "products.update": "Changed product", "products.set_pos_price": "Changed a price on the POS", "products.bulk_price": "Changed prices", "products.bulk_archive": "Archived products", "modifier_groups.create": "Added modifier group",
-  "modifier_groups.update": "Changed modifier group", "menus.create": "Added menu", "menus.update": "Changed menu",
+  "products.create": "Added product", "products.update": "Changed product", "products.set_pos_price": "Changed a price on the POS", "products.bulk_price": "Changed prices", "products.bulk_archive": "Archived products", "modifier_groups.create": "Added option group",
+  "modifier_groups.update": "Changed option group", "menus.create": "Added menu", "menus.update": "Changed menu",
   "pricing_rules.create_version": "Saved a pricing rule", "pricing_rules.reorder": "Changed the order of pricing rules", "pricing_rules.archive": "Archived a pricing rule", "tax_rates.set": "Set tax rates",
   "stock.mark_sold_out": "Marked sold out", "stock.restore": "Restored stock", "tables.rotate_qr_token": "Replaced a table's QR code",
   "orders.open": "Opened order", "orders.cancel": "Cancelled order", "orders.reopen": "Reopened order", "orders.send": "Sent to the kitchen",
@@ -96,7 +96,7 @@ export function auditActionLabel(action: string): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : action;
 }
 /** Target kinds whose words differ from their name: a "report_category" is the menu's category. */
-const AUDIT_TARGET: Record<string, string> = { merchant: "Business", check: "Bill", payment_provider: "Card payments", tender_type: "Payment method", channel_link: "Channel", display_destination: "Display route", customer_group: "Customer group", layout: "POS layout", catalogue: "Catalogue", report_category: "Category", order_line: "Order line", import_job: "Menu import", availability_rule: "Availability rule", agent_identity: "Assistant", print_job: "Print job", business_day: "Business day", event_consumer: "Connected app", payment_intent: "Card terminal payment", round: "QR order" };
+const AUDIT_TARGET: Record<string, string> = { merchant: "Business", check: "Bill", payment_provider: "Card payments", tender_type: "Payment method", modifier_group: "Option group", channel_link: "Channel", display_destination: "Display route", customer_group: "Customer group", layout: "POS layout", catalogue: "Catalogue", report_category: "Category", order_line: "Order line", import_job: "Menu import", availability_rule: "Availability rule", agent_identity: "Assistant", print_job: "Print job", business_day: "Business day", event_consumer: "Connected app", payment_intent: "Card terminal payment", round: "QR order" };
 /** "pricing_rule" reads "Pricing rule". */
 export function auditTargetLabel(kind: string | null | undefined): string {
   if (!kind) return "—";

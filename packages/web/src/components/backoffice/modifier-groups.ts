@@ -3,7 +3,7 @@ import { plural } from "./register";
 type GroupLike = { id: string; name: string; archived?: boolean; options: { product_id: string; sort: number }[] };
 
 /**
- * The quiet line under a modifier group's name where groups are picked: how many options it has and the first of them
+ * The quiet line under an option group's name where groups are picked: how many options it has and the first of them
  * ("2 options: Oat milk, Soy milk"), so two groups that share a name can be told apart. Options whose product is not
  * known (not loaded yet, or archived) are counted but not named.
  */

@@ -3,7 +3,7 @@
 export const ORDER_TYPE_LABEL: Record<string, string> = { dine_in: "Dine-in", takeaway: "Takeaway", pickup: "Pickup", delivery: "Delivery" };
 export const ORDER_TYPES = ["dine_in", "takeaway", "pickup", "delivery"] as const;
 
-export const CHANNEL_LABEL: Record<string, string> = { pos: "POS", scan_to_order: "Scan to order" };
+export const CHANNEL_LABEL: Record<string, string> = { pos: "POS", scan_to_order: "QR ordering" };
 export const CHANNELS = ["pos", "scan_to_order"] as const;
 
 export const ORDER_STATUS_LABEL: Record<string, string> = {
