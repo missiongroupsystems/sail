@@ -1,0 +1,51 @@
+name: Install test browsers
+description: Installs the Playwright browsers one job's tests use, with a time limit and one retry. Run after pnpm install.
+
+inputs:
+  test-args:
+    description: The arguments the job gives `playwright test`, such as --shard=1/4. They decide which browsers it needs.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Asked of Playwright rather than written down per shard: the shards move as specs are added, and WebKit's system
+    # packages are most of the download.
+    - name: Find the browsers these tests use
+      id: need
+      shell: bash
+      working-directory: packages/e2e
+      env:
+        TEST_ARGS: ${{ inputs.test-args }}
+      run: |
+        # The specs read this file as they load. The API writes the real one when the suite starts it.
+        info=../server/.dev-local.json
+        if [ ! -e "$info" ]; then echo '{}' > "$info"; trap 'rm -f "$info"' EXIT; fi
+        browsers=
+        # TEST_ARGS is split into words on purpose.
+        if tests=$(pnpm exec playwright test --list $TEST_ARGS); then
+          if grep -qF '[chromium]' <<<"$tests"; then browsers="chromium"; fi
+          if grep -qF '[webkit]' <<<"$tests"; then browsers="$browsers webkit"; fi
+        else
+          echo "$tests"
+        fi
+        if [ -z "$browsers" ]; then
+          echo "::warning::Could not tell which browsers the tests use, so both are installed."
+          browsers="chromium webkit"
+        fi
+        browsers=$(xargs <<<"$browsers")
+        version=$(pnpm exec playwright --version | awk '{ print $2 }')
+        echo "Playwright $version needs: $browsers"
+        echo "browsers=$browsers" >> "$GITHUB_OUTPUT"
+        # WebKit's build differs by Ubuntu release, so the runner image is part of the key.
+        echo "key=playwright-$version-$ImageOS-$RUNNER_ARCH-${browsers// /-}" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ steps.need.outputs.key }}
+    - name: Install the browsers and their system packages
+      shell: bash
+      working-directory: packages/e2e
+      env:
+        BROWSERS: ${{ steps.need.outputs.browsers }}
+      run: bash scripts/install-browsers.sh $BROWSERS
