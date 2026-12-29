@@ -10,7 +10,7 @@ import { Row } from "./ShiftHome";
 /**
  * The Z-report's figures, every one from the register: sales, tenders, cash, and orders with voids and refunds. Two
  * columns of panels on the Z-report tab; under the shift (`title`), one panel with the groups in columns, headed
- * "Z-report · figures so far".
+ * "End of day report · figures so far".
  */
 export function ZFigures({ report, title }: { report: { data?: ZReport | ZReportWithheld; isError: boolean; error: unknown }; title?: string }) {
   const { money } = useLocale();

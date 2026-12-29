@@ -66,8 +66,8 @@ test("a held line offers Fire, which sends that line to the kitchen", async () =
   assert.deepEqual(only, { id: "line-1", name: "Otah" });
 });
 
-test("a pending line offers Hold, as before", async () => {
+test("a pending line offers Hold for later", async () => {
   const s = await open(line());
-  await press(button("Hold"));
+  await press(button("Hold for later"));
   assert.deepEqual(s.calls, [["patchLine", "line-1", { hold: true }, "Held Otah"]]);
 });

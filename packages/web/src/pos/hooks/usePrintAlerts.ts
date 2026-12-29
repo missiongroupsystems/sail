@@ -22,9 +22,9 @@ export type LateGroup = {
 export type PrintAlerts = {
   late: PrintJob[];
   groups: LateGroup[];
-  /** No relay at the outlet has reported recently: the cause is the print box, not a printer. */
+  /** No relay at the outlet has reported recently: the cause is the print hub, not a printer. */
   relayOffline: boolean;
-  /** No print box is paired at the outlet at all (one case of `relayOffline`). */
+  /** No print hub is paired at the outlet at all (one case of `relayOffline`). */
   relayUnpaired: boolean;
   /** Set for 5 s after the last late ticket printed: the green "printer is back" banner. */
   recoveredAt: number | null;
@@ -36,7 +36,7 @@ export type PrintAlerts = {
 
 /**
  * The print failure alert: late jobs from the register, grouped by
- * printer, with the backup printer's name for "Send to…", relay status for the
+ * printer, with the backup printer's name for "Print on…", relay status for the
  * offline wording, and the recovery moment. Polling is in `useLateJobs`.
  */
 export function usePrintAlerts(outletId: string | null, now: number): PrintAlerts {
@@ -98,7 +98,7 @@ export function usePrintAlerts(outletId: string | null, now: number): PrintAlert
       setBusy(true);
       try {
         const created = await reg.rerouteJobs(api, jobs.map((j) => j.id), printerId);
-        const label = `Sent ${created.length} ${created.length === 1 ? "ticket" : "tickets"} to ${created[0]?.printer_name ?? "the backup printer"}`;
+        const label = `Printing ${created.length} ${created.length === 1 ? "ticket" : "tickets"} on ${created[0]?.printer_name ?? "another printer"}`;
         const sources = new Set(jobs.map((j) => j.printer_id));
         const [origin] = sources;
         if (created.length && sources.size === 1 && origin) {

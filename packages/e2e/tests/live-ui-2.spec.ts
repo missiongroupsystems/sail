@@ -53,7 +53,7 @@ test("A-10, C-3: a cash note shows no change until the register has priced it; t
     await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
     await page.getByRole("button", { name: /^Pay \$/ }).click();
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Cash", exact: true }).click();
-    await expect(page.getByText("Paying", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Charge \$[\d.,]+ cash/ })).toBeEnabled();
     // Hold the next dry run (the one for the note) on the wire: the last answer, for Exact, must not show as its change.
     let release: () => void = () => undefined;
     const held = new Promise<void>((r) => (release = r));
@@ -81,7 +81,7 @@ test("B-F4, B-F13: a Server's cash payment asks for a Cashier's approval, as eve
     await pairAndSignIn(page, SERVER_PIN);
     await takeaway(page);
     await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
-    await expect(page.getByRole("toolbar", { name: "Order actions" }).getByText("Cashier approval")).toBeVisible();
+    await expect(page.getByText("A Cashier approves", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: /^Pay \$/ }).click();
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Cash", exact: true }).click();
     // The register quotes a Server's dry run, so the take button is live and leads to the approval sheet.
@@ -160,7 +160,7 @@ test("an order note is written from the Order menu, shown at the top of the orde
   await expect(sheet).toBeHidden();
   // Hold the line, then Fire it from its sheet: it goes to the kitchen in one step, with no Send after.
   await order.getByRole("button", { name: /Mee Goreng/ }).first().click();
-  await page.getByRole("dialog", { name: "Mee Goreng" }).getByRole("button", { name: "Hold", exact: true }).click();
+  await page.getByRole("dialog", { name: "Mee Goreng" }).getByRole("button", { name: "Hold for later", exact: true }).click();
   await expect(order.getByRole("button", { name: "1 Mee Goreng, held" })).toBeVisible();
   await order.getByRole("button", { name: "1 Mee Goreng, held" }).click();
   const line = page.getByRole("dialog", { name: "Mee Goreng" });

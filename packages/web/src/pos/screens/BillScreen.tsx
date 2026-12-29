@@ -1,12 +1,13 @@
 "use client";
 
-import { Button, Checkbox, Icon, Money, SegmentedControl, Sheet, Skeleton, taxRows, type BillCardLine, type BillCardRow, useLocale, modifierLabel } from "@sail/ui";
-import { KeyRound } from "lucide-react";
+import { Button, Checkbox, Money, SegmentedControl, Sheet, Skeleton, taxRows, type BillCardLine, type BillCardRow, useLocale, modifierLabel } from "@sail/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import type { CheckSnapshot, OrderSnapshot, PaymentIntent, SnapshotLine } from "../api/types";
 import { Frame } from "../components/Frame";
+import { ApprovalNote } from "../components/ApprovalNote";
+import { OfflineTap } from "../components/OfflineTap";
 import { usePos } from "../components/PosContext";
 import { GREY_PILL, PANEL, PANEL_LABEL } from "../components/styles";
 import { CheckBillCard } from "../components/TipLeft";
@@ -419,16 +420,12 @@ export function BillScreen({ orderId }: { orderId: string }) {
                           Print bill
                         </Button>
                         {/* One primary on the screen: the next bill to pay; the other bills' Pay is secondary (review 3, S7). */}
-                        <Button size="lg" variant={check.id === nextToPay ? "primary" : "secondary"} isDisabled={offline || busy || check.balance <= 0 || live.length === 0} isPending={payWaiting === check.id} onPress={() => void payFor(check)} className="flex-1">
+                        <OfflineTap className="flex-1">
+                        <Button size="lg" variant={check.id === nextToPay ? "primary" : "secondary"} isDisabled={offline || busy || check.balance <= 0 || live.length === 0} isPending={payWaiting === check.id} onPress={() => void payFor(check)} className="w-full">
                           Pay {money(check.balance)}
-                          {/* The approval as the dock shows it, a key and the role, so the pill fits a narrow bill (T7 B3). */}
-                          {!canPay ? (
-                            <span className={check.id === nextToPay ? "ml-1 inline-flex items-center gap-1 rounded-chip bg-on-primary/15 px-1.5 text-[12px] leading-[20px] font-medium whitespace-nowrap text-on-primary" : "ml-1 inline-flex items-center gap-1 rounded-chip bg-status-bill-tint px-1.5 text-[12px] leading-[20px] font-medium whitespace-nowrap text-status-bill"}>
-                              <Icon icon={KeyRound} size={12} />
-                              Cashier<span className="sr-only"> approval</span>
-                            </span>
-                          ) : null}
                         </Button>
+                        </OfflineTap>
+                        {!canPay && check.id === nextToPay ? <ApprovalNote role="cashier" className="basis-full px-1.5 text-right" /> : null}
                       </>
                     )
                   }
@@ -441,8 +438,8 @@ export function BillScreen({ orderId }: { orderId: string }) {
               <span className="text-line text-ink-2" role="status" aria-live="polite">
                 Checking…
               </span>
-            ) : (
-              // The register keeps the invariant (bills always add up to the order); the figure shown is its order total, never a client sum.
+            ) : billCount(snap.checks) === 1 ? null : (
+              // One bill has its total on its own card. The register keeps the invariant (bills always add up to the order); the figure shown is its order total, never a client sum.
               <span className="inline-flex items-baseline gap-2.5 whitespace-nowrap text-ink" role="status" aria-live="polite">
                 <span className="text-line text-ink-2">Order total</span>
                 <Money cents={snap.totals.total} size="title" className="font-heading text-[24px] font-semibold text-ink" />

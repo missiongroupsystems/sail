@@ -148,11 +148,11 @@ export function OrdersScreen() {
                   <Money cents={o.status === "completed" ? o.paid_total : o.totals.total} size="line" className="w-24 shrink-0 text-right" />
                 </AriaButton>
                 {o.status === "fired" && o.order_type !== "dine_in" ? (
-                  <Button size="lg" variant="secondary" isDisabled={offline || busy === o.id} isPending={busy === o.id} onPress={() => void ready(o)} className="min-h-16 w-[120px]">
+                  <Button size="lg" variant="secondary" isDisabled={offline || busy === o.id} isPending={busy === o.id} onPress={() => void ready(o)} className="mr-3 min-h-16 w-[120px]">
                     Mark ready
                   </Button>
                 ) : (
-                  <span aria-hidden className="w-[120px] shrink-0" />
+                  <span aria-hidden className="mr-3 w-[120px] shrink-0" />
                 )}
               </div>
             </li>
@@ -246,11 +246,11 @@ export function NewOrderSheet({ type, onClose, onCreate }: { type: OrderType | n
       }
     >
       <div className="flex flex-col gap-4">
-        <TextField label={type === "takeaway" ? "Name (optional)" : "Customer name"} value={name} onChange={setName} inputClassName="min-h-14 text-line" maxLength={80} autoFocus />
+        <TextField label={type === "takeaway" ? "Name" : "Customer name"} value={name} onChange={setName} inputClassName="min-h-14 text-line" maxLength={80} autoFocus />
         {needsCustomer ? <TextField label="Mobile" value={mobile} onChange={setMobile} type="tel" inputClassName="min-h-14 text-line" maxLength={30} /> : null}
-        {needsCustomer ? <TextField label="Ready by (optional)" value={readyBy} onChange={setReadyBy} placeholder={example} inputClassName="min-h-14 text-line tabular" isInvalid={Boolean(readyBy && !ready)} errorMessage={readyBy && !ready ? `Use a time, for example ${example}` : undefined} /> : null}
+        {needsCustomer ? <TextField label="Ready by" value={readyBy} onChange={setReadyBy} placeholder={example} inputClassName="min-h-14 text-line tabular" isInvalid={Boolean(readyBy && !ready)} errorMessage={readyBy && !ready ? `Use a time, for example ${example}` : undefined} /> : null}
         {type === "delivery" ? <DeliveryAddressField value={address} onChange={setAddress} /> : null}
-        {type === "delivery" ? <TextField label="Delivery notes (optional)" value={notes} onChange={setNotes} inputClassName="min-h-14 text-line" maxLength={400} /> : null}
+        {type === "delivery" ? <TextField label="Delivery notes" value={notes} onChange={setNotes} inputClassName="min-h-14 text-line" maxLength={400} /> : null}
         {error ? (
           <p role="alert" className="text-body text-status-alert">
             {error}

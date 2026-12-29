@@ -86,7 +86,7 @@ test("A-N1, A-N5: cash typed over the balance is the cash received; the button c
     await page.getByRole("button", { name: "Send 1 to kitchen" }).click();
     await page.getByRole("button", { name: /^Pay \$/ }).click();
     await page.getByRole("group", { name: "Payment method" }).getByRole("button", { name: "Cash", exact: true }).click();
-    await expect(page.getByText("Paying", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Charge \$[\d.,]+ cash/ })).toBeEnabled();
     await keyIn(page, "Amount keys", "20000");
     const summary = page.getByRole("status").filter({ hasText: "Cash received" });
     await expect(summary).toContainText("$200.00");
@@ -131,7 +131,7 @@ test("A-N3, C-3: the close is a blind count, with no figures beside it", async (
   await pairAndSignIn(page, CASHIER_PIN);
   await withShift(async () => {
     await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Shift", exact: true }).click();
-    await expect(page.getByText(/Z-report · figures so far/)).toBeVisible();
+    await expect(page.getByText("End of day report · figures so far", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Close shift", exact: true }).click();
     await expect(page.getByText("The figures are hidden while the drawer is counted.")).toBeVisible();
     await expect(page.getByText(/^Expected$/)).toHaveCount(0);

@@ -152,7 +152,7 @@ function ConnectionBanner() {
     return (
       <Slot>
         <Banner tone={status === "reconnecting" ? "waiting" : "alert"}>
-          {status === "reconnecting" ? "Reconnecting…" : <>Offline{asOf ? ` · last update ${clock(new Date(asOf))}` : ""}</>}
+          {status === "reconnecting" ? "Reconnecting… · payments are paused" : <>Offline · payments are paused{asOf ? ` · last update ${clock(new Date(asOf))}` : ""}</>}
         </Banner>
       </Slot>
     );

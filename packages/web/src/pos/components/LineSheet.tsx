@@ -9,6 +9,7 @@ import { useVoidReasons } from "../hooks/queries";
 import { SENT_LINE } from "../lib/courses";
 import type { useOrderActions } from "../hooks/useOrderActions";
 import { ModifierPicker, selectionFromLine, toModifiers, unmetRequirement, type Selection } from "./ModifierPicker";
+import { ApprovalNote } from "./ApprovalNote";
 import { usePos } from "./PosContext";
 import { NO_NOTE, joinNote, QuickNotes, splitNote, type NoteParts } from "./QuickNotes";
 import { GREY_PILL } from "./styles";
@@ -189,16 +190,16 @@ export function LineSheet({ order, line, onClose, actions }: LineSheetProps) {
           </>
         ) : (
           <>
-            <span className="mr-auto text-body text-ink-2">{sent ? "Sent" : line.status === "held" ? "Held" : "To send"}</span>
+            {sent || line.status === "held" ? <span className="mr-auto text-body text-ink-2">{sent ? "Sent" : "Held"}</span> : null}
+            {sent && !offline && !["manager", "finance", "admin"].includes(actions.role ?? "") ? <ApprovalNote role="manager" /> : null}
             {!offline ? (
-              <Button variant="quiet" size="lg" isDisabled={busy} onPress={() => (sent ? setRemoving(true) : void remove())} className={GREY_PILL + (sent && !["manager", "finance", "admin"].includes(actions.role ?? "") ? " flex-col gap-0! py-1" : "")}>
-                <span>{sent ? "Void item" : "Remove item"}</span>
-                {sent && !["manager", "finance", "admin"].includes(actions.role ?? "") ? <span className="rounded-chip bg-status-bill-tint px-2 text-[12px] leading-[18px] text-status-bill">Manager approval</span> : null}
+              <Button variant="quiet" size="lg" isDisabled={busy} onPress={() => (sent ? setRemoving(true) : void remove())} className={GREY_PILL}>
+                {sent ? "Void item" : "Remove item"}
               </Button>
             ) : null}
             {!sent ? (
               <Button variant="secondary" size="lg" isDisabled={busy || offline} onPress={holdOrFire}>
-                {line.status === "held" ? "Send now" : "Hold"}
+                {line.status === "held" ? "Send now" : "Hold for later"}
               </Button>
             ) : null}
             {!sent ? (

@@ -6,7 +6,7 @@ import { lockStation } from "../lib/lock";
 import { useApi } from "../hooks/useApi";
 import { useOrder } from "../hooks/queries";
 import { editAccess } from "../lib/button-edit";
-import { ROLE_LABEL } from "../lib/format";
+import { approves, ROLE_LABEL } from "../lib/format";
 import { useNavStore } from "../state/nav";
 import { useSessionStore } from "../state/session";
 import { useStationStore } from "../state/station";
@@ -77,7 +77,7 @@ export function UserMenu() {
         <MenuSeparator />
         <MenuItem id="switch">Switch user</MenuItem>
         {canEdit ? (
-          <MenuItem id="edit-buttons" isDisabled={offline || sending} detail={offline ? undefined : sending ? "Sending" : editAccess(staff.role) === "approval" ? "Manager" : undefined}>
+          <MenuItem id="edit-buttons" isDisabled={offline || sending} detail={offline ? undefined : sending ? "Sending" : editAccess(staff.role) === "approval" ? approves("manager") : undefined}>
             Edit buttons
           </MenuItem>
         ) : null}

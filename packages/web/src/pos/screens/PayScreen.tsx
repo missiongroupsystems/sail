@@ -6,6 +6,8 @@ import { Button as AriaButton } from "react-aria-components";
 import { ApiError, idempotencyKey, toApiError } from "@/lib/api";
 import type { CheckPayment, CheckSnapshot, OrderSnapshot, PaymentFigures, PaymentIntent, TenderType } from "../api/types";
 import { Frame } from "../components/Frame";
+import { ApprovalNote } from "../components/ApprovalNote";
+import { OfflineTap } from "../components/OfflineTap";
 import { usePos } from "../components/PosContext";
 import { GREY_PILL, PANEL } from "../components/styles";
 import { ReceiptChooser } from "../components/ReceiptChooser";
@@ -452,6 +454,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   const rounding = tender.is_cash && figures?.rounding_cents ? figures.rounding_cents : 0;
   const change = tender.is_cash && figures && tendered != null ? figures.change_due : null;
   const left = fresh?.left ?? null;
+  const cashSummary = Boolean(localStop || previewError) || tendered != null || tipping || rounding !== 0 || part;
   // What the guest hands over: the amount, cash rounding and tip, as the register's dry run returned it.
   const due = figures?.due_cents ?? amount;
   const verb = tender.is_cash ? `Charge ${money(due)} cash` : onTerminal ? `Send ${money(due)} to the terminal` : `Charge ${money(due)} by ${tender.name}`;
@@ -507,7 +510,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   const noTip = tip.kind === "none" && !overTip;
 
   return (
-    <Frame sub={{ back: { label: screen.kind === "pay" && screen.returnTo === "bill" ? "Bills" : where, onPress: back }, title: "Payment", meta: `${billLabel(check)} · ${where}` }}>
+    <Frame sub={{ back: { label: screen.kind === "pay" && screen.returnTo === "bill" ? "Bills" : where, onPress: back }, title: "Payment", meta: screen.kind === "pay" && screen.returnTo === "bill" ? where : undefined }}>
       {/* Portrait: the bill sits above the payment panel at a fixed height, so the methods, keypad and take button keep their width. */}
       <div className="flex min-h-0 flex-1 gap-4 px-4 pb-4 max-[960px]:flex-col">
         <section className={PANEL + " flex w-[340px] shrink-0 flex-col overflow-hidden max-[1100px]:w-[280px] max-[960px]:max-h-[380px] max-[960px]:w-auto"} aria-label="Bill">
@@ -583,12 +586,13 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
           <section className="flex min-w-0 flex-1 flex-col" aria-label="Payment">
             {/* Everything above the take button scrolls, so the button never falls below the fold however much is open. */}
             <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-3">
-              <div className="flex items-start justify-between gap-4">
+              {/* The balance is the one total; "Paying now" joins it only when another amount is typed. */}
+              <div className="flex min-h-[84px] items-start justify-between gap-4">
                 <div>
                   <p className="text-[14.5px] text-ink-2">Balance</p>
                   <Money cents={balance} size="amount-xl" className="font-heading text-ink" />
                 </div>
-                <div className="flex flex-col items-start gap-1">
+                {typedAmount !== balance ? <div className="flex flex-col items-start gap-1">
                   <span className="text-[14.5px] text-ink-2">Paying now</span>
                   <AriaButton
                     onPress={() => padTo("amount")}
@@ -600,18 +604,16 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                   >
                     {money(typedAmount)}
                   </AriaButton>
-                  {digits !== null && typedAmount !== balance ? (
                     <Button size="md" variant="quiet" onPress={() => {
                         setDigits(null);
                         padTo("amount");
                       }} className="-mr-3 text-ink-2!">
                       {part ? "Use the full balance" : "Full balance"}
                     </Button>
-                  ) : null}
-                </div>
+                </div> : null}
               </div>
 
-              <TenderGrid tenders={list} selectedId={tender.id} onSelect={selectTender} isDisabled={busy} className="mt-4" />
+              <TenderGrid tenders={list} selectedId={tender.id} onSelect={selectTender} isDisabled={busy} className="mt-4 max-[1100px]:grid-cols-2" />
               {watched?.state === "pending" && !onTerminal ? (
                 <div className="mt-3 flex flex-wrap items-center gap-3 rounded-tile bg-surface-2 px-4 py-3" role="status">
                   <p className="min-w-0 flex-1 text-body text-ink">A card payment of {money(watched.due_cents)} is waiting on the terminal. Finish or cancel it first.</p>
@@ -642,7 +644,8 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                       ))}
                     </div>
                   </div>
-                  <div className="rounded-tile bg-surface-2 px-4 py-3 text-[15px] tabular" role="status" aria-live="polite">
+                  {/* Exact cash with no rounding or tip has nothing to add to the balance, so the tile stays away. */}
+                  <div className={cashSummary ? "rounded-tile bg-surface-2 px-4 py-3 text-[15px] tabular" : "sr-only"} role="status" aria-live="polite">
                     {localStop ? (
                       <span className="text-status-alert">{localStop}</span>
                     ) : figures ? (
@@ -662,12 +665,11 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                 </div>
               ) : (
                 <div className="mt-4 flex flex-col gap-3">
-                  {/* One plain hint line: the balance is already shown twice above, so no third large figure. */}
+                  {/* One plain hint line, without the amount: the balance and the button have it. */}
                   {onTerminal ? (
                     <div className="flex flex-col gap-1 rounded-tile bg-surface-2 px-4 py-3">
                       <p className="text-[15px] text-ink">
-                        The terminal will be asked for <span className="font-semibold tabular">{money(due)}</span>
-                        {tipText ? `, including a ${tipText} tip` : ""}. The bill updates when the guest has paid.
+                        {tipText ? `Includes a ${tipText} tip. ` : ""}The bill updates when the guest has paid.
                       </p>
                       {terminalNeedsCashier ? (
                         <p className="text-body text-status-bill" role="status">
@@ -681,11 +683,10 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                         </p>
                       ) : null}
                     </div>
-                  ) : previewError === ABOVE_BALANCE ? null : (
-                    // Refused above the balance, the red message below is the line: no "Charge" beside it.
+                  ) : previewError === ABOVE_BALANCE || !(tipText || tender.is_terminal) ? null : (
+                    // Refused above the balance, the red message below is the line: no hint beside it.
                     <p className="rounded-tile bg-surface-2 px-4 py-3 text-[15px] text-ink">
-                      Charge <span className="font-semibold tabular">{money(due)}</span> by {tender.name}
-                      {tipText ? `, including a ${tipText} tip.` : ", then tap Charge."}
+                      {[tipText ? `Includes a ${tipText} tip.` : null, tender.is_terminal ? "Take the payment on the terminal first." : null].filter(Boolean).join(" ")}
                     </p>
                   )}
                   {tipping && !figures && !previewError ? (
@@ -693,7 +694,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                       Checking the tip…
                     </p>
                   ) : null}
-                  {onTerminal ? null : <TextField label={tender.requires_reference ? "Reference" : "Reference (optional)"} isRequired={tender.requires_reference} value={reference} onChange={setReference} inputClassName="min-h-14 text-line" maxLength={80} />}
+                  {onTerminal ? null : <TextField label="Reference" isRequired={tender.requires_reference} value={reference} onChange={setReference} inputClassName="min-h-14 text-line" maxLength={80} />}
                   {previewError ? (
                     <p className="text-body text-status-alert" role="alert">
                       {previewError}
@@ -703,10 +704,9 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
               )}
             </div>
 
-            <div className="flex shrink-0 items-center gap-2 pt-1">
-              {/* A tender marked as needing approval asks a Manager (the register's paymentRole), whoever is signed in below that. */}
-              {tender.requires_approval && !roleAtLeast(staff.role, "manager") ? <Badge tone="bill">Manager approval</Badge> : !canPay ? <Badge tone="bill">Cashier approval</Badge> : null}
-              <Button size="lg" variant="primary" isDisabled={blocked} isPending={busy} onPress={onTerminal ? sendToTerminal : pay} className="min-h-14 min-w-0 flex-1 px-6 text-[17px]">
+            <div className="flex shrink-0 flex-col gap-1.5 pt-1">
+              <OfflineTap className="min-w-0">
+              <Button size="lg" variant="primary" isDisabled={blocked} isPending={busy} onPress={onTerminal ? sendToTerminal : pay} className="min-h-14 w-full px-6 text-[17px]">
                 {named ? (
                   <span className="flex min-w-0 max-w-full">
                     <span className="shrink-0 whitespace-pre">{`Charge ${money(due)} by `}</span>
@@ -717,6 +717,9 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                   label
                 )}
               </Button>
+              </OfflineTap>
+              {/* A tender marked as needing approval asks a Manager (the register's paymentRole), whoever is signed in below that. */}
+              {tender.requires_approval && !roleAtLeast(staff.role, "manager") ? <ApprovalNote role="manager" className="px-1.5 text-right" /> : !canPay && !terminalNeedsCashier ? <ApprovalNote role="cashier" className="px-1.5 text-right" /> : null}
             </div>
           </section>
 

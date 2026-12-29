@@ -13,8 +13,8 @@ const KIND_LABEL: Record<string, string> = { kitchen: "ticket", kitchen_ticket: 
 
 /**
  * The print failure banner: one L4 line for the printer with the
- * oldest waiting ticket, [Send to <backup>] [Retry] [Details], the relay-offline
- * wording when the print box itself is gone, and the green "back" line for 5 s.
+ * oldest waiting ticket, [Print on <backup>] [Retry] [Details], the relay-offline
+ * wording when the print hub itself is gone, and the green "back" line for 5 s.
  */
 export function PrintBanner({ wrap = (b) => b }: { wrap?: (banner: ReactNode) => ReactNode } = {}) {
   const { station, tablesById, offline } = usePos();
@@ -33,7 +33,7 @@ export function PrintBanner({ wrap = (b) => b }: { wrap?: (banner: ReactNode) =>
 
   const name = group.printer?.name ?? "Kitchen printer";
   const tickets = `${waiting} ${waiting === 1 ? "ticket" : "tickets"} waiting`;
-  const text = alerts.relayUnpaired ? `No print box is paired at this outlet · ${tickets}` : alerts.relayOffline ? `Printing is offline at this outlet · check the print box is powered · ${tickets}` : `${name} not printing · ${tickets} · ${formatElapsed(group.oldestSeconds)}`;
+  const text = alerts.relayUnpaired ? `No print hub is paired at this outlet · ${tickets}` : alerts.relayOffline ? `Printing is offline at this outlet · check the print hub is switched on · ${tickets}` : `${name} not printing · ${tickets} · ${formatElapsed(group.oldestSeconds)}`;
 
   return (
     <>
@@ -44,7 +44,7 @@ export function PrintBanner({ wrap = (b) => b }: { wrap?: (banner: ReactNode) =>
           <>
             {group.backup && !alerts.relayOffline ? (
               <Button size="md" variant="primary" isDisabled={offline || alerts.busy} onPress={() => void alerts.reroute(group.jobs)}>
-                Send to {group.backup.name}
+                Print on {group.backup.name}
               </Button>
             ) : null}
             <Button size="md" variant="secondary" isDisabled={offline || alerts.busy} onPress={() => void alerts.retry(group.jobs)}>
@@ -58,7 +58,7 @@ export function PrintBanner({ wrap = (b) => b }: { wrap?: (banner: ReactNode) =>
       >
         {text}
       </Banner>)}
-      <Sheet labelledClose isOpen={details} onOpenChange={(o) => (!o ? setDetails(false) : undefined)} title="Tickets waiting" description={alerts.relayOffline ? "The print box has not reported. Tickets wait and print when it is back." : "By printer, oldest first. The last error is the printer's own report."} width="lg">
+      <Sheet labelledClose isOpen={details} onOpenChange={(o) => (!o ? setDetails(false) : undefined)} title="Tickets waiting" description={alerts.relayOffline ? "The print hub is offline. Tickets wait and print when it is back." : "By printer, oldest first. The last error is the printer's own report."} width="lg">
         <div className="flex flex-col gap-6">
           {alerts.groups.map((g) => (
             <section key={g.printerId}>
@@ -69,7 +69,7 @@ export function PrintBanner({ wrap = (b) => b }: { wrap?: (banner: ReactNode) =>
                 <div className="flex gap-2">
                   {g.backup ? (
                     <Button size="md" variant="primary" isDisabled={offline || alerts.busy} onPress={() => void alerts.reroute(g.jobs)}>
-                      Send to {g.backup.name}
+                      Print on {g.backup.name}
                     </Button>
                   ) : null}
                   <Button size="md" variant="secondary" isDisabled={offline || alerts.busy} onPress={() => void alerts.retry(g.jobs)}>

@@ -134,8 +134,8 @@ test("T3 (eu): the POS Z-report has the same rows, and a reversed payment apart 
   await page.setViewportSize({ width: 1180, height: 820 });
   await pairAndSignIn(page, "123456", "eu");
   await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Shift", exact: true }).click();
-  await page.getByRole("group", { name: "Shift section" }).getByRole("button", { name: "Z-report" }).click();
-  await expect(page.getByRole("heading", { name: "Z-report" })).toBeVisible();
+  await page.getByRole("group", { name: "Shift section" }).getByRole("button", { name: "End of day report", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "End of day report", exact: true })).toBeVisible();
   await page.getByRole("group", { name: "Report for" }).getByRole("button", { name: "Whole outlet" }).click();
   await expect(page.getByText("Of which net sales before refunds", { exact: true })).toBeVisible();
   await expect(page.getByText(/taken and reversed$/).first()).toBeVisible();

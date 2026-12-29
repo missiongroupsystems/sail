@@ -126,7 +126,7 @@ export function courseMenu(course: OrderCourse, courses: readonly OrderCourse[],
     const unsent = courses.filter(courseHasUnsent).sort((a, b) => a.course_no - b.course_no);
     if (unsent[0]?.course_no === course.course_no && unsent.length > 1) items.push({ id: "hold-rest", label: "Send and hold the rest" });
   }
-  if (can.hold) items.push({ id: "hold", label: "Hold" });
+  if (can.hold) items.push({ id: "hold", label: "Hold for later" });
   return items;
 }
 

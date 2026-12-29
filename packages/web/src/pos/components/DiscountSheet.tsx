@@ -1,11 +1,12 @@
 "use client";
 
-import { AmountPad, Badge, Button, Checkbox, Money, ReasonPicker, Sheet, Skeleton, useLocale } from "@sail/ui";
+import { AmountPad, Button, Checkbox, Money, ReasonPicker, Sheet, Skeleton, useLocale } from "@sail/ui";
 import { useEffect, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import type { ManualRule, OrderSnapshot } from "../api/types";
 import type { useOrderActions } from "../hooks/useOrderActions";
-import { describeRuleValue, needsSignedIn } from "../lib/format";
+import { approves, describeRuleValue, needsSignedIn } from "../lib/format";
+import { ApprovalNote } from "./ApprovalNote";
 import { usePos } from "./PosContext";
 
 const RANK: Record<string, number> = { server: 10, cashier: 20, manager: 30, finance: 40, admin: 50 };
@@ -21,7 +22,7 @@ export type DiscountSheetProps = {
 
 /**
  * Discount: the manual rules with names and ranges; rules above
- * the role show a Manager approval badge instead of being hidden. Then the
+ * the role say who approves them instead of being hidden. Then the
  * value (open rules), the reason (when required), and Apply.
  */
 export function DiscountSheet({ isOpen, onClose, order, rules, actions }: DiscountSheetProps) {
@@ -74,9 +75,9 @@ export function DiscountSheet({ isOpen, onClose, order, rules, actions }: Discou
             <Button variant="quiet" size="lg" onPress={() => setRule(null)} isDisabled={busy} className="mr-auto">
               Back to the list
             </Button>
+            {above(rule) ? <ApprovalNote role={rule.min_role} /> : null}
             <Button variant="primary" size="lg" isDisabled={!canApply} isPending={busy} onPress={apply}>
               {!inRange ? `Enter ${describeRuleValue(rule, money)}` : needsReason ? "Pick a reason" : `Apply ${rule.name}`}
-              {above(rule) && inRange && !needsReason && !offline ? <span className="ml-1 rounded-chip bg-on-primary/15 px-2 text-caption text-on-primary">{approvalOf(rule.min_role)}</span> : null}
             </Button>
           </>
         ) : undefined
@@ -107,10 +108,10 @@ export function DiscountSheet({ isOpen, onClose, order, rules, actions }: Discou
                       {describeRuleValue(r, money)}
                       {r.kind === "fee" ? " · fee" : ""}
                       {r.reason_required ? " · needs a reason" : ""}
+                      {above(r) && r.override_allowed ? ` · ${approves(r.min_role)}` : ""}
                     </span>
                     {signedInOnly(r) ? <span className="block text-caption text-ink-2">{needsSignedIn(r.min_role)}</span> : null}
                   </span>
-                  {above(r) && r.override_allowed ? <Badge tone="bill">{approvalOf(r.min_role)}</Badge> : null}
                 </AriaButton>
               </li>
             ))}
@@ -168,9 +169,4 @@ export function DiscountSheet({ isOpen, onClose, order, rules, actions }: Discou
       )}
     </Sheet>
   );
-}
-
-/** "Cashier approval", "Manager approval": the least role that may approve, as the register names it. */
-function approvalOf(role: string): string {
-  return `${role.charAt(0).toUpperCase()}${role.slice(1)} approval`;
 }
