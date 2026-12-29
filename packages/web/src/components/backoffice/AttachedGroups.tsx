@@ -8,7 +8,7 @@ import { groupDetail, sharedNames } from "./modifier-groups";
 type Group = { id: string; name: string; archived?: boolean; options: { product_id: string; sort: number }[] };
 
 /**
- * A product's attached modifier groups, in order, each with Move up, Move down and Remove. Where another group has the
+ * A product's attached option groups, in order, each with Move up, Move down and Remove. Where another group has the
  * same name, a quiet caption with its options tells the two apart; a long name truncates, and the caption gives way first, keeping enough to tell the two apart.
  */
 export function AttachedGroups({ ids, groups, productName, disabled, onChange }: { ids: string[]; groups: Group[]; productName: (productId: string) => string | undefined; disabled: boolean; onChange: (ids: string[]) => void }) {

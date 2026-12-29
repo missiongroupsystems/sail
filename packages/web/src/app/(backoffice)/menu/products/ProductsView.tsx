@@ -260,8 +260,8 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
         </span>
       ),
     },
-    { key: "sku", header: "SKU", sortable: true, width: 130, render: (p) => <span className="text-ink-2 tabular break-words">{p.sku ?? "—"}</span> },
-    { key: "category_id", header: "Category", sortable: true, width: "1fr", sortValue: (p) => (p.category_id ? catLabel.get(p.category_id) ?? "" : ""), render: (p) => <Quiet>{p.category_id ? catLabel.get(p.category_id) ?? "—" : "—"}</Quiet> },
+    { key: "sku", header: "SKU", hideBelow: "sm", sortable: true, width: 130, render: (p) => <span className="text-ink-2 tabular break-words">{p.sku ?? "—"}</span> },
+    { key: "category_id", header: "Category", hideBelow: "sm", sortable: true, width: "1fr", sortValue: (p) => (p.category_id ? catLabel.get(p.category_id) ?? "" : ""), render: (p) => <Quiet>{p.category_id ? catLabel.get(p.category_id) ?? "—" : "—"}</Quiet> },
     // One brand would read "Shared" on every row: the column shows only when there is a brand to tell apart.
     ...(brands.length > 1
       ? [
@@ -280,6 +280,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
     {
       key: "tags",
       header: "Tags",
+      hideBelow: "sm",
       width: "1fr",
       render: (p) => (
         <span className="flex flex-wrap gap-1">
@@ -384,7 +385,7 @@ export function ProductsView({ initialPage, categories, brands, scope: rendered 
         className={pages.isPlaceholderData ? "opacity-60" : undefined}
         onRowAction={(p) => (selecting ? toggle(p) : setSheet({ mode: "edit", product: p }))}
         rowClassName={(p) => (p.archived ? "text-ink-2" : undefined)}
-        emptyState={<EmptyState variant="centred" title="No products match" hint={rows.length === 0 && total === 0 && isInitial ? "Select Add product, or import a legacy export under Import. A product reaches the POS once it is in a section of a menu (Menu › Menus & sections) and that menu is linked in Settings › Channels." : "Widen the filters or clear the search."} />}
+        emptyState={<EmptyState variant="centred" title="No products match" hint={rows.length === 0 && total === 0 && isInitial ? "Select Add product, or import from your old system under Import. A product reaches the POS once it is in a section of a menu (Menu › Menus & sections) and that menu is linked in Settings › Channels." : "Widen the filters or clear the search."} />}
       />
       <InlineError error={archive.error ?? pages.error} className="mt-4" />
 

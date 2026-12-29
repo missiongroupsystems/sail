@@ -109,8 +109,8 @@ test("M2, M16, M20: the POS Z-report gives each tender's net and how the payment
   test.setTimeout(300_000);
   await pairAndSignIn(page, MANAGER_PIN);
   await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Shift", exact: true }).click();
-  await page.getByRole("group", { name: "Shift section" }).getByRole("button", { name: "Z-report" }).click();
-  await expect(page.getByRole("heading", { name: "Z-report" })).toBeVisible();
+  await page.getByRole("group", { name: "Shift section" }).getByRole("button", { name: "End of day report", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "End of day report", exact: true })).toBeVisible();
   await page.getByRole("group", { name: "Report for" }).getByRole("button", { name: "Whole outlet" }).click();
   await page.waitForTimeout(500);
   await bothThemes(page, "M2-pos-z-report");

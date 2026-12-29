@@ -167,7 +167,7 @@ export function OrderScreen({ orderId }: { orderId: string }) {
                 ))}
               </ul>
               {/* The register refuses to reopen an order with any refund, so the hint is only for one without. */}
-              {refundWord(snap.checks) ? null : <p className="text-body text-ink-2">To change this order, reopen it. A Manager approves, same day only.</p>}
+              {refundWord(snap.checks) ? null : <p className="text-body text-ink-2">To change this order, reopen it. Same day only.</p>}
             </section>
           ) : (
             <Catalogue order={snap} actions={actions} activeSeat={activeSeat} waitingLineIds={waitingLineIds} />

@@ -361,7 +361,7 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
           <PrintsTo printers={printers.data ?? []} outlets={outlets.data ?? []} tags={tags} onAdd={mayEdit.ok ? (t) => form.setValue("tags", [...tags, t], { shouldDirty: true }) : undefined} />
         </SheetSection>
 
-        <SheetSection flat title="Modifier groups">
+        <SheetSection flat title="Option groups">
           <Controller
             control={form.control}
             name="modifier_group_ids"
@@ -372,8 +372,8 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
                   <AttachedGroups ids={ids} groups={groups.data ?? []} productName={(id) => all.byId.get(id)?.name} disabled={!mayEdit.ok} onChange={field.onChange} />
                   <div className="flex flex-wrap items-center gap-2">
                     <Select
-                      aria-label="Attach a modifier group"
-                      placeholder="Attach a modifier group…"
+                      aria-label="Attach an option group"
+                      placeholder="Attach an option group…"
                       selectedKey={null}
                       onSelectionChange={(k) => k && !ids.includes(k) && field.onChange([...ids, k])}
                       items={(groups.data ?? []).filter((g) => !g.archived && !ids.includes(g.id)).map((g) => ({ id: g.id, label: g.name, description: detail.get(g.id) }))}
@@ -381,7 +381,7 @@ export function ProductSheet({ state, onClose, categories, brands, photoIO }: { 
                     />
                     {mayEdit.ok && mayAddGroup.ok ? (
                       <Button variant="quiet" onPress={() => setGroupSheet({ mode: "create" })}>
-                        New modifier group
+                        New option group
                       </Button>
                     ) : null}
                   </div>

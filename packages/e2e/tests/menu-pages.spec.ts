@@ -433,7 +433,7 @@ test.describe("Menu pages as an Admin", () => {
     await expect(sheet).toBeHidden();
     await expect(discard).toHaveCount(0);
 
-    for (const [path, add, title] of [["/menu/categories", "Add category", "New category"], ["/menu/modifiers", "Add modifier group", "New modifier group"]] as const) {
+    for (const [path, add, title] of [["/menu/categories", "Add category", "New category"], ["/menu/modifiers", "Add option group", "New option group"]] as const) {
       await page.goto(page.url().replace(/\/menu\/.*/, path));
       await page.getByRole("button", { name: add }).click();
       const other = page.getByRole("dialog", { name: title });
@@ -449,7 +449,7 @@ test.describe("Menu pages as an Admin", () => {
     }
   });
 
-  test("Product sheet: New modifier group opens over it and attaches the group it adds", async ({ page }) => {
+  test("Product sheet: New option group opens over it and attaches the group it adds", async ({ page }) => {
     const id = run();
     const option = await product(`zz Option ${id}`, 0, `OPT-${id}`);
     await signIn(page, "/menu/products");
@@ -457,9 +457,9 @@ test.describe("Menu pages as an Admin", () => {
     const sheet = page.getByRole("dialog", { name: "New product" });
     await sheet.getByRole("textbox", { name: "Name", exact: true }).fill(`zz With group ${id}`);
     await sheet.getByRole("textbox", { name: /Base price|Price/ }).first().fill("4");
-    const opener = sheet.getByRole("button", { name: "New modifier group" });
+    const opener = sheet.getByRole("button", { name: "New option group" });
     await opener.click();
-    const group = page.getByRole("dialog", { name: "New modifier group" });
+    const group = page.getByRole("dialog", { name: "New option group" });
     await expect(group).toBeVisible();
     await expect(group.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
     // Escape with nothing typed closes the group's sheet alone, and the focus goes back to the button.
@@ -473,7 +473,7 @@ test.describe("Menu pages as an Admin", () => {
     await search.fill(option.name);
     await group.getByRole("list", { name: "Results" }).getByRole("button", { name: new RegExp(option.name) }).first().click();
     await shot(page, shotPath("product-new-group-stacked"));
-    await group.getByRole("button", { name: "Add modifier group" }).click();
+    await group.getByRole("button", { name: "Add option group" }).click();
     await expect(group).toBeHidden();
     await expect(sheet).toContainText(`zz Group ${id}`);
     await sheet.getByRole("button", { name: "Add product" }).click();

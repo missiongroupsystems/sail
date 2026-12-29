@@ -286,7 +286,7 @@ test("POS: a station with no buttons of its own makes them with its first save; 
 
     await test.step("offline, Edit buttons cannot be entered", async () => {
       await page.context().setOffline(true);
-      await expect(page.getByText(/^Offline( · last update .+)?$/)).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByText(/^Offline · payments are paused( · last update .+)?$/)).toBeVisible({ timeout: 10_000 });
       await page.getByRole("button", { name: /Open user menu/ }).click();
       const item = page.getByRole("menuitem", { name: /Edit buttons/ });
       await expect(item).toBeDisabled();
@@ -294,7 +294,7 @@ test("POS: a station with no buttons of its own makes them with its first save; 
       await expect(item).not.toContainText("Offline");
       await page.keyboard.press("Escape");
       await page.context().setOffline(false);
-      await expect(page.getByText(/^Offline( · last update .+)?$/)).toHaveCount(0, { timeout: 30_000 });
+      await expect(page.getByText(/^Offline · payments are paused( · last update .+)?$/)).toHaveCount(0, { timeout: 30_000 });
     });
 
     await test.step("a menu that cannot be read is said, with Retry, not placeholders for ever", async () => {

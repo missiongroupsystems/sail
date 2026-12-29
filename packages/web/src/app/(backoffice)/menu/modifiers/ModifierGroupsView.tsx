@@ -99,9 +99,9 @@ export function ModifierGroupsView({ initialGroups }: { initialGroups: ModifierG
         </span>
       ) },
     { key: "rule", header: "Choices", render: (g) => <Quiet>{rule(g)}</Quiet> },
-    { key: "max_per_modifier", header: "Most of one option", numeric: true, render: (g) => g.max_per_modifier },
+    { key: "max_per_modifier", header: "Max of each", numeric: true, render: (g) => g.max_per_modifier },
     { key: "options", header: "Options", numeric: true, sortable: true, sortValue: (g) => g.options.length, render: (g) => g.options.length },
-    { key: "nested", header: "Then ask", render: (g) => (g.options.some((o) => o.child_group_id) ? "Yes" : "—") },
+    { key: "nested", header: "Follow-up options", render: (g) => (g.options.some((o) => o.child_group_id) ? "Yes" : "—") },
   ];
 
   return (
@@ -116,20 +116,20 @@ export function ModifierGroupsView({ initialGroups }: { initialGroups: ModifierG
           </Switch>
           {canCreate.ok ? (
             <Button size="sm" variant="primary" onPress={() => setSheet({ mode: "create" })}>
-            Add modifier group
+            Add option group
           </Button>
           ) : null}
         </div>
       </div>
       <DataTable
-        aria-label="Modifier groups"
+        aria-label="Option groups"
         columns={columns}
         rows={rows}
         rowKey={(g) => g.id}
         defaultSort={{ column: "name", direction: "ascending" }}
         onRowAction={(g) => setSheet({ mode: "edit", group: g })}
         rowClassName={(g) => (g.archived ? "text-ink-2" : undefined)}
-        emptyState={<EmptyState variant="centred" title="No modifier groups yet" />}
+        emptyState={<EmptyState variant="centred" title="No option groups yet" />}
       />
       <GroupSheet state={sheet} groups={groups.data} onClose={() => setSheet(null)} />
     </>
@@ -137,7 +137,7 @@ export function ModifierGroupsView({ initialGroups }: { initialGroups: ModifierG
 }
 
 /**
- * The modifier group form. `onCreated` hears the id of a group it adds (the product sheet attaches it). `nested`: opened
+ * The option group form. `onCreated` hears the id of a group it adds (the product sheet attaches it). `nested`: opened
  * over another sheet (the product's), so it is narrower and that sheet's edge shows beside it.
  */
 export function GroupSheet({ state, groups, onClose, onCreated, nested = false }: { state: GroupSheetState; groups: ModifierGroup[]; onClose: () => void; onCreated?: (id: string) => void; nested?: boolean }) {
@@ -190,7 +190,7 @@ export function GroupSheet({ state, groups, onClose, onCreated, nested = false }
       isDismissable={!busy}
       width={nested ? "md" : "lg"}
       className={nested ? "sm:max-w-[500px]!" : undefined}
-      title={group ? group.name : "New modifier group"}
+      title={group ? group.name : "New option group"}
       footer={
         <>
           {group && mayEdit.ok ? (
@@ -202,7 +202,7 @@ export function GroupSheet({ state, groups, onClose, onCreated, nested = false }
             Cancel
           </Button>
           <Button variant="primary" type="submit" form="group-form" isPending={save.isPending} isDisabled={!mayEdit.ok || archive.isPending}>
-            {group ? "Save changes" : "Add modifier group"}
+            {group ? "Save changes" : "Add option group"}
           </Button>
         </>
       }
@@ -214,7 +214,7 @@ export function GroupSheet({ state, groups, onClose, onCreated, nested = false }
           <div className="grid items-end gap-4 sm:grid-cols-3">
             <RhfTextField control={form.control} name="min_select" label="Minimum choices" numeric inputMode="numeric" placeholder="Optional" />
             <RhfTextField control={form.control} name="max_select" label="Maximum choices" numeric inputMode="numeric" placeholder="No limit" />
-            <RhfTextField control={form.control} name="max_per_modifier" label="Most of one option" numeric inputMode="numeric" />
+            <RhfTextField control={form.control} name="max_per_modifier" label="Maximum of each option" numeric inputMode="numeric" />
           </div>
         </SheetSection>
 
@@ -243,7 +243,7 @@ export function GroupSheet({ state, groups, onClose, onCreated, nested = false }
                             <th className="px-3 py-2 font-medium border-b border-rule-subtle">Option</th>
                             <th className="px-3 py-2 font-medium border-b border-rule-subtle">Price</th>
                             <th className="px-3 py-2 font-medium border-b border-rule-subtle">Default</th>
-                            <th className="px-3 py-2 font-medium border-b border-rule-subtle">Then ask</th>
+                            <th className="px-3 py-2 font-medium border-b border-rule-subtle">Follow-up options</th>
                             <th className="px-3 py-2 font-medium border-b border-rule-subtle">
                               <span className="sr-only">Order</span>
                             </th>
@@ -274,7 +274,7 @@ export function GroupSheet({ state, groups, onClose, onCreated, nested = false }
                                 </td>
                                 <td className="py-2 pr-2 pl-3">
                                   <Select
-                                    aria-label={`Then ask after ${productName(byId, o.product_id)}`}
+                                    aria-label={`Follow-up options for ${productName(byId, o.product_id)}`}
                                     selectedKey={o.child_group_id ?? NONE}
                                     onSelectionChange={(k) => update(i, { child_group_id: k === NONE ? null : k })}
                                     items={[{ id: NONE, label: "None" }, ...otherGroups.map((g) => ({ id: g.id, label: g.name }))]}

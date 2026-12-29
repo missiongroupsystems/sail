@@ -582,7 +582,7 @@ test.describe("back office, as an Admin", () => {
     const sheet = page.getByRole("dialog", { name: "Put a menu live" });
     await openWith(page.getByRole("button", { name: "Put a menu live" }), sheet);
     await sheet.getByRole("button", { name: /Channel/ }).click();
-    await page.getByRole("option", { name: "Scan to order" }).click();
+    await page.getByRole("option", { name: "QR ordering" }).click();
     const labels = sheet.getByRole("textbox", { name: "Table request labels" });
     // Four come with a new link: a fifth fits, a sixth does not.
     for (const label of ["Napkins", "Menu"]) {

@@ -218,6 +218,8 @@ test.describe("the display at 1180×820", () => {
       // One tap on Pair again only asks: the screen stays paired until the second tap, and Cancel takes the question back.
       await repair.click();
       const ask = page.getByRole("group", { name: "Pair this screen again" });
+      await expect(ask).toBeVisible();
+      expect(await retry.boundingBox(), "asking moves nothing").toEqual(retryBox);
       await expect(ask.getByText(`This screen stops showing ${display.name} until it is paired again`)).toBeVisible();
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem("sail.kds.station") ?? "{}").state?.token)).toBeTruthy();
       await ask.getByRole("button", { name: "Cancel" }).click();

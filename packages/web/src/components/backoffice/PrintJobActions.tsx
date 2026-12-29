@@ -91,7 +91,7 @@ export function RerouteDialog({ jobs, printers, isOpen, onClose, onReroute, isPe
     >
       <div className="flex flex-col gap-3 pt-2">
         <p>
-          {source ? `Waiting on ${source.name}.` : `From ${plural(sources.length, "printer")}.`} They print on the printer you choose.
+          {source ? `Waiting on ${source.name}.` : `From ${plural(sources.length, "printer")}.`} {jobs.length === 1 ? "It prints" : "They print"} on the printer you choose.
         </p>
         {candidates.length === 0 ? (
           <InlineError error={{ message: `No other ${source ? `${source.role} ` : ""}printer at this outlet.`, remedy: "Add one in Printers first." }} />
@@ -117,7 +117,7 @@ export function JobPreviewDialog({ job, printers, onClose }: { job: PrintJob | n
     <Dialog isOpen={job !== null} onOpenChange={(open) => !open && onClose()} title={job ? label(PRINT_JOB_KIND_LABEL, job.kind) : "Ticket"} closeButton className="max-w-[560px]">
       {job ? (
         <div className="flex flex-col gap-3 pt-1 pb-3">
-          <TicketPreview text={job.text} paperWidth={printer?.paper_width ?? "80mm"} caption={`${printer?.name ?? "Printer"} · ${dayClock(job.created_at)} · copy ${job.copy_no} of ${job.copies} · job ${job.id.slice(0, 8)}`} />
+          <TicketPreview text={job.text} paperWidth={printer?.paper_width ?? "80mm"} caption={`${printer?.name ?? "Printer"} · ${dayClock(job.created_at)} · copy ${job.copy_no} of ${job.copies}`} />
         </div>
       ) : null}
     </Dialog>

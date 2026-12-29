@@ -60,9 +60,9 @@ const dryRunButton = () => [...document.querySelectorAll<HTMLButtonElement>("but
 test("before a file is chosen, each entity's required columns and a template to download", async () => {
   const f = await open();
   const products = [...document.querySelectorAll("dt")].find((d) => d.textContent === "Products")!;
-  assert.equal(products.nextElementSibling!.textContent, "name, price");
+  assert.equal(products.nextElementSibling!.textContent, "Name, Price");
   const customers = [...document.querySelectorAll("dt")].find((d) => d.textContent === "Customers")!;
-  assert.equal(customers.nextElementSibling!.textContent, "name, mobile or legacy_id");
+  assert.equal(customers.nextElementSibling!.textContent, "Name, Mobile or old system ID");
   const link = document.querySelector<HTMLAnchorElement>('a[aria-label="Download products template"]')!;
   assert.equal(link.getAttribute("download"), "products.csv");
   const csv = decodeURIComponent(link.getAttribute("href")!.replace(/^data:text\/csv;charset=utf-8,/, ""));
@@ -78,22 +78,22 @@ test("a file that is not UTF-8 is refused with one message, never read with repl
   // "Crème,9.00" saved as Windows-1252.
   await f.drop("products.csv", new Uint8Array([...new TextEncoder().encode("name,price\nCr"), 0xe8, ...new TextEncoder().encode("me,9.00\n")]));
   assert.match(document.body.textContent!, /products\.csv is not UTF-8\. Save as CSV UTF-8 and choose again\./);
-  assert.equal(mappedTo("name"), null, "the file is not added");
+  assert.equal(mappedTo("Name"), null, "the file is not added");
   assert.equal(dryRunButton(), undefined);
   // A UTF-8 file with accented and Chinese names reads as written.
   await f.drop("products.csv", "\uFEFFNámé,Price\nCrème brûlée,9.00\n牛肉麵,12.00\n");
   assert.doesNotMatch(document.body.textContent!, /not UTF-8/);
-  assert.equal(mappedTo("name"), "Námé");
+  assert.equal(mappedTo("Name"), "Námé");
   assert.match(document.body.textContent!, /2 rows · 2 columns/);
   await f.view.unmount();
 });
 
-test("a products file mapping only name and price can run; a customers file without mobile or legacy_id cannot", async () => {
+test("a products file mapping only name and price can run; a customers file without a mobile or an old system ID cannot", async () => {
   const f = await open();
   await f.drop("products.csv", "name,price\nLaksa,16.00\n");
   assert.equal(dryRunButton().disabled, false);
   await f.drop("customers.csv", "name,email\nAh Meng,a@example.com\n");
-  assert.match(document.body.textContent!, /customers\.csv: map "mobile" or "legacy_id"\./);
+  assert.match(document.body.textContent!, /customers\.csv: map "Mobile" or "Old system ID"\./);
   assert.equal(dryRunButton().disabled, true);
   await f.view.unmount();
 });
@@ -118,7 +118,7 @@ test("a dry run that would rename products lists them and asks for one tick befo
 test("an import the server refuses over renames says so in the page's words and offers the check again", async () => {
   // Its own id: an identical apply of the test above, sent within a second, would share that one's answer (lib/api.ts).
   const twoFiles = { ...job, id: "55555555-5555-4555-8555-555555555555", file_names: ["a.csv", "b.csv"], report: { ...report, renamed_products: [{ file: "a.csv", row: 2, old_name: "Iced lemon tea", new_name: "Teh" }, { file: "b.csv", row: 2, old_name: "Kopi", new_name: "Kopi O" }] } };
-  const refused = { ...twoFiles, id: "33333333-3333-4333-8333-333333333333", status: "failed", dry_run: false, report: { ...twoFiles.report, entities: { products: { creates: 0, updates: 0, unchanged: 0, rejected: [] } } }, error: 'Nothing was applied: the import would rename a product the dry run did not list, so a product changed since the dry run (b.csv row 3: "Kopi O" → "Kopi"; a.csv row 2: "Teh" → "Beef noodle 牛肉麵"). Run a dry run again, check the renames, tick to confirm them and apply.', error_code: "renames_not_confirmed" };
+  const refused = { ...twoFiles, id: "33333333-3333-4333-8333-333333333333", status: "failed", dry_run: false, report: { ...twoFiles.report, entities: { products: { creates: 0, updates: 0, unchanged: 0, rejected: [] } } }, refused_renames: [{ file: "b.csv", row: 3, old_name: "Kopi O", new_name: "Kopi" }, { file: "a.csv", row: 2, old_name: "Teh", new_name: "Beef noodle 牛肉麵" }], error: 'Nothing was applied: the import would rename a product the dry run did not list, so a product changed since the dry run (b.csv row 3: "Kopi O" → "Kopi"; a.csv row 2: "Teh" → "Beef noodle 牛肉麵"). Run a dry run again, check the renames, tick to confirm them and apply.', error_code: "renames_not_confirmed" };
   const f = await open([twoFiles, { ...twoFiles, id: "44444444-4444-4444-8444-444444444444" }], (method, path) => {
     if (method === "POST" && path === `/v1/imports/${twoFiles.id}/apply`) return { data: { ...refused, status: "queued", report: null, error: null }, events: [], warnings: [] };
     if (path === `/v1/imports/${refused.id}`) return { data: refused };
@@ -217,12 +217,12 @@ test("the rename tick is cleared for a new dry run", async () => {
 test("a refused file drops an earlier file of the same name, so the old copy cannot run", async () => {
   const f = await open();
   await f.drop("products.csv", "name,price\nLaksa,16.00\n");
-  assert.equal(mappedTo("name"), "name");
+  assert.equal(mappedTo("Name"), "name");
   assert.equal(dryRunButton().disabled, false);
   // The same name chosen again, now saved as Windows-1252.
   await f.drop("products.csv", new Uint8Array([...new TextEncoder().encode("name,price\nCr"), 0xe8, ...new TextEncoder().encode("me,9.00\n")]));
   assert.match(document.body.textContent!, /products\.csv is not UTF-8\./);
-  assert.equal(mappedTo("name"), null, "the earlier products.csv is gone");
+  assert.equal(mappedTo("Name"), null, "the earlier products.csv is gone");
   assert.equal(dryRunButton(), undefined);
   await f.view.unmount();
 });

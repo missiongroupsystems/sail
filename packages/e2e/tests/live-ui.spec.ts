@@ -111,7 +111,7 @@ test("B-F12: a Server's Z-report says who may see it instead of loading for ever
   watch.allow({ status: 403, url: /\/z-report/, why: "a Server may not read the Z-report" });
   await pairAndSignIn(page, SERVER_PIN);
   await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Shift", exact: true }).click();
-  await page.getByRole("button", { name: /^Z-report/ }).first().click();
+  await page.getByRole("button", { name: "End of day report", exact: true }).first().click();
   // The report's own refusal, in place of the figures: not the close-day line, which shows whatever the report does.
   await expect(page.getByRole("alert").filter({ hasText: /Cashier or above/ })).toBeVisible();
 });

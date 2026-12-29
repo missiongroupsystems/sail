@@ -39,7 +39,6 @@ const defaults = (t: TenderType | null): Values => ({ name: t?.name ?? "", is_ca
 /** Payment methods (the API says tender). */
 /** Settings › Payment methods. The register and the API call them tender types; people see "payment methods". */
 export function PaymentMethodsView({ initialTenders }: { initialTenders: TenderType[] }) {
-  const cashRounding = Boolean(useSession().merchant.settings.cash_rounding_increment);
   const canCreate = useCan("tender_types.create");
   const [showArchived, setShowArchived] = useState(false);
   const [sheet, setSheet] = useState<SheetState>(null);
@@ -80,11 +79,10 @@ export function PaymentMethodsView({ initialTenders }: { initialTenders: TenderT
         </span>
       ),
     },
-    // Rounding is named only while the merchant has it on (review 2, N11).
-    { key: "is_cash", header: "Cash", render: (t) => (t.is_cash ? (cashRounding ? "Yes · rounding applies" : "Yes") : "—") },
+    { key: "is_cash", header: "Cash", render: (t) => (t.is_cash ? "Yes" : "—") },
     { key: "opens_drawer", header: "Opens drawer", render: (t) => (t.opens_drawer ? "Yes" : "—") },
-    // A provider-linked method names its provider and terminal (live-test E-L10); a by-hand terminal is keyed in.
-    { key: "is_terminal", header: "Card terminal", render: (t) => ((t as { provider?: string | null }).provider ? <TwoLine primary={`Sent to ${(t as { provider?: string | null }).provider}`} meta={(t as { terminal_id?: string | null }).terminal_id ? `Terminal ${(t as { terminal_id?: string | null }).terminal_id}` : undefined} /> : t.is_terminal ? "Yes · amount shown to key in" : "—") },
+    // A provider-linked method names its provider and terminal (live-test E-L10); a by-hand one just says Yes.
+    { key: "is_terminal", header: "Card terminal", render: (t) => ((t as { provider?: string | null }).provider ? <TwoLine primary={(t as { provider?: string | null }).provider} meta={(t as { terminal_id?: string | null }).terminal_id ? `Terminal ${(t as { terminal_id?: string | null }).terminal_id}` : undefined} /> : t.is_terminal ? "Yes" : "—") },
     ...(canReorder
       ? [
           {

@@ -129,7 +129,7 @@ export function DayPanel({ className, layout = "panel" }: { className?: string; 
         isOpen={confirmOpen}
         onOpenChange={(o) => (!o ? setConfirming(null) : undefined)}
         title={day ? `Close business day ${businessDay(day)}?` : "Close the business day?"}
-        description="Saves the Z-report as it stands now. Every shift must be closed first."
+        description="Saves the end of day report as it stands now. Every shift must be closed first."
         isDismissable={!busy}
         footer={
           <>

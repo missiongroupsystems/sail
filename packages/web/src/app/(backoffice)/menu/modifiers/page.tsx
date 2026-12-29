@@ -3,7 +3,7 @@ import { orSignIn, requireApi } from "@/lib/api.server";
 import { ModifierGroupsView } from "./ModifierGroupsView";
 import { SharedByAllBrands } from "@/components/backoffice/SharedByAllBrands";
 
-export const metadata = { title: "Modifier groups" };
+export const metadata = { title: "Options" };
 
 export default async function ModifierGroupsPage() {
   const api = await requireApi();

@@ -9,6 +9,7 @@ import { foldQuery } from "@sail/shared";
 import { POS_API_URL } from "../api/client";
 import { useUiStore } from "../state/ui";
 import { defaultSelection, ModifierPicker, toModifiers, unmetRequirement, type Selection } from "./ModifierPicker";
+import { ApprovalNote } from "./ApprovalNote";
 import { usePos } from "./PosContext";
 import { joinNote, NO_NOTE, QuickNotes, type NoteParts } from "./QuickNotes";
 
@@ -221,14 +222,16 @@ export function OpenPriceSheet({ product, onClose, onAdd }: { product: CompiledP
         )
       }
       footer={
+        <>
+        {needsApproval ? <ApprovalNote role="manager" /> : null}
         <Button variant="primary" size="lg" isDisabled={cents <= 0} onPress={() => void onAdd(cents)} className="min-w-[260px]">
           Add {product.name} at {money(cents)}
-          {needsApproval ? <span className="ml-2 rounded-chip bg-on-primary/15 px-2 text-caption text-on-primary">Manager approval</span> : null}
         </Button>
+        </>
       }
     >
       <div className="flex justify-center pt-2">
-        <AmountPad digits={digits} onChange={setDigits} mode="cents" hint="Open price · a Manager approves it" />
+        <AmountPad digits={digits} onChange={setDigits} mode="cents" hint="Open price" />
       </div>
     </Sheet>
   );

@@ -3,6 +3,7 @@
 import { BrandButton, Icon, InlineError, Pill, useLocale, type RoundStage } from "@sail/ui";
 import { ReceiptText, Utensils } from "lucide-react";
 import type { ApiError } from "@/lib/api";
+import { plainError } from "@/lib/plain-error";
 import { hasBilledLines, lineStatusLabel, lineStatusTone, nothingToPay, roundRemoved, roundStage, shownStatus, showsPayPrompt } from "@/lib/status";
 import type { GuestLine, GuestOrder, GuestSession, OrderView } from "@/lib/types";
 import { Dock, PageHeader } from "./Shell";
@@ -71,7 +72,7 @@ export function OurTableView({ session, orderView, loading, error, onBack, onCal
 
       <main className="flex w-full min-w-0 flex-col gap-3 px-4 pb-44 pt-4">
         {!orderView && loading ? <p className="text-[15px] text-ink-2">Loading…</p> : null}
-        {!orderView && error ? <InlineError error={{ message: error.message, remedy: error.remedy ?? "Try again in a moment." }} /> : null}
+        {!orderView && error ? <InlineError error={plainError(error, "order")} /> : null}
         {/* Nothing ordered: no line and no round (a round staff removed every item of has no line left, but was ordered). */}
         {orderView && lines.length === 0 && rounds.length === 0 ? (
           <div className="flex flex-col items-center gap-4 px-4 py-20 text-center">

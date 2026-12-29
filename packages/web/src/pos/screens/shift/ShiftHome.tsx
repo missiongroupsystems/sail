@@ -102,7 +102,7 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
   const openTables = mineOrders.filter((o) => o.order_type === "dine_in").length;
   const openElsewhere = mineOrders.length - openTables;
   const where = [openTables ? `${openTables} on the floor` : null, openElsewhere ? `${openElsewhere} in Orders` : null].filter(Boolean).join(", ");
-  const openOrdersDetail = `${where ? `${where}. ` : ""}Pay or cancel them, or carry them to the next shift.`;
+  const openOrdersDetail = `${where ? `${where}. ` : ""}Pay or cancel them, or leave them for the next shift.`;
   // Each item is the register's answer since the close started: until a read answers, its item is still being checked and
   // the close cannot go on (a "No open orders" shown before the orders had loaded, or from a minute-old copy, let the
   // count start with orders still open).
@@ -130,7 +130,7 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
       status,
       onView,
       onLeave: () => setLeft((prev) => new Set(prev).add(id)),
-      leaveLabel: "Leave open",
+      leaveLabel: "Leave for next shift",
     };
   };
   const ordersFrom = mine?.station_id ? " from this station" : "";
@@ -139,7 +139,7 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
     // anything is there (the floor otherwise), so it never opens an empty list.
     mk("orders", ordersRead, { subject: `open orders${ordersFrom}`, clear: `No open orders${ordersFrom}`, one: `open order${ordersFrom}`, many: `open orders${ordersFrom}` }, openOrdersDetail, () => go({ kind: openElsewhere > 0 ? "orders" : "floor" })),
     mk("rounds", roundsRead, { subject: "QR orders waiting at this outlet", clear: "No QR orders waiting at this outlet", one: "QR order waiting at this outlet", many: "QR orders waiting at this outlet" }, "Accept or reject them on the Floor screen, under Waiting.", () => go({ kind: "floor" })),
-    mk("late", lateRead, { subject: "ticket printing at this outlet", clear: "Every ticket printed at this outlet", one: "ticket not printed at this outlet", many: "tickets not printed at this outlet" }, "Send them to the backup printer or retry from the banner.", () => go({ kind: "floor" })),
+    mk("late", lateRead, { subject: "ticket printing at this outlet", clear: "Every ticket printed at this outlet", one: "ticket not printed at this outlet", many: "tickets not printed at this outlet" }, "Print them on another printer or retry, from the banner.", () => go({ kind: "floor" })),
     mk("requests", requestsRead, { subject: "table requests open at this outlet", clear: "No table requests open at this outlet", one: "table request open at this outlet", many: "table requests open at this outlet" }, "Mark them done on the Floor screen, under Waiting.", () => go({ kind: "floor" })),
   ];
   const checklistDone = allDone(checklist);
@@ -209,7 +209,7 @@ export function ShiftHome({ onShowReport, onCounting }: { onShowReport: () => vo
         footer={
           <>
             <Button size="lg" variant="quiet" onPress={onShowReport} className={GREY_PILL}>
-              View Z-report
+              View end of day report
             </Button>
             <Button size="lg" variant="primary" onPress={() => setPhase({ kind: "idle" })}>
               Done

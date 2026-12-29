@@ -1,4 +1,4 @@
-import { ALLERGENS, currencyExponent, MAX_AMOUNT, sortAllergens, toE164, type AllergenCode } from "@sail/shared";
+import { ALLERGENS, currencyExponent, importFieldInText, MAX_AMOUNT, sortAllergens, toE164, type AllergenCode } from "@sail/shared";
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { ROLES } from "@sail/shared";
@@ -139,7 +139,7 @@ export async function runImportJob(jobId: string): Promise<ImportReport> {
     // The API shows the job's error: the database's own words stay in the log.
     if (!(e instanceof RenamesNotConfirmed)) logger.error({ err: e, jobId }, "import failed");
     // Everything the job wrote was rolled back, so it reports nothing applied; the refused rows it reached stay listed.
-    const rolledBack: ImportReport = { entities: Object.fromEntries(Object.entries(report.entities).map(([e, r]) => [e, { ...r, creates: 0, updates: 0, unchanged: 0 }])), warnings: report.warnings, renamed_products: report.renamed_products, ...(e instanceof RenamesNotConfirmed ? { error_code: "renames_not_confirmed" as const } : {}) };
+    const rolledBack: ImportReport = { entities: Object.fromEntries(Object.entries(report.entities).map(([e, r]) => [e, { ...r, creates: 0, updates: 0, unchanged: 0 }])), warnings: report.warnings, renamed_products: report.renamed_products, ...(e instanceof RenamesNotConfirmed ? { error_code: "renames_not_confirmed" as const, refused_renames: e.renames } : {}) };
     const error = e instanceof RenamesNotConfirmed ? e.message : "The import stopped on an unexpected error. Nothing was changed.";
     await withTransaction((t) => t.db.update(importJobs).set({ status: "failed", error, report: rolledBack, finishedAt: new Date() }).where(eq(importJobs.id, jobId)));
     throw e;
@@ -191,7 +191,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
     if (typeof madeUp === "string") throw new Error(madeUp);
     for (;;) {
       const sku = String(madeUp!.next++).padStart(4, "0");
-      if (sku.length > 6) throw new Error("No SKU left to make up: the numbers run to 999999. Give the row a sku");
+      if (sku.length > 6) throw new Error("No SKU left to make up: the numbers run to 999999. Give the row a SKU");
       if (!madeUp!.taken.has(sku) && !skuToProduct.has(sku) && !clashes.get("products.sku")?.has(sku)) return sku;
     }
   };
@@ -218,7 +218,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
   };
   /** Keys two stored records share once read in NFC (the unique index is on the stored text): "entity.column" → key → why a row using it is refused. */
   const clashes = new Map<string, Map<string, string>>();
-  const LABELS: Record<string, string> = { categories: "categories", modifier_groups: "modifier groups", menu_sections: "menu sections", tender_types: "tender types", void_reasons: "void reasons", staff: "staff members" };
+  const LABELS: Record<string, string> = { categories: "categories", modifier_groups: "option groups", menu_sections: "menu sections", tender_types: "payment methods", void_reasons: "void reasons", staff: "staff members" };
   /** A map of stored keys; two that are equal in NFC are kept out of it and refused by `clash`. */
   const keyMap = (entity: string, column: string, rows: { id: string; key: string; name: string | null }[]) => {
     const map = new Map<string, Stored>();
@@ -233,7 +233,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
       if (records.length < 2) continue;
       map.delete(k);
       const named = records.map((r) => `${r.name != null ? `"${r.name}" ` : ""}(id ${r.id})`);
-      found.set(k, `${column} "${k}" names ${records.length} stored ${LABELS[entity] ?? entity} whose ${column}s differ only in Unicode form: ${named.slice(0, -1).join(", ")} and ${named.at(-1)}. Change the ${column} of all but one of them, then import again`);
+      found.set(k, `${importFieldInText(column)} "${k}" names ${records.length} stored ${LABELS[entity] ?? entity} whose ${importFieldInText(column)}s differ only in Unicode form: ${named.slice(0, -1).join(", ")} and ${named.at(-1)}. Change the ${importFieldInText(column)} of all but one of them, then import again`);
     }
     if (found.size) clashes.set(`${entity}.${column}`, found);
     return map;
@@ -278,14 +278,14 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
   /** A non-empty amount cell, in minor units; a row whose cell is not an amount is refused, never read as "no amount". */
   const amountCell = (field: string, value: string) => {
     const c = minorUnits(value, exponent);
-    if (c == null) throw new Error(/^\s*[-−]/.test(value) ? `${field} "${value}" cannot be negative` : `${field} "${value}" is not an amount: write it like 4.50`);
-    if (c > MAX_AMOUNT) throw new Error(`${field} "${value}" is above the largest amount allowed`);
+    if (c == null) throw new Error(/^\s*[-−]/.test(value) ? `${importFieldInText(field)} "${value}" cannot be negative` : `${importFieldInText(field)} "${value}" is not an amount: write it like 4.50`);
+    if (c > MAX_AMOUNT) throw new Error(`${importFieldInText(field)} "${value}" is above the largest amount allowed`);
     return c;
   };
   /** A product's `course` cell: a course name (any case) or its number. Courses are positions, so the number is stored. */
   const courseCell = (value: string): number => {
     const names = settings.course_names;
-    if (names.length === 0) throw new Error(`course "${value}": courses are off, so add course names in Settings > Merchant first`);
+    if (names.length === 0) throw new Error(`course "${value}": courses are off, so add course names in Settings > Business first`);
     const byName = names.findIndex((n) => n.toLocaleLowerCase(settings.locale) === value.toLocaleLowerCase(settings.locale));
     if (byName >= 0) return byName + 1;
     const n = /^\d+$/.test(value) ? Number(value) : 0;
@@ -341,7 +341,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
     // Sail's own export names a record whose name is shared by its id.
     if (UUID.test(key) && ids[ent].has(key.toLowerCase())) return key.toLowerCase();
     const named = (ent === "categories" ? namedCategories : namedBrands).get(key.trim().toLowerCase());
-    if (named === null) throw new Error(`${label} "${key}" names more than one ${label}: give it a legacy_id`);
+    if (named === null) throw new Error(`${label} "${key}" names more than one ${label}: use its old system ID`);
     if (named === undefined) throw new Error(`${label} ${key} not found`);
     return named;
   };
@@ -420,10 +420,12 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
           const owner = other.map?.get(other.key);
           if (!owner || owner.id === id || nfc(owner.raw) !== other.key) continue;
           const [holder] = await sql.unsafe<Record<string, unknown>[]>(`select * from ${table} where merchant_id = $1 and id = $2 and ${other.column} = $3`, [merchantId, owner.id, owner.raw]);
-          if (holder) throw new Error(`${other.column} "${other.key}" belongs to another record, ${typeof holder["name"] === "string" ? `"${holder["name"]}" ` : ""}(id ${owner.id}): change it on one of them, then import again`);
+          if (holder) throw new Error(`${importFieldInText(other.column)} "${other.key}" belongs to another record, ${typeof holder["name"] === "string" ? `"${holder["name"]}" ` : ""}(id ${owner.id}): change it on one of them, then import again`);
         }
+        // A record already archived stays archived from the day it was: a row that says so again changes nothing.
+        const stillArchived = (c: string) => c === "archived_at" && existing[c] != null && values[c] != null;
         // A stored SKU that is the row's in another Unicode form is the same key, and stays as stored.
-        const changed = Object.keys(values).filter((c) => !(values[c] instanceof OnCreate) && !same(existing[c], values[c]) && !(c === "sku" && typeof existing[c] === "string" && nfc(existing[c]) === values[c]));
+        const changed = Object.keys(values).filter((c) => !(values[c] instanceof OnCreate) && !same(existing[c], values[c]) && !stillArchived(c) && !(c === "sku" && typeof existing[c] === "string" && nfc(existing[c]) === values[c]));
         const storedKey = typeof existing["legacy_id"] === "string" ? nfc(existing["legacy_id"]) : existing["legacy_id"];
         // `counted`: an update even with no column changed (a dry run's PIN, which is never compared).
         if (changed.length === 0 && (storedKey === legacyId || !legacyId) && !o.counted) {
@@ -493,10 +495,10 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               let brandId = there?.brand_id ?? named;
               if (!brandId) {
                 const live = await sql.unsafe<{ id: string }[]>(`select id from brands where merchant_id = $1 and archived_at is null`, [merchantId]);
-                if (live.length !== 1) throw new Error(live.length === 0 ? "brand_legacy_id is required: the merchant has no brand yet (import brands first)" : "brand_legacy_id is required: the merchant has more than one brand");
+                if (live.length !== 1) throw new Error(live.length === 0 ? "brand's old system ID is required: the merchant has no brand yet (import brands first)" : "brand's old system ID is required: the merchant has more than one brand");
                 brandId = live[0]!.id;
               }
-              const upserted = await upsert("outlets", lid, { brand_id: brandId, name, ...Object.fromEntries(["address", "phone", "business_registration_no", "tax_registration_no", "business_day_cutoff"].map((f) => [f, opt(row, f, (v) => v, null)])), legal_name: opt(row, "legal_name", (v) => { if (v.length > 200) throw new Error("legal_name is longer than 200 characters"); return v; }, null) });
+              const upserted = await upsert("outlets", lid, { brand_id: brandId, name, ...Object.fromEntries(["address", "phone", "business_registration_no", "tax_registration_no", "business_day_cutoff"].map((f) => [f, opt(row, f, (v) => v, null)])), legal_name: opt(row, "legal_name", (v) => { if (v.length > 200) throw new Error(`${importFieldInText("legal_name")} is longer than 200 characters`); return v; }, null) });
               remember("outlets", lid, upserted);
               break;
             }
@@ -527,17 +529,17 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               const lid = get(row, "legacy_id") || sku || "";
               // Sail's own export names every product by its id (`sail_id`), so one without a SKU or legacy id comes back.
               const sailId = get(row, "sail_id");
-              if (sailId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sailId)) errors.push(`sail_id "${sailId}" is not a Sail product id`);
+              if (sailId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sailId)) errors.push(`Sail ID "${sailId}" is not the ID of a Sail product`);
               const name = get(row, "name");
               if (!name) errors.push("name is required");
               const keyLess = !lid && !sailId;
               const sameName = keyLess && name ? (keyless.get(fold(name)) ?? 0) : 0;
-              if (sameName > 1) errors.push(`${sameName} rows without a sku, legacy_id or sail_id are named "${name}": give each a sku`);
+              if (sameName > 1) errors.push(`${sameName} rows without a SKU, old system ID or Sail ID are named "${name}": give each a SKU`);
               else if (keyLess && name) {
                 // Names compare in NFC, trimmed and in any case, as the rows of the file do among themselves.
                 const candidates = [...(liveNames?.get(fold(name)) ?? [])];
                 const live = candidates.length ? (await sql<{ sku: string | null; name: string }[]>`select sku, name from products where merchant_id = ${merchantId} and id = any(${candidates}::uuid[]) and archived_at is null order by sku nulls last`).find((p) => fold(p.name) === fold(name)) : undefined;
-                if (live) errors.push(live.sku ? `a product named "${name}" is already there: add its sku ${live.sku} to this row to update it` : `a product named "${name}" is already there: give it a sku, then add that sku to this row to update it`);
+                if (live) errors.push(live.sku ? `a product named "${name}" is already there: add its SKU ${live.sku} to this row to update it` : `a product named "${name}" is already there: give it a SKU, then add that SKU to this row to update it`);
               }
               const priceCents = check(() => amountCell("price", get(row, "price")), 0);
               const catKey = get(row, "category_legacy_id");
@@ -570,7 +572,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               const [bySailId] = sailId ? await sql<{ id: string }[]>`select id from products where merchant_id = ${merchantId} and id = ${sailId} limit 1` : [];
               // A Sail id from another business or database names nothing here: without a SKU or legacy id the row would
               // create a new copy on every run, so it is refused instead.
-              if (sailId && !bySailId && !lid) throw new Error(`sail_id ${sailId} is not a product of this business: give the row a sku or legacy_id`);
+              if (sailId && !bySailId && !lid) throw new Error(`Sail ID ${sailId} is not a product of this business: give the row a SKU or old system ID`);
               const match = madeUpSku ? { column: "sku", value: madeUpSku } : bySailId ? { column: "id", value: bySailId.id } : sku && !get(row, "legacy_id") ? { column: "sku", value: sku } : { column: "legacy_id", value: lid };
               if (get(row, "legacy_id")) clash("products", "legacy_id", lid);
               if (sku) clash("products", "sku", sku);
@@ -610,13 +612,13 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
             }
             case "modifier_options": {
               const groupId = ref("modifier_groups", get(row, "group_legacy_id"));
-              if (!groupId) throw new Error(`modifier group ${get(row, "group_legacy_id")} not found`);
+              if (!groupId) throw new Error(`option group ${get(row, "group_legacy_id")} not found`);
               const prodKey = get(row, "product_legacy_id") || get(row, "product_sku");
               const productId = ref("products", prodKey) ?? bySku(prodKey);
-              if (!productId) throw new Error(`modifier product ${prodKey} not found`);
+              if (!productId) throw new Error(`product ${prodKey} not found`);
               const childKey = get(row, "child_group_legacy_id");
               const childId = (childKey ? ref("modifier_groups", childKey) : null) ?? null;
-              if (childKey && !childId) throw new Error(`child group ${childKey} not found`);
+              if (childKey && !childId) throw new Error(`follow-up options ${childKey} not found`);
               // A blank override uses the modifier product's own price; one that does not parse refuses the row.
               const override = get(row, "price_override") ? amountCell("price_override", get(row, "price_override")) : null;
               const [existing] = await sql<{ id: string; price_override: number | null; child_group_id: string | null; sort: number }[]>`select id, price_override, child_group_id, sort from modifier_options where group_id = ${groupId} and product_id = ${productId}`;
@@ -755,7 +757,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               const outletIds = outletKeys.map((k) => ref("outlets", k));
               if (outletIds.some((x) => !x)) throw new Error(`outlet not found in ${outletKeys.join(";")}`);
               const pin = get(row, "pin");
-              if (pin && !/^\d{6}$/.test(pin)) throw new Error("pin must be 6 digits");
+              if (pin && !/^\d{6}$/.test(pin)) throw new Error("PIN must be 6 digits");
               const there = (await find("staff", "staff", "legacy_id", lid)) as { id: string; role: string; active: boolean; pin_lookup: string | null } | undefined;
               // No outlets is every outlet, as on the Team page: a blank cell gives that; a file without the column keeps
               // the outlets they have. Initials are made from the name once and then belong to the Team page.
@@ -798,7 +800,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               const lid = get(row, "legacy_id") || mobile || "";
               const name = get(row, "name");
               if (!name) throw new Error("name is required");
-              if (!lid) throw new Error("mobile or legacy_id is required");
+              if (!lid) throw new Error("mobile or old system ID is required");
               const upserted = await upsert("customers", lid, { name, mobile: given("mobile", mobile), email: opt(row, "email", (v) => v, null), marketing_consent: opt(row, "marketing_consent", bool, false) }, { match: mobile && !get(row, "legacy_id") ? { column: "mobile", value: mobile } : { column: "legacy_id", value: lid } });
               remember("customers", lid, upserted);
               break;
@@ -814,7 +816,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
               const productId = prodKey ? (ref("products", prodKey) ?? bySku(prodKey)) : undefined;
               if (prodKey && !productId) throw new Error(`product ${prodKey} not found`);
               const tile: LayoutTile = { id: `t-${i + 1}`, kind: productId ? "product" : "folder", product_id: productId, label: get(row, "label") || get(row, "folder") || "?", color: mapColour(get(row, "colour") || get(row, "color"), mapping.options?.tile_colour_map), access_level: accessLevel(get(row, "access_level")) };
-              if (!productId && !get(row, "folder")) throw new Error("a tile needs a product sku or a folder name");
+              if (!productId && !get(row, "folder")) throw new Error("a tile needs a product SKU or a folder name");
               pendingLayouts.push({ key: layoutKey, brandId, name: get(row, "layout_name") || layoutKey, page: get(row, "page") || "Page 1", folder: get(row, "folder") || null, tile });
               break;
             }
@@ -831,7 +833,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
           sql = t.sql;
         }
       }
-      if (keylessCreated) report.warnings.push(`${file.name}: ${keylessCreated === 1 ? "1 row has" : `${keylessCreated} rows have`} no sku, legacy_id or sail_id, so ${keylessCreated === 1 ? "it creates a new product" : "each creates a new product"} with a made-up SKU`);
+      if (keylessCreated) report.warnings.push(`${file.name}: ${keylessCreated === 1 ? "1 row has" : `${keylessCreated} rows have`} no SKU, old system ID or Sail ID, so ${keylessCreated === 1 ? "it creates a new product" : "each creates a new product"} with a made-up SKU`);
     }
   }
 

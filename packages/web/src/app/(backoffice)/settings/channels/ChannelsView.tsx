@@ -48,7 +48,7 @@ function defaults(l: ChannelLink | null): Values {
   };
 }
 
-/** Channel links: which menu a brand serves at an outlet on each channel, with the Scan to order behaviours. */
+/** Channel links: which menu a brand serves at an outlet on each channel, with the QR ordering behaviours. */
 export function ChannelsView({ initialLinks, outlets, brands, menus, scope: rendered }: { initialLinks: ChannelLink[]; outlets: Outlet[]; brands: Brand[]; menus: MenuSummary[]; /** The scope the page was rendered for; the list is the channels of the brand chosen in this tab. */ scope: Scope }) {
   const brandId = useScope(rendered).brandId;
   useFollowsScope();
@@ -80,7 +80,7 @@ export function ChannelsView({ initialLinks, outlets, brands, menus, scope: rend
     { key: "menu", header: "Menu", render: (l) => <span className="text-ink-2">{menuName.get(l.menu_id) ?? "—"}</span> },
     {
       key: "behaviour",
-      header: "Scan to order",
+      header: "QR ordering",
       render: (l) =>
         l.channel === "scan_to_order" ? (
           <span className="text-ink-2 break-words">
@@ -184,7 +184,7 @@ function LinkSheet({ state, outlets, brands, menus, onClose }: { state: SheetSta
             isDisabled={!!link}
             items={[
               { id: "pos", label: "POS", description: "Stations at the outlet." },
-              { id: "scan_to_order", label: "Scan to order", description: "Guests ordering from a QR code at the table." },
+              { id: "scan_to_order", label: "QR ordering", description: "Guests ordering from a QR code at the table." },
             ]}
           />
           <div className="grid gap-4 sm:grid-cols-2">
@@ -197,7 +197,7 @@ function LinkSheet({ state, outlets, brands, menus, onClose }: { state: SheetSta
           </RhfSwitch>
         </SheetSection>
         {channel === "scan_to_order" ? (
-          <SheetSection title="Scan to order">
+          <SheetSection title="QR ordering">
             <RhfSwitch control={form.control} name="hold_orders" description="Guest orders wait for a staff member to send them, instead of going straight to the kitchen.">
               Hold orders for staff
             </RhfSwitch>

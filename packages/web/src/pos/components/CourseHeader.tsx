@@ -11,6 +11,8 @@ export type CourseHeaderProps = {
   /** Every course of the order, for "Send and hold the rest" (`courseMenu`). */
   courses: readonly OrderCourse[];
   late: boolean;
+  /** A sent course with new lines, shown under their own To send header. */
+  newBelow?: boolean;
   closed: boolean;
   offline: boolean;
   onSend: () => void;
@@ -23,7 +25,7 @@ export type CourseHeaderProps = {
  * something to send (held lines included) and ⋯ with only what applies to it
  * (no ⋯ when nothing does).
  */
-export function CourseHeader({ course, courses, late, closed, offline, onSend, onMenu }: CourseHeaderProps) {
+export function CourseHeader({ course, courses, late, newBelow = false, closed, offline, onSend, onMenu }: CourseHeaderProps) {
   const chip = courseChip(course, late);
   const held = heldRemainder(course);
   const can = courseActions(course, closed);
@@ -57,9 +59,12 @@ export function CourseHeader({ course, courses, late, closed, offline, onSend, o
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="line-clamp-2 min-w-0 text-[12px] font-semibold break-words uppercase tracking-[0.04em] text-ink-3">{course.name}</span>
         <span className="flex shrink-0 items-center gap-2">
-          <Pill size="sm" tone={chip.tone}>
-            {chip.label}
-          </Pill>
+          {/* Partly sent, its new lines sit under their own To send header: the pill does not say it a second time. */}
+          {newBelow && chip.label === "Not sent" ? null : (
+            <Pill size="sm" tone={chip.tone}>
+              {chip.label}
+            </Pill>
+          )}
           {held ? <span className="text-caption whitespace-nowrap text-ink-3">{held}</span> : null}
         </span>
       </span>

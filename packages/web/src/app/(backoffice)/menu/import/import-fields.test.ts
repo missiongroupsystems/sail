@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { autoMap, decodeUtf8, FIELDS, requirements, templateCsv, unmapped } from "./import-fields";
+import { importFieldLabel } from "@sail/shared";
+import { autoMap, decodeUtf8, FIELDS, needLabel, requirements, templateCsv, unmapped } from "./import-fields";
 
 test("a header with accents maps to the field its unaccented form names", () => {
   assert.deepEqual(autoMap(FIELDS.products, ["Námé", "Prïce", "SKÚ"]), { name: "Námé", price: "Prïce", sku: "SKÚ" });
@@ -36,4 +37,26 @@ test("a products file offers allergens after tags, in the template and by auto-m
   assert.match(FIELDS.products.find((f) => f.name === "allergens")!.hint!, /gluten;milk/);
   assert.ok(templateCsv(FIELDS.products).includes(",tags,allergens,"));
   assert.equal(autoMap(FIELDS.products, ["Allergens"]).allergens, "Allergens");
+});
+
+test("fields are said in words, and a file whose headers are those words maps by itself", () => {
+  assert.equal(importFieldLabel("legacy_id"), "Old system ID");
+  assert.equal(importFieldLabel("brand_legacy_id"), "Brand's old system ID");
+  assert.equal(importFieldLabel("tax_class"), "Tax class");
+  assert.equal(needLabel("mobile or legacy_id"), "Mobile or old system ID");
+  assert.equal(autoMap(FIELDS.products, ["Old system ID"])["legacy_id"], "Old system ID");
+  for (const fields of Object.values(FIELDS)) {
+    const labels = fields.map((f) => importFieldLabel(f.name));
+    assert.equal(new Set(labels).size, labels.length, "no two fields of one file share a label");
+    for (const l of labels) assert.doesNotMatch(l, /_|legacy/);
+  }
+});
+
+test("a header as general as Order, Left or Cash is not taken for a field, nor is a value the file was never meant to save", () => {
+  assert.deepEqual(autoMap(FIELDS.tables, ["Name", "Left", "Top", "Width", "Height"]), { name: "Name" });
+  assert.deepEqual(autoMap(FIELDS.tender_types, ["Name", "Cash", "Order"]), { name: "Name" });
+  assert.deepEqual(autoMap(FIELDS.customers, ["Name", "Marketing"]), { name: "Name" });
+  // The field's own code still maps, and so does a label that says what it is.
+  assert.deepEqual(autoMap(FIELDS.tables, ["Name", "x", "SORT"]), { name: "Name", x: "x" });
+  assert.equal(autoMap(FIELDS.products, ["Dine-in price"]).price_dine_in, "Dine-in price");
 });

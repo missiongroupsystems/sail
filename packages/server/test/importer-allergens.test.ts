@@ -113,7 +113,7 @@ describe("products CSV import: allergens", () => {
     // The same SKU in this business is its own product; another business's Sail id names nothing here.
     const report = await importProducts(a, `sail_id,sku,name,price,allergens\n,S-1,Satay,8.00,milk\n${theirs},,Stolen,1.00,\n`, false);
     expect(report.entities.products!.creates).toBe(1);
-    expect(report.entities.products!.rejected.map((r) => r.reason)).toEqual([`sail_id ${theirs} is not a product of this business: give the row a sku or legacy_id`]);
+    expect(report.entities.products!.rejected.map((r) => r.reason)).toEqual([`Sail ID ${theirs} is not a product of this business: give the row a SKU or old system ID`]);
     expect(await allergens(a)).toEqual({ "S-1": ["milk"] });
     expect(await allergens(b)).toEqual({ "S-1": ["peanuts"] });
   });

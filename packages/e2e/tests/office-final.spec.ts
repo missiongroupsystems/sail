@@ -200,7 +200,7 @@ test.describe("O4 (A P9, P16): pickers", () => {
     test.setTimeout(300_000);
     await signIn(page);
     await page.goto(`${WEB}/menu/modifiers`);
-    await page.getByRole("button", { name: "Add modifier group" }).first().click();
+    await page.getByRole("button", { name: "Add option group" }).first().click();
     const sheet = page.getByRole("dialog");
     await sheet.getByLabel("Name").fill(`Picker ${Date.now()}`);
     const search = sheet.getByRole("searchbox", { name: "Add an option" });
@@ -220,7 +220,7 @@ test.describe("O4 (A P9, P16): pickers", () => {
     // An empty group cannot be saved, and says why.
     await search.fill("");
     await sheet.getByRole("button", { name: "Remove Kopi" }).click();
-    await sheet.getByRole("button", { name: "Add modifier group" }).click();
+    await sheet.getByRole("button", { name: "Add option group" }).click();
     await expect(sheet.getByText("Add at least one option: a group without options gives nothing to choose.")).toBeVisible();
     await expect(sheet).toBeVisible();
   });
@@ -362,10 +362,10 @@ test.describe("O9 (A P17–P20): small back-office fixes", () => {
     expect(orders).toBeTruthy();
     const firstCells = await page.getByRole("grid").getByRole("row").evaluateAll((rows) => rows.slice(1).map((r) => r.querySelector("td,th")?.textContent?.trim()));
     expect(firstCells.slice(0, 3)).toEqual(["1", "2", "3"]);
-    // How each is taken is in its row's columns: "Card" is keyed in, "Card (terminal)" goes to the provider (A P19).
+    // How each is taken is in its row's columns: "Card" is keyed in by hand, "Card (terminal)" names its provider and terminal (A P19).
     const grid0 = page.getByRole("grid");
-    await expect(grid0.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Card", exact: true }) })).toContainText("amount shown to key in");
-    await expect(grid0.getByRole("row").filter({ hasText: "Card (terminal)" })).toContainText("Sent to");
+    await expect(grid0.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Card", exact: true }) })).toContainText("Yes");
+    await expect(grid0.getByRole("row").filter({ hasText: "Card (terminal)" })).toContainText(/Terminal \S+/);
 
     await page.goto(`${WEB}/menu/products`);
     const grid = page.getByRole("grid", { name: "Products" });

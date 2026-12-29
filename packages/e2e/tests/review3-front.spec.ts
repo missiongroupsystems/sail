@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API, devLocal, expect, floorTables, freeTable, GUEST, keyIn, leaveChecklistOpen, pairAndSignIn, register, settleOrder, shot, test, WEB } from "./fixtures";
+import { API, devLocal, expect, floorTables, freeTable, GUEST, keyIn, leaveChecklistOpen, pairAndSignIn, register, settleOrder, shot, test, textContrast, WEB } from "./fixtures";
 
 /**
  * Third review round, front (`fix/review3-front`): the POS paid screen follows the register (a void, a switch of
@@ -59,32 +59,6 @@ async function sendRound(guest: string, lines: { product_id: string; quantity: n
 async function rejectWaiting(orderId: string) {
   const rounds = await register<{ data: { id: string; order_id: string }[] }>("GET", `/v1/outlets/${devLocal().outletId}/rounds?status=pending`);
   for (const r of rounds.data.filter((x) => x.order_id === orderId)) await register("POST", `/v1/rounds/${r.id}/reject`, { reason: "Test over" }).catch(() => undefined);
-}
-
-/**
- * WCAG contrast of a chip's text against what is behind it: the chip's own (translucent) fill painted over its button's.
- * Colours are read through a canvas, so oklab and color-mix values count as the screen shows them.
- */
-async function chipContrast(page: Page, selector: string): Promise<number> {
-  return page.evaluate((sel) => {
-    const chip = document.querySelector<HTMLElement>(sel)!;
-    const button = chip.closest("button")!;
-    const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-    const paint = (...fills: string[]) => {
-      ctx.clearRect(0, 0, 1, 1);
-      for (const f of fills) {
-        ctx.fillStyle = f;
-        ctx.fillRect(0, 0, 1, 1);
-      }
-      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-      return [r!, g!, b!];
-    };
-    const lum = ([r, g, b]: number[]) => [r!, g!, b!].map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((a, c, i) => a + c * [0.2126, 0.7152, 0.0722][i]!, 0);
-    const back = paint(getComputedStyle(button).backgroundColor, getComputedStyle(chip).backgroundColor);
-    const text = paint(getComputedStyle(button).backgroundColor, getComputedStyle(chip).color);
-    const [hi, lo] = [lum(text), lum(back)].sort((a, b) => b - a);
-    return (hi! + 0.05) / (lo! + 0.05);
-  }, selector);
 }
 
 /** Visible primary (black) action buttons on the page; a chosen option in a set of choices (a seat, a tip) is not an action. */
@@ -375,11 +349,11 @@ test("S7: one primary on the order screen while a QR order waits; the approval h
     await page.getByRole("dialog", { name: "Discount" }).getByRole("button", { name: /^% off bill/ }).click();
     await keyIn(page, "Amount keys", "10");
     const apply = page.getByRole("button", { name: /^Apply % off bill/ });
-    await expect(apply).toContainText("Manager approval");
+    await expect(page.getByRole("dialog").getByText("A Manager approves", { exact: true })).toBeVisible();
     for (const theme of ["day", "service"] as const) {
       await page.evaluate((t) => (t === "service" ? (document.documentElement.dataset.theme = "service") : delete document.documentElement.dataset.theme), theme);
       await page.waitForTimeout(150);
-      const ratio = await chipContrast(page, "[role=dialog] button.bg-primary span.rounded-chip");
+      const { ratio } = await textContrast(page, "[role=dialog] [data-approval]");
       expect(ratio, `approval hint contrast (${theme})`).toBeGreaterThanOrEqual(4.5);
       await shot(page, out(`S7-discount-approval-${theme}.png`));
     }

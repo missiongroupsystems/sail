@@ -104,14 +104,15 @@ export function PrintersView({ outlets, scope, initialOutletId, initialPrinters,
   });
 
   const columns: DataTableColumn<Printer>[] = [
-    { key: "name", header: "Name", sortable: true, isRowHeader: true, render: (p) => <span className="text-ink">{p.name}</span> },
-    { key: "address", header: "Address", sortValue: (p) => p.ip, render: (p) => <span className="font-mono text-caption text-ink-2">{p.ip}:{p.port}</span> },
-    { key: "role", header: "Role", sortable: true, render: (p) => <Badge>{label(PRINTER_ROLE_LABEL, p.role)}</Badge> },
-    { key: "paper_width", header: "Paper", sortable: true, render: (p) => <span className="tabular">{p.paper_width}</span> },
-    { key: "station_id", header: "Station", sortValue: (p) => (p.station_id ? stationName.get(p.station_id) ?? "" : ""), render: (p) => <span className="text-ink-2">{p.station_id ? stationName.get(p.station_id) ?? "Unknown station" : "Any"}</span> },
+    { key: "name", header: "Name", sortable: true, isRowHeader: true, className: "whitespace-normal! wrap-anywhere sm:min-w-36", render: (p) => <span className="text-ink">{p.name}</span> },
+    { key: "address", header: "Address", hideBelow: "sm", sortValue: (p) => p.ip, render: (p) => <span className="font-mono text-caption text-ink-2">{p.ip}:{p.port}</span> },
+    { key: "role", header: "Role", hideBelow: "sm", sortable: true, render: (p) => <Badge>{label(PRINTER_ROLE_LABEL, p.role)}</Badge> },
+    { key: "paper_width", header: "Paper", hideBelow: "sm", sortable: true, render: (p) => <span className="tabular">{p.paper_width}</span> },
+    { key: "station_id", header: "Station", hideBelow: "sm", sortValue: (p) => (p.station_id ? stationName.get(p.station_id) ?? "" : ""), render: (p) => <span className="text-ink-2">{p.station_id ? stationName.get(p.station_id) ?? "Unknown station" : "Any"}</span> },
     {
       key: "tags",
       header: "Tags",
+      hideBelow: "sm",
       render: (p) =>
         p.role !== "kitchen" ? (
           <span className="text-ink-2">—</span>
@@ -130,12 +131,12 @@ export function PrintersView({ outlets, scope, initialOutletId, initialPrinters,
           </span>
         ),
     },
-    { key: "copies", header: "Copies", numeric: true, sortable: true, render: (p) => p.copies },
-    { key: "backup", header: "Backup", sortValue: (p) => (p.backup_printer_id ? nameOf.get(p.backup_printer_id) ?? "" : ""), render: (p) => <span className="text-ink-2">{p.backup_printer_id ? nameOf.get(p.backup_printer_id) ?? "Unknown" : "—"}</span> },
-    { key: "is_default_kitchen", header: "Default", sortable: true, render: (p) => (p.is_default_kitchen ? <Badge>Default kitchen</Badge> : <span className="text-ink-2">—</span>) },
+    { key: "copies", header: "Copies", hideBelow: "sm", numeric: true, sortable: true, render: (p) => p.copies },
+    { key: "backup", header: "Backup", hideBelow: "sm", sortValue: (p) => (p.backup_printer_id ? nameOf.get(p.backup_printer_id) ?? "" : ""), render: (p) => <span className="text-ink-2">{p.backup_printer_id ? nameOf.get(p.backup_printer_id) ?? "Unknown" : "—"}</span> },
+    { key: "is_default_kitchen", header: "Default", hideBelow: "sm", sortable: true, render: (p) => (p.is_default_kitchen ? <Badge>Default kitchen</Badge> : <span className="text-ink-2">—</span>) },
     {
       key: "status",
-      header: "Relay status",
+      header: "Status",
       render: (p) => {
         if (p.archived) return <Badge>Archived</Badge>;
         const s = latestStatus(relays.data ?? [], p.id);
@@ -154,6 +155,8 @@ export function PrintersView({ outlets, scope, initialOutletId, initialPrinters,
     {
       key: "actions",
       header: "",
+      // On a phone the name needs the room; the printer's sheet has Test print too.
+      hideBelow: "sm",
       align: "end",
       render: (p) =>
         admin && !p.archived ? (
@@ -193,11 +196,11 @@ export function PrintersView({ outlets, scope, initialOutletId, initialPrinters,
           <SectionHead
             as="h2"
             id="printing-relays"
-            title="Print relays"
+            title="Print hubs"
             className="mb-3"
             actions={
               <Link href="/printing/relays" className="text-caption text-ink underline underline-offset-4">
-                Manage relays
+                Manage print hubs
               </Link>
             }
           />

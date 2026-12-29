@@ -89,7 +89,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
     initialData: outletId === initialOutletId ? initialDecor : undefined,
   });
 
-  // Printed codes order nothing until the outlet has a Scan to order channel switched on: say so here, where the
+  // Printed codes order nothing until the outlet has a QR ordering channel switched on: say so here, where the
   // codes are printed, not only on the guest's phone.
   const qrLinks = useQuery({
     queryKey: ["channel-links", "scan_to_order", outletId ?? ""],
@@ -98,7 +98,7 @@ export function FloorView({ outlets, scope, initialOutletId, initialAreas, initi
   });
   const qrOff = outlet !== null && qrLinks.data !== undefined && !qrLinks.data.some((l) => l.enabled && l.outlet_id === outletId) && (tables.data ?? []).some((t) => !t.archived);
   const qrOffNoteId = useId();
-  const qrOffNote = qrOff ? `The QR codes at ${outlet.name} do not take orders yet: the outlet has no Scan to order channel switched on. A guest who scans one is asked to speak to the staff.` : null;
+  const qrOffNote = qrOff ? `The QR codes at ${outlet.name} do not take orders yet: the outlet has no QR ordering channel switched on. A guest who scans one is asked to speak to the staff.` : null;
 
   const sortedAreas = useMemo(() => (areas.data ?? []).slice().sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, locale)), [areas.data, locale]);
   const area = sortedAreas.find((a) => a.id === areaId) ?? sortedAreas[0] ?? null;

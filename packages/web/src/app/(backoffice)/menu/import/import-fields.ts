@@ -1,3 +1,4 @@
+import { importFieldInText, importFieldLabel } from "@sail/shared";
 import type { ImportEntity } from "@/lib/api/types";
 
 /**
@@ -22,8 +23,8 @@ export const ENTITY_LABEL: Record<ImportEntity, string> = {
   outlets: "Outlets",
   categories: "Categories",
   products: "Products",
-  modifier_groups: "Modifier groups",
-  modifier_options: "Modifier options",
+  modifier_groups: "Option groups",
+  modifier_options: "Options",
   menus: "Menus",
   menu_sections: "Menu sections",
   menu_items: "Menu items",
@@ -47,7 +48,7 @@ export const FIELDS: Record<ImportEntity, ImportField[]> = {
     { name: "price", required: true, hint: "In the currency's decimals (16.00) or in its smallest unit, such as cents (1600c)" },
     { name: "sku", hint: "Made up when blank" },
     id(),
-    { name: "sail_id", hint: "The product's id in Sail's own export" },
+    { name: "sail_id", hint: "From Sail's own export" },
     { name: "kind", hint: "product or component" },
     { name: "description" },
     { name: "category_legacy_id" },
@@ -68,8 +69,8 @@ export const FIELDS: Record<ImportEntity, ImportField[]> = {
   modifier_groups: [{ name: "name", required: true }, id(), { name: "min_select" }, { name: "max_select" }, { name: "max_per_modifier" }],
   modifier_options: [
     { name: "group_legacy_id", required: true },
-    { name: "product_legacy_id", hint: "Or product_sku" },
-    { name: "product_sku", hint: "Or product_legacy_id" },
+    { name: "product_legacy_id", hint: "Or the product's SKU" },
+    { name: "product_sku", hint: "Or the product's old system ID" },
     { name: "price_override" },
     { name: "child_group_legacy_id", hint: "Two levels at most" },
     { name: "is_default" },
@@ -78,15 +79,15 @@ export const FIELDS: Record<ImportEntity, ImportField[]> = {
     { name: "parent_product_sku" },
     { name: "group_sort" },
   ],
-  menus: [{ name: "name", required: true }, { name: "brand_legacy_id", hint: "Or fill in Brand legacy ID below" }, id()],
+  menus: [{ name: "name", required: true }, { name: "brand_legacy_id", hint: "Or fill in one brand for the file below" }, id()],
   menu_sections: [{ name: "name", required: true }, { name: "menu_legacy_id", required: true }, id(), { name: "parent_legacy_id", hint: "One level" }, { name: "sort" }],
-  menu_items: [{ name: "section_legacy_id", required: true }, { name: "product_legacy_id", hint: "Or product_sku" }, { name: "product_sku", hint: "Or product_legacy_id" }, { name: "sort" }],
-  areas: [{ name: "name", required: true }, { name: "outlet_legacy_id", hint: "Or fill in Outlet legacy ID below" }, id(), { name: "sort" }],
+  menu_items: [{ name: "section_legacy_id", required: true }, { name: "product_legacy_id", hint: "Or the product's SKU" }, { name: "product_sku", hint: "Or the product's old system ID" }, { name: "sort" }],
+  areas: [{ name: "name", required: true }, { name: "outlet_legacy_id", hint: "Or fill in one outlet for the file below" }, id(), { name: "sort" }],
   tables: [{ name: "name", required: true }, { name: "area_legacy_id", required: true }, id(), { name: "seats" }, { name: "shape", hint: "rect, round or square" }, { name: "x" }, { name: "y" }, { name: "w" }, { name: "h" }],
   tender_types: [{ name: "name", required: true }, id(), { name: "is_cash" }, { name: "opens_drawer" }, { name: "is_terminal" }, { name: "sort" }],
   void_reasons: [{ name: "name", required: true }, id(), { name: "for_refunds" }, { name: "sort" }],
   staff: [{ name: "name", required: true }, { name: "role", required: true, hint: "server, cashier, manager, finance or admin" }, id(), { name: "email" }, { name: "pin", hint: "6 digits" }, { name: "outlet_legacy_ids", hint: "Separated by ; or |" }, { name: "active" }],
-  customers: [{ name: "name", required: true }, { name: "mobile", hint: "Required unless legacy_id is mapped", oneOf: true }, { ...id("Required unless mobile is mapped"), oneOf: true }, { name: "email" }, { name: "marketing_consent" }],
+  customers: [{ name: "name", required: true }, { name: "mobile", hint: "Required unless the old system ID is mapped", oneOf: true }, { ...id("Required unless the mobile is mapped"), oneOf: true }, { name: "email" }, { name: "marketing_consent" }],
   layouts: [
     { name: "label", hint: "Tile label, or map folder" },
     { name: "folder" },
@@ -94,12 +95,17 @@ export const FIELDS: Record<ImportEntity, ImportField[]> = {
     { name: "layout_legacy_id" },
     { name: "layout_name" },
     { name: "page" },
-    { name: "product_legacy_id", hint: "Or product_sku" },
+    { name: "product_legacy_id", hint: "Or the product's SKU" },
     { name: "product_sku" },
     { name: "colour", hint: "Name or hex; mapped to the 12 tile colours" },
     { name: "access_level", hint: "everyone, cashier, manager or admin" },
   ],
 };
+
+/** What `requirements` and `unmapped` name, in words: "Mobile or old system ID". */
+export function needLabel(need: string): string {
+  return need.split(" or ").map((f, i) => (i ? importFieldInText(f) : importFieldLabel(f))).join(" or ");
+}
 
 /** An entity's fields for this merchant: the course field only while it has course names. */
 export function fieldsFor(entity: ImportEntity, hasCourses: boolean): ImportField[] {
@@ -194,13 +200,17 @@ export function csvRowCount(text: string): number {
   return Math.max(0, rows - 1);
 }
 
-/** Auto-map our field to a header with the same name, ignoring case, accents, spaces and punctuation. */
+/**
+ * Auto-map our field to a header with the same name or label, ignoring case, accents, spaces and punctuation. A label of
+ * one word ("Order", "Left", "Cash") is too general to claim a column: it could be about anything, and a mapped column is saved.
+ */
 export function autoMap(fields: ImportField[], headers: string[]): Record<string, string> {
   const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const byNorm = new Map(headers.map((h) => [norm(h), h] as const));
   const out: Record<string, string> = {};
   for (const f of fields) {
-    const hit = byNorm.get(norm(f.name)) ?? byNorm.get(norm(f.name.replace(/_legacy_id$/, "_id"))) ?? byNorm.get(norm(f.name.replace(/^legacy_id$/, "id")));
+    const label = importFieldLabel(f.name);
+    const hit = byNorm.get(norm(f.name)) ?? byNorm.get(norm(f.name.replace(/_legacy_id$/, "_id"))) ?? byNorm.get(norm(f.name.replace(/^legacy_id$/, "id"))) ?? (label.includes(" ") ? byNorm.get(norm(label)) : undefined);
     if (hit) out[f.name] = hit;
   }
   return out;

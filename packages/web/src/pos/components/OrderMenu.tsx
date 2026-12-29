@@ -207,9 +207,9 @@ function ChangeTypeSheet({ isOpen, onClose, order, actions }: SheetProps) {
             <TextField label="Guests" value={pax} onChange={setPax} inputMode="numeric" inputClassName="min-h-14 text-line tabular" className="mt-3 max-w-[160px]" />
           </section>
         ) : null}
-        {type !== "dine_in" ? <TextField label={type === "takeaway" ? "Name (optional)" : "Customer name"} value={name} onChange={setName} inputClassName="min-h-14 text-line" maxLength={80} /> : null}
+        {type !== "dine_in" ? <TextField label={type === "takeaway" ? "Name" : "Customer name"} value={name} onChange={setName} inputClassName="min-h-14 text-line" maxLength={80} /> : null}
         {needsCustomer ? <TextField label="Mobile" value={mobile} onChange={setMobile} type="tel" inputClassName="min-h-14 text-line" maxLength={30} /> : null}
-        {needsCustomer ? <TextField label="Ready by (optional)" value={readyBy} onChange={setReadyBy} placeholder={example} inputClassName="min-h-14 text-line tabular" isInvalid={Boolean(readyBy && !ready)} errorMessage={readyBy && !ready ? `Use a time, for example ${example}` : undefined} /> : null}
+        {needsCustomer ? <TextField label="Ready by" value={readyBy} onChange={setReadyBy} placeholder={example} inputClassName="min-h-14 text-line tabular" isInvalid={Boolean(readyBy && !ready)} errorMessage={readyBy && !ready ? `Use a time, for example ${example}` : undefined} /> : null}
         {type === "delivery" ? <DeliveryAddressField value={address} onChange={setAddress} /> : null}
       </div>
     </Sheet>

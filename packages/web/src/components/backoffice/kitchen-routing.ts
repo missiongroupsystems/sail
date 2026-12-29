@@ -31,7 +31,8 @@ export function printsTo<P extends RoutingPrinter>(printers: P[], line: { tags: 
   return hit.length ? hit : fallback ? [fallback] : [];
 }
 
-const lower = (s: string) => (s === s.toUpperCase() ? s : s.toLowerCase());
+/** Lower case for the middle of a sentence; initials (POS, the QR of QR ordering) stay as they are. */
+const lower = (s: string) => s.split(" ").map((w) => (w === w.toUpperCase() ? w : w.toLowerCase())).join(" ");
 
 /** What limits a printer to some orders, e.g. "delivery only". */
 function limitOf(p: RoutingPrinter): string {

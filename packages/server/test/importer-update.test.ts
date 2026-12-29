@@ -254,6 +254,21 @@ describe("a re-import leaves what the file does not map alone", () => {
     const again = await run(M, [products], { "items.csv": `Sail,Legacy,Name,Price\n${p.id},OLD-7,Soup,5.00\n` });
     expect(again.products).toMatchObject({ creates: 0, updates: 0, unchanged: 1 });
   });
+
+  it("a product already archived, archived again by the same file, is unchanged and keeps the day it was archived", async () => {
+    const M = await seedMerchant(db.sql, "Archived");
+    const products: FileMap = { name: "items.csv", entity: "products", columns: { sku: "SKU", name: "Name", price: "Price", archived: "Archived" } };
+    const csv = { "items.csv": "SKU,Name,Price,Archived\nA-1,Old soup,5.00,yes\nA-2,Laksa,16.00,\n" };
+    await run(M, [products], csv);
+    const stored = async () => (await db.sql<{ sku: string; archived_at: Date | null }[]>`select sku, archived_at from products where merchant_id = ${M.merchantId} order by sku`).map((p) => [p.sku, p.archived_at?.toISOString() ?? null]);
+    const first = await stored();
+    expect(first).toEqual([["A-1", expect.any(String)], ["A-2", null]]);
+    for (const dryRun of [true, false]) expect((await run(M, [products], csv, dryRun)).products).toMatchObject({ creates: 0, updates: 0, unchanged: 2 });
+    expect(await stored()).toEqual(first);
+    // Restoring it and archiving the other are still updates.
+    expect((await run(M, [products], { "items.csv": "SKU,Name,Price,Archived\nA-1,Old soup,5.00,\nA-2,Laksa,16.00,yes\n" })).products).toMatchObject({ updates: 2, unchanged: 0 });
+    expect(await stored()).toEqual([["A-1", null], ["A-2", expect.any(String)]]);
+  });
 });
 
 describe("staff re-imports", () => {

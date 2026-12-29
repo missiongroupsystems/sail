@@ -79,7 +79,7 @@ test("1: from Even, By item puts every line whole on Bill 1 and a tap moves one 
     // An empty bill has nothing to pay or print, and is not counted.
     await expect(bill2.getByRole("button", { name: /^Pay/ })).toHaveCount(0);
     await expect(bill2.getByRole("button", { name: "Print bill" })).toHaveCount(0);
-    await expect(page.getByRole("status").filter({ hasText: "Order total" })).toContainText("across 1 bill");
+    await expect(page.getByText("Order total", { exact: true })).toHaveCount(0);
     // Tap a line, then the bill: it moves.
     await lines.getByRole("button", { name: /Kopi/ }).click();
     await page.getByRole("button", { name: "Bill 2, move the selected line here" }).click();
@@ -94,7 +94,7 @@ test("1: from Even, By item puts every line whole on Bill 1 and a tap moves one 
     await mode(page, "By item").click();
     await expect(bill2).toContainText("Nothing on this bill yet.");
     await expect(bill2.getByRole("button", { name: /^Pay/ })).toHaveCount(0);
-    await expect(page.getByRole("status").filter({ hasText: "Order total" })).toContainText("across 1 bill");
+    await expect(page.getByText("Order total", { exact: true })).toHaveCount(0);
 
     // Paid on Bill 1, the order closes with one bill: the empty one is not recorded as paid at 0.
     await payAll(order.id);

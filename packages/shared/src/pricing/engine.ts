@@ -220,7 +220,7 @@ export function price(orderIn: PricingOrderInput, rulesIn: readonly PricingRuleI
   });
   trace.push({
     step: 5,
-    title: `Tax (${context.tax_mode}, rounded ${context.tax_rounding === "per_line" ? "per line" : "once per rate"})`,
+    title: `Tax (${context.tax_mode}, rounded ${context.tax_rounding === "per_line" ? "on each item" : "once for each tax rate"})`,
     entries: [
       // Prices that include tax say so: the tax is inside the amount, not on top of a net one (review 2, N11).
       // A line whose tax differs from its own rounding took a cent so the lines add up to the rate's tax: the trace says so.

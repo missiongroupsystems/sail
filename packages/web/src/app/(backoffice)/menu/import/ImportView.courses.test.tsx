@@ -55,14 +55,14 @@ const mappedTo = (field: string) => document.querySelector<HTMLButtonElement>(`b
 test("a file dropped before the course names arrive gets its course column mapped when they do", async () => {
   const f = await open();
   await f.drop("products.csv", "name,price,course\nSatay,1200,Starters\n");
-  assert.equal(mappedTo("name"), "name", "the file is mapped");
-  assert.equal(mappedTo("course"), null, "courses not known yet: no course field");
+  assert.equal(mappedTo("Name"), "name", "the file is mapped");
+  assert.equal(mappedTo("Course"), null, "courses not known yet: no course field");
   // A mapping the merchant changed meanwhile stays as they left it.
-  await choose(document.querySelector<HTMLButtonElement>('button[aria-label="Column for price"]')!, "Not mapped");
-  assert.equal(mappedTo("price"), "Not mapped");
+  await choose(document.querySelector<HTMLButtonElement>('button[aria-label="Column for Price"]')!, "Not mapped");
+  assert.equal(mappedTo("Price"), "Not mapped");
   await f.merchantAnswered();
-  assert.equal(mappedTo("course"), "course");
-  assert.equal(mappedTo("price"), "Not mapped", "the re-run maps only the course column it could not offer before");
-  assert.equal(mappedTo("name"), "name");
+  assert.equal(mappedTo("Course"), "course");
+  assert.equal(mappedTo("Price"), "Not mapped", "the re-run maps only the course column it could not offer before");
+  assert.equal(mappedTo("Name"), "name");
   await f.view.unmount();
 });
