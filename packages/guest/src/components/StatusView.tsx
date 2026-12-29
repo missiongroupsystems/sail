@@ -5,6 +5,7 @@ import { Ban, Check, CheckCheck, ChefHat, ChevronRight, CircleAlert, ReceiptText
 import type { ReactNode } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import type { ApiError } from "@/lib/api";
+import { plainError } from "@/lib/plain-error";
 import { hasBilledLines, roundRemoved, roundStage, showsPayPrompt } from "@/lib/status";
 import type { GuestStreamStatus } from "@/lib/stream";
 import type { GuestLine, GuestRound, GuestSession, OrderView } from "@/lib/types";
@@ -15,7 +16,7 @@ export type StatusViewProps = {
   session: GuestSession;
   orderView: OrderView | null;
   loading: boolean;
-  /** The register's error when the order view could not be read (shown with its remedy). */
+  /** The register's error when the order view could not be read. */
   error: ApiError | null;
   lastRoundId: string | null;
   streamStatus: GuestStreamStatus | null;
@@ -81,7 +82,7 @@ export function StatusView({ session, orderView, loading, error, lastRoundId, st
       <main className="flex w-full min-w-0 flex-col gap-4 px-4 pb-44 pt-4">
         {highlighted && !removed(highlighted) ? <SentBanner stage={roundStage(highlighted, order)} at={clock(highlighted.submitted_at)} guestName={highlighted.guest_name} /> : null}
         {!orderView && loading ? <p className="text-[15px] text-ink-2">Loading…</p> : null}
-        {!orderView && error ? <InlineError error={{ message: error.message, remedy: error.remedy ?? "Try again in a moment." }} /> : null}
+        {!orderView && error ? <InlineError error={plainError(error, "order")} /> : null}
         {orderView && !highlighted ? <p className="py-8 text-center text-[15px] text-ink-2">You haven&rsquo;t ordered yet.</p> : null}
 
         {highlighted ? (

@@ -4,6 +4,9 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Guest app and kitchen display: a shorter review page and plainer notices
+On the guest's review page each item is shorter (choices run on one line, 44px controls), so five fit on a phone. While Send is off, the line above it says why (ordering not open, an item to remove, a wait) and the button keeps its label; the banner that repeated it at the top of that page is gone. A digital receipt for an order with one bill is headed "Receipt"; a split one still says "Receipt · Bill 2 of 3". A failure on the phone says what happened and what to do, never a status code, a record id or the server's own message. On the kitchen display, a failed read or tap does the same, and asking before un-pairing a screen no longer moves the page. In `@sail/ui`, `GuestStepper` takes `compact` for 44px keys. No API changed.
+
 ### Pricing rules: a quieter page in plainer words
 Pricing > Rules now has three headings, Fees, Item discounts and Whole-order discounts (were Fees, and Discounts with "Each line" and "The whole order" under it), with one line about order: "Applied from top to bottom. Drag to change the order." A list with no rules keeps its heading, with one line and its add button; from Whole-order discounts, Add discount opens set to the whole order. While a rule is dragged, the lists it cannot go to fade. With the keyboard on a drag handle, its heading says which keys move the rule. Drag handles are 44px at every size, with rows as tall as before. The tables are as wide as their headings and no longer scroll sideways on a phone, where Applies to and How are left out (both are in the rule's sheet).
 

@@ -3,6 +3,7 @@
 import { BillDocumentView, LocaleProvider } from "@sail/ui";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, createGuestApi, readReceipt, toApiError } from "@/lib/api";
+import { plainError } from "@/lib/plain-error";
 import type { ReceiptRead } from "@/lib/types";
 import { AlertTriangle, Clock } from "lucide-react";
 import { Notice } from "./Notices";
@@ -46,7 +47,10 @@ export function ReceiptPage({ token }: { token: string }) {
     );
   }
   if (state.kind === "expired") return <Notice icon={Clock} title="We can&apos;t open this receipt" body="Ask the restaurant for a copy." />;
-  if (state.kind === "error") return <Notice icon={AlertTriangle} title={state.error.message} body={state.error.remedy ?? "Try again in a moment."} />;
+  if (state.kind === "error") {
+    const said = plainError(state.error, "receipt");
+    return <Notice icon={AlertTriangle} title={said.message} body={said.remedy} />;
+  }
 
   return (
     <LocaleProvider settings={{ currency: state.receipt.document.currency, currencyExponent: state.receipt.document.currency_exponent, locale: state.receipt.document.header.locale, timeZone: state.receipt.document.header.time_zone }}>

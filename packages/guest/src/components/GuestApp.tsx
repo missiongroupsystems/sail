@@ -9,6 +9,7 @@ import { API_URL, ApiError, createGuestApi, createSession, getMenu, getOrder, su
 import { createBasketStore, type BasketItem } from "@/lib/basket";
 import { useBrandRoot } from "@/lib/brand";
 import { QueryProvider, keys } from "@/lib/query";
+import { plainError } from "@/lib/plain-error";
 import { offendingKey, type SendError } from "@/lib/send-errors";
 import { clearSession, deviceId, loadSession, saveSession } from "@/lib/storage";
 import { GuestStream, type GuestStreamStatus } from "@/lib/stream";
@@ -83,7 +84,7 @@ function GuestAppInner({ token }: { token: string }) {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<SendError | null>(null);
   const clearSendError = useCallback(() => setSendError(null), []);
-  // "Could not reach the restaurant" is about the connection: once the phone is back online it goes, and Send is there to
+  // "We can't reach the restaurant" is about the connection: once the phone is back online it goes, and Send is there to
   // try again (final2 C Low: it stayed after the connection returned).
   useEffect(() => {
     const back = () => setSendError((e) => (e?.error.code === "unavailable" ? null : e));
@@ -461,18 +462,17 @@ function GuestAppInner({ token }: { token: string }) {
     );
   }
   if (phase.kind === "unavailable") {
+    const said = plainError(phase.error, "open");
     return (
-      <Notice icon={AlertTriangle} title={phase.error.message} body={phase.error.remedy ?? "Please order with a member of staff."}>
+      <Notice icon={AlertTriangle} title={said.message} body={said.remedy}>
         <RetryButton onPress={() => startSession(true)} />
       </Notice>
     );
   }
   if (phase.kind === "loading" || !session) return <LoadingMenu />;
   if (menuQuery.isError && !menu && toApiError(menuQuery.error).status !== 401) {
-    const err = toApiError(menuQuery.error);
-    // A plain heading, with the register's words under it, as on the other notices (T10).
     return (
-      <Notice place={placeRef.current} icon={AlertTriangle} title="The menu didn't load" body={`${err.message.replace(/([^.!?])$/, "$1.")} ${err.remedy ?? "Try again in a moment."}`}>
+      <Notice place={placeRef.current} icon={AlertTriangle} title="The menu didn't load" body={plainError(toApiError(menuQuery.error), "menu").remedy}>
         <RetryButton onPress={() => menuQuery.refetch()} />
       </Notice>
     );

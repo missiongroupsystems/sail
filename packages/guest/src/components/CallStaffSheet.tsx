@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { createRequest, toApiError, type GuestApi } from "@/lib/api";
 import { requestLabel } from "@/lib/format";
+import { plainError, type PlainError } from "@/lib/plain-error";
 
 export type CallStaffSheetProps = {
   isOpen: boolean;
@@ -16,7 +17,7 @@ export type CallStaffSheetProps = {
   guestName: string;
 };
 
-type Outcome = { kind: "sending" } | { kind: "sent" } | { kind: "too_soon"; remedy: string | null } | { kind: "error"; message: string; remedy: string | null };
+type Outcome = { kind: "sending" } | { kind: "sent" } | { kind: "too_soon"; remedy: string | null } | ({ kind: "error" } & PlainError);
 
 const SENT = "Sent";
 /** Pressed again too soon: say so, with the register's remedy ("Try again in 42 seconds."). */
@@ -41,7 +42,7 @@ export function CallStaffSheet({ isOpen, onOpenChange, api, requests, guestName 
       setTimeout(() => rows.current?.closest<HTMLElement>('[role="dialog"]')?.querySelector<HTMLElement>('button[aria-label="Close"]')?.focus(), 0);
     } catch (e) {
       const err = toApiError(e);
-      setOutcomes((o) => ({ ...o, [type]: err.isRateLimited ? { kind: "too_soon", remedy: err.remedy ?? null } : { kind: "error", message: err.message, remedy: err.remedy ?? null } }));
+      setOutcomes((o) => ({ ...o, [type]: err.isRateLimited ? { kind: "too_soon", remedy: err.remedy ?? null } : { kind: "error", ...plainError(err, "ask") } }));
     }
   };
 

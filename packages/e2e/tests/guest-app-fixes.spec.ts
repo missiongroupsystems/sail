@@ -331,14 +331,51 @@ test("B4: at 390 wide the item sheet's button fits one line, an unmet choice and
   }
 });
 
-test("menu error: a plain heading, with the register's words under it", async ({ page, watch }) => {
+test("menu error: a plain heading and what to do, never the register's words", async ({ page, watch }) => {
   watch.allow({ status: 503, url: /\/menu$/, why: "the menu read is answered 503 on purpose" });
   await page.route("**/v1/channel-links/*/menu", (route) => route.fulfill({ status: 503, json: { code: "internal", message: "The register replied with status 503", remedy: "Try again in a moment." } }));
   await page.goto(`${GUEST}/t/${await freeTableToken()}`);
   await expect(page.getByRole("heading", { level: 1, name: "The menu didn't load" })).toBeVisible({ timeout: 120_000 });
-  await expect(page.getByText(/The register replied with status 503\. Try again in a moment\./)).toBeVisible();
+  await expect(page.getByText("Try again, or order with a member of staff.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/The register replied/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   await shot(page, shots("menu-error"));
+});
+
+test("Review: five items fit on a phone, every control 44px, and nothing runs past the side at 360", async ({ page }) => {
+  const { token, orderId } = await seatedTable();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${GUEST}/t/${token}`);
+    for (const dish of ["Laksa", "Kopi", "Mee Goreng", "Char Kway Teow", "Laksa"]) {
+      await page.getByRole("button", { name: new RegExp(`^${dish},`) }).first().click({ timeout: 120_000 });
+      const sheet = page.getByRole("dialog", { name: dish, exact: true });
+      const need = sheet.getByRole("button", { name: /^Choose an option/ });
+      if (await need.isVisible()) await sheet.getByText("Chicken", { exact: true }).click();
+      await sheet.getByRole("button", { name: /^Add (to order|·)/ }).click();
+      await expect(sheet).toHaveCount(0);
+    }
+    await page.getByRole("button", { name: /^Review order, 5 items/ }).click();
+    const lines = page.getByRole("list", { name: "Your items" }).locator(":scope > li");
+    await expect(lines).toHaveCount(5);
+    await expect(page.getByText("Subtotal", { exact: true })).toBeVisible();
+    const send = page.getByRole("button", { name: "Send 5 items to the kitchen", exact: true });
+    // The whole of the fifth line is above the bar that holds Send, with the page not scrolled.
+    const bar = (await send.locator("xpath=ancestor::div[contains(@class,'fixed')]").boundingBox())!;
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    const last = (await lines.nth(4).boundingBox())!;
+    expect(last.y + last.height).toBeLessThanOrEqual(bar.y);
+    for (const b of await page.getByRole("list", { name: "Your items" }).getByRole("button").all()) {
+      const box = (await b.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+    await shot(page, shots("review-five"));
+    await page.setViewportSize({ width: 360, height: 740 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await shot(page, shots("review-five-360"));
+  } finally {
+    await settleOrder(orderId);
+  }
 });
 
 test("a second round within the phone's ten seconds: Send waits and says for how long", async ({ page, watch }) => {
@@ -393,7 +430,7 @@ test("a refused staff request and a sold-out line show in the inline notice, not
     await expect(bill.getByRole("alert")).toBeEmpty();
     await sheet.getByRole("button", { name: "Ask for the bill" }).click();
     const refused = bill.getByRole("alert");
-    await expect(refused).toContainText("The register replied with status 503");
+    await expect(refused).toHaveText("Your request wasn't sentTry again, or ask staff in person.");
     // One alert: the notice inside does not add a second.
     await expect(bill.getByRole("alert")).toHaveCount(1);
     expect(await refused.locator("> div").evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(await tokenColour(page, "--status-alert-tint"));

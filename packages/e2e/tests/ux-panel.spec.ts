@@ -347,7 +347,7 @@ test.describe("guest phone 390×844", () => {
       await page.getByRole("button", { name: /^Review order, 1 item/ }).click();
       await expect(page.getByText(/^Note: no peanuts/)).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-      const send = (await page.getByRole("button", { name: /to the kitchen$|Ordering isn.t open yet/ }).boundingBox())!;
+      const send = (await page.getByRole("button", { name: "Send 1 item to the kitchen", exact: true }).boundingBox())!;
       expect(send.x + send.width).toBeLessThanOrEqual(390);
     } finally {
       // The phone first: cancelling the order ends its session, and a read the phone still had on the wire is refused.

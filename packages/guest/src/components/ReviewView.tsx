@@ -5,12 +5,12 @@ import { Pencil, ShoppingBag, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Input, Label, TextField as AriaTextField } from "react-aria-components";
 import type { BasketItem } from "@/lib/basket";
+import { plainError, waitWords } from "@/lib/plain-error";
 import { offendingKey, type SendError } from "@/lib/send-errors";
 import type { CompiledMenu, GuestSession, GuestTax } from "@/lib/types";
 import { priceNote } from "./priceNote";
 import type { Quote } from "./useQuote";
 import { Dock, PageHeader } from "./Shell";
-import { StaffBanner } from "./StaffBanner";
 
 export type { SendError };
 
@@ -47,7 +47,7 @@ function maxQuantity(menu: CompiledMenu, productId: string): number {
   return cap != null ? Math.max(1, Math.min(50, cap)) : 50;
 }
 
-const sendAgainIn = (n: number) => `You can send again in ${n} ${n === 1 ? "second" : "seconds"}.`;
+const sendAgainIn = (n: number) => `You can send again in ${waitWords(n)}.`;
 
 export function ReviewView({ session, menu, items, guestName, onGuestName, canOrder, sending, error, onEdit, onRemove, onQuantity, onSend, onBack, onClearError, tax, quote }: ReviewViewProps) {
   // How many things go to the kitchen, as on the cart bar (a count, not a figure the register prices).
@@ -79,7 +79,9 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
 
   // The menu already says these are gone: flag them here and keep Send off until they are removed (D-N3).
   const goneKeys = new Set(items.filter((i) => { const p = menu.products[i.product_id]; return !p || p.sold_out || !p.available_now; }).map((i) => i.key));
-  const generalError = error && !badKey && error.kind !== "table_not_open" && error.kind !== "rate_limited" ? error.error : null;
+  const generalError = error && !badKey && error.kind !== "table_not_open" && error.kind !== "rate_limited" ? plainError(error.error, "send") : null;
+  // Why Send is off, in the dock over it; the button keeps its own label.
+  const sendOff = !canOrder ? "Ordering isn't open at this table yet. Please ask a member of staff." : goneKeys.size ? `Remove the unavailable ${goneKeys.size === 1 ? "item" : "items"} to send.` : null;
 
   const [dockHeight, setDockHeight] = useState(0);
   // At least the page's usual 160px, more when the dock is taller, with a 24px gap above it.
@@ -91,7 +93,6 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
 
       {/* The page ends clear of the dock however tall it grows: offline, waiting to send again, the caption wrapped. */}
       <main className={`flex w-full flex-col gap-7 px-4 pt-2 ${items.length ? "pb-40" : "pb-8"}`} style={dockClear ? { paddingBottom: dockClear } : undefined}>
-        {!canOrder ? <StaffBanner className="mt-2" /> : null}
         {generalError ? <InlineError error={generalError} className="mt-2" /> : null}
 
         {items.length === 0 ? (
@@ -108,17 +109,19 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
           <ul className="flex flex-col divide-y divide-rule-subtle" aria-label="Your items">
             {items.map((item) => {
               const itemError = badKey === item.key && error ? error.error : null;
+              const said = itemError ? plainError(itemError, "send") : null;
               return (
-                <li key={item.key} className="flex flex-col gap-2 py-4">
+                <li key={item.key} className="flex flex-col gap-1.5 py-2.5">
                   <div className="flex items-start justify-between gap-4">
                     {/* Plain words: Edit below changes the choices or the note. */}
                     <div className="min-w-0 flex-1">
                       <p className="font-display text-[16px] leading-snug font-medium text-ink wrap-anywhere">{item.name}</p>
                       <AllergyPills codes={item.allergy_flags} className="my-1" />
                       {item.modifiers.length ? (
-                        <ul className="flex flex-col" aria-label="Choices">
-                          {item.modifiers.map((m) => (
-                            <li key={`${m.group_id}:${m.product_id}`} className="text-[14px] leading-snug text-ink-2 wrap-anywhere">
+                        // One run of text, so a dish with several choices stays short.
+                        <ul className="text-[14px] leading-snug text-ink-2 wrap-anywhere" aria-label="Choices">
+                          {item.modifiers.map((m, i) => (
+                            <li key={`${m.group_id}:${m.product_id}`} className="inline">
                               {modifierLabel(m)}
                               {m.price ? (
                                 <>
@@ -126,6 +129,7 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
                                   <Money cents={m.price} signed size="caption" className="text-[14px] text-ink-2" />
                                 </>
                               ) : null}
+                              {i < item.modifiers.length - 1 ? ", " : null}
                             </li>
                           ))}
                         </ul>
@@ -146,20 +150,20 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
                   {goneKeys.has(item.key) ? (
                     <InlineError error={{ message: menu.products[item.product_id]?.sold_out || !menu.products[item.product_id] ? "No longer available." : "Not available right now.", remedy: "Remove it to send the rest." }} />
                   ) : null}
-                  {itemError ? <InlineError error={{ message: itemError.message, remedy: itemError.remedy ?? (error?.kind === "group" ? "Tap Edit to choose." : null) }} /> : null}
+                  {said ? <InlineError error={{ message: said.message, remedy: itemError?.remedy ?? (error?.kind === "group" ? "Tap Edit to choose." : said.remedy) }} /> : null}
                   {/* Wraps rather than widening the page: stepper, Edit and Remove fit one row at 360 px, and never push past it. */}
                   <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                     {/* An unavailable line (sold out, closed or off the menu) cannot grow: its + is off and it has no Edit; Remove takes it off so the rest can be sent. */}
-                    <GuestStepper value={item.quantity} onChange={(q) => (sending ? undefined : onQuantity(item.key, q))} min={1} max={goneKeys.has(item.key) ? item.quantity : maxQuantity(menu, item.product_id)} label={`Quantity of ${item.name}`} />
-                    <span className="ml-auto flex items-center">
+                    <GuestStepper compact value={item.quantity} onChange={(q) => (sending ? undefined : onQuantity(item.key, q))} min={1} max={goneKeys.has(item.key) ? item.quantity : maxQuantity(menu, item.product_id)} label={`Quantity of ${item.name}`} />
+                    <span className="-mr-2 ml-auto flex items-center">
                       {/* The way to change the choices or the note, 44px tall (D-N2). */}
                       {!goneKeys.has(item.key) ? (
-                        <BrandButton variant="quiet" onPress={() => onEdit(item.key)} isDisabled={sending} aria-label={`Edit ${item.name}`} className="min-h-11 gap-1.5 px-2.5 text-[14.5px] text-ink-2">
+                        <BrandButton variant="quiet" onPress={() => onEdit(item.key)} isDisabled={sending} aria-label={`Edit ${item.name}`} className="min-h-11! gap-1.5 px-2! text-[14.5px] text-ink-2">
                           <Icon icon={Pencil} size={18} />
                           Edit
                         </BrandButton>
                       ) : null}
-                      <BrandButton variant="quiet" onPress={() => onRemove(item.key)} isDisabled={sending} aria-label={`Remove ${item.name}`} className="min-h-11 gap-1.5 px-2.5 text-[14.5px] text-ink-2">
+                      <BrandButton variant="quiet" onPress={() => onRemove(item.key)} isDisabled={sending} aria-label={`Remove ${item.name}`} className="min-h-11! gap-1.5 px-2! text-[14.5px] text-ink-2">
                         <Icon icon={Trash2} size={18} />
                         Remove
                       </BrandButton>
@@ -195,20 +199,22 @@ export function ReviewView({ session, menu, items, guestName, onGuestName, canOr
       {items.length > 0 ? (
         <Dock keeps onHeight={setDockHeight}>
           <div className="flex flex-col gap-2">
-            {/* Before anything is sent: the guest pays after the meal, and how the prices are taxed. */}
-            <p className="text-center text-caption text-balance text-ink-2">You pay after your meal. {priceNote(tax)}</p>
-            {/* One round every few seconds from a phone: say why Send waits, so it does not read as a failed send (T10). */}
-            {/* Said once, politely, in a live region that is always here; the number on screen counts down unannounced. */}
-            <p role="status" className="sr-only">
-              {error?.kind === "rate_limited" ? sendAgainIn(error.retryIn) : ""}
+            {/* One line over Send. While Send is off it says why; otherwise that the guest pays after the meal, and how the
+                prices are taxed. One round every few seconds from a phone: the wait is said too, so it does not read as a
+                failed send (T10). The reason is said once, politely, in a live region that is always here; the number on
+                screen counts down unannounced. */}
+            <p role="status" className={sendOff ? "text-center text-caption text-balance text-ink-2" : "sr-only"}>
+              {sendOff ?? (error?.kind === "rate_limited" ? sendAgainIn(error.retryIn) : "")}
             </p>
-            {error?.kind === "rate_limited" && retryIn > 0 ? (
+            {sendOff ? null : retryIn > 0 ? (
               <p aria-hidden className="text-center text-caption text-ink-2">
                 {sendAgainIn(retryIn)}
               </p>
-            ) : null}
-            <BrandButton variant="accent" block className="min-h-14 text-[16.5px]" onPress={onSend} isPending={sending} isDisabled={!canOrder || retryIn > 0 || goneKeys.size > 0}>
-              {!canOrder ? "Ordering isn’t open yet" : goneKeys.size ? (goneKeys.size === 1 ? "Remove the unavailable item to send" : "Remove unavailable items to send") : `Send ${count} ${count === 1 ? "item" : "items"} to the kitchen`}
+            ) : (
+              <p className="text-center text-caption text-balance text-ink-2">You pay after your meal. {priceNote(tax)}</p>
+            )}
+            <BrandButton variant="accent" block className="min-h-14 text-[16.5px]" onPress={onSend} isPending={sending} isDisabled={sendOff !== null || retryIn > 0}>
+              {`Send ${count} ${count === 1 ? "item" : "items"} to the kitchen`}
             </BrandButton>
           </div>
         </Dock>
