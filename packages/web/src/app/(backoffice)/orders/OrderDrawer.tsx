@@ -17,7 +17,8 @@ import { useSession } from "@/lib/session-context";
 import { statusIcon, statusTone, whoFor } from "./OrdersView";
 import { RefundSheet, refundableChecks } from "./RefundSheet";
 import { useFreshErrors } from "@/lib/fresh-errors";
-import { balanceParts, eventLabel } from "@/lib/format";
+import { balanceParts } from "@/lib/format";
+import { orderHistory } from "@/lib/order-history";
 import { lineCourseName } from "@/components/backoffice/courses";
 import { useCourseNames } from "@/components/backoffice/use-course-names";
 
@@ -47,6 +48,8 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
   const canInvoice = !readOnly && can(me, "documents.issue_invoice");
   const canPrint = !readOnly && can(me, "receipts.print");
   const canReprint = !readOnly && can(me, "print_jobs.reprint");
+  // The audit trail is a Manager's (audit.list), as the Activity page is: below, it is never read.
+  const canAudit = can(me, "audit.list");
 
   const [refund, setRefund] = useState<{ checkId: string | null } | null>(null);
   const [reopen, setReopen] = useState(false);
@@ -64,6 +67,12 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
     queryKey: [...keys.outletEvents(outletId ?? ""), orderId],
     queryFn: () => req(api.GET("/v1/outlets/{id}/events", { params: { path: { id: outletId! }, query: { aggregate_id: orderId!, limit: 1000 } } })).then((r) => r.data),
     enabled: orderId !== null && outletId !== null,
+  });
+  const audit = useQuery({
+    // What was done about the order without changing it: an assistant's request turned down, an override given.
+    queryKey: keys.audit({ order_id: orderId ?? undefined }),
+    queryFn: () => req(api.GET("/v1/audit", { params: { query: { order_id: orderId!, limit: 500 } } })).then((r) => r.data),
+    enabled: orderId !== null && canAudit,
   });
   const refunds = useQuery({
     queryKey: boKeys.orderRefunds(orderId ?? ""),
@@ -86,8 +95,9 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
   const o = order.data;
   // Names a voided line's course; read only for an order that carries courses.
   const courseNames = useCourseNames(o?.courses !== undefined);
-  // A reprice is the register's bookkeeping between the events a person did; it is left out of the list.
-  const shownEvents = useMemo(() => events.data?.filter((e) => e.type !== "order.repriced"), [events.data]);
+  // Shown once both reads are in, so no row moves; without the audit (a role below Manager, or a failed read), the events alone.
+  const auditWaits = canAudit && audit.isPending;
+  const history = useMemo(() => (events.data && !auditWaits ? orderHistory(events.data, audit.data ?? []) : null), [events.data, audit.data, auditWaits]);
   const lines = useMemo(() => (o?.lines ?? []).slice().sort((a, b) => (a.seat_no ?? 0) - (b.seat_no ?? 0) || a.sort - b.sort), [o]);
   const checks = useMemo(() => ((o?.checks ?? []) as CheckSnapshot[]).slice().sort((a, b) => a.index - b.index), [o]);
   const refundable = useMemo(() => refundableChecks(checks), [checks]);
@@ -509,29 +519,20 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
           </SheetSection>
           ) : null}
 
-          <SheetSection label="Order history" aside={<span className="text-caption text-ink-3 tabular">{shownEvents ? `${shownEvents.length}` : "loading"}</span>}>
-            {events.isPending ? <Skeleton lines={3} /> : null}
-            <InlineError error={events.error} />
-            {shownEvents && shownEvents.length === 0 ? <p className="text-ink-2">Nothing recorded yet.</p> : null}
-            {(shownEvents ?? []).length ? (
+          <SheetSection label="Order history" aside={<span className="text-caption text-ink-3 tabular">{history ? `${history.length}` : "loading"}</span>}>
+            <InlineError error={events.error ?? audit.error} />
+            {!history && !events.error ? <Skeleton lines={3} /> : null}
+            {history && history.length === 0 ? <p className="text-ink-2">Nothing recorded yet.</p> : null}
+            {history?.length ? (
               <Group>
                 <ol className="flex flex-col divide-y divide-rule-subtle">
-                  {(shownEvents ?? []).map((e) => (
-                    <li key={e.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5">
-                      <span className="tabular whitespace-nowrap text-ink-2" title={fullStamp(e.occurred_at)}>
-                        {dayClock(e.occurred_at)}
+                  {history.map((h) => (
+                    <li key={h.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5">
+                      <span className="tabular whitespace-nowrap text-ink-2" title={fullStamp(h.at)}>
+                        {dayClock(h.at)}
                       </span>
-                      <span className="text-caption text-ink">{eventLabel(e.type, e.payload)}</span>
-                      {/* Who, who approved it, then why: the dot only between two of them, never before the first. */}
-                      <span className="text-caption text-ink-2">
-                        {[
-                          typeof e.actor === "object" && e.actor && "name" in e.actor && e.actor.name ? String(e.actor.name) : "",
-                          e.approval && typeof e.approval === "object" && "approver_name" in e.approval && e.approval.approver_name ? `approved by ${String(e.approval.approver_name)}` : "",
-                          e.reason && typeof e.reason === "object" && "text" in e.reason && e.reason.text ? String(e.reason.text) : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
+                      <span className="text-caption text-ink">{h.label}</span>
+                      <span className="min-w-0 text-caption text-ink-2 [overflow-wrap:anywhere]">{h.about}</span>
                     </li>
                   ))}
                 </ol>

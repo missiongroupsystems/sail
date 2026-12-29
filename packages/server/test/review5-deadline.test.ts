@@ -43,7 +43,7 @@ describe("V7: a request transaction past its deadline answers 503 and leaves not
     setTxStallForTests(null);
     expect(r.status, JSON.stringify(r.body)).toBe(503);
     expect(r.body.code).toBe("overloaded");
-    expect(r.body.remedy).toMatch(/Try again/);
+    expect(r.body.remedy).toBe("Check whether it went through, then try again.");
     expect(took).toBeGreaterThanOrEqual(ms() - 50);
     expect(took).toBeLessThan(ms() + 2_500);
     expect(admissionGate().inFlight).toBe(0);
@@ -128,6 +128,14 @@ describe("V7: a request transaction past its deadline answers 503 and leaves not
       await new Promise((res) => setTimeout(res, 3_000));
       await db.sql.unsafe(`drop trigger if exists test_slow_commit on products; drop function if exists test_slow_commit()`);
     }
+  });
+
+  it("a read past the deadline has nothing to check: it says only to try again", async () => {
+    setTxStallForTests({ at: "before_commit", ms: ms() + 1_000 });
+    const r = await call<{ remedy?: string }>("GET", "/v1/products", { token: m.admin.token });
+    setTxStallForTests(null);
+    expect(r.status, JSON.stringify(r.body)).toBe(503);
+    expect(r.body.remedy).toBe("Try again.");
   });
 
   it("an ordinary request is not affected", async () => {

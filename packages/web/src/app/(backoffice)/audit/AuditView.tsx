@@ -134,7 +134,7 @@ export function detailsLine(reason: string | null | undefined, details: string):
 
 function Details({ entry: a }: { entry: AuditEntry }) {
   const { money, locale, fullStamp } = useLocale();
-  return <span className="text-ink-2 break-words">{detailsLine(a.reason, compact(a, (c) => money(c), locale, (iso) => fullStamp(iso)))}</span>;
+  return <span className="text-ink-2 [overflow-wrap:anywhere]">{detailsLine(a.reason, compact(a, (c) => money(c), locale, (iso) => fullStamp(iso)))}</span>;
 }
 
 function When({ iso }: { iso: string }) {

@@ -168,7 +168,7 @@ export function agentRoutes(app: OpenAPIHono<AppEnv>) {
     const ok = res.status < 400;
     const [updated] = await db().update(proposals).set({ status: ok ? "approved" : "failed", decidedBy: p.id, decidedByName: "name" in p ? p.name : null, decidedAt: new Date(), result: { status: res.status, body } }).where(eq(proposals.id, id)).returning();
     const ev = await appendEvent({ merchantId: p.merchantId, outletId: prop.outletId, type: ok ? "proposal.approved" : "proposal.failed", aggregate: { kind: "proposal", id }, operationId: "proposals.approve", payload: { proposal_id: id, operation_id: prop.operationId, agent_identity_id: prop.agentIdentityId, result_status: res.status, result_code: (body as { code?: string } | null)?.code ?? null }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
-    await recordAudit(p, { action: "proposals.approve", targetKind: prop.targetKind ?? "proposal", targetId: prop.targetId ?? id, outletId: prop.outletId ?? undefined, details: { proposal_id: id, operation_id: prop.operationId, outcome: ok ? "approved" : "failed" } });
+    await recordAudit(p, { action: "proposals.approve", targetKind: prop.targetKind ?? "proposal", targetId: prop.targetId ?? id, outletId: prop.outletId ?? undefined, details: { proposal_id: id, operation_id: prop.operationId, outcome: ok ? "approved" : "failed", ...orderOf(prop) } });
     return c.json({ data: toProposal(updated!), events: [ev], warnings: ok ? [] : [`The frozen request failed (${res.status}); the agent must propose again from the current state.`] }, 200);
   });
 
@@ -179,12 +179,17 @@ export function agentRoutes(app: OpenAPIHono<AppEnv>) {
     const prop = await lockPendingProposal(id);
     const [updated] = await db().update(proposals).set({ status: "rejected", decidedBy: p.id, decidedByName: "name" in p ? p.name : null, decidedAt: new Date(), rejectReason: reason }).where(eq(proposals.id, id)).returning();
     const ev = await appendEvent({ merchantId: p.merchantId, outletId: prop.outletId, type: "proposal.rejected", aggregate: { kind: "proposal", id }, operationId: "proposals.reject", payload: { proposal_id: id, operation_id: prop.operationId, agent_identity_id: prop.agentIdentityId }, reason: { text: reason }, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey") }, p);
-    await recordAudit(p, { action: "proposals.reject", targetKind: prop.targetKind ?? "proposal", targetId: prop.targetId ?? id, outletId: prop.outletId ?? undefined, reason, details: { proposal_id: id } });
+    await recordAudit(p, { action: "proposals.reject", targetKind: prop.targetKind ?? "proposal", targetId: prop.targetId ?? id, outletId: prop.outletId ?? undefined, reason, details: { proposal_id: id, ...orderOf(prop) } });
     return c.json({ data: toProposal(updated!), events: [ev], warnings: [] }, 200);
   });
 }
 
 export { TIERS };
+
+/** A request about a bill or a payment names its order as well, so it is found with the rest of the order's audit. */
+function orderOf(prop: { orderId: string | null; targetId: string | null }) {
+  return prop.orderId && prop.orderId !== prop.targetId ? { order_id: prop.orderId } : {};
+}
 
 /** A stored pin comes back from jsonb with its keys reordered, so compare the figures, not the serialisation. */
 function samePin(a: Record<string, unknown> | null, b: Record<string, unknown>): boolean {

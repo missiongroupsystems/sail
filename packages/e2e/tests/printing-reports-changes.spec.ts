@@ -183,7 +183,7 @@ test.describe("printing, reports and changes", () => {
     try {
       jobs.push(...(await register<{ data: { id: string }[] }>("POST", `/v1/printers/${printer.id}/test`, {})).data.map((j) => j.id));
       await signInAdmin(page, `/printing/jobs?outlet=${outletId}`);
-      await page.getByRole("button", { name: "Printer" }).click();
+      await page.getByRole("button", { name: "Any printer Printer", exact: true }).click();
       await page.getByRole("option", { name }).click();
       await page.getByRole("button", { name: "Preview" }).first().click();
       const dialog = page.getByRole("dialog");

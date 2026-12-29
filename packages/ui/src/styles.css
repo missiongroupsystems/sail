@@ -558,6 +558,16 @@
   }
 }
 
+/* An open sheet prints by itself, whole: the page behind it is left out, and nothing holds it to one screen. */
+@media print {
+  html:has([data-print-alone]) {
+    overflow: visible !important;
+  }
+  body:has([data-print-alone]) > :not([data-print-alone]):not(:has([data-print-alone])) {
+    display: none !important;
+  }
+}
+
 /* Back-office components (v0.3) live beside the core set; Tailwind scans them too. */
 @source "./backoffice";
 

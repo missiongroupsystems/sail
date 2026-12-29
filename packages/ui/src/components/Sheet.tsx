@@ -39,17 +39,20 @@ export function Sheet({ isOpen, onOpenChange, title, description, children, foot
       onOpenChange={onOpenChange}
       isDismissable={isDismissable}
       isKeyboardDismissDisabled={!isDismissable}
-      className="fixed inset-0 z-50 flex justify-end bg-(--scrim) data-[entering]:animate-fade-in data-[exiting]:animate-fade-out"
+      data-print-alone
+      className="fixed inset-0 z-50 flex justify-end bg-(--scrim) print:static print:block print:bg-transparent data-[entering]:animate-fade-in data-[exiting]:animate-fade-out"
     >
       <Modal
         className={cx(
           "h-full w-full overflow-hidden bg-surface shadow-sheet outline-none sm:my-2 sm:mr-2 sm:h-[calc(100%-16px)] sm:rounded-sheet",
+          // On paper: the whole of it, over as many pages as it takes.
+          "print:m-0 print:h-auto print:max-w-none print:overflow-visible print:rounded-none print:shadow-none",
           "data-[entering]:animate-sheet-in data-[exiting]:animate-sheet-out",
           widths[width],
           className,
         )}
       >
-        <AriaDialog className="flex h-full flex-col outline-none">
+        <AriaDialog className="flex h-full flex-col outline-none print:block print:h-auto">
           {({ close }) => (
             <>
               <header className="flex items-start justify-between gap-4 px-5 pt-4 pb-3 border-b border-rule-subtle">
@@ -60,18 +63,18 @@ export function Sheet({ isOpen, onOpenChange, title, description, children, foot
                   {description ? <p className="mt-0.5 text-body text-ink-2 [overflow-wrap:anywhere]">{description}</p> : null}
                 </div>
                 {labelledClose ? (
-                  <Button variant="quiet" size="md" onPress={close} className="-mr-2 gap-1.5 text-ink-2!">
+                  <Button variant="quiet" size="md" onPress={close} className="-mr-2 gap-1.5 text-ink-2! print:hidden">
                     <Icon icon={X} size={16} />
                     Close
                   </Button>
                 ) : (
-                  <Button variant="quiet" iconOnly aria-label="Close" onPress={close} className="-mr-2 text-ink-2!">
+                  <Button variant="quiet" iconOnly aria-label="Close" onPress={close} className="-mr-2 text-ink-2! print:hidden">
                     <Icon icon={X} size={16} />
                   </Button>
                 )}
               </header>
               <SheetBody>{children}</SheetBody>
-              {footer ? <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-rule-subtle px-5 py-4 max-sm:px-4 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-2.5 max-sm:[&>button]:text-[13.5px]">{footer}</footer> : null}
+              {footer ? <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-rule-subtle px-5 py-4 print:hidden max-sm:px-4 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-2.5 max-sm:[&>button]:text-[13.5px]">{footer}</footer> : null}
             </>
           )}
         </AriaDialog>
@@ -84,7 +87,7 @@ export function Sheet({ isOpen, onOpenChange, title, description, children, foot
 function SheetBody({ children }: { children: ReactNode }) {
   const { ref, onScroll, fadeClass } = useEdgeFade<HTMLDivElement>([], "y");
   return (
-    <div ref={ref} onScroll={onScroll} className={cx("min-h-0 flex-1 overflow-y-auto px-5 py-5", fadeClass)}>
+    <div ref={ref} onScroll={onScroll} className={cx("min-h-0 flex-1 overflow-y-auto px-5 py-5 print:overflow-visible print:[mask-image:none]", fadeClass)}>
       {children}
     </div>
   );

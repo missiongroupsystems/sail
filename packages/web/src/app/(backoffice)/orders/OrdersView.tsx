@@ -71,14 +71,20 @@ export function whoFor(o: OrderSnapshot, tableName: (id: string | null) => strin
   return ref?.name || ref?.mobile || "—";
 }
 
-/** What an order still owes, or is owed, under its total: nothing for a settled or cancelled order. */
-export function Owing({ order: o }: { order: Pick<OrderSnapshot, "status" | "balance"> }) {
+/** Under an order's total: "Unpaid" until something is paid, then what is still owed. Nothing for a settled or cancelled order. */
+export function Owing({ order: o }: { order: Pick<OrderSnapshot, "status" | "paid_total" | "balance"> }) {
   if (o.status === "cancelled" || o.balance === 0) return null;
   const { owed, cents } = balanceParts(o.balance);
   // The outer element keeps the register's signed balance.
   return (
     <span className="whitespace-nowrap text-[12.5px] leading-4 text-ink-2" data-cents={o.balance}>
-      <Money cents={cents} size="caption" /> {owed ? "owed to the guest" : "still to pay"}
+      {!owed && o.paid_total === 0 ? (
+        "Unpaid"
+      ) : (
+        <>
+          <Money cents={cents} size="caption" /> {owed ? "owed to the guest" : "still to pay"}
+        </>
+      )}
     </span>
   );
 }

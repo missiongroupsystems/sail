@@ -87,7 +87,7 @@ export const requestPipeline: MiddlewareHandler<AppEnv> = async (c, next) => {
     }
     if (e instanceof TxDeadlineError) {
       logger.warn({ requestId, path, ms: e.ms }, "request transaction past its deadline");
-      throw new AppError("overloaded", "This took too long to finish", { remedy: "Check whether it went through, then try again." });
+      throw new AppError("overloaded", "This took too long to finish", { remedy: READ_METHODS.has(c.req.method) ? "Try again." : "Check whether it went through, then try again." });
     }
     throw e;
   } finally {

@@ -16,8 +16,8 @@ export default function BackofficeError({ error, reset }: { error: Error & { dig
       <div className="flex max-w-[560px] flex-col items-start gap-4">
         <InlineError
           error={{
-            message: process.env.NODE_ENV === "development" ? error.message : fromRegister ? "The server did not reply." : "Something on this page failed in the browser.",
-            remedy: fromRegister ? "Check that the API is running at the configured address, then try again." : "Try again. If it happens again, reload the page.",
+            message: process.env.NODE_ENV === "development" ? error.message : fromRegister ? "The server could not be reached, or it replied with an error." : "Something on this page failed in the browser.",
+            remedy: fromRegister ? "Try again. If it happens again, check that the server is running." : "Try again. If it happens again, reload the page.",
           }}
         />
         <Button variant="primary" onPress={reset}>

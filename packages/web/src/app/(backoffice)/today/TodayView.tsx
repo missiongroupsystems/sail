@@ -254,7 +254,8 @@ export function TodayView({ outlets, scope, initialOutletId, initialDescription 
               aside={
                   lateJobs.length > 1 ? (
                     <Button variant="quiet" className="-mx-4 min-h-9 max-sm:min-h-11 text-caption" onPress={() => setRerouteLate(true)}>
-                      Print all on another printer
+                      {/* Counted: an expired ticket is listed too, but can only be reprinted. */}
+                      {`Print ${lateJobs.length} on another printer`}
                     </Button>
                   ) : late.data ? (
                     `${notPrinted.length}`
