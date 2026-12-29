@@ -13,6 +13,7 @@ import { formatBps } from "@/lib/format";
 import { keys } from "@/lib/query";
 import { RuleSheet, type RuleSheetState } from "./RuleSheet";
 import type { RuleBody } from "./rule-form";
+import { describePlace } from "./rule-place";
 import { appliesToBrand, groupVersions, listOf, orderAfterDrop, seenVersions, withPending, type RuleList, type RuleRow } from "./rule-order";
 import { useCan } from "@/lib/can";
 import { plural } from "@/components/backoffice/register";
@@ -150,6 +151,7 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
     );
   };
 
+  const placeOf = (r: RuleRow) => describePlace(r.body, outlets, brands);
   const columns: DataTableColumn<RuleRow>[] = [
     {
       key: "name",
@@ -165,7 +167,11 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
         return (
           <span className="flex flex-col items-start gap-0.5 leading-5">
             <span className="inline-flex flex-wrap items-center gap-2">
-              <span className="text-ink">{r.body.name}</span>
+              <span>
+                <span className="text-ink">{r.body.name}</span>
+                {/* On a phone Applies to steps aside, so where the rule applies follows its name. */}
+                {placeOf(r) ? <span className="text-ink-2 sm:hidden"> {placeOf(r)}</span> : null}
+              </span>
               {statusBadge(r.current)}
             </span>
             {r.current.status === "scheduled" ? (
@@ -197,7 +203,7 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
           </span>
         ),
     },
-    { key: "scope", header: "Applies to", width: "18%", hideBelow: "sm", render: (r) => <span className="text-ink-2">{describeScope(r.body, categories)}</span> },
+    { key: "scope", header: "Applies to", width: "18%", hideBelow: "sm", render: (r) => <span className="text-ink-2">{[describeScope(r.body, categories), placeOf(r)].filter(Boolean).join(" ")}</span> },
     {
       key: "application",
       header: "How",
@@ -306,7 +312,7 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
       )}
       <InlineError error={versions.error} className="mt-4" />
 
-      <RuleSheet state={sheet} onClose={() => setSheet(null)} outlets={outlets} brands={brands} categories={categories} groups={groups} allRules={groupVersions(versions.data)} />
+      <RuleSheet state={sheet} onClose={() => setSheet(null)} outlets={outlets.filter((o) => !o.archived)} brands={liveBrands} categories={categories} groups={groups} allRules={groupVersions(versions.data)} />
     </>
   );
 }

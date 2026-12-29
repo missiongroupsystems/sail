@@ -2,7 +2,6 @@
 
 import { Check, ChefHat, Circle, CircleX, Inbox, Send, Truck, type LucideIcon } from "lucide-react";
 import { Badge, DataTable, FilterTabs, EmptyState, InlineError, Money, Select, TextField, type DataTableColumn, useLocale } from "@sail/ui";
-import { countsAsCheck } from "@sail/shared";
 import { useQuery } from "@tanstack/react-query";
 import { keepWithinOutlet } from "@/lib/outlet-placeholder";
 import { useEffect, useMemo, useState } from "react";
@@ -21,8 +20,6 @@ import { balanceParts } from "@/lib/format";
 import { useUrlState } from "@/lib/url-state";
 import { DateRangeFields } from "../reports/ReportRange";
 import { rangeValid as isRangeValid, shownOrders } from "./orders-range";
-
-const OPEN_STATUSES = new Set(["open", "fired", "ready", "out_for_delivery"]);
 
 const ANY = "__any__";
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -95,7 +92,7 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
   const { outletId, setOutletId, scoped } = useOutletChoice(outlets, scope, initialOutletId);
   const today = useBusinessDate(outletId);
   const [range, setRange] = useState<Range>(initial?.range ?? "today");
-  // Status is a tab the register filters by; the chosen tab shows how many rows came back.
+  // Status is a tab the register filters by; the chosen tab shows how many orders match.
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
   const [orderType, setOrderType] = useState<string | null>(null);
   // All orders: a range of business dates; either end may be left empty (a link with the old `?date=` opens as that one day).
@@ -116,7 +113,8 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
       order_type: orderType ?? undefined,
       // All orders always asks for a range, so the register lists the newest first and the cap drops the oldest: an empty
       // To is today, as no order has a later business date.
-      ...(range === "today" ? { business_date: today ?? undefined } : { business_date_from: from || undefined, business_date_to: to || (today ?? undefined) }),
+      // Today also lists the orders still open from an earlier day, first, as Today's "Open now" counts them.
+      ...(range === "today" ? { business_date: today ?? undefined, include_open: "true" as const } : { business_date_from: from || undefined, business_date_to: to || (today ?? undefined) }),
       q: dq || undefined,
     }),
     [statusTab, orderType, range, from, to, dq, today],
@@ -124,8 +122,7 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
 
   const orders = useQuery({
     queryKey: keys.orders(outletId ?? "", filters),
-    queryFn: () =>
-      req(api.GET("/v1/outlets/{id}/orders", { params: { path: { id: outletId! }, query: { ...filters, order_type: filters.order_type as (typeof ORDER_TYPES)[number] | undefined, limit: LIMIT + 1 } } })).then((r) => r.data as unknown as OrderSnapshot[]),
+    queryFn: () => req(api.GET("/v1/outlets/{id}/orders", { params: { path: { id: outletId! }, query: { ...filters, order_type: filters.order_type as (typeof ORDER_TYPES)[number] | undefined, limit: LIMIT + 1, counts: "true" } } })).then((r) => ({ rows: r.data as unknown as OrderSnapshot[], counts: r.counts! })),
     enabled: outletId !== null && (range === "today" ? today !== null : rangeValid && (to !== "" || today !== null)),
     placeholderData: keepWithinOutlet(outletId),
     refetchInterval: range === "today" ? 15_000 : false,
@@ -141,7 +138,7 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
 
   const columns: DataTableColumn<OrderSnapshot>[] = [
     { key: "order_no", header: "Order", isRowHeader: true, render: (o) => <span className="font-medium text-ink">{o.order_no}</span> },
-    { key: "opened_at", header: "Opened", sortable: true, render: (o) => <span className="tabular whitespace-nowrap" title={dayClock(o.opened_at)}>{range === "today" ? clock(o.opened_at) : dayClock(o.opened_at)}</span> },
+    { key: "opened_at", header: "Opened", sortable: true, render: (o) => <span className="tabular whitespace-nowrap" title={dayClock(o.opened_at)}>{range === "today" && o.business_date === today ? clock(o.opened_at) : dayClock(o.opened_at)}</span> },
     // Below 1280px Type and Items step aside so the row fits without a sideways scroll (F-N2).
     { key: "order_type", header: "Type", sortable: true, hideBelow: "xl", render: (o) => label(ORDER_TYPE_LABEL, o.order_type) },
     { key: "status", header: "Status", sortable: true, render: (o) => <Badge tone={statusTone(o.status)} icon={statusIcon(o.status)}>{label(ORDER_STATUS_LABEL, o.status)}</Badge> },
@@ -175,22 +172,19 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
   ];
 
   // One more than is shown, so the cap line says so only when there is an older order.
-  const list = shownOrders(orders.data, range === "today" || rangeValid, LIMIT);
+  const list = shownOrders(orders.data?.rows, range === "today" || rangeValid, LIMIT);
   const shown = list?.rows ?? [];
-  // Counts of the checks among the rows on screen; no amount is worked out here. An empty or cancelled order is listed but
-  // not counted (`countsAsCheck`, the rule the reports count by): its row shows no items.
-  const checks = shown.filter(countsAsCheck);
-  const openCount = checks.filter((o) => OPEN_STATUSES.has(o.status)).length;
-  const completedCount = checks.filter((o) => o.status === "completed").length;
-  const covers = checks.reduce((n, o) => n + (o.pax ?? 0), 0);
+  // The register's counts of every order the filters match, never of the rows on screen, which stop at the limit. With no
+  // filter on, the Today view's are Today's own figures: Open is "Open now", and Completed and Guests are the day report's.
+  const counts = list && orders.data?.counts;
 
   return (
     <>
       {outlets.length > 0 ? (
         <StatTiles className="mb-6">
-          <StatTile label="Open" value={list ? openCount : "—"} />
-          <StatTile label="Completed" value={list ? completedCount : "—"} />
-          <StatTile label="Guests" value={list ? covers : "—"} />
+          <StatTile label="Open" value={counts ? counts.open : "—"} />
+          <StatTile label="Completed" value={counts ? counts.completed : "—"} />
+          <StatTile label="Guests" value={counts ? counts.covers : "—"} />
         </StatTiles>
       ) : null}
       {/* Top-aligned, so a message under To leaves the row's fields in line. */}
@@ -217,7 +211,7 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
           className="self-center"
           selectedId={statusTab}
           onSelect={setStatusTab}
-          options={(["all", "open", "completed", "cancelled"] as const).map((id) => ({ id, label: id === "all" ? "All" : id === "open" ? "Open" : id === "completed" ? "Completed" : "Cancelled", count: id === statusTab && list ? shown.length : undefined }))}
+          options={(["all", "open", "completed", "cancelled"] as const).map((id) => ({ id, label: id === "all" ? "All" : id === "open" ? "Open" : id === "completed" ? "Completed" : "Cancelled", count: id === statusTab && counts ? counts.orders : undefined }))}
         />
         <Select aria-label="Order type" variant="toolbar" size="sm" selectedKey={orderType ?? ANY} onSelectionChange={(k) => setOrderType(k === ANY ? null : k)} items={[{ id: ANY, label: "Any type" }, ...ORDER_TYPES.map((t) => ({ id: t, label: ORDER_TYPE_LABEL[t]! }))]} />
         <TextField size="sm" aria-label="Search orders" type="search" value={q} onChange={setQ} placeholder="Order number or customer" className="w-[240px]" />

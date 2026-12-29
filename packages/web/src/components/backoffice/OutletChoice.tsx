@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Select, cx, outletOwnName } from "@sail/ui";
+import { Button, Select, cx, outletOwnName, useEdgeFade } from "@sail/ui";
 import { useEffect, useState } from "react";
 import { brandLeading } from "@/components/office/parts";
 import type { Brand, Outlet } from "@/lib/api/types";
@@ -46,14 +46,24 @@ export function choosableOutlets(outlets: Outlet[], outletId: string | null, bra
  * The outlets of the brand in scope, as one row at the top of a page that works per outlet, with the chosen one
  * marked. It is the scope picker's outlet choice laid out flat: choosing here changes the page at once and is
  * remembered the same way, so the picker and every other page follow. Each outlet shows its own name, as the
- * brand is already in scope. A long row scrolls sideways. With one outlet
- * or none there is nothing to choose, and it renders nothing: the page's own empty state covers none.
+ * brand is already in scope. A long row scrolls sideways inside itself, faded where there is more: its
+ * one grid column may shrink to nothing, so the row never sets a least width for the toolbar or the page around it.
+ * With one outlet or none there is nothing to choose, and it renders nothing: the page's own empty state covers none.
  */
 export function OutletChoice({ outlets, scope: rendered, outletId, onChange }: { outlets: Outlet[]; scope: Scope; outletId: string | null; onChange: (id: string | null) => void }) {
   const state = useScopeState();
   const scope = state?.scope ?? rendered;
   const brandName = useSession().brands.find((b) => b.id === scope.brandId)?.name;
   const live = choosableOutlets(outlets, outletId, scope.brandId);
+  const { ref, onScroll, fadeClass } = useEdgeFade<HTMLElement>([live.length]);
+  // As the section tabs do, the chosen outlet is brought to the middle; one too long for that shows its start, clear of
+  // the 28px fade.
+  useEffect(() => {
+    const el = ref.current;
+    const chosen = el?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (el && chosen && el.scrollWidth > el.clientWidth) el.scrollLeft = Math.max(0, chosen.offsetLeft - Math.max(28, (el.clientWidth - chosen.offsetWidth) / 2));
+    onScroll();
+  }, [outletId, live.length, ref, onScroll]);
   if (live.length < 2) return null;
   // The tab and the page move on the press; the choice is saved behind them. Every page with this row asks for an
   // outlet's data itself, so nothing waits for the save or for a server render. The choice names the outlet's own brand.
@@ -63,8 +73,8 @@ export function OutletChoice({ outlets, scope: rendered, outletId, onChange }: {
     if (o.id !== scope.outletId) state?.choose({ brandId: o.brand_id, outletId: o.id }, { revert: () => onChange(before) });
   };
   return (
-    <nav aria-label="Outlets" className="max-w-full overflow-x-auto">
-      <span className="inline-flex h-9 max-sm:h-auto items-center gap-0.5 rounded-[10px] bg-surface-2 p-0.5">
+    <nav ref={ref} onScroll={onScroll} aria-label="Outlets" className={cx("relative grid max-w-full grid-cols-[minmax(0,max-content)] overflow-x-auto", fadeClass)}>
+      <span className="inline-flex h-9 w-max max-sm:h-auto items-center gap-0.5 rounded-[10px] bg-surface-2 p-0.5">
         {live.map((o) => (
           <Button
             key={o.id}

@@ -1957,7 +1957,7 @@ export interface paths {
         };
         /**
          * List orders
-         * @description Orders of an outlet by status, type, table, business date or search; takeaway/pickup/delivery sorted by ready-by. `business_date_from` and `business_date_to` select an inclusive range of business dates (either may be left out; `business_date_from` must not be after `business_date_to`) and list the newest first, so a range larger than `limit` drops its oldest orders.
+         * @description Orders of an outlet by status, type, table, business date or search; takeaway/pickup/delivery sorted by ready-by. `business_date_from` and `business_date_to` select an inclusive range of business dates (either may be left out; `business_date_from` must not be after `business_date_to`) and list the newest first, so a range larger than `limit` drops its oldest orders. `include_open=true` with a `business_date` also lists the orders still open from any other day, before that day's own. `counts=true` adds `counts` over every order the filters match, however many `limit` leaves out: `orders`, `open` (empty ones too), and `completed` and `covers` as the reports count them (completed orders that are not empty).
          */
         get: operations["orders.list"];
         put?: never;
@@ -23741,6 +23741,10 @@ export interface operations {
                 business_date_to?: string;
                 table_id?: string;
                 open_only?: "true" | "false";
+                /** @description With `business_date`: also the orders still open from any other day, listed first. */
+                include_open?: "true" | "false";
+                /** @description Adds `counts` over every order the filters match, whatever the limit. */
+                counts?: "true" | "false";
                 /** @description Any part of the order number or the customer's name or mobile. Accents and case are ignored. */
                 q?: string;
                 limit?: number;
@@ -23764,6 +23768,12 @@ export interface operations {
                             [key: string]: unknown;
                         }[];
                         next_cursor: string | null;
+                        counts?: {
+                            orders: number;
+                            open: number;
+                            completed: number;
+                            covers: number;
+                        };
                     };
                 };
             };

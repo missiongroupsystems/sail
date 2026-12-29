@@ -58,7 +58,8 @@ export function Button({ variant = "secondary", size = "md", iconOnly = false, c
       {isPending ? (
         <>
           <Icon icon={Loader2} size={18} className="keep-motion animate-spin" />
-          <span className="opacity-70">{children}</span>
+          {/* May be narrower than its words, so a label that truncates still does beside the spinner. */}
+          <span className="min-w-0 opacity-70">{children}</span>
         </>
       ) : (
         children
