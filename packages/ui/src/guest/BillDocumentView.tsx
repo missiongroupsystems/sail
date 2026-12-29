@@ -66,8 +66,10 @@ export function BillDocumentView({ document: doc, className }: BillDocumentViewP
   const t = doc.totals;
   const tax = taxRows(t.taxes, t.tax_mode);
   const { stamp } = useLocale();
+  // "Receipt" alone for an order with one bill, which the register labels "Bill 1"; "Receipt · Bill 2 of 3" for a split one.
+  const title = doc.check_label === "Bill 1" ? KIND_LABEL[doc.kind] : `${KIND_LABEL[doc.kind]} · ${doc.check_label}`;
   return (
-    <article className={cx("flex flex-col gap-5", className)} aria-label={`${KIND_LABEL[doc.kind]} ${doc.check_label}`}>
+    <article className={cx("flex flex-col gap-5", className)} aria-label={title}>
       <header className="flex flex-col items-center gap-1 text-center">
         <span aria-hidden className="mb-3 flex size-[72px] items-center justify-center rounded-full bg-surface-2 text-ink">
           <Icon icon={ReceiptText} size={32} />
@@ -75,7 +77,7 @@ export function BillDocumentView({ document: doc, className }: BillDocumentViewP
         <h1 className="font-display text-[28px] leading-tight font-semibold tracking-tight text-balance text-ink wrap-anywhere">{doc.header.brand_name}</h1>
         <p className="text-[15px] text-ink-2">{doc.header.outlet_name}</p>
         <p className="mt-2 text-[15.5px] font-medium text-ink">
-          {KIND_LABEL[doc.kind]} · {doc.check_label}
+          {title}
         </p>
         <p className="text-[14px] text-ink-2 tabular">
           Order {doc.header.order_no}
