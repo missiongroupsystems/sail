@@ -1,4 +1,5 @@
 import type { ApiError } from "./api";
+import { countItems } from "./format";
 
 /** What the phone was doing when it failed: the sentence says that, not what the register called it. */
 export type Doing = "open" | "menu" | "order" | "send" | "ask" | "receipt";
@@ -56,7 +57,7 @@ export function plainError(err: ApiError, doing: Doing): PlainError {
     if (err.code === "idempotency_conflict" || (err.code === "state_conflict" && /same unique value/.test(err.message))) return { message: "Some of this order may already be sent", remedy: UNCLEAR.send!.remedy };
     if (err.code === "state_conflict" && /order is closed/.test(err.message)) return { message: "This table's order is closed", remedy: "Ask a member of staff." };
     const most = err.status === 400 ? /at most (\d+) items/.exec(err.message)?.[1] : undefined;
-    if (most) return { message: "Your order is too long to send at once", remedy: `Cut the list to ${most} items, then send the rest as a second order.` };
+    if (most) return { message: "Your order is too long to send at once", remedy: `Cut the list to ${countItems(Number(most))}, then send the rest as a second order.` };
     if (err.isNotFound && /on this menu/.test(err.message)) return { message: "Something in your order is no longer on the menu", remedy: "Check your items, or ask a member of staff." };
   }
   return failed;
