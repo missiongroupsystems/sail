@@ -1,7 +1,7 @@
 "use client";
 
 import { Printer as PrinterIcon } from "lucide-react";
-import { Badge, Button, DataTable, EmptyState, InlineError, Select, Switch, type DataTableColumn, useLocale } from "@sail/ui";
+import { Badge, Button, cx, DataTable, EmptyState, InlineError, Select, Switch, type DataTableColumn, useLocale } from "@sail/ui";
 import { useQuery } from "@tanstack/react-query";
 import { keepWithinOutlet } from "@/lib/outlet-placeholder";
 import { useMemo, useState } from "react";
@@ -62,6 +62,23 @@ export function PrintJobsView({ outlets, scope, initialOutletId, initialPrinters
   const onDone = (text: string, warnings: string[]) => setNote({ text, warnings });
   const { reroute } = useJobMutations(onDone);
 
+  const kindOf = (j: PrintJob) => (
+    <span className="text-ink">
+      {label(PRINT_JOB_KIND_LABEL, j.kind)}
+      {j.copies > 1 ? <span className="text-caption text-ink-2"> · copy {j.copy_no}/{j.copies}</span> : null}
+    </span>
+  );
+  /** What went wrong and where it moved; null when there is nothing to say. An expired job is not a fault: its note is quiet. */
+  const notesOf = (j: PrintJob) =>
+    j.last_error || j.rerouted_to || j.rerouted_from ? (
+      <>
+        {j.last_error ? <span className={j.status === "expired" ? "text-ink-2" : "text-status-alert"}>{j.last_error}</span> : null}
+        {j.rerouted_to ? <span className="text-caption text-ink-2">Moved to {printerOfJob(j.rerouted_to)}</span> : null}
+        {j.rerouted_from ? <span className="text-caption text-ink-2">Moved from {printerOfJob(j.rerouted_from)}</span> : null}
+      </>
+    ) : null;
+  const actionsOf = (j: PrintJob) => <JobRowActions job={j} printers={printers.data ?? []} onDone={onDone} compact />;
+
   const columns: DataTableColumn<PrintJob>[] = [
     {
       key: "age",
@@ -74,23 +91,16 @@ export function PrintJobsView({ outlets, scope, initialOutletId, initialPrinters
         </span>
       ),
     },
-    { key: "kind", header: "Kind", render: (j) => <span className="text-ink">{label(PRINT_JOB_KIND_LABEL, j.kind)}{j.copies > 1 ? <span className="text-caption text-ink-2"> · copy {j.copy_no}/{j.copies}</span> : null}</span> },
+    { key: "kind", header: "Kind", render: kindOf },
     { key: "printer", header: "Printer", render: (j) => <span className="text-ink-2">{printerName.get(j.printer_id) ?? "Unknown printer"}</span> },
     { key: "status", header: "Status", render: (j) => <JobStatus job={j} /> },
     { key: "attempts", header: "Attempts", numeric: true, render: (j) => j.attempts },
     {
       key: "last_error",
       header: "Last error",
-      render: (j) => (
-        <span className="inline-flex flex-col leading-tight">
-          {/* An expired job is not a fault: its note is quiet. */}
-          {j.last_error ? <span className={j.status === "expired" ? "text-ink-2" : "text-status-alert"}>{j.last_error}</span> : <span className="text-ink-2">—</span>}
-          {j.rerouted_to ? <span className="text-caption text-ink-2">Moved to {printerOfJob(j.rerouted_to)}</span> : null}
-          {j.rerouted_from ? <span className="text-caption text-ink-2">Moved from {printerOfJob(j.rerouted_from)}</span> : null}
-        </span>
-      ),
+      render: (j) => <span className="inline-flex flex-col leading-tight">{notesOf(j) ?? <span className="text-ink-2">—</span>}</span>,
     },
-    { key: "actions", header: "", align: "end", className: "[&>span]:justify-end", render: (j) => <JobRowActions job={j} printers={printers.data ?? []} onDone={onDone} compact /> },
+    { key: "actions", header: "", align: "end", className: "[&>span]:justify-end", render: actionsOf },
   ];
 
   return (
@@ -127,15 +137,38 @@ export function PrintJobsView({ outlets, scope, initialOutletId, initialPrinters
       {outlets.length === 0 ? (
         <EmptyState title="No outlets yet" hint="Print jobs belong to an outlet." />
       ) : jobs.isError && !jobs.data ? null : (
-        <DataTable
-          aria-label="Print jobs"
-          columns={columns}
-          rows={rows}
-          rowKey={(j) => j.id}
-          isLoading={jobs.isPending}
-          className={jobs.isPlaceholderData ? "opacity-60" : undefined}
-          emptyState={<EmptyState variant="centred" icon={PrinterIcon} title={lateOnly ? "Nothing late" : "No print jobs"} hint={lateOnly ? "Every ticket printed within 10 seconds." : undefined} />}
-        />
+        <>
+          {/* A phone lists the tickets, so each one's actions are in reach without scrolling sideways. */}
+          {rows.length > 0 ? (
+            <ul aria-label="Print jobs" className={cx("divide-y divide-rule-subtle sm:hidden", jobs.isPlaceholderData && "opacity-60")}>
+              {rows.map((j) => (
+                <li key={j.id} className="flex flex-col gap-0.5 py-3 text-body">
+                  <div className="flex items-start justify-between gap-3">
+                    {kindOf(j)}
+                    <JobStatus job={j} />
+                  </div>
+                  <span className="text-caption text-ink-2 tabular [overflow-wrap:anywhere]">
+                    {printerName.get(j.printer_id) ?? "Unknown printer"} · {dayClock(j.created_at)}
+                    {isWaiting(j) ? <> · <span className={isLate(j) ? "text-status-alert" : undefined}>{formatElapsed(j.age_seconds)}</span></> : null}
+                  </span>
+                  {notesOf(j)}
+                  <div className="-ml-2.5">{actionsOf(j)}</div>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <div className={rows.length > 0 ? "max-sm:hidden" : undefined}>
+            <DataTable
+              aria-label="Print jobs"
+              columns={columns}
+              rows={rows}
+              rowKey={(j) => j.id}
+              isLoading={jobs.isPending}
+              className={jobs.isPlaceholderData ? "opacity-60" : undefined}
+              emptyState={<EmptyState variant="centred" icon={PrinterIcon} title={lateOnly ? "Nothing late" : "No print jobs"} hint={lateOnly ? "Every ticket printed within 10 seconds." : undefined} />}
+            />
+          </div>
+        </>
       )}
       <InlineError error={jobs.error} className="mt-4" />
       {/* The cap is said only when the list reaches it; the list refreshes by itself. */}

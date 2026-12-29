@@ -1,3 +1,4 @@
+import { importFieldInText, importFieldLabel } from "@sail/shared";
 import type { ImportEntity } from "@/lib/api/types";
 
 /**
@@ -101,56 +102,9 @@ export const FIELDS: Record<ImportEntity, ImportField[]> = {
   ],
 };
 
-/** A field's name in words where it is not simply its code with spaces. An ID that another system gave is that old system's. */
-const FIELD_LABEL: Record<string, string> = {
-  legacy_id: "Old system ID",
-  sail_id: "Sail ID",
-  sku: "SKU",
-  pin: "PIN",
-  x: "Left",
-  y: "Top",
-  w: "Width",
-  h: "Height",
-  sort: "Order",
-  accent_color: "Accent colour",
-  business_registration_no: "Business registration number",
-  tax_registration_no: "Tax registration number",
-  has_deposit: "Container deposit",
-  min_select: "Minimum choices",
-  max_select: "Maximum choices",
-  max_per_modifier: "Maximum of each option",
-  is_default: "Chosen by default",
-  group_sort: "Group order",
-  group_legacy_id: "Option group's old system ID",
-  child_group_legacy_id: "Follow-up options' old system ID",
-  outlet_legacy_ids: "Outlets' old system IDs",
-  product_sku: "Product's SKU",
-  parent_product_sku: "Parent product's SKU",
-  is_cash: "Cash",
-  is_terminal: "Card terminal",
-  for_refunds: "For refunds",
-  marketing_consent: "Marketing",
-  price_dine_in: "Dine-in price",
-  price_takeaway: "Takeaway price",
-  price_pickup: "Pickup price",
-  price_delivery: "Delivery price",
-};
-
-/** A field in the words this page uses: "brand_legacy_id" is "Brand's old system ID". The files keep the codes as their headers. */
-export function fieldLabel(name: string): string {
-  if (FIELD_LABEL[name]) return FIELD_LABEL[name];
-  const words = name.replace(/_legacy_id$/, "").replaceAll("_", " ");
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${name.endsWith("_legacy_id") ? "'s old system ID" : ""}`;
-}
-
 /** What `requirements` and `unmapped` name, in words: "Mobile or old system ID". */
 export function needLabel(need: string): string {
-  return need.split(" or ").map(fieldLabel).map((l, i) => (i && /^[A-Z][a-z]/.test(l) ? l.charAt(0).toLowerCase() + l.slice(1) : l)).join(" or ");
-}
-
-/** The register's reasons and warnings name the ID fields by their codes; this page says them in words. */
-export function plainIds(text: string): string {
-  return text.replace(/\blegacy_id(s?)\b/g, "old system ID$1").replace(/\bsail_id(s?)\b/g, "Sail ID$1").replace(/\bsku(s?)\b/g, "SKU$1");
+  return need.split(" or ").map((f, i) => (i ? importFieldInText(f) : importFieldLabel(f))).join(" or ");
 }
 
 /** An entity's fields for this merchant: the course field only while it has course names. */
@@ -246,13 +200,17 @@ export function csvRowCount(text: string): number {
   return Math.max(0, rows - 1);
 }
 
-/** Auto-map our field to a header with the same name or label, ignoring case, accents, spaces and punctuation. */
+/**
+ * Auto-map our field to a header with the same name or label, ignoring case, accents, spaces and punctuation. A label of
+ * one word ("Order", "Left", "Cash") is too general to claim a column: it could be about anything, and a mapped column is saved.
+ */
 export function autoMap(fields: ImportField[], headers: string[]): Record<string, string> {
   const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const byNorm = new Map(headers.map((h) => [norm(h), h] as const));
   const out: Record<string, string> = {};
   for (const f of fields) {
-    const hit = byNorm.get(norm(f.name)) ?? byNorm.get(norm(f.name.replace(/_legacy_id$/, "_id"))) ?? byNorm.get(norm(f.name.replace(/^legacy_id$/, "id"))) ?? byNorm.get(norm(fieldLabel(f.name)));
+    const label = importFieldLabel(f.name);
+    const hit = byNorm.get(norm(f.name)) ?? byNorm.get(norm(f.name.replace(/_legacy_id$/, "_id"))) ?? byNorm.get(norm(f.name.replace(/^legacy_id$/, "id"))) ?? (label.includes(" ") ? byNorm.get(norm(label)) : undefined);
     if (hit) out[f.name] = hit;
   }
   return out;

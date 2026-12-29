@@ -1,9 +1,10 @@
 "use client";
 
 import { Button, Checkbox, DataTable, DescriptionList, EmptyState, Icon, InlineError, LinkButton, Select, Stat, TextField, type DataTableColumn, useLocale, Pill } from "@sail/ui";
+import { importFieldLabel } from "@sail/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload, X } from "lucide-react";
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { Group, Quiet, SectionLabel } from "@/components/office/parts";
 import { req, type ApiError } from "@/lib/api";
@@ -11,7 +12,7 @@ import { api } from "@/lib/api.browser";
 import type { ImportEntity, ImportJob, ImportJobSummary, ImportMapping, ImportReport } from "@/lib/api/types";
 import { keys } from "@/lib/query";
 import { useSession } from "@/lib/session-context";
-import { autoMap, csvHeader, csvRowCount, decodeUtf8, ENTITY_LABEL, ENTITY_ORDER, fieldLabel, fieldsFor, guessEntity, mapCourseColumns, needLabel, plainIds, requirements, templateCsv, unmapped } from "./import-fields";
+import { autoMap, csvHeader, csvRowCount, decodeUtf8, ENTITY_LABEL, ENTITY_ORDER, fieldsFor, guessEntity, mapCourseColumns, needLabel, requirements, templateCsv, unmapped } from "./import-fields";
 import { useCourseNames } from "@/components/backoffice/use-course-names";
 import { useCan } from "@/lib/can";
 
@@ -131,7 +132,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
       const first = uploads.find((x) => x.entity && x.entity === u.entity);
       if (first && first !== u) out.push(`${first.name} and ${u.name} both hold ${ENTITY_LABEL[u.entity!].toLowerCase()}: keep one.`);
       if (!u.entity) out.push(`${u.name}: choose what the file contains.`);
-      else for (const need of unmapped(fieldsFor(u.entity, hasCourses), u.columns)) out.push(`${u.name}: map "${need.split(" or ").map(fieldLabel).join('" or "')}".`);
+      else for (const need of unmapped(fieldsFor(u.entity, hasCourses), u.columns)) out.push(`${u.name}: map "${need.split(" or ").map(importFieldLabel).join('" or "')}".`);
     }
     return out;
   }, [uploads, hasCourses]);
@@ -174,7 +175,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
     },
     { key: "status", header: "Status", render: (j) => statusDot(j) },
     { key: "files", header: "Files", render: (j) => <Quiet className="font-mono text-[12.5px]">{j.file_names.join(", ")}</Quiet> },
-    { key: "summary", header: "Result", render: (j) => <span className="text-ink-2 tabular">{j.report ? summarise(j.report) : summariseCounts(j.report_summary) ?? (j.error_code === "renames_not_confirmed" ? RENAMES_REFUSED.message : j.error && plainIds(j.error)) ?? "—"}</span> },
+    { key: "summary", header: "Result", render: (j) => <span className="text-ink-2 tabular">{j.report ? summarise(j.report) : summariseCounts(j.report_summary) ?? (j.error_code === "renames_not_confirmed" ? RENAMES_REFUSED.message : j.error) ?? "—"}</span> },
   ];
 
   return (
@@ -198,17 +199,18 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
         {uploads.length === 0 ? (
           <div className="flex flex-col gap-2">
             <SectionLabel>Required columns</SectionLabel>
-            <dl className="grid max-w-xl grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-6 text-[13px]">
+            <dl className="grid max-w-xl items-center gap-x-6 text-[13px] sm:grid-cols-[auto_minmax(0,1fr)_auto]">
               {ENTITY_ORDER.map((e) => (
-                <Fragment key={e}>
+                // On a phone the columns go under the file's name, with the button beside both.
+                <div key={e} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 max-sm:py-1.5 sm:col-span-full sm:grid-cols-subgrid">
                   <dt className="text-ink">{ENTITY_LABEL[e]}</dt>
-                  <dd className="text-ink-2 [overflow-wrap:anywhere]">{requirements(fieldsFor(e, hasCourses)).map(needLabel).join(", ")}</dd>
-                  <dd>
+                  <dd className="text-ink-2 [overflow-wrap:anywhere] max-sm:col-start-1">{requirements(fieldsFor(e, hasCourses)).map(needLabel).join(", ")}</dd>
+                  <dd className="max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1">
                     <LinkButton size="sm" variant="quiet" href={`data:text/csv;charset=utf-8,${encodeURIComponent(templateCsv(fieldsFor(e, hasCourses)))}`} download={`${e}.csv`} aria-label={`Download ${ENTITY_LABEL[e].toLowerCase()} template`}>
                       Template
                     </LinkButton>
                   </dd>
-                </Fragment>
+                </div>
               ))}
             </dl>
           </div>
@@ -243,7 +245,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
                   // always the select's description, and sits out of flow under the name (one line), so nothing moves when it shows.
                   <div key={f.name} className="group grid grid-cols-[minmax(120px,1fr)_minmax(140px,1.2fr)] items-center gap-3 py-1">
                     <span className="relative min-w-0">
-                      <span className="text-[13px] text-ink">{fieldLabel(f.name)}</span>
+                      <span className="text-[13px] text-ink">{importFieldLabel(f.name)}</span>
                       {f.required ? <span className="ml-1 text-[12px] text-status-alert">required</span> : null}
                       {f.hint ? (
                         <span title={f.hint} className="absolute inset-x-0 top-full truncate text-[12px] text-ink-3">
@@ -252,7 +254,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
                       ) : null}
                     </span>
                     <Select
-                      aria-label={`Column for ${fieldLabel(f.name)}`}
+                      aria-label={`Column for ${importFieldLabel(f.name)}`}
                       aria-describedby={f.hint ? `${noteId}-${ui}-${f.name}` : undefined}
                       selectedKey={u.columns[f.name] ?? NONE}
                       onSelectionChange={(k) => {
@@ -421,7 +423,7 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
       ),
     },
     { key: "row", header: "Row", numeric: true, render: (r) => r.row },
-    { key: "reason", header: "Problem", render: (r) => <span className="text-ink break-words">{plainIds(r.reason)}</span> },
+    { key: "reason", header: "Problem", render: (r) => <span className="text-ink break-words">{r.reason}</span> },
     {
       key: "data",
       header: "In your file",
@@ -457,7 +459,7 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
           {onDryRun ? <Button isPending={dryRunning} isDisabled={dryRunning} onPress={onDryRun}>Check again</Button> : <p className="text-[13px] text-ink-2">Choose the files and check again.</p>}
         </div>
       ) : job.error ? (
-        <InlineError error={{ message: plainIds(job.error), remedy: "Fix the export or the mapping and check again." }} />
+        <InlineError error={{ message: job.error, remedy: "Fix the export or the mapping and check again." }} />
       ) : null}
 
       {report ? (
@@ -503,7 +505,7 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
           {report.warnings.length ? (
             <div>
               <SectionLabel className="mb-2.5">Warnings</SectionLabel>
-              <Warnings warnings={report.warnings.map(plainIds)} />
+              <Warnings warnings={report.warnings} />
             </div>
           ) : null}
 

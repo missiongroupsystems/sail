@@ -104,7 +104,7 @@ describe("legacy importer", () => {
     expect(e.menu_items!.creates).toBe(3);
     expect(e.tender_types!.creates).toBe(3);
     expect(e.layouts!.creates).toBe(1);
-    expect(e.layouts!.rejected[0]!.reason).toMatch(/needs a product sku or a folder name/);
+    expect(e.layouts!.rejected[0]!.reason).toMatch(/needs a product SKU or a folder name/);
     const [n] = await db.sql`select count(*)::int as n from products where merchant_id = ${A.merchantId}`;
     expect(n!.n).toBe(0);
   });
@@ -241,7 +241,41 @@ describe("money review: importer amounts", () => {
     const job = await call<{ data: Job }>("GET", `/v1/imports/${r.body.data.id}`, { token: B.admin.token });
     const e = job.body.data.report!.entities;
     expect(e.modifier_options!.creates).toBe(0);
-    expect(e.modifier_options!.rejected.map((x) => x.reason)).toEqual(['price_override "0,50" is not an amount: write it like 4.50']);
+    expect(e.modifier_options!.rejected.map((x) => x.reason)).toEqual(['price override "0,50" is not an amount: write it like 4.50']);
     expect(e.products!.rejected.map((x) => x.reason)).toEqual(['price "99999999999999999999" is above the largest amount the register accepts']);
+  });
+
+  it("a refused row's reason says the fields in words, and the row's own values as they were typed", async () => {
+    const D = await seedMerchant(db.sql, "Delta");
+    const files = {
+      "items.csv": 'Sku,Item,Price,Dine\nsku-12,Noodle,8.00,abc\n,Twin,1.00,\n,Twin,2.00,\nsku-13,Egg,1.00,\n',
+      "opts.csv": "Group,Option,Follow,Parent\nlegacy_id 9,sku-13,,\nADD,modifier group,,\nADD,sku-13,child group,\nADD,sku-13,,price_dine_in\n",
+      "groups.csv": "Group,Name\nADD,Add-ons\n",
+      "people.csv": "Name,Mobile\nSam,\n",
+      "outlets.csv": "Name\nSecond\n",
+    };
+    const m = {
+      files: [
+        { name: "items.csv", entity: "products", columns: { sku: "Sku", name: "Item", price: "Price", price_dine_in: "Dine" } },
+        { name: "groups.csv", entity: "modifier_groups", columns: { legacy_id: "Group", name: "Name" } },
+        { name: "opts.csv", entity: "modifier_options", columns: { group_legacy_id: "Group", product_sku: "Option", child_group_legacy_id: "Follow", parent_product_sku: "Parent" } },
+        { name: "people.csv", entity: "customers", columns: { name: "Name", mobile: "Mobile" } },
+        { name: "outlets.csv", entity: "outlets", columns: { name: "Name" } },
+      ],
+    };
+    await call("POST", "/v1/brands", { token: D.admin.token, body: { name: "Another brand" } });
+    const r = await call<{ data: Job }>("POST", "/v1/imports", { token: D.admin.token, body: { mapping: m, files, dry_run: true } });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    await runQueuedImports();
+    const e = (await call<{ data: Job }>("GET", `/v1/imports/${r.body.data.id}`, { token: D.admin.token })).body.data.report!.entities;
+    const reasons = (entity: string) => e[entity]!.rejected.map((x) => x.reason);
+    expect(reasons("products")).toEqual([
+      'dine-in price "abc" is not an amount: write it like 4.50',
+      '2 rows without a SKU, old system ID or Sail ID are named "Twin": give each a SKU',
+      '2 rows without a SKU, old system ID or Sail ID are named "Twin": give each a SKU',
+    ]);
+    expect(reasons("modifier_options")).toEqual(["option group legacy_id 9 not found", "product modifier group not found", "follow-up options child group not found", "parent product price_dine_in not found"]);
+    expect(reasons("customers")).toEqual(["mobile or old system ID is required"]);
+    expect(reasons("outlets")).toEqual(["brand's old system ID is required: the merchant has more than one brand"]);
   });
 });

@@ -139,13 +139,13 @@ describe("keys two stored records share once read in NFC", () => {
     );
     // Neither record of a shared key was changed, read in the import's transaction.
     expect(after).toEqual(before);
-    const category = `legacy_id "${CREME}" names 2 stored categories whose legacy_ids differ only in Unicode form: "Desserts" (id ${a!.id}) and "Pastries" (id ${b!.id}). Change the legacy_id of all but one of them, then import again`;
+    const category = `old system ID "${CREME}" names 2 stored categories whose old system IDs differ only in Unicode form: "Desserts" (id ${a!.id}) and "Pastries" (id ${b!.id}). Change the old system ID of all but one of them, then import again`;
     expect(report.entities.categories).toMatchObject({ creates: 1, updates: 0, unchanged: 0 });
     expect(report.entities.categories!.rejected.map((r) => [r.row, r.reason])).toEqual([[2, category]]);
     expect(report.entities.products).toMatchObject({ creates: 1, updates: 0, unchanged: 0 });
     expect(report.entities.products!.rejected.map((r) => [r.row, r.reason])).toEqual([
       [2, category],
-      [3, `sku "T-${CREME}" names 2 stored products whose skus differ only in Unicode form: "Tart" (id ${p!.id}) and "Tart B" (id ${q!.id}). Change the sku of all but one of them, then import again`],
+      [3, `SKU "T-${CREME}" names 2 stored products whose SKUs differ only in Unicode form: "Tart" (id ${p!.id}) and "Tart B" (id ${q!.id}). Change the SKU of all but one of them, then import again`],
     ]);
   });
 });
@@ -228,8 +228,8 @@ describe("a row matched on one key that gives another key a different record has
     );
     expect(report.entities.products).toMatchObject({ creates: 0, updates: 0, unchanged: 0 });
     expect(report.entities.products!.rejected.map((r) => [r.row, r.reason])).toEqual([
-      [2, `sku "X-${CREME}" belongs to another record, "Flan" (id ${flan!.id}): change it on one of them, then import again`],
-      [3, `legacy_id "${CREME}" belongs to another record, "Flan" (id ${flan!.id}): change it on one of them, then import again`],
+      [2, `SKU "X-${CREME}" belongs to another record, "Flan" (id ${flan!.id}): change it on one of them, then import again`],
+      [3, `old system ID "${CREME}" belongs to another record, "Flan" (id ${flan!.id}): change it on one of them, then import again`],
     ]);
     expect(after).toEqual(before);
   });

@@ -9,6 +9,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { FormSection, RhfSelect, RhfTextField } from "@/components/forms/fields";
 import { RhfLocaleField, RhfTimeZoneField } from "@/components/forms/place-fields";
+import { isFullLocale, LOCALE_ERROR } from "@/components/forms/place-suggestions";
 import { ApiError, toApiError } from "@/lib/api";
 import { useRecheckErrors } from "@/lib/recheck-errors";
 
@@ -30,7 +31,7 @@ const Schema = z
   .superRefine((v, ctx) => {
     if (v.withPassword && v.password.length < 12) ctx.addIssue({ code: "custom", path: ["password"], message: "Use at least 12 characters" });
     if (v.preset === "blank" && !/^[A-Za-z]{3}$/.test(v.currency)) ctx.addIssue({ code: "custom", path: ["currency"], message: "Enter a three-letter currency code" });
-    if (v.preset === "blank" && !v.locale) ctx.addIssue({ code: "custom", path: ["locale"], message: "Enter a code like en-GB" });
+    if (v.preset === "blank" && !isFullLocale(v.locale)) ctx.addIssue({ code: "custom", path: ["locale"], message: LOCALE_ERROR });
   });
 type Values = z.infer<typeof Schema>;
 

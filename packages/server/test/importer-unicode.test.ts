@@ -88,7 +88,7 @@ describe("product rows with no sku, legacy_id or sail_id", () => {
     const csv = "sku,name,price\n,Laksa,16.00\n0003,Kopi,3.80\n,Teh,3.20\n,Crème brûlée,9.00\n";
     const dry = await importProducts(m, csv);
     expect(dry.entities.products).toMatchObject({ creates: 4, updates: 0, rejected: [] });
-    expect(dry.warnings).toEqual(["products.csv: 3 rows have no sku, legacy_id or sail_id, so each creates a new product with a made-up SKU"]);
+    expect(dry.warnings).toEqual(["products.csv: 3 rows have no SKU, old system ID or Sail ID, so each creates a new product with a made-up SKU"]);
     expect(await skus(m)).toEqual({ "Made by hand": "0001" });
 
     await importProducts(m, csv, false);
@@ -109,8 +109,8 @@ describe("product rows with no sku, legacy_id or sail_id", () => {
     const report = await importProducts(m, "sku,name,price\n,Laksa,16.00\nLAK-2,Laksa,17.00\n,laksa,15.00\n,Kopi,3.80\n");
     expect(report.entities.products!.creates).toBe(2);
     expect(report.entities.products!.rejected).toEqual([
-      { row: 2, reason: '2 rows without a sku, legacy_id or sail_id are named "Laksa": give each a sku', data: { sku: "", name: "Laksa", price: "16.00" } },
-      { row: 4, reason: '2 rows without a sku, legacy_id or sail_id are named "laksa": give each a sku', data: { sku: "", name: "laksa", price: "15.00" } },
+      { row: 2, reason: '2 rows without a SKU, old system ID or Sail ID are named "Laksa": give each a SKU', data: { sku: "", name: "Laksa", price: "16.00" } },
+      { row: 4, reason: '2 rows without a SKU, old system ID or Sail ID are named "laksa": give each a SKU', data: { sku: "", name: "laksa", price: "15.00" } },
     ]);
   });
 });
@@ -384,11 +384,11 @@ describe("a product row with no key named as a live product", () => {
     const again = await importProducts(m, `name,price\nLaksa,16.00\n  ${"Crème brûlée".normalize("NFD")} ,9.00\nKopi,3.80\n`);
     expect(again.entities.products!.creates).toBe(1);
     expect(again.entities.products!.rejected.map((r) => [r.row, r.reason])).toEqual([
-      [2, 'a product named "Laksa" is already there: add its sku 0001 to this row to update it'],
-      [3, 'a product named "Crème brûlée" is already there: add its sku 0002 to this row to update it'],
+      [2, 'a product named "Laksa" is already there: add its SKU 0001 to this row to update it'],
+      [3, 'a product named "Crème brûlée" is already there: add its SKU 0002 to this row to update it'],
     ]);
     // The warning counts only the row that creates.
-    expect(again.warnings).toEqual(["products.csv: 1 row has no sku, legacy_id or sail_id, so it creates a new product with a made-up SKU"]);
+    expect(again.warnings).toEqual(["products.csv: 1 row has no SKU, old system ID or Sail ID, so it creates a new product with a made-up SKU"]);
   });
 
   it("matches the live name in any case, as rows in the file match each other", async () => {
@@ -397,8 +397,8 @@ describe("a product row with no key named as a live product", () => {
     const again = await importProducts(m, "name,price\nLAKSA,16.00\ncrème BRÛLÉE,9.00\n");
     expect(again.entities.products!.creates).toBe(0);
     expect(again.entities.products!.rejected.map((r) => [r.row, r.reason])).toEqual([
-      [2, 'a product named "LAKSA" is already there: add its sku 0001 to this row to update it'],
-      [3, 'a product named "crème BRÛLÉE" is already there: add its sku 0002 to this row to update it'],
+      [2, 'a product named "LAKSA" is already there: add its SKU 0001 to this row to update it'],
+      [3, 'a product named "crème BRÛLÉE" is already there: add its SKU 0002 to this row to update it'],
     ]);
   });
 });
