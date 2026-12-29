@@ -6,6 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# CI runs the tests' and the build's dependencies, so its token can read the code and nothing else: with more, one of them
+# could change main or start a deploy.
+permissions:
+  contents: read
+
 # One group per ref and event: a new push to a pull request cancels its older run, and a push to main and a manual run on
 # main no longer cancel each other.
 concurrency:

@@ -280,23 +280,26 @@ Then walk through [How a tester gets in](#how-a-tester-gets-in) once yourself: a
 
 Once the steps above have been done, later releases need no laptop: `.github/workflows/deploy.yml` makes the same two deploys (steps 7 and 6, the API first). It is started by hand, never by a push or a pull request, and never seeds or empties the database.
 
-It refuses to start unless the commit is `main`'s newest, CI passed on it, and every migration that is new since the live version is named, so somebody has read it. It fails if `/health` does not report the new version. One deploy runs at a time.
+It refuses to deploy unless the commit is `main`'s newest, CI passed on it, every migration that is new since the live version is named (so somebody has read it), and the Vercel tokens work. It fails if `/health` does not report the new version, or if a web address does not serve the new commit. One deploy runs at a time, and the run's summary says what is live, also after a failure. The logs of a public repository are public, so they leave out what the app itself prints: read that with `fly logs`.
 
 ### Set it up once
 
-1. In the repository, **Settings → Environments → New environment**, name it `alpha`. Under **Deployment branches and tags** choose **Selected branches and tags** and add the branch `main`. Do this before adding a secret: it is what keeps the credentials from every other branch.
-2. Add these to the environment, not to the repository:
+In this order: the first two steps are what keep the credentials safe.
+
+1. Protect `main`: **Settings → Rules → Rulesets → New branch ruleset**, enforcement **Active**, target the default branch. Restrict deletions, block force pushes, require a pull request, and require the checks of `ci.yml` to pass. Then **Settings → Actions → General → Workflow permissions**: **Read repository contents and packages permissions**.
+2. **Settings → Environments → New environment**, name it `alpha`. Under **Deployment branches and tags** choose **Selected branches and tags** and add `main` as a **branch**, not a tag. The workflow refuses to run without this.
+3. Add these to the environment, never to the repository, where a run from any branch could read them:
 
 | Name | Kind | Value |
 |-|-|-|
-| `FLY_API_TOKEN` | Secret | A token for the one app: `fly tokens create deploy --app "$APP" --name github --expiry 8760h` |
-| `VERCEL_WEB_TOKEN` | Secret | A Vercel token limited to the back office project |
-| `VERCEL_GUEST_TOKEN` | Secret | A Vercel token limited to the guest project |
-| `WEB_URL`, `GUEST_URL` | Secret | `$WEB` and `$GUEST`. Not sensitive, but the logs of a public repository are public, and GitHub hides secrets in them |
 | `FLY_APP`, `FLY_REGION` | Variable | `$APP`, `$REGION` |
 | `VERCEL_ORG_ID`, `VERCEL_WEB_PROJECT_ID`, `VERCEL_GUEST_PROJECT_ID` | Variable | `$VERCEL_ORG_ID`, `$WEB_ID`, `$GUEST_ID` |
+| `WEB_URL`, `GUEST_URL` | Secret | `$WEB` and `$GUEST`. Not sensitive, but GitHub hides secrets in its logs |
+| `FLY_API_TOKEN` | Secret | A token for the one app, for 90 days: `fly tokens create deploy --app "$APP" --name github --expiry 2160h` |
+| `VERCEL_WEB_TOKEN` | Secret | A Vercel token: choose the team, then the back office project alone |
+| `VERCEL_GUEST_TOKEN` | Secret | The same for the guest project |
 
-3. Protect `main` (**Settings → Rules**): require a pull request, and block force pushes. Whoever can change `main` can change this workflow, and the Fly token controls the app and so reaches the app's own secrets.
+**Who can deploy.** Everyone with write access to the repository. The rule on `main` asks for a pull request, not for somebody else's approval, so a person with write access can merge their own change and deploy it, and a change to the workflow can use the tokens. The Fly token controls the app, and through it the app's own secrets and database. Give write access only to people you would give those to, or require an approval in the rule.
 
 ### Deploy
 
@@ -308,7 +311,9 @@ gh workflow run deploy.yml --ref main -f sha="$(gh api repos/<owner>/sail/commit
 
 If there are new migrations, the run stops, prints their SQL and names them. Read them, then start again with the names in `migrations`. Fly runs them once, before it replaces the machine; if they fail, the version that was live stays live.
 
-If the API deploys and a web app does not, run the failed job again: migrations already applied are skipped. If `main` has moved since, deploy its newest commit. There is no automatic rollback: revert the change on `main` and deploy that.
+If the API deploys and a web app does not, choose **Re-run failed jobs**. If `main` has been deployed again since, that is refused: deploy its newest commit instead. If a migration fails, the log gives the migration, the database's error code and the table or constraint, but not the message, which can quote data: that is in `fly logs`. There is no automatic rollback: revert the change on `main` and deploy that, but keep its migrations and the schema they match. A migration that is live cannot be taken back, and the deploy refuses a commit that removes one; undo it with a new migration.
+
+Do not cancel a run while it deploys the API, and do not deploy from a laptop at the same time: the migrations take no lock, and Fly may go on running them after a cancel. A new run refuses to start while they are.
 
 ## How a tester gets in
 
