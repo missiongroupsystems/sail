@@ -33,7 +33,6 @@ import {
 import type { CheckSnapshot, FloorSnapshot, OrderSnapshot, Shift, SnapshotLine } from "../api/types";
 import { lateCourseNos, onOpenTicket, readsLate, registerOffset } from "../lib/courses";
 import { useNow } from "../lib/device";
-import { leftLateList, nextLateTickets, type LateTickets } from "../lib/late-tickets";
 import { useApi } from "./useApi";
 
 /** Query keys, by resource. The event store invalidates by these. */
@@ -279,41 +278,17 @@ export function useZReport(outletId: string | null, stationId: string | null, bu
   });
 }
 
-/** The register's most tickets in one answer: enough to find what became of a ticket that was late. */
-const RECENT_TICKETS = 500;
-
-/**
- * The outlet's late tickets and the one record of what became of them (lib/late-tickets). The record lives in this
- * query's data, so every screen shares it and a read that is dropped changes nothing. Polls every 10 s while a late
- * ticket is not known to have printed; otherwise waits for `job` stream events.
- */
-function useLateTickets<T>(outletId: string | null, select: (d: LateTickets) => T) {
+/** Jobs not printed within 10 s. Polls every 10 s while any are late; otherwise waits for `job` stream events. */
+export function useLateJobs(outletId: string | null) {
   const api = useApi();
-  const qc = useQueryClient();
-  const queryKey = posKeys.lateJobs(outletId ?? "");
   return useQuery({
-    queryKey,
-    queryFn: async (): Promise<LateTickets> => {
-      const late = await listPrintJobs(api, outletId!, { late: true });
-      const prev = qc.getQueryData<LateTickets>(queryKey);
-      const recent = leftLateList(prev, late).length ? await listPrintJobs(api, outletId!, { limit: RECENT_TICKETS }).catch(() => null) : [];
-      return nextLateTickets(prev, late, recent, Date.now());
-    },
+    queryKey: posKeys.lateJobs(outletId ?? ""),
+    queryFn: () => listPrintJobs(api, outletId!, { late: true }),
     enabled: Boolean(outletId),
     staleTime: 3_000,
-    refetchInterval: (q) => ((q.state.data?.open.length ?? 0) > 0 ? 10_000 : 30_000),
-    select,
+    refetchInterval: (q) => ((q.state.data?.length ?? 0) > 0 ? 10_000 : 30_000),
   });
 }
-
-const lateList = (d: LateTickets) => d.jobs;
-const latePrintedAt = (d: LateTickets) => d.recoveredAt;
-
-/** Jobs not printed within 10 s. */
-export const useLateJobs = (outletId: string | null) => useLateTickets(outletId, lateList);
-
-/** When the last late ticket printed, wherever it was moved to; null while one has not, or when one never will. */
-export const useLatePrintedAt = (outletId: string | null) => useLateTickets(outletId, latePrintedAt).data ?? null;
 
 export function useOrderPrintJobs(outletId: string | null, orderId: string | null, enabled = true) {
   const api = useApi();

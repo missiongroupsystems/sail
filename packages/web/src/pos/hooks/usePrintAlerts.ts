@@ -6,7 +6,7 @@ import { toApiError } from "@/lib/api";
 import * as reg from "../api/register";
 import type { Printer, PrintJob, Relay } from "../api/types";
 import { useUiStore } from "../state/ui";
-import { useLateJobs, useLatePrintedAt, usePrinters, useRelays } from "./queries";
+import { useLateJobs, usePrinters, useRelays } from "./queries";
 import { useApi } from "./useApi";
 
 export type LateGroup = {
@@ -26,8 +26,6 @@ export type PrintAlerts = {
   relayOffline: boolean;
   /** No print hub is paired at the outlet at all (one case of `relayOffline`). */
   relayUnpaired: boolean;
-  /** When the last late ticket really printed: the green "All tickets printed" banner shows for 5 s after it. */
-  recoveredAt: number | null;
   busy: boolean;
   reroute: (jobs: PrintJob[], printerId?: string | null) => Promise<boolean>;
   retry: (jobs: PrintJob[]) => Promise<boolean>;
@@ -36,9 +34,8 @@ export type PrintAlerts = {
 
 /**
  * The print failure alert: late jobs from the register, grouped by
- * printer, with the backup printer's name for "Print on…", relay status for the
- * offline wording, and the recovery moment. Polling, and the
- * one record of what became of the late tickets, are in `useLateJobs`.
+ * printer, with the backup printer's name for "Print on…" and relay status for the
+ * offline wording. Polling is in `useLateJobs`.
  */
 export function usePrintAlerts(outletId: string | null, now: number): PrintAlerts {
   const api = useApi();
@@ -50,7 +47,6 @@ export function usePrintAlerts(outletId: string | null, now: number): PrintAlert
   const anyLate = (late.data?.length ?? 0) > 0;
   const relays = useRelays(outletId, anyLate);
   const [busy, setBusy] = useState(false);
-  const recoveredAt = useLatePrintedAt(outletId);
   const receivedAt = useRef<number>(Date.now());
 
   useEffect(() => {
@@ -139,5 +135,5 @@ export function usePrintAlerts(outletId: string | null, now: number): PrintAlert
 
   const lateOrderIds = useMemo(() => new Set((late.data ?? []).map((j) => j.order_id).filter((id): id is string => Boolean(id))), [late.data]);
 
-  return { late: late.data ?? [], groups, relayOffline, relayUnpaired, recoveredAt, busy, reroute, retry, lateOrderIds };
+  return { late: late.data ?? [], groups, relayOffline, relayUnpaired, busy, reroute, retry, lateOrderIds };
 }
