@@ -2,7 +2,7 @@ import { auditActionLabel, eventLabel } from "@/lib/format";
 
 /** The parts of an order's event, and of an audit entry about it, that its history shows. */
 export type HistoryEvent = { id: string; type: string; payload?: unknown; occurred_at: string; actor?: unknown; approval?: unknown; reason?: unknown };
-export type HistoryAudit = { id: string; action: string; occurred_at: string; actor_name?: string | null; approver_name?: string | null; reason?: string | null };
+export type HistoryAudit = { id: string; action: string; details?: Record<string, unknown> | null; occurred_at: string; actor_name?: string | null; approver_name?: string | null; reason?: string | null };
 /** `about`: who did it, who approved it, then why. */
 export type HistoryRow = { id: string; at: string; label: string; about: string };
 
@@ -34,7 +34,7 @@ function about(actor: string | null | undefined, approver: string | null | undef
 export function orderHistory(events: HistoryEvent[], audit: HistoryAudit[]): HistoryRow[] {
   const extra: HistoryRow[] = audit
     .filter((a) => !TOLD_BY_AN_EVENT.has(a.action))
-    .map((a) => ({ id: a.id, at: a.occurred_at, label: auditActionLabel(a.action), about: about(a.actor_name, a.approver_name, a.reason) }))
+    .map((a) => ({ id: a.id, at: a.occurred_at, label: auditActionLabel(a.action, a.details), about: about(a.actor_name, a.approver_name, a.reason) }))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const rows: HistoryRow[] = [];
   for (const e of events) {

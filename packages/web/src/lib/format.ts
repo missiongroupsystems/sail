@@ -88,7 +88,9 @@ function singular(word: string): string {
   if (/(ss|sh|ch|x)es$/.test(word)) return word.replace(/es$/, "");
   return word.replace(/s$/, "");
 }
-export function auditActionLabel(action: string): string {
+export function auditActionLabel(action: string, details?: Record<string, unknown> | null): string {
+  // Approved, and then the request itself was refused or failed: nothing was done.
+  if (action === "proposals.approve" && details?.outcome === "failed") return "Approved a proposal, but it failed";
   if (AUDIT_ACTION[action]) return AUDIT_ACTION[action]!;
   const [what = "", verb = ""] = action.split(".");
   const noun = what.split("_").map((w, i, all) => (i === all.length - 1 ? singular(w) : w)).join(" ");

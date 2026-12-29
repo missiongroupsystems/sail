@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compact, detailsLine } from "./AuditView";
+import { actionLabel, compact, detailsLine } from "./AuditView";
 
 /** A printer save in the Activity list reads in the sheet's own words (user test T4 #10). */
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -51,4 +51,11 @@ test("a cancelled order's reason stands alone, and an order type reads as the ap
 test("long details are shown whole, never cut short", () => {
   const description = "A slow-cooked broth with noodles, herbs and a soft egg, served with a small dish of pickled chillies and lime on the side";
   assert.equal(compact({ details: { description, port: 9100 }, target_label: null, value_kind: null }, money), `Description: ${description} · Port: 9100`);
+});
+
+test("an approved proposal that then failed says so in the action, once", () => {
+  const entry = (outcome: string) => ({ action: "proposals.approve", target_kind: "check", target_label: "P-0007 · Bill 1", value_kind: null, details: { proposal_id: "p1", operation_id: "refunds.create", outcome } });
+  assert.equal(actionLabel(entry("failed")), "Approved a proposal, but it failed");
+  assert.equal(actionLabel(entry("approved")), "Approved a proposal");
+  assert.equal(compact(entry("failed"), money), "—");
 });

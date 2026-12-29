@@ -13,7 +13,7 @@ test("the Action filter offers every action the register audits, once", () => {
 });
 
 test("each action in the filter reads as words, and no two read the same", () => {
-  const labels = AUDIT_FILTER_ACTIONS.map(auditActionLabel);
+  const labels = AUDIT_FILTER_ACTIONS.map((action) => auditActionLabel(action));
   const repeated = labels.filter((l, i) => labels.indexOf(l) !== i);
   assert.deepEqual(repeated, []);
   for (const [i, l] of labels.entries()) assert.doesNotMatch(l, /\./, `${AUDIT_FILTER_ACTIONS[i]} reads as its raw key`);

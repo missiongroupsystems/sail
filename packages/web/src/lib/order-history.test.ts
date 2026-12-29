@@ -9,7 +9,8 @@ test("an assistant's request turned down is in the order's history with its reas
   const rows = orderHistory(
     [event("e1", "order.opened", 0), event("e2", "order.repriced", 1), event("e3", "order.completed", 5)],
     [
-      { id: "a3", action: "proposals.approve", occurred_at: at(6), actor_name: "Mia" },
+      { id: "a3", action: "proposals.approve", occurred_at: at(6), actor_name: "Mia", details: { outcome: "approved" } },
+      { id: "a4", action: "proposals.approve", occurred_at: at(7), actor_name: "Mia", details: { outcome: "failed" } },
       { id: "a2", action: "proposals.reject", occurred_at: at(3), actor_name: "Mia", reason: "Guest already ate it" },
       { id: "a1", action: "orders.open", occurred_at: at(0), actor_name: "Sam" },
     ],
@@ -21,6 +22,7 @@ test("an assistant's request turned down is in the order's history with its reas
       ["Turned down a proposal", "Mia · Guest already ate it"],
       ["Order completed", "Sam"],
       ["Approved a proposal", "Mia"],
+      ["Approved a proposal, but it failed", "Mia"],
     ],
   );
 });
