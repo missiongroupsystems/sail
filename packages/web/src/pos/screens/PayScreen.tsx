@@ -686,7 +686,7 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
                   ) : previewError === ABOVE_BALANCE || !(tipText || tender.is_terminal) ? null : (
                     // Refused above the balance, the red message below is the line: no hint beside it.
                     <p className="rounded-tile bg-surface-2 px-4 py-3 text-[15px] text-ink">
-                      {[tipText ? `Includes a ${tipText} tip.` : null, tender.is_terminal ? "Take the payment on the terminal first." : null].filter(Boolean).join(" ")}
+                      {[tipText ? `Includes a ${tipText} tip.` : null, tender.is_terminal ? "Take the payment first, then tap Charge." : null].filter(Boolean).join(" ")}
                     </p>
                   )}
                   {tipping && !figures && !previewError ? (

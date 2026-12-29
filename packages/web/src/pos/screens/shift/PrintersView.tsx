@@ -58,7 +58,7 @@ export function PrintersView() {
       <section className="rounded-panel border border-rule bg-surface px-5 pb-4">
         <h2 className="-mx-5 mb-2 border-b border-rule px-5 py-3.5 font-heading text-[16px] font-semibold text-ink">Print hub</h2>
         {relays.isLoading && !relays.data ? <Skeleton lines={2} /> : null}
-        {relays.data && relays.data.length === 0 ? <p className="py-2 text-body text-ink-2">No print hub is paired at this outlet. Tickets wait, and print once one is paired in the back office.</p> : null}
+        {relays.data && relays.data.length === 0 ? <p className="py-2 text-body text-ink-2">No print hub is paired at this outlet. Nothing prints until one is paired in the back office.</p> : null}
         <ul>
           {(relays.data ?? []).map((r) => (
             <li key={r.id} className="flex min-h-10 items-center justify-between gap-3">

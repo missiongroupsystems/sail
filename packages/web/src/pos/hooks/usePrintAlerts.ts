@@ -87,7 +87,9 @@ export function usePrintAlerts(outletId: string | null, now: number): PrintAlert
   const relayUnpaired = anyLate && relays.data !== undefined && relays.data.length === 0;
   const relayOffline = relayUnpaired || (anyLate && relays.data !== undefined && relays.data.every((r: Relay) => !r.online));
 
+  // After Print on… or Retry the late list empties because the tickets are new jobs, not because they printed: no "back" line.
   const done = useCallback(() => {
+    hadLate.current = false;
     void qc.invalidateQueries({ queryKey: ["pos", "print-jobs", outletId] });
   }, [outletId, qc]);
 
@@ -98,7 +100,7 @@ export function usePrintAlerts(outletId: string | null, now: number): PrintAlert
       setBusy(true);
       try {
         const created = await reg.rerouteJobs(api, jobs.map((j) => j.id), printerId);
-        const label = `Printing ${created.length} ${created.length === 1 ? "ticket" : "tickets"} on ${created[0]?.printer_name ?? "another printer"}`;
+        const label = `Moved ${created.length} ${created.length === 1 ? "ticket" : "tickets"} to ${created[0]?.printer_name ?? "another printer"}`;
         const sources = new Set(jobs.map((j) => j.printer_id));
         const [origin] = sources;
         if (created.length && sources.size === 1 && origin) {

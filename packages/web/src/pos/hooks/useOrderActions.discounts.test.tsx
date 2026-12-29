@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LocaleProvider } from "@sail/ui";
-import type { OrderSnapshot } from "../api/types";
+import type { CheckSnapshot, OrderSnapshot } from "../api/types";
 import { useSessionStore } from "../state/session";
 import { useConnectionStore, useUiStore } from "../state/ui";
 import { posKeys } from "./queries";
@@ -62,4 +62,17 @@ test("removing a rule an override can stand in for still asks for the approval",
   await settle(10);
   assert.equal(useUiStore.getState().override?.title, "Remove Manager only");
   useUiStore.getState().settleOverride(null);
+});
+
+test("a Server's payment asks for the role the method needs: a Cashier, or a Manager where the method needs approval", async () => {
+  const check = { id: "c1", label: "Bill 1", balance: 1000 } as unknown as CheckSnapshot;
+  const input = { payment_id: "00000000-0000-4000-8000-0000000000e3", tender_type_id: "t1", amount: 1000 };
+  for (const [requires_approval, role] of [[false, "cashier"], [true, "manager"]] as const) {
+    void actions.pay(check, input, { name: "House account", is_cash: false, requires_approval });
+    await settle(10);
+    assert.equal(useUiStore.getState().override?.minRole, role);
+    useUiStore.getState().settleOverride(null);
+    await settle(10);
+  }
+  assert.deepEqual(sent, []);
 });

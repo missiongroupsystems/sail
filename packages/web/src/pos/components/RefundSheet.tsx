@@ -315,7 +315,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
                 ) : null}
                 {what === "amount" ? (
                   <div className="flex justify-center">
-                    <AmountPad digits={digits} onChange={setDigits} mode="cents" hint={`Paid ${money(check.paid_total)}${check.refunded_total > 0 ? ` · ${money(check.refunded_total)} already refunded` : ""} · a discount on the whole bill`} />
+                    <AmountPad digits={digits} onChange={setDigits} mode="cents" hint={`A discount spread across the whole bill · ${money(check.paid_total)} paid${check.refunded_total > 0 ? ` · ${money(check.refunded_total)} already refunded` : ""}`} />
                   </div>
                 ) : null}
                 {what === "full" ? <p className="text-body text-ink-2">Everything paid on {check.label} goes back, including service charge, tax, cash rounding{hasTip ? " and the tip" : ""}.</p> : hasTip ? <p className="text-body text-ink-2">The tip stays with the bill unless you choose Whole bill.</p> : null}

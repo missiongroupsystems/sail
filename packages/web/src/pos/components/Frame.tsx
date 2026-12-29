@@ -3,14 +3,14 @@
 import { Banner, Icon, TopTabs, useLocale } from "@sail/ui";
 import { ProductLogo } from "@/components/ProductLogo";
 import { ChevronLeft, Lock } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { useFloor } from "../hooks/queries";
 import { useApi } from "../hooks/useApi";
 import { useNow } from "../lib/device";
 import { lockStation } from "../lib/lock";
 import { useNavStore } from "../state/nav";
-import { leaveEditor, useConnectionStore } from "../state/ui";
+import { leaveEditor, useConnectionStore, useUiStore } from "../state/ui";
 import { usePos } from "./PosContext";
 import { PrintBanner } from "./PrintBanner";
 import { UserMenu } from "./UserMenu";
@@ -148,6 +148,12 @@ function ConnectionBanner() {
   const { clock } = useLocale();
   const { status, asOf, recoveredAt } = useConnectionStore();
   const now = useNow(1000);
+  // Back online, a notice that something waits for the connection is no longer true: it goes at once, not on its timer.
+  useEffect(() => {
+    if (status !== "online") return;
+    const { notices, dismissNotice } = useUiStore.getState();
+    for (const n of notices) if (n.text === "Offline") dismissNotice(n.id);
+  }, [status]);
   if (status !== "online") {
     return (
       <Slot>

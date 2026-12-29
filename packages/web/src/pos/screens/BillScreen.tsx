@@ -425,7 +425,7 @@ export function BillScreen({ orderId }: { orderId: string }) {
                           Pay {money(check.balance)}
                         </Button>
                         </OfflineTap>
-                        {!canPay && check.id === nextToPay ? <ApprovalNote role="cashier" className="basis-full px-1.5 text-right" /> : null}
+                        {!canPay && check.balance > 0 ? <ApprovalNote role="cashier" className="basis-full px-1.5 text-right" /> : null}
                       </>
                     )
                   }

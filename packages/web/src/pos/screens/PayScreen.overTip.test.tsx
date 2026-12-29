@@ -403,6 +403,11 @@ test("offline, a tap on the greyed Charge says payments are paused, and nothing 
   // A browser gives a tap on a disabled button to what is around it (`pointer-events-none`), as here.
   await act(async () => void takeButton().parentElement!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   assert.deepEqual(useUiStore.getState().notices.map((n) => [n.text, n.remedy]), [["Offline", "Payments are paused until you are back online."]]);
+  // Back online, the notice goes at once: it is no longer true, and it sits over the pay screen.
+  await act(async () => useConnectionStore.setState({ status: "offline" }));
+  assert.equal(useUiStore.getState().notices.length, 1);
+  await act(async () => useConnectionStore.setState({ status: "online" }));
+  assert.deepEqual(useUiStore.getState().notices, []);
   assert.deepEqual(posts(sent, false), []);
 });
 
@@ -472,7 +477,7 @@ test("card, tips on: a part payment left above a balance that went down elsewher
   await key("2000");
   await until("the part payment's dry run", () => lastPreview(sent).amount === 2000);
   await until("the take button", () => enabled(takeButton()));
-  assert.match(panel(), /Take the payment on the terminal first\./);
+  assert.match(panel(), /Take the payment first, then tap Charge\./);
   await act(async () => qc.setQueryData(posKeys.order(ORDER), order(1857)));
   await settle(300);
   assert.equal(payingAmount(), "$20.00");

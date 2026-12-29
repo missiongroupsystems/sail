@@ -1015,10 +1015,10 @@ export function useOrderActions(orderId: string) {
   /**
    * Record a payment. The caller keeps `payment_id` for the whole attempt, so a
    * double tap or a retry after a timeout records once. Cashier+;
-   * a Server gets the Manager approval sheet.
+   * a Server gets the approval sheet of the role the method needs.
    */
   const pay = useCallback(
-    async (check: CheckSnapshot, input: Omit<reg.PaymentInput, "dry_run">, tender: { name: string; is_cash: boolean }, opts: { onRefused?: (e: ApiError) => void; dueCents?: number | null } = {}): Promise<PaymentResult | null> => {
+    async (check: CheckSnapshot, input: Omit<reg.PaymentInput, "dry_run">, tender: { name: string; is_cash: boolean; requires_approval?: boolean }, opts: { onRefused?: (e: ApiError) => void; dueCents?: number | null } = {}): Promise<PaymentResult | null> => {
       beginMutation(orderId);
       try {
         // The approver sees what the guest is charged: the amount, the tip and the total, as the register's dry run gave it (B-N1).
@@ -1029,6 +1029,8 @@ export function useOrderActions(orderId: string) {
           tender.is_cash ? `Charge ${money(due ?? input.amount)} cash` : `Charge ${money(due ?? input.amount)} by ${tender.name}`,
           [`${check.label} · balance ${money(check.balance)}`, `Amount ${money(input.amount)}`, tip ? `Tip ${money(tip)}` : null, due != null && due !== input.amount ? `Total charged ${money(due)}` : null].filter(Boolean).join(" · "),
           (overrideId) => inOrderTurn((expected) => reg.recordPayment(api, check.id, input, { key: input.payment_id, expectedVersion: expected, overrideId })),
+          // The sheet a Server gets names the role the register will ask for (its paymentRole).
+          tender.requires_approval && !roleAtLeast(role, "cashier") ? "manager" : undefined,
         );
         if (!res) return null;
         applySnapshot(qc, res.data);
@@ -1060,7 +1062,7 @@ export function useOrderActions(orderId: string) {
         endMutation(orderId);
       }
     },
-    [api, beginMutation, endMutation, fail, inOrderTurn, key, money, notify, orderId, qc, refreshIfBalanceChanged, withApproval],
+    [api, beginMutation, endMutation, fail, inOrderTurn, key, money, notify, orderId, qc, refreshIfBalanceChanged, role, withApproval],
   );
 
   /**
