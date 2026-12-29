@@ -23,13 +23,14 @@ const MappingSchema = z.object({
   files: z.array(z.object({ name: z.string().trim().min(1), entity: z.enum(ENTITIES), columns: z.record(z.string(), z.string()), defaults: z.record(z.string(), z.string()).optional() })).min(1),
   options: z.object({ brand_legacy_id: z.string().optional(), outlet_legacy_id: z.string().optional(), tile_colour_map: z.record(z.string(), z.string()).optional() }).optional(),
 });
-const ReportSchema = z.object({ entities: z.record(z.string(), z.object({ creates: z.number().int(), updates: z.number().int(), unchanged: z.number().int(), rejected: z.array(z.object({ row: z.number().int(), reason: untrusted(z.string()), data: z.record(z.string(), z.string()) })) })), warnings: z.array(z.string()), renamed_products: z.array(z.object({ file: z.string().optional().describe("The file the row is in (absent in reports made before it was added)."), row: z.number().int(), product_id: z.string().optional().describe("The product the row renames (absent in reports made before it was added)."), old_name: z.string(), new_name: z.string() })).optional() });
-const JobSchema = z.object({ id: z.string(), status: z.enum(["queued", "running", "dry_run_complete", "applied", "failed"]), dry_run: z.boolean(), mapping: MappingSchema, file_names: z.array(z.string()), report: ReportSchema.nullable(), error: z.string().nullable(), error_code: z.enum(["renames_not_confirmed"]).nullable().describe("Why a failed job stopped, when a client can act on it: renames_not_confirmed is an apply refused because it would rename products not confirmed (or not listed by the dry run it applies); a new dry run lists them as they are now."), created_by: z.string().nullable(), created_at: z.string(), finished_at: z.string().nullable() });
+const RenameSchema = z.object({ file: z.string().optional().describe("The file the row is in (absent in reports made before it was added)."), row: z.number().int(), product_id: z.string().optional().describe("The product the row renames (absent in reports made before it was added)."), old_name: z.string(), new_name: z.string() });
+const ReportSchema = z.object({ entities: z.record(z.string(), z.object({ creates: z.number().int(), updates: z.number().int(), unchanged: z.number().int(), rejected: z.array(z.object({ row: z.number().int(), reason: untrusted(z.string()), data: z.record(z.string(), z.string()) })) })), warnings: z.array(z.string()), renamed_products: z.array(RenameSchema).optional() });
+const JobSchema = z.object({ id: z.string(), status: z.enum(["queued", "running", "dry_run_complete", "applied", "failed"]), dry_run: z.boolean(), mapping: MappingSchema, file_names: z.array(z.string()), report: ReportSchema.nullable(), error: z.string().nullable(), error_code: z.enum(["renames_not_confirmed"]).nullable().describe("Why a failed job stopped, when a client can act on it: renames_not_confirmed is an apply refused because it would rename products not confirmed (or not listed by the dry run it applies); a new dry run lists them as they are now."), refused_renames: z.array(RenameSchema).nullable().describe("With error_code renames_not_confirmed: every rename that refused the apply, the same ones the error names (which stops at 20). Null otherwise, and for a job refused before this was added."), created_by: z.string().nullable(), created_at: z.string(), finished_at: z.string().nullable() });
 
 const toJob = (j: typeof importJobs.$inferSelect) => {
-  // The error code is kept in the report's JSON, and shown beside the error rather than in the report.
-  const { error_code, ...report } = j.report ?? { entities: {}, warnings: [] };
-  return { id: j.id, status: j.status, dry_run: j.dryRun, mapping: { files: j.mapping.files, ...(j.mapping.options ? { options: j.mapping.options } : {}) }, file_names: Object.keys(j.files), report: j.report ? report : null, error: j.error, error_code: error_code ?? null, created_by: j.createdBy, created_at: j.createdAt.toISOString(), finished_at: j.finishedAt?.toISOString() ?? null };
+  // The error code and the renames it is about are kept in the report's JSON, and shown beside the error rather than in the report.
+  const { error_code, refused_renames, ...report } = j.report ?? { entities: {}, warnings: [] };
+  return { id: j.id, status: j.status, dry_run: j.dryRun, mapping: { files: j.mapping.files, ...(j.mapping.options ? { options: j.mapping.options } : {}) }, file_names: Object.keys(j.files), report: j.report ? report : null, error: j.error, error_code: error_code ?? null, refused_renames: refused_renames ?? null, created_by: j.createdBy, created_at: j.createdAt.toISOString(), finished_at: j.finishedAt?.toISOString() ?? null };
 };
 
 export function importRoutes(app: OpenAPIHono<AppEnv>) {
@@ -60,13 +61,13 @@ export function importRoutes(app: OpenAPIHono<AppEnv>) {
     return c.json({ data: toJob(row!), events: [ev], warnings: [] }, 201);
   });
 
-  defineOp(app, { op: "imports.list", method: "get", path: "/v1/imports", tags: ["imports"], responses: { 200: jsonResponse(listResponse(JobSchema.omit({ mapping: true }).extend({ report_summary: z.record(z.string(), z.object({ creates: z.number(), updates: z.number(), unchanged: z.number(), rejected: z.number() })).nullable() }))), ...errorResponses } }, async (c) => {
+  defineOp(app, { op: "imports.list", method: "get", path: "/v1/imports", tags: ["imports"], responses: { 200: jsonResponse(listResponse(JobSchema.omit({ mapping: true, refused_renames: true }).extend({ report_summary: z.record(z.string(), z.object({ creates: z.number(), updates: z.number(), unchanged: z.number(), rejected: z.number() })).nullable() }))), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
     const rows = await db().select().from(importJobs).where(eq(importJobs.merchantId, p.merchantId)).orderBy(desc(importJobs.createdAt)).limit(100);
     return c.json(
       {
         data: rows.map((j) => {
-          const { mapping: _m, ...rest } = toJob(j);
+          const { mapping: _m, refused_renames: _r, ...rest } = toJob(j);
           return { ...rest, report: null, report_summary: j.report ? Object.fromEntries(Object.entries(j.report.entities).map(([k, v]) => [k, { creates: v.creates, updates: v.updates, unchanged: v.unchanged, rejected: v.rejected.length }])) : null };
         }),
         next_cursor: null,

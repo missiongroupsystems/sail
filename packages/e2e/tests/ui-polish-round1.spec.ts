@@ -51,7 +51,7 @@ test.describe("back office", () => {
     expect(await lockSection.evaluate((s) => s.outerHTML)).not.toBe(await homeSection.evaluate((s) => s.outerHTML));
   });
 
-  test("3 and 5: the product sheet has no helper captions, and New modifier group stacks on it", async ({ page }) => {
+  test("3 and 5: the product sheet has no helper captions, and New option group stacks on it", async ({ page }) => {
     await signIn(page, "/menu/products");
     await page.getByRole("button", { name: "Add product", exact: true }).click();
     const product = page.getByRole("dialog").first();
@@ -63,10 +63,10 @@ test.describe("back office", () => {
     await bothThemes(page, "5-product-sheet-tags");
     const captions = [await product.getByText("Groups products in reports and pricing.").count(), await product.getByText(/Leave blank to get the next number/).count(), await product.getByText(/Tags send items to printers/).count()];
 
-    await product.getByRole("button", { name: "New modifier group" }).click();
+    await product.getByRole("button", { name: "New option group" }).click();
     const dialogs = page.getByRole("dialog");
     await expect(dialogs).toHaveCount(2);
-    await expect(dialogs.nth(1).getByRole("heading", { name: "New modifier group" })).toBeVisible();
+    await expect(dialogs.nth(1).getByRole("heading", { name: "New option group" })).toBeVisible();
     await page.waitForTimeout(400);
     await bothThemes(page, "3-new-modifier-group-over-product");
     const outer = (await dialogs.nth(0).boundingBox())!;
@@ -106,11 +106,11 @@ test.describe("back office", () => {
     const file = test.info().outputPath("products.csv");
     writeFileSync(file, `name,price,sku,tags\nPolish tea ${run()},3.50,,drinks\n`);
     await page.locator("input[type=file]").setInputFiles(file);
-    await expect(page.getByRole("button", { name: "Column for name" })).toHaveText("name");
+    await expect(page.getByRole("button", { name: "Column for Name" })).toHaveText("name");
     await page.waitForTimeout(300);
     await bothThemes(page, "8-import-mapping");
     // A note is the select's description and stays in the page, visually hidden (1px, sr-only) until its row is in use.
-    const sku = page.getByRole("button", { name: "Column for sku" });
+    const sku = page.getByRole("button", { name: "Column for SKU" });
     const noteOf = async (select: typeof sku) => page.locator(`[id="${await select.getAttribute("aria-describedby")}"]`);
     const shown = async (note: Awaited<ReturnType<typeof noteOf>>) => ((await note.boundingBox())?.width ?? 0) > 1;
     const described = page.locator("button[aria-describedby]");
@@ -124,11 +124,11 @@ test.describe("back office", () => {
     for (const h of heights) expect(h).toBe(heights[0]);
     const centred = async (field: string) => {
       const select = page.locator(`button[aria-label="Column for ${field}"]`);
-      const name = page.locator("div.group").filter({ has: select }).locator("span.font-mono");
+      const name = page.locator("div.group").filter({ has: select }).locator("span.text-ink").first();
       const [n, s] = [await name.boundingBox(), await select.boundingBox()];
       expect(Math.abs(n!.y + n!.height / 2 - (s!.y + s!.height / 2))).toBeLessThanOrEqual(1);
     };
-    for (const field of ["name", "sku", "price"]) await centred(field);
+    for (const field of ["Name", "SKU", "Price"]) await centred(field);
     // Required fields stay marked.
     await expect(page.getByText("required", { exact: true })).toHaveCount(2);
     // Showing a note moves nothing: every element but the note (and the out-of-flow line that holds it) keeps its box.
@@ -145,9 +145,9 @@ test.describe("back office", () => {
     const after = await boxes();
     expect(after.length).toBe(before.length);
     after.forEach((box, i) => expect(box, `element ${i}`).toBe(before[i]));
-    for (const field of ["name", "sku", "price"]) await centred(field);
+    for (const field of ["Name", "SKU", "Price"]) await centred(field);
     await bothThemes(page, "8-import-mapping-sku-focused");
-    const tags = page.getByRole("button", { name: "Column for tags" });
+    const tags = page.getByRole("button", { name: "Column for Tags" });
     await tags.click();
     expect(await shown(await noteOf(tags))).toBe(true);
     await expect(tags).toHaveAccessibleDescription("Separated by ; or |");

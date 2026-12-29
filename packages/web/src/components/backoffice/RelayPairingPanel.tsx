@@ -80,7 +80,7 @@ export function RelayCard({ relay, detail, className }: { relay: Relay; detail?:
 }
 
 /**
- * "Pair a relay": a one-time 6-digit code shown large
+ * Pairing a print hub: a one-time 6-digit code shown large
  * with its expiry, and the docker command from the runbook with the code in it.
  * Pairing a spare replaces the old token, so the previous device stops working.
  */
@@ -120,7 +120,7 @@ export function RelayPairingPanel({ relay, canPair }: { relay: Relay; canPair: b
       {live ? (
         <div className="flex flex-col gap-4">
           <div className="flex flex-col items-start gap-2 rounded-[14px] bg-surface-2 px-5 py-4">
-            <p className="text-caption text-ink-2">Give this code to whoever installs the relay.</p>
+            <p className="text-caption text-ink-2">Give this code to whoever installs the print hub.</p>
             <p className="font-mono text-display text-ink tabular tracking-[0.18em]" aria-label={`Pairing code ${code.data!.code.split("").join(" ")}`}>
               {code.data!.code}
             </p>

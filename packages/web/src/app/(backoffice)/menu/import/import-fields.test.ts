@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { autoMap, decodeUtf8, FIELDS, requirements, templateCsv, unmapped } from "./import-fields";
+import { autoMap, decodeUtf8, fieldLabel, FIELDS, needLabel, plainIds, requirements, templateCsv, unmapped } from "./import-fields";
 
 test("a header with accents maps to the field its unaccented form names", () => {
   assert.deepEqual(autoMap(FIELDS.products, ["Námé", "Prïce", "SKÚ"]), { name: "Námé", price: "Prïce", sku: "SKÚ" });
@@ -36,4 +36,22 @@ test("a products file offers allergens after tags, in the template and by auto-m
   assert.match(FIELDS.products.find((f) => f.name === "allergens")!.hint!, /gluten;milk/);
   assert.ok(templateCsv(FIELDS.products).includes(",tags,allergens,"));
   assert.equal(autoMap(FIELDS.products, ["Allergens"]).allergens, "Allergens");
+});
+
+test("fields are said in words, and a file whose headers are those words maps by itself", () => {
+  assert.equal(fieldLabel("legacy_id"), "Old system ID");
+  assert.equal(fieldLabel("brand_legacy_id"), "Brand's old system ID");
+  assert.equal(fieldLabel("tax_class"), "Tax class");
+  assert.equal(needLabel("mobile or legacy_id"), "Mobile or old system ID");
+  assert.equal(autoMap(FIELDS.products, ["Old system ID"])["legacy_id"], "Old system ID");
+  for (const fields of Object.values(FIELDS)) {
+    const labels = fields.map((f) => fieldLabel(f.name));
+    assert.equal(new Set(labels).size, labels.length, "no two fields of one file share a label");
+    for (const l of labels) assert.doesNotMatch(l, /_|legacy/);
+  }
+});
+
+test("the register's reasons name the ID fields in words", () => {
+  assert.equal(plainIds('sail_id "x" is not a Sail product id'), 'Sail ID "x" is not a Sail product id');
+  assert.equal(plainIds("mobile or legacy_id is required"), "mobile or old system ID is required");
 });

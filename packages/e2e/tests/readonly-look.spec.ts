@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { API, expect, register, shot, signInToken, test, WEB } from "./fixtures";
 
 /**
- * A read-only sheet's controls all read as one disabled grammar: the product sheet's "Attach a modifier group…" picker
+ * A read-only sheet's controls all read as one disabled grammar: the product sheet's "Attach an option group…" picker
  * looked darker than the disabled fields around it for a Manager in the Day theme (its text, chevron and fill now match).
  */
 
@@ -43,7 +43,7 @@ test("a Manager's read-only product sheet: the modifier-group picker looks like 
   await page.goto(`${WEB}/menu/products`);
   await page.getByRole("grid").getByRole("row").nth(1).click();
   const sheet = page.getByRole("dialog");
-  const picker = sheet.getByRole("button", { name: /Attach a modifier group/ });
+  const picker = sheet.getByRole("button", { name: /Attach an option group/ });
   await expect(picker).toBeDisabled();
   for (const theme of ["day", "service"] as const) {
     await page.evaluate((t) => (t === "service" ? (document.documentElement.dataset.theme = "service") : delete document.documentElement.dataset.theme), theme);

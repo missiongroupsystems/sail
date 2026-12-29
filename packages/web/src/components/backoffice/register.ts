@@ -27,7 +27,7 @@ export type PrintJobStatus = (typeof PRINT_JOB_STATUSES)[number];
 export const PRINT_JOB_STATUS_LABEL: Record<string, string> = { queued: "Queued", claimed: "Printing", printed: "Printed", failed: "Failed", rerouted: "Moved", expired: "Expired" };
 export const PRINT_JOB_KIND_LABEL: Record<string, string> = { kitchen: "Kitchen ticket", void: "Void ticket", reprint: "Reprint", test: "Test print", receipt: "Receipt", prebill: "Bill", refund_receipt: "Refund receipt", invoice: "Invoice" };
 export const PRINTER_ROLE_LABEL: Record<string, string> = { kitchen: "Kitchen", receipt: "Receipt" };
-export const SOURCE_LABEL: Record<string, string> = { pos: "POS", guest: "Scan to order" };
+export const SOURCE_LABEL: Record<string, string> = { pos: "POS", guest: "QR ordering" };
 
 /** A bill inside the order snapshot (services/checks.ts CheckSnapshot). */
 export type CheckPayment = {

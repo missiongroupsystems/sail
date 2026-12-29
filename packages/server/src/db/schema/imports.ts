@@ -46,4 +46,6 @@ export type ImportReport = {
   renamed_products?: { file?: string; row: number; product_id?: string; old_name: string; new_name: string }[];
   /** Why a failed job stopped, for a client to act on: the renames were not confirmed, or not the dry run's. */
   error_code?: "renames_not_confirmed";
+  /** With `renames_not_confirmed`: the renames that refused the apply (absent in reports made before it was added). */
+  refused_renames?: NonNullable<ImportReport["renamed_products"]>;
 };

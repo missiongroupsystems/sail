@@ -25,7 +25,7 @@ afterAll(async () => {
 });
 
 type Report = { entities: Record<string, { creates: number; updates: number; unchanged: number; rejected: { row: number; reason: string }[] }>; warnings: string[]; renamed_products?: { file?: string; row: number; product_id?: string; old_name: string; new_name: string }[] };
-type Job = { id: string; status: string; error: string | null; error_code: string | null; report: Report | null };
+type Job = { id: string; status: string; error: string | null; error_code: string | null; refused_renames: Report["renamed_products"] | null; report: Report | null };
 
 async function importProducts(m: SeededMerchant, csv: string, dryRun = true, columns?: Record<string, string>) {
   const cols = columns ?? Object.fromEntries(parseCsv(csv).headers.map((h) => [h, h]));
@@ -288,6 +288,10 @@ describe("an apply that renames a product", () => {
     // A client tells this refusal by its code, not by the words of its message.
     expect(refused.error_code).toBe("renames_not_confirmed");
     expect(refused.report).not.toHaveProperty("error_code");
+    // The renames come as data too, beside the message and not in the report.
+    expect(refused.refused_renames).toEqual(dry.report!.renamed_products);
+    expect(refused.report).not.toHaveProperty("refused_renames");
+    expect(dry.refused_renames).toBeNull();
     expect(refused.error).toContain('products.csv row 2: "Iced lemon tea" → "Beef noodle 牛肉麵"');
     expect(refused.error).toMatch(/^Nothing was applied: the import would rename a product and the renames were not confirmed/);
     expect(refused.report!.renamed_products).toEqual(dry.report!.renamed_products);
@@ -324,6 +328,8 @@ describe("an apply that renames a product", () => {
     expect(refused.error_code).toBe("renames_not_confirmed");
     expect(refused.error).toContain('products.csv row 3: "Kopi O" → "Kopi"');
     expect(refused.error).not.toContain("Iced lemon tea");
+    // Only the rename that refused it, not the one the dry run listed.
+    expect(refused.refused_renames).toMatchObject([{ file: "products.csv", row: 3, old_name: "Kopi O", new_name: "Kopi" }]);
     expect(await skus(m)).toEqual({ "Iced lemon tea": "0001", "Kopi O": "0002" });
     const prices = await db.sql<{ price: number }[]>`select price from products where merchant_id = ${m.merchantId} and sku = '0002'`;
     expect(prices[0]!.price).toBe(380);

@@ -109,7 +109,7 @@ export function StationsView({
     ...(brands.length > 1 ? [{ key: "brand_id", header: "Brand", sortable: true, sortValue: (s: Station) => (s.brand_id ? brandOf.get(s.brand_id)?.name : ""), render: (s: Station) => <span className="text-ink-2">{s.brand_id ? <CellWithLogo logo={brandOf.get(s.brand_id)?.logo_url}>{brandOf.get(s.brand_id)?.name ?? "Unknown brand"}</CellWithLogo> : "—"}</span> } satisfies DataTableColumn<Station>] : []),
     { key: "pay_before_firing", header: "Pay before sending", sortable: true, render: (s) => (s.pay_before_firing ? "Yes" : "—") },
     { key: "seats_enabled", header: "Order by seat", sortable: true, render: (s) => (s.seats_enabled ? "On" : "Off") },
-    { key: "home", header: "Home screen", sortable: true, render: (s) => (s.kind === "display" ? (s.display_destination_ids.length ? "Kitchen screen" : <StatusDot status="alert" label="Kitchen screen · shows nothing yet" />) : (HOME_LABEL[s.home] ?? s.home)) },
+    { key: "home", header: "Home screen", sortable: true, render: (s) => (s.kind === "display" ? (s.display_destination_ids.length ? "Kitchen display" : <StatusDot status="alert" label="Kitchen display · shows nothing yet" />) : (HOME_LABEL[s.home] ?? s.home)) },
     {
       key: "paired",
       header: "Pairing",
@@ -257,14 +257,14 @@ function StationSheet({ state, live, outletId, brand, onClose }: { state: SheetS
               label="Kind"
               items={[
                 { id: "pos", label: "POS station", description: "An iPad that takes orders and payments." },
-                { id: "display", label: "Kitchen screen", description: "Shows and bumps kitchen tickets, without a PIN." },
+                { id: "display", label: "Kitchen display", description: "Shows and bumps kitchen tickets, without a PIN." },
               ]}
             />
           )}
         </SheetSection>
         {kind === "display" ? (
-          <SheetSection title="Kitchen screen">
-            <RhfCheckboxGroup control={form.control} name="display_destination_ids" label="Shows" options={(destinations.data ?? []).map((d) => ({ id: d.id, label: d.name }))} emptyHint={destinations.isPending ? "Loading…" : "No kitchen views at this outlet yet. Add one in Printing › Printers."} description={destinationIds.length === 0 ? "Tick at least one, or it shows no tickets." : undefined} />
+          <SheetSection title="Kitchen display">
+            <RhfCheckboxGroup control={form.control} name="display_destination_ids" label="Shows" options={(destinations.data ?? []).map((d) => ({ id: d.id, label: d.name }))} emptyHint={destinations.isPending ? "Loading…" : "Nothing to show yet. Add a kitchen display in Printing › Printers."} description={destinationIds.length === 0 ? "Tick at least one, or it shows no tickets." : undefined} />
           </SheetSection>
         ) : (
           <>

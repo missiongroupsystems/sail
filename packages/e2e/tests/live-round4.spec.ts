@@ -90,12 +90,12 @@ for (const role of ["manager", "finance", "cashier", "server"] as const) {
     await expect(page.locator("[data-tag]").first()).toBeVisible();
     await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
     await expect(enabledFields(page.locator("main form"))).toHaveCount(0);
-    // The product sheet's "Attach a modifier group".
+    // The product sheet's "Attach an option group".
     await page.goto(`${WEB}/menu/products`);
     await page.getByRole("grid").getByRole("row").nth(1).click();
     const product = page.getByRole("dialog");
     await expect(product.getByRole("button", { name: "Save changes" })).toBeDisabled();
-    await expect(product.getByRole("button", { name: /Attach a modifier group/ })).toBeDisabled();
+    await expect(product.getByRole("button", { name: /Attach an option group/ })).toBeDisabled();
     await expect(enabledFields(product)).toHaveCount(0);
     await page.keyboard.press("Escape");
     // Categories are a list of buttons, not a table.

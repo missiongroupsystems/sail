@@ -3,7 +3,7 @@ import { API, devLocal, expect, register, settleOrder, shot, signInBackOffice, t
 
 /**
  * Printing, Reports and Changes as a person uses them (user tests T4 and T5): older audit entries, filters that leave
- * the address, the shift sheet's float, the test ticket, the print-jobs page, archived kitchen displays, the relay's copy
+ * the address, the shift sheet's float, the test ticket, the print-jobs page, archived kitchen displays, the print hub's copy
  * command, audit details, a past day's order and the read-only Outlet sheet. Each test makes the records it needs at
  * the demo outlet and puts back what it opened.
  */
@@ -221,7 +221,7 @@ test.describe("printing, reports and changes", () => {
     await register("PATCH", `/v1/display-destinations/${d.id}`, { archived: true });
     try {
       await signInAdmin(page, `/printing/printers?outlet=${outletId}`);
-      const displays = page.getByRole("region", { name: "Kitchen views" });
+      const displays = page.getByRole("region", { name: "Kitchen displays" });
       await expect(displays.getByRole("row").first()).toBeVisible();
       await expect(displays.getByRole("row").filter({ hasText: name })).toHaveCount(0);
       await displays.getByText("Show archived").click();
@@ -230,7 +230,7 @@ test.describe("printing, reports and changes", () => {
       await displays.scrollIntoViewIfNeeded();
       await settledShot(page, "displays-archived");
       await row.click();
-      await page.getByRole("dialog").getByRole("button", { name: "Restore view" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Restore display" }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(row).not.toContainText("Archived");
     } finally {
@@ -238,7 +238,7 @@ test.describe("printing, reports and changes", () => {
     }
   });
 
-  test("Relays: Copy command says so when the browser refuses the clipboard", async ({ page }) => {
+  test("Print hubs: Copy command says so when the browser refuses the clipboard", async ({ page }) => {
     const { outletId } = devLocal();
     const name = `PRC relay ${String(Date.now()).slice(-5)}`;
     const relay = (await register<{ data: { id: string } }>("POST", "/v1/relays", { outlet_id: outletId, name })).data;

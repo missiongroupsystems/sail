@@ -262,7 +262,7 @@ With `ONEMAP_EMAIL` and `ONEMAP_PASSWORD` set, the address fields suggest Singap
 
 **Kitchen displays.** A station of kind Kitchen display pairs the same way, with the code entered at `/kds` on the screen. It needs no PIN and no back-office sign-in, and shows only the tickets of its display destinations ([configuration.md](configuration.md#kitchen-display)). `/pos` refuses a kitchen display's code and `/kds` a POS station's, before the code is used.
 
-**Print relays.** One per outlet, paired with a code from Printing > Relays. Install, printers, replacement and troubleshooting: [runbooks/relay.md](runbooks/relay.md).
+**Print relays.** One per outlet, paired with a code from Printing > Print hubs. Install, printers, replacement and troubleshooting: [runbooks/relay.md](runbooks/relay.md).
 
 ## Security settings to change
 

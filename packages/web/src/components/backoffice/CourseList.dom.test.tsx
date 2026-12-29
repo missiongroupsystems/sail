@@ -35,6 +35,14 @@ test("Add, rename and Remove go through onChange, by position", async () => {
   await view.unmount();
 });
 
+test("an empty list says what a course is for; the line goes with the first course", async () => {
+  const view = await mount(<Harness start={[]} seen={[]} />);
+  assert.match(view.container.textContent!, /Courses let staff send a table's food in stages/);
+  await press(button("Add course", view.container));
+  assert.doesNotMatch(view.container.textContent!, /Courses let staff/);
+  await view.unmount();
+});
+
 test("Add course puts the focus in the new, empty field", async () => {
   const view = await mount(<Harness start={["Starters", "Mains"]} seen={[]} />);
   await press(button("Add course", view.container));

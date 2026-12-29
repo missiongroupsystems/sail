@@ -139,7 +139,7 @@ export async function runImportJob(jobId: string): Promise<ImportReport> {
     // The API shows the job's error: the database's own words stay in the log.
     if (!(e instanceof RenamesNotConfirmed)) logger.error({ err: e, jobId }, "import failed");
     // Everything the job wrote was rolled back, so it reports nothing applied; the refused rows it reached stay listed.
-    const rolledBack: ImportReport = { entities: Object.fromEntries(Object.entries(report.entities).map(([e, r]) => [e, { ...r, creates: 0, updates: 0, unchanged: 0 }])), warnings: report.warnings, renamed_products: report.renamed_products, ...(e instanceof RenamesNotConfirmed ? { error_code: "renames_not_confirmed" as const } : {}) };
+    const rolledBack: ImportReport = { entities: Object.fromEntries(Object.entries(report.entities).map(([e, r]) => [e, { ...r, creates: 0, updates: 0, unchanged: 0 }])), warnings: report.warnings, renamed_products: report.renamed_products, ...(e instanceof RenamesNotConfirmed ? { error_code: "renames_not_confirmed" as const, refused_renames: e.renames } : {}) };
     const error = e instanceof RenamesNotConfirmed ? e.message : "The import stopped on an unexpected error. Nothing was changed.";
     await withTransaction((t) => t.db.update(importJobs).set({ status: "failed", error, report: rolledBack, finishedAt: new Date() }).where(eq(importJobs.id, jobId)));
     throw e;
@@ -422,8 +422,10 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
           const [holder] = await sql.unsafe<Record<string, unknown>[]>(`select * from ${table} where merchant_id = $1 and id = $2 and ${other.column} = $3`, [merchantId, owner.id, owner.raw]);
           if (holder) throw new Error(`${other.column} "${other.key}" belongs to another record, ${typeof holder["name"] === "string" ? `"${holder["name"]}" ` : ""}(id ${owner.id}): change it on one of them, then import again`);
         }
+        // A record already archived stays archived from the day it was: a row that says so again changes nothing.
+        const stillArchived = (c: string) => c === "archived_at" && existing[c] != null && values[c] != null;
         // A stored SKU that is the row's in another Unicode form is the same key, and stays as stored.
-        const changed = Object.keys(values).filter((c) => !(values[c] instanceof OnCreate) && !same(existing[c], values[c]) && !(c === "sku" && typeof existing[c] === "string" && nfc(existing[c]) === values[c]));
+        const changed = Object.keys(values).filter((c) => !(values[c] instanceof OnCreate) && !same(existing[c], values[c]) && !stillArchived(c) && !(c === "sku" && typeof existing[c] === "string" && nfc(existing[c]) === values[c]));
         const storedKey = typeof existing["legacy_id"] === "string" ? nfc(existing["legacy_id"]) : existing["legacy_id"];
         // `counted`: an update even with no column changed (a dry run's PIN, which is never compared).
         if (changed.length === 0 && (storedKey === legacyId || !legacyId) && !o.counted) {

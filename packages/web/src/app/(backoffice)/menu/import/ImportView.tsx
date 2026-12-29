@@ -11,7 +11,7 @@ import { api } from "@/lib/api.browser";
 import type { ImportEntity, ImportJob, ImportJobSummary, ImportMapping, ImportReport } from "@/lib/api/types";
 import { keys } from "@/lib/query";
 import { useSession } from "@/lib/session-context";
-import { autoMap, csvHeader, csvRowCount, decodeUtf8, ENTITY_LABEL, ENTITY_ORDER, fieldsFor, guessEntity, mapCourseColumns, requirements, templateCsv, unmapped } from "./import-fields";
+import { autoMap, csvHeader, csvRowCount, decodeUtf8, ENTITY_LABEL, ENTITY_ORDER, fieldLabel, fieldsFor, guessEntity, mapCourseColumns, needLabel, plainIds, requirements, templateCsv, unmapped } from "./import-fields";
 import { useCourseNames } from "@/components/backoffice/use-course-names";
 import { useCan } from "@/lib/can";
 
@@ -23,11 +23,6 @@ const RUNNING = new Set(["queued", "running"]);
 /** An import the server refused over renames (error_code renames_not_confirmed), in this page's words; the server's own sentence speaks of a dry run and apply.
  *  True in both of the server's cases: the renames changed since the check, or the check listed none and the data changed since. */
 const RENAMES_REFUSED = { message: "Nothing was imported. The products this would rename have changed since you checked." };
-/** The renames a refusal lists, read out of the server's message: `(file row N: "old" → "new"; …; and N more)`. */
-function refusedRenames(error: string): { renames: { file: string | null; row: number; old_name: string; new_name: string }[]; more: number } {
-  const renames = [...error.matchAll(/(?:\(|; )(?:(.+?) )?row (\d+): "(.*?)" → "(.*?)"(?=; |\))/g)].map((m) => ({ file: m[1] ?? null, row: Number(m[2]), old_name: m[3] ?? "", new_name: m[4] ?? "" }));
-  return { renames, more: Number(/; and (\d+) more\)/.exec(error)?.[1] ?? 0) };
-}
 
 const STATUS_LABEL: Record<ImportJob["status"], string> = { queued: "Queued", running: "Running", dry_run_complete: "Checked", applied: "Imported", failed: "Failed" };
 
@@ -136,7 +131,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
       const first = uploads.find((x) => x.entity && x.entity === u.entity);
       if (first && first !== u) out.push(`${first.name} and ${u.name} both hold ${ENTITY_LABEL[u.entity!].toLowerCase()}: keep one.`);
       if (!u.entity) out.push(`${u.name}: choose what the file contains.`);
-      else for (const need of unmapped(fieldsFor(u.entity, hasCourses), u.columns)) out.push(`${u.name}: map ${need.split(" or ").map((n) => `"${n}"`).join(" or ")}.`);
+      else for (const need of unmapped(fieldsFor(u.entity, hasCourses), u.columns)) out.push(`${u.name}: map "${need.split(" or ").map(fieldLabel).join('" or "')}".`);
     }
     return out;
   }, [uploads, hasCourses]);
@@ -179,7 +174,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
     },
     { key: "status", header: "Status", render: (j) => statusDot(j) },
     { key: "files", header: "Files", render: (j) => <Quiet className="font-mono text-[12.5px]">{j.file_names.join(", ")}</Quiet> },
-    { key: "summary", header: "Result", render: (j) => <span className="text-ink-2 tabular">{j.report ? summarise(j.report) : summariseCounts(j.report_summary) ?? (j.error_code === "renames_not_confirmed" ? RENAMES_REFUSED.message : j.error) ?? "—"}</span> },
+    { key: "summary", header: "Result", render: (j) => <span className="text-ink-2 tabular">{j.report ? summarise(j.report) : summariseCounts(j.report_summary) ?? (j.error_code === "renames_not_confirmed" ? RENAMES_REFUSED.message : j.error && plainIds(j.error)) ?? "—"}</span> },
   ];
 
   return (
@@ -207,7 +202,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
               {ENTITY_ORDER.map((e) => (
                 <Fragment key={e}>
                   <dt className="text-ink">{ENTITY_LABEL[e]}</dt>
-                  <dd className="font-mono text-[12.5px] text-ink-2 [overflow-wrap:anywhere]">{requirements(fieldsFor(e, hasCourses)).join(", ")}</dd>
+                  <dd className="text-ink-2 [overflow-wrap:anywhere]">{requirements(fieldsFor(e, hasCourses)).map(needLabel).join(", ")}</dd>
                   <dd>
                     <LinkButton size="sm" variant="quiet" href={`data:text/csv;charset=utf-8,${encodeURIComponent(templateCsv(fieldsFor(e, hasCourses)))}`} download={`${e}.csv`} aria-label={`Download ${ENTITY_LABEL[e].toLowerCase()} template`}>
                       Template
@@ -248,7 +243,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
                   // always the select's description, and sits out of flow under the name (one line), so nothing moves when it shows.
                   <div key={f.name} className="group grid grid-cols-[minmax(120px,1fr)_minmax(140px,1.2fr)] items-center gap-3 py-1">
                     <span className="relative min-w-0">
-                      <span className="font-mono text-[12.5px] text-ink">{f.name}</span>
+                      <span className="text-[13px] text-ink">{fieldLabel(f.name)}</span>
                       {f.required ? <span className="ml-1 text-[12px] text-status-alert">required</span> : null}
                       {f.hint ? (
                         <span title={f.hint} className="absolute inset-x-0 top-full truncate text-[12px] text-ink-3">
@@ -257,7 +252,7 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
                       ) : null}
                     </span>
                     <Select
-                      aria-label={`Column for ${f.name}`}
+                      aria-label={`Column for ${fieldLabel(f.name)}`}
                       aria-describedby={f.hint ? `${noteId}-${ui}-${f.name}` : undefined}
                       selectedKey={u.columns[f.name] ?? NONE}
                       onSelectionChange={(k) => {
@@ -279,8 +274,8 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
         {uploads.length ? (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
-              <TextField label="Brand legacy ID (optional)" value={brandLegacyId} onChange={setBrandLegacyId} mono />
-              <TextField label="Outlet legacy ID (optional)" value={outletLegacyId} onChange={setOutletLegacyId} mono />
+              <TextField label="Brand for rows without one (old system ID)" value={brandLegacyId} onChange={setBrandLegacyId} mono />
+              <TextField label="Outlet for rows without one (old system ID)" value={outletLegacyId} onChange={setOutletLegacyId} mono />
             </div>
             <Warnings warnings={problems} tone="blocking" />
             <div className="flex flex-wrap items-center justify-end gap-3">
@@ -299,7 +294,6 @@ export function ImportView({ initialJobs }: { initialJobs: ImportJobSummary[] })
           <div className="flex flex-col gap-3">
             <div className="flex items-baseline justify-between gap-3">
               <SectionLabel as="h2">Report</SectionLabel>
-              {job.data ? <span className="font-mono text-[12px] text-ink-3">{jobId.slice(0, 8)}</span> : null}
             </div>
             {job.isPending ? <p className="text-ink-2">Loading the job…</p> : null}
             {job.data ? (
@@ -344,32 +338,36 @@ function summariseCounts(summary: unknown): string | null {
   if (!summary || typeof summary !== "object") return null;
   let c = 0,
     u = 0,
+    same = 0,
     r = 0;
   for (const v of Object.values(summary as Record<string, unknown>)) {
     if (!v || typeof v !== "object") continue;
-    const e = v as { creates?: number; updates?: number; rejected?: number | unknown[] };
+    const e = v as { creates?: number; updates?: number; unchanged?: number; rejected?: number | unknown[] };
     c += e.creates ?? 0;
     u += e.updates ?? 0;
+    same += e.unchanged ?? 0;
     r += Array.isArray(e.rejected) ? e.rejected.length : (e.rejected ?? 0);
   }
-  return `${c} new · ${u} updated · ${r} rejected`;
+  return `${c} new · ${u} updated · ${same} unchanged · ${r} rejected`;
 }
 
 function summarise(report: ImportReport): string {
   let c = 0,
     u = 0,
+    same = 0,
     r = 0;
   for (const e of Object.values(report.entities)) {
     c += e.creates;
     u += e.updates;
+    same += e.unchanged;
     r += e.rejected.length;
   }
-  return `${c} new · ${u} updated · ${r} rejected`;
+  return `${c} new · ${u} updated · ${same} unchanged · ${r} rejected`;
 }
 
-function RefusedRenames({ error }: { error: string }) {
-  const { renames, more } = refusedRenames(error);
-  if (!renames.length) return null;
+/** The renames a refused import would have made. A job refused before the register listed them has none to show. */
+function RefusedRenames({ renames }: { renames: ImportJob["refused_renames"] }) {
+  if (!renames?.length) return null;
   return (
     <div className="w-full">
     <SectionLabel className="mb-1.5">Would rename</SectionLabel>
@@ -384,7 +382,6 @@ function RefusedRenames({ error }: { error: string }) {
           <span className="min-w-0 text-ink [overflow-wrap:anywhere]">{r.new_name}</span>
         </li>
       ))}
-      {more ? <li className="py-1.5 text-ink-3">and {more} more</li> : null}
     </ul>
     </div>
   );
@@ -424,10 +421,10 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
       ),
     },
     { key: "row", header: "Row", numeric: true, render: (r) => r.row },
-    { key: "reason", header: "Reason", render: (r) => <span className="text-ink break-words">{r.reason}</span> },
+    { key: "reason", header: "Problem", render: (r) => <span className="text-ink break-words">{plainIds(r.reason)}</span> },
     {
       key: "data",
-      header: "Data",
+      header: "In your file",
       render: (r) => (
         <span className="font-mono text-[12px] text-ink-2 break-words" title={JSON.stringify(r.data, null, 2)}>
           {Object.entries(r.data ?? {})
@@ -456,11 +453,11 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
         // Said in this page's words (Check, Import); a fresh check lists the renames as they are now.
         <div className="flex flex-col items-start gap-3">
           <InlineError error={RENAMES_REFUSED} />
-          <RefusedRenames error={job.error} />
+          <RefusedRenames renames={job.refused_renames} />
           {onDryRun ? <Button isPending={dryRunning} isDisabled={dryRunning} onPress={onDryRun}>Check again</Button> : <p className="text-[13px] text-ink-2">Choose the files and check again.</p>}
         </div>
       ) : job.error ? (
-        <InlineError error={{ message: job.error, remedy: "Fix the export or the mapping and check again." }} />
+        <InlineError error={{ message: plainIds(job.error), remedy: "Fix the export or the mapping and check again." }} />
       ) : null}
 
       {report ? (
@@ -506,7 +503,7 @@ function JobReport({ job, canApply, onApply, onDryRun, dryRunning, applying, app
           {report.warnings.length ? (
             <div>
               <SectionLabel className="mb-2.5">Warnings</SectionLabel>
-              <Warnings warnings={report.warnings} />
+              <Warnings warnings={report.warnings.map(plainIds)} />
             </div>
           ) : null}
 

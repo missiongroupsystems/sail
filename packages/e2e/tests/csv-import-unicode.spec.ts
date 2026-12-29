@@ -43,13 +43,13 @@ test("an import with accented and Chinese names and no SKUs keeps the names, and
   writeFileSync(file, `﻿Námé,Price,Allergens\n${names.map((n, i) => `${n},${9 + i}.00,${cells[i]}`).join("\n")}\n`);
   await page.locator("input[type=file]").setInputFiles(file);
   await expect(page.getByText(/is not UTF-8/)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Column for name" })).toHaveText("Námé");
-  await expect(page.getByRole("button", { name: "Column for allergens" })).toHaveText("Allergens");
-  await page.getByRole("button", { name: "Column for allergens" }).focus();
+  await expect(page.getByRole("button", { name: "Column for Name" })).toHaveText("Námé");
+  await expect(page.getByRole("button", { name: "Column for Allergens" })).toHaveText("Allergens");
+  await page.getByRole("button", { name: "Column for Allergens" }).focus();
   await expect(page.getByText("Like gluten;milk, separated by ; or |")).toBeVisible();
   await page.getByRole("button", { name: "Check 1 file" }).click();
   await expect(page.getByRole("button", { name: "Import 3 changes" })).toBeEnabled();
-  await expect(page.getByText(/3 rows have no sku, legacy_id or sail_id/)).toBeVisible();
+  await expect(page.getByText(/3 rows have no SKU, old system ID or Sail ID/)).toBeVisible();
   await expect(page.getByRole("list", { name: "Renamed products" })).toHaveCount(0);
   await page.getByRole("button", { name: "Import 3 changes" }).click();
   await expect(page.getByRole("grid", { name: "Import jobs" }).getByRole("row").nth(1)).toContainText("Imported");

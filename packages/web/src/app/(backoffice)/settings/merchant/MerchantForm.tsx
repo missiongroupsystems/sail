@@ -13,6 +13,7 @@ import { SheetSection } from "@/components/office/parts";
 import { CourseList } from "@/components/backoffice/CourseList";
 import { courseNamesError, courseNamesPatch, courseRefusal } from "@/components/backoffice/courses";
 import { RhfSelect, RhfSwitch, RhfTextField } from "@/components/forms/fields";
+import { RhfLocaleField } from "@/components/forms/place-fields";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Merchant, MerchantSettingsPatch } from "@/lib/api/types";
@@ -170,8 +171,8 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
               name="tax_rounding"
               label="Tax rounding"
               items={[
-                { id: "per_line", label: "Per line", description: "Each line's tax is rounded, then added up." },
-                { id: "per_rate", label: "Per rate", description: "Tax is rounded once for each rate on the bill." },
+                { id: "per_line", label: "Round each item's tax", description: "0.014 + 0.014 is taken as 0.01 + 0.01 = 0.02." },
+                { id: "per_rate", label: "Round the bill's tax once", description: "Once for each tax rate: 0.014 + 0.014 = 0.028, so 0.03." },
               ]}
             />
           </div>
@@ -179,7 +180,7 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
       </SheetSection>
 
       <SheetSection title="Money and language" hint={`Amounts are in ${merchant.data.settings.currency}, which cannot change once set.`}>
-        <RhfTextField control={form.control} name="locale" label="Language and number format" placeholder="en-GB" className="sm:max-w-[240px]" />
+        <RhfLocaleField control={form.control} name="locale" label="Language and number format" placeholder="en-GB" className="sm:max-w-[320px]" />
       </SheetSection>
 
       <SheetSection title="Cash and day">
@@ -214,7 +215,7 @@ export function MerchantForm({ initialMerchant }: { initialMerchant: Merchant })
           numeric
           className="sm:max-w-[360px]"
         />
-        <RhfSwitch control={form.control} name="tips_enabled" description="Offered on the pay screen; shown on receipts and the Z-report.">
+        <RhfSwitch control={form.control} name="tips_enabled" description="Offered on the pay screen; shown on receipts and the end of day report.">
           Offer tips on the POS
         </RhfSwitch>
         <RhfTextField

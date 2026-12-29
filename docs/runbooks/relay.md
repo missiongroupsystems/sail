@@ -4,7 +4,7 @@ The relay is a small always-on service on the outlet network, normally the `sail
 
 ## Install
 
-1. In the back office, open Printing > Relays, add a relay for the outlet and issue a pairing code. It is valid for 15 minutes.
+1. In the back office, open Printing > Print hubs (the back office calls the relay a print hub), add one for the outlet and issue a pairing code. It is valid for 15 minutes.
 2. On the device (any small Linux machine with Docker; the image is built for arm64 and amd64):
    ```bash
    docker run -d --name sail-relay --restart unless-stopped \
@@ -15,7 +15,7 @@ The relay is a small always-on service on the outlet network, normally the `sail
      <registry>/sail-relay:<image-tag>
    ```
    Build the image with `docker buildx build --platform linux/arm64,linux/amd64 -f packages/relay/Dockerfile -t <registry>/sail-relay:<image-tag> .` from the repository root. The relay pairs on first start and keeps its token in the volume. Remove `SAIL_RELAY_PAIRING_CODE` afterwards; it is single-use.
-3. Printing > Relays shows the relay online with its version within a minute.
+3. Printing > Print hubs shows the relay online with its version within a minute.
 4. Add each printer in Printing > Printers: a fixed or reserved IP address, port 9100, paper width, role (kitchen or receipt), include and exclude tags, copies and a backup printer. Mark one kitchen printer as the default; it receives items that match no other printer. Turn off status checks for printers that do not answer the DLE EOT query. Use Test print on each.
 
 Without Docker: `pnpm --filter @sail/relay build`, then `SAIL_API_URL=... SAIL_RELAY_PAIRING_CODE=... node packages/relay/dist/index.js`, with `SAIL_RELAY_STATE_FILE` pointing at a file that survives restarts.

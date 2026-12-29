@@ -143,12 +143,12 @@ test("R new 4: a field's error clears when the field it depends on changes", asy
   test.setTimeout(300_000);
   await officeSignIn(page);
   await page.goto(`${WEB}/menu/modifiers`);
-  await page.getByRole("button", { name: "Add modifier group" }).click();
-  const sheet = page.getByRole("dialog", { name: "New modifier group" });
+  await page.getByRole("button", { name: "Add option group" }).click();
+  const sheet = page.getByRole("dialog", { name: "New option group" });
   await sheet.getByLabel("Name").fill(`Round three ${Date.now()}`);
   await sheet.getByLabel("Minimum choices").fill("5");
   await sheet.getByLabel("Maximum choices").fill("2");
-  await sheet.getByRole("button", { name: "Add modifier group" }).click();
+  await sheet.getByRole("button", { name: "Add option group" }).click();
   await expect(sheet.getByText("Maximum cannot be below the minimum")).toBeVisible();
   await sheet.getByLabel("Minimum choices").fill("0");
   await expect(sheet.getByText("Maximum cannot be below the minimum")).toHaveCount(0);

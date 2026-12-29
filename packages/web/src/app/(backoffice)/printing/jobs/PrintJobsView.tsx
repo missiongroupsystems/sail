@@ -14,7 +14,6 @@ import { req } from "@/lib/api";
 import { api } from "@/lib/api.browser";
 import type { Outlet } from "@/lib/api/types";
 import type { Scope } from "@/lib/cookies";
-import { shortId } from "@/lib/format";
 
 const ANY = "__any__";
 
@@ -56,6 +55,8 @@ export function PrintJobsView({ outlets, scope, initialOutletId, initialPrinters
   const printerName = useMemo(() => new Map((printers.data ?? []).map((p) => [p.id, p.name])), [printers.data]);
 
   const rows = useMemo(() => orderJobs(jobs.data ?? []), [jobs.data]);
+  // A move names the other ticket; its printer is said, or "another printer" when that ticket is not in the list.
+  const printerOfJob = (id: string) => printerName.get(rows.find((j) => j.id === id)?.printer_id ?? "") ?? "another printer";
   const late = rows.filter(isLate);
   const waiting = rows.filter(isWaiting);
   const onDone = (text: string, warnings: string[]) => setNote({ text, warnings });
@@ -74,8 +75,7 @@ export function PrintJobsView({ outlets, scope, initialOutletId, initialPrinters
       ),
     },
     { key: "kind", header: "Kind", render: (j) => <span className="text-ink">{label(PRINT_JOB_KIND_LABEL, j.kind)}{j.copies > 1 ? <span className="text-caption text-ink-2"> · copy {j.copy_no}/{j.copies}</span> : null}</span> },
-    { key: "printer", header: "Printer", render: (j) => <span className="text-ink-2">{printerName.get(j.printer_id) ?? shortId(j.printer_id)}</span> },
-    { key: "order", header: "Order", render: (j) => (j.order_id ? <span className="font-mono text-caption text-ink-2">{shortId(j.order_id)}</span> : <span className="text-ink-2">—</span>) },
+    { key: "printer", header: "Printer", render: (j) => <span className="text-ink-2">{printerName.get(j.printer_id) ?? "Unknown printer"}</span> },
     { key: "status", header: "Status", render: (j) => <JobStatus job={j} /> },
     { key: "attempts", header: "Attempts", numeric: true, render: (j) => j.attempts },
     {
@@ -85,13 +85,12 @@ export function PrintJobsView({ outlets, scope, initialOutletId, initialPrinters
         <span className="inline-flex flex-col leading-tight">
           {/* An expired job is not a fault: its note is quiet. */}
           {j.last_error ? <span className={j.status === "expired" ? "text-ink-2" : "text-status-alert"}>{j.last_error}</span> : <span className="text-ink-2">—</span>}
-          {j.reprint_of ? <span className="text-caption text-ink-2">Reprint of {shortId(j.reprint_of)}</span> : null}
-          {j.rerouted_to ? <span className="text-caption text-ink-2">Moved to {shortId(j.rerouted_to)}</span> : null}
-          {j.rerouted_from ? <span className="text-caption text-ink-2">From {shortId(j.rerouted_from)}</span> : null}
+          {j.rerouted_to ? <span className="text-caption text-ink-2">Moved to {printerOfJob(j.rerouted_to)}</span> : null}
+          {j.rerouted_from ? <span className="text-caption text-ink-2">Moved from {printerOfJob(j.rerouted_from)}</span> : null}
         </span>
       ),
     },
-    { key: "actions", header: "", align: "end", render: (j) => <JobRowActions job={j} printers={printers.data ?? []} onDone={onDone} compact /> },
+    { key: "actions", header: "", align: "end", className: "[&>span]:justify-end", render: (j) => <JobRowActions job={j} printers={printers.data ?? []} onDone={onDone} compact /> },
   ];
 
   return (
@@ -107,7 +106,7 @@ export function PrintJobsView({ outlets, scope, initialOutletId, initialPrinters
         </div>
         {waiting.length > 0 ? (
           <Button size="sm" onPress={() => setRerouteAll(true)}>
-            Print {plural(waiting.length, "waiting ticket")} elsewhere
+            Print {plural(waiting.length, "waiting ticket")} on another printer
           </Button>
         ) : null}
       </div>
@@ -115,7 +114,7 @@ export function PrintJobsView({ outlets, scope, initialOutletId, initialPrinters
       {late.length > 0 ? (
         <p className="mb-3 flex items-center gap-2 text-body text-ink" role="status">
           <Badge tone="alert">{late.length}</Badge>
-          {late.length === 1 ? "ticket has" : "tickets have"} not printed within 10 seconds. Print elsewhere or reprint.
+          {late.length === 1 ? "ticket has" : "tickets have"} not printed within 10 seconds. Print on another printer or reprint.
         </p>
       ) : null}
       {note ? (

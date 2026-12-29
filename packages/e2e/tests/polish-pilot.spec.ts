@@ -476,7 +476,7 @@ test.describe("back office and POS together", () => {
         await signIn(page);
         await page.goto(`${WEB}/floor`);
         const note = page.getByRole("alert").filter({ hasText: "do not take orders yet" });
-        await expect(note).toContainText("the outlet has no Scan to order channel switched on");
+        await expect(note).toContainText("the outlet has no QR ordering channel switched on");
         await expect(note.getByRole("link", { name: "Set it up in Settings › Channels" })).toHaveAttribute("href", "/settings/channels");
         // Said once, in the note: the QR sheet button is described by it rather than repeating it in red.
         await expect(page.getByText("These codes do not take orders yet: see the note below.")).toHaveCount(0);
@@ -539,16 +539,16 @@ test.describe("back office and POS together", () => {
         await expect(sheet).toBeHidden();
       });
 
-      await test.step("a new kitchen screen saves, on the outlet's brand like every station", async () => {
+      await test.step("a new kitchen display saves, on the outlet's brand like every station", async () => {
         // The closing sheet keeps its own Add station for a moment; the page's button comes first.
         await page.getByRole("button", { name: "Add station" }).first().click();
         const sheet = page.getByRole("dialog", { name: "New station" });
         await sheet.getByLabel("Name").fill(display);
         await sheet.getByRole("button", { name: /Kind/ }).click();
-        await page.getByRole("option", { name: /Kitchen screen/ }).click();
+        await page.getByRole("option", { name: /Kitchen display/ }).click();
         await sheet.getByRole("button", { name: "Add station" }).click();
         await expect(sheet).toBeHidden();
-        await expect(page.getByRole("row", { name: new RegExp(display) })).toContainText("Kitchen screen");
+        await expect(page.getByRole("row", { name: new RegExp(display) })).toContainText("Kitchen display");
         const all = await register<{ data: { name: string; brand_id: string | null }[] }>("GET", `/v1/outlets/${outletId}/stations`);
         expect(all.data.find((s) => s.name === display)?.brand_id).toBe(brandId);
       });

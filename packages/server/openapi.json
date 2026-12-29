@@ -51144,6 +51144,40 @@
                           ],
                           "description": "Why a failed job stopped, when a client can act on it: renames_not_confirmed is an apply refused because it would rename products not confirmed (or not listed by the dry run it applies); a new dry run lists them as they are now."
                         },
+                        "refused_renames": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "file": {
+                                "type": "string",
+                                "description": "The file the row is in (absent in reports made before it was added)."
+                              },
+                              "row": {
+                                "type": "integer"
+                              },
+                              "product_id": {
+                                "type": "string",
+                                "description": "The product the row renames (absent in reports made before it was added)."
+                              },
+                              "old_name": {
+                                "type": "string"
+                              },
+                              "new_name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "row",
+                              "old_name",
+                              "new_name"
+                            ]
+                          },
+                          "description": "With error_code renames_not_confirmed: every rename that refused the apply, the same ones the error names (which stops at 20). Null otherwise, and for a job refused before this was added."
+                        },
                         "created_by": {
                           "type": [
                             "string",
@@ -51169,6 +51203,7 @@
                         "report",
                         "error",
                         "error_code",
+                        "refused_renames",
                         "created_by",
                         "created_at",
                         "finished_at"
@@ -52270,6 +52305,40 @@
                           ],
                           "description": "Why a failed job stopped, when a client can act on it: renames_not_confirmed is an apply refused because it would rename products not confirmed (or not listed by the dry run it applies); a new dry run lists them as they are now."
                         },
+                        "refused_renames": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "file": {
+                                "type": "string",
+                                "description": "The file the row is in (absent in reports made before it was added)."
+                              },
+                              "row": {
+                                "type": "integer"
+                              },
+                              "product_id": {
+                                "type": "string",
+                                "description": "The product the row renames (absent in reports made before it was added)."
+                              },
+                              "old_name": {
+                                "type": "string"
+                              },
+                              "new_name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "row",
+                              "old_name",
+                              "new_name"
+                            ]
+                          },
+                          "description": "With error_code renames_not_confirmed: every rename that refused the apply, the same ones the error names (which stops at 20). Null otherwise, and for a job refused before this was added."
+                        },
                         "created_by": {
                           "type": [
                             "string",
@@ -52295,6 +52364,7 @@
                         "report",
                         "error",
                         "error_code",
+                        "refused_renames",
                         "created_by",
                         "created_at",
                         "finished_at"
@@ -52864,6 +52934,40 @@
                           ],
                           "description": "Why a failed job stopped, when a client can act on it: renames_not_confirmed is an apply refused because it would rename products not confirmed (or not listed by the dry run it applies); a new dry run lists them as they are now."
                         },
+                        "refused_renames": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "file": {
+                                "type": "string",
+                                "description": "The file the row is in (absent in reports made before it was added)."
+                              },
+                              "row": {
+                                "type": "integer"
+                              },
+                              "product_id": {
+                                "type": "string",
+                                "description": "The product the row renames (absent in reports made before it was added)."
+                              },
+                              "old_name": {
+                                "type": "string"
+                              },
+                              "new_name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "row",
+                              "old_name",
+                              "new_name"
+                            ]
+                          },
+                          "description": "With error_code renames_not_confirmed: every rename that refused the apply, the same ones the error names (which stops at 20). Null otherwise, and for a job refused before this was added."
+                        },
                         "created_by": {
                           "type": [
                             "string",
@@ -52889,6 +52993,7 @@
                         "report",
                         "error",
                         "error_code",
+                        "refused_renames",
                         "created_by",
                         "created_at",
                         "finished_at"
