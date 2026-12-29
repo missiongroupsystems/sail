@@ -34,11 +34,15 @@ test("a Cashier gets the refusal page naming the page's role, and the rail leave
   await expect(rail(page, "Open")).toBeVisible();
   await expect(rail(page, "Managers")).toHaveCount(0);
   await expect(rail(page, "Admins")).toHaveCount(0);
+  // Each page's rail loads its links ahead once the page is up, and WebKit logs the loads a navigation cuts short as
+  // console errors. So each page finishes its requests before the test opens the next.
+  await page.waitForLoadState("networkidle");
   const res = await page.goto(`${WEB}/x/managers`);
   expect(res?.status()).toBe(403);
   await expect(refusal(page)).toBeVisible();
   await expect(page.getByText("This page needs a Manager or above.")).toBeVisible();
   await expect(page.getByText("An extension page")).toHaveCount(0);
+  await page.waitForLoadState("networkidle");
   // A page every staff member may open.
   await page.goto(`${WEB}/x/open`);
   await expect(page.getByText("An extension page")).toBeVisible();
