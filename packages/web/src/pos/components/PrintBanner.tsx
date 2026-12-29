@@ -14,7 +14,7 @@ const KIND_LABEL: Record<string, string> = { kitchen: "ticket", kitchen_ticket: 
 /**
  * The print failure banner: one L4 line for the printer with the
  * oldest waiting ticket, [Print on <backup>] [Retry] [Details], the relay-offline
- * wording when the print hub itself is gone, and the green "back" line for 5 s.
+ * wording when the print hub itself is gone, and the green "All tickets printed" line for 5 s.
  */
 export function PrintBanner({ wrap = (b) => b }: { wrap?: (banner: ReactNode) => ReactNode } = {}) {
   const { station, tablesById, offline } = usePos();
@@ -27,7 +27,7 @@ export function PrintBanner({ wrap = (b) => b }: { wrap?: (banner: ReactNode) =>
   const others = alerts.groups.length - 1;
 
   if (!group) {
-    if (alerts.recoveredAt && now - alerts.recoveredAt < 5000) return wrap(<Banner tone="success">Kitchen printer is back · all tickets printed</Banner>);
+    if (alerts.recoveredAt && now - alerts.recoveredAt < 5000) return wrap(<Banner tone="success">All tickets printed</Banner>);
     return null;
   }
 

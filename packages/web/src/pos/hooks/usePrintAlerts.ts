@@ -6,7 +6,7 @@ import { toApiError } from "@/lib/api";
 import * as reg from "../api/register";
 import type { Printer, PrintJob, Relay } from "../api/types";
 import { useUiStore } from "../state/ui";
-import { useLateJobs, usePrinters, useRelays } from "./queries";
+import { useLateJobs, useLatePrintedAt, usePrinters, useRelays } from "./queries";
 import { useApi } from "./useApi";
 
 export type LateGroup = {
@@ -26,7 +26,7 @@ export type PrintAlerts = {
   relayOffline: boolean;
   /** No print hub is paired at the outlet at all (one case of `relayOffline`). */
   relayUnpaired: boolean;
-  /** Set for 5 s after the last late ticket printed: the green "printer is back" banner. */
+  /** When the last late ticket really printed: the green "All tickets printed" banner shows for 5 s after it. */
   recoveredAt: number | null;
   busy: boolean;
   reroute: (jobs: PrintJob[], printerId?: string | null) => Promise<boolean>;
@@ -37,7 +37,8 @@ export type PrintAlerts = {
 /**
  * The print failure alert: late jobs from the register, grouped by
  * printer, with the backup printer's name for "Print on…", relay status for the
- * offline wording, and the recovery moment. Polling is in `useLateJobs`.
+ * offline wording, and the recovery moment. Polling, and the
+ * one record of what became of the late tickets, are in `useLateJobs`.
  */
 export function usePrintAlerts(outletId: string | null, now: number): PrintAlerts {
   const api = useApi();
@@ -49,22 +50,12 @@ export function usePrintAlerts(outletId: string | null, now: number): PrintAlert
   const anyLate = (late.data?.length ?? 0) > 0;
   const relays = useRelays(outletId, anyLate);
   const [busy, setBusy] = useState(false);
-  const [recoveredAt, setRecoveredAt] = useState<number | null>(null);
-  const hadLate = useRef(false);
+  const recoveredAt = useLatePrintedAt(outletId);
   const receivedAt = useRef<number>(Date.now());
 
   useEffect(() => {
     if (late.data) receivedAt.current = late.dataUpdatedAt || Date.now();
   }, [late.data, late.dataUpdatedAt]);
-
-  useEffect(() => {
-    if (!late.data) return;
-    if (late.data.length > 0) hadLate.current = true;
-    else if (hadLate.current) {
-      hadLate.current = false;
-      setRecoveredAt(Date.now());
-    }
-  }, [late.data]);
 
   const groups = useMemo<LateGroup[]>(() => {
     const byPrinter = new Map<string, PrintJob[]>();
@@ -87,9 +78,7 @@ export function usePrintAlerts(outletId: string | null, now: number): PrintAlert
   const relayUnpaired = anyLate && relays.data !== undefined && relays.data.length === 0;
   const relayOffline = relayUnpaired || (anyLate && relays.data !== undefined && relays.data.every((r: Relay) => !r.online));
 
-  // After Print on… or Retry the late list empties because the tickets are new jobs, not because they printed: no "back" line.
   const done = useCallback(() => {
-    hadLate.current = false;
     void qc.invalidateQueries({ queryKey: ["pos", "print-jobs", outletId] });
   }, [outletId, qc]);
 
