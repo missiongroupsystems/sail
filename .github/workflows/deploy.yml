@@ -1,0 +1,190 @@
+# Deploys main's newest commit to one environment: the API on Fly.io (which runs the migrations), then the back office
+# and the guest app on Vercel. Set-up and use: examples/preview/README.md, "Deploy from GitHub Actions".
+#
+# This repository is public, so what keeps the credentials safe matters:
+# - The only trigger is a manual start, which needs write access here. Never add another: a pull request or a fork must
+#   have no way to start this.
+# - The credentials are secrets of the GitHub environment "alpha", which must allow the branch main only. GitHub then
+#   refuses them to a run from any other branch, even one that has edited this file.
+# - Each step gets only the secret it uses, and the logs, which anyone can read, leave the web addresses out.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit to deploy. It must be main's newest commit, with CI passed.
+        required: true
+        type: string
+      migrations:
+        description: New migrations you have read, by name, separated by spaces (0080_example 0081_example)
+        default: none
+        type: string
+      live_if_down:
+        description: Only when /health does not answer - the commit that was last live
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+# One deploy at a time. A second one waits: stopping one halfway would leave the API and the web apps on two versions.
+concurrency:
+  group: deploy-alpha
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to alpha
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: alpha
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      FLY_APP: ${{ vars.FLY_APP }}
+      FLY_REGION: ${{ vars.FLY_REGION }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+    # One job, so that running a failed deploy again always repeats the checks.
+    steps:
+      # Actions are pinned to a commit here, as a tag can be moved.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Everything is set in the environment
+        env:
+          VERCEL_WEB_PROJECT_ID: ${{ vars.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_GUEST_PROJECT_ID: ${{ vars.VERCEL_GUEST_PROJECT_ID }}
+          # Whether each secret is there, never its value.
+          HAS_FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN != '' }}
+          HAS_VERCEL_WEB_TOKEN: ${{ secrets.VERCEL_WEB_TOKEN != '' }}
+          HAS_VERCEL_GUEST_TOKEN: ${{ secrets.VERCEL_GUEST_TOKEN != '' }}
+          HAS_WEB_URL: ${{ secrets.WEB_URL != '' }}
+          HAS_GUEST_URL: ${{ secrets.GUEST_URL != '' }}
+        run: |
+          missing=
+          for name in FLY_APP FLY_REGION VERCEL_ORG_ID VERCEL_WEB_PROJECT_ID VERCEL_GUEST_PROJECT_ID; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          for name in FLY_API_TOKEN VERCEL_WEB_TOKEN VERCEL_GUEST_TOKEN WEB_URL GUEST_URL; do
+            has="HAS_$name"
+            [ "${!has}" = true ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then echo "::error::Not set in the environment \"alpha\":$missing"; exit 1; fi
+
+      - name: The commit is main's newest, CI passed on it, and its migrations have been read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
+          MIGRATIONS: ${{ inputs.migrations }}
+          LIVE_IF_DOWN: ${{ inputs.live_if_down }}
+        run: bash scripts/deploy-checks.sh
+
+      # Before any step that holds a credential, and outside the checkout, which is uploaded whole.
+      - name: Install the Fly and Vercel command lines
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools"
+          cd "$RUNNER_TEMP/tools"
+          curl -fsSL --retry 3 -o fly.tgz "https://github.com/superfly/flyctl/releases/download/v$FLYCTL_VERSION/flyctl_${FLYCTL_VERSION}_Linux_x86_64.tar.gz"
+          echo "$FLYCTL_SHA256  fly.tgz" | sha256sum --check --strict
+          tar -xzf fly.tgz flyctl
+          npm install --ignore-scripts --no-audit --no-fund --prefix . "vercel@$VERCEL_VERSION"
+          ./flyctl version
+          ./node_modules/.bin/vercel --version
+          { echo "$PWD"; echo "$PWD/node_modules/.bin"; } >> "$GITHUB_PATH"
+        env:
+          FLYCTL_VERSION: 0.5.43
+          FLYCTL_SHA256: 504234e05ff4f43e915ed9ab3a500cc9b1fc8c5681a884e69fbead0b9e451a45
+          # 63 or newer: older ones cannot deploy with a token limited to one project.
+          VERCEL_VERSION: 69.10.0
+
+      # Fly runs the migrations once, in its release command, before it replaces the machine. If they fail, the deploy
+      # stops there and the version that was live stays live.
+      - name: Deploy the API
+        id: api
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          flyctl deploy --app "$FLY_APP" --config examples/preview/fly.toml --dockerfile examples/preview/Dockerfile \
+            --primary-region "$FLY_REGION" --ha=false --remote-only --build-arg SAIL_VERSION="${GITHUB_SHA::8}" .
+
+      # Before the web apps, which need the API they were built for.
+      - name: The API reports the new version
+        id: health
+        run: |
+          for _ in $(seq 24); do
+            health=$(curl -sS --max-time 10 "https://$FLY_APP.fly.dev/health" || true)
+            if jq -e --arg v "${GITHUB_SHA::8}" '.ok == true and .version == $v' <<<"$health" >/dev/null 2>&1; then
+              jq -c '{ok, db, version, address_lookup}' <<<"$health"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The API does not report version ${GITHUB_SHA::8} as healthy. Last answer: ${health:-none}"
+          exit 1
+
+      - name: Deploy the back office
+        id: web
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_WEB_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_WEB_PROJECT_ID }}
+        run: |
+          vercel deploy --prod --yes --meta "sha=$GITHUB_SHA" </dev/null 2>&1 \
+            | sed -uE 's#[A-Za-z0-9:/._-]*vercel\.(app|com)[^[:space:]"]*#<address>#g'
+
+      - name: Deploy the guest app
+        id: guest
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_GUEST_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_GUEST_PROJECT_ID }}
+        run: |
+          vercel deploy --prod --yes --meta "sha=$GITHUB_SHA" </dev/null 2>&1 \
+            | sed -uE 's#[A-Za-z0-9:/._-]*vercel\.(app|com)[^[:space:]"]*#<address>#g'
+
+      - name: Both apps answer
+        id: apps
+        env:
+          WEB_URL: ${{ secrets.WEB_URL }}
+          GUEST_URL: ${{ secrets.GUEST_URL }}
+        run: |
+          failed=0
+          for app in WEB_URL GUEST_URL; do
+            code=$(curl -sS -o /dev/null --retry 3 --max-time 20 -w '%{http_code}' "${!app}" 2>/dev/null) || code=000
+            echo "$app answered $code"
+            # The back office redirects to its sign-in page.
+            [[ $code =~ ^[23] ]] || failed=1
+          done
+          exit "$failed"
+
+      - name: Say what is live
+        if: always()
+        env:
+          API: ${{ steps.api.outcome }}
+          HEALTH: ${{ steps.health.outcome }}
+          WEB: ${{ steps.web.outcome }}
+          GUEST: ${{ steps.guest.outcome }}
+          APPS: ${{ steps.apps.outcome }}
+        run: |
+          {
+            echo "### Deploy of ${GITHUB_SHA::8}"
+            echo
+            echo "| Step | Result |"
+            echo "|-|-|"
+            echo "| API and migrations | $API |"
+            echo "| API reports this version | $HEALTH |"
+            echo "| Back office | $WEB |"
+            echo "| Guest app | $GUEST |"
+            echo "| Both apps answer | $APPS |"
+            if [ "$API" = success ] && { [ "$WEB" != success ] || [ "$GUEST" != success ]; }; then
+              echo
+              echo "**The API is newer than a web app.** Run this again, or deploy main's newest commit if main has moved."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

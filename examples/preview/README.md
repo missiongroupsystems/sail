@@ -276,6 +276,40 @@ fly logs --app "$APP" --no-tail | tail -20  # "Terminal simulator on http://127.
 
 Then walk through [How a tester gets in](#how-a-tester-gets-in) once yourself: a terminal payment that turns to Paid on its own shows the simulator, the webhook, the worker and the live stream all work.
 
+## Deploy from GitHub Actions
+
+Once the steps above have been done, later releases need no laptop: `.github/workflows/deploy.yml` makes the same two deploys (steps 7 and 6, the API first). It is started by hand, never by a push or a pull request, and never seeds or empties the database.
+
+It refuses to start unless the commit is `main`'s newest, CI passed on it, and every migration that is new since the live version is named, so somebody has read it. It fails if `/health` does not report the new version. One deploy runs at a time.
+
+### Set it up once
+
+1. In the repository, **Settings → Environments → New environment**, name it `alpha`. Under **Deployment branches and tags** choose **Selected branches and tags** and add the branch `main`. Do this before adding a secret: it is what keeps the credentials from every other branch.
+2. Add these to the environment, not to the repository:
+
+| Name | Kind | Value |
+|-|-|-|
+| `FLY_API_TOKEN` | Secret | A token for the one app: `fly tokens create deploy --app "$APP" --name github --expiry 8760h` |
+| `VERCEL_WEB_TOKEN` | Secret | A Vercel token limited to the back office project |
+| `VERCEL_GUEST_TOKEN` | Secret | A Vercel token limited to the guest project |
+| `WEB_URL`, `GUEST_URL` | Secret | `$WEB` and `$GUEST`. Not sensitive, but the logs of a public repository are public, and GitHub hides secrets in them |
+| `FLY_APP`, `FLY_REGION` | Variable | `$APP`, `$REGION` |
+| `VERCEL_ORG_ID`, `VERCEL_WEB_PROJECT_ID`, `VERCEL_GUEST_PROJECT_ID` | Variable | `$VERCEL_ORG_ID`, `$WEB_ID`, `$GUEST_ID` |
+
+3. Protect `main` (**Settings → Rules**): require a pull request, and block force pushes. Whoever can change `main` can change this workflow, and the Fly token controls the app and so reaches the app's own secrets.
+
+### Deploy
+
+**Actions → Deploy → Run workflow** on `main`, or:
+
+```sh
+gh workflow run deploy.yml --ref main -f sha="$(gh api repos/<owner>/sail/commits/main --jq .sha)" -f migrations="none"
+```
+
+If there are new migrations, the run stops, prints their SQL and names them. Read them, then start again with the names in `migrations`. Fly runs them once, before it replaces the machine; if they fail, the version that was live stays live.
+
+If the API deploys and a web app does not, run the failed job again: migrations already applied are skipped. If `main` has moved since, deploy its newest commit. There is no automatic rollback: revert the change on `main` and deploy that.
+
 ## How a tester gets in
 
 Everything is behind Vercel Authentication: sign in to Vercel as a member of the team on each device first (laptop, iPad, phone).

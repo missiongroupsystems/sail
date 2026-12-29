@@ -4,6 +4,9 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Deploy the demo from GitHub Actions
+`.github/workflows/deploy.yml`, started by hand, deploys `main`'s newest commit to the setup in `examples/preview`: the API and its migrations on Fly.io, then the back office and the guest app on Vercel. It refuses a commit CI has not passed, and one with new migrations until they are named as read, and it fails if `/health` does not report the new version. Its credentials belong in a GitHub environment that allows `main` only. Set-up is in [examples/preview](examples/preview/README.md#deploy-from-github-actions). No API or database change.
+
 ### Reports and orders: plainer names, less repetition
 In the back office the Z-report is now "End of day report" (its CSV is `end-of-day-report-<date>.csv`), a waiting ticket has "Print on another printer", Print health's "Rerouted" is "Moved", and the relay is the "Print hub" on Today and Activity. Orders show a balance under the total instead of in a column, and the order drawer has one history, with approvers and requests turned down. An open sheet, such as a shift report, prints whole, over as many pages as it needs. Shifts drop the Status column (the CSV keeps it); a shift report names its own station, and its unfinished orders read "Left open after a payment". Activity details are shown in full. The user menu offers Light, Dark and System. **API:** error messages no longer say "the register"; codes and `details` are unchanged.
 
