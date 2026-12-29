@@ -1,10 +1,10 @@
 "use client";
 
-import { Badge, Button, DataTable, EmptyState, Eyebrow, Icon, InlineError, Money, SectionHeading, Select, type DataTableColumn, useLocale } from "@sail/ui";
+import { Badge, Button, DataTable, EmptyState, Icon, InlineError, Money, SectionHeading, Select, type DataTableColumn, useLocale } from "@sail/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Info } from "lucide-react";
-import { useMemo, useState } from "react";
-import { label, LEVEL_LABEL, REPORT_CLASS_LABEL, ROLE_LABEL } from "@/components/backoffice/labels";
+import { useMemo, useState, type FocusEvent } from "react";
+import { label, REPORT_CLASS_LABEL, ROLE_LABEL, RULE_LIST_LABEL } from "@/components/backoffice/labels";
 import { brandLeading } from "@/components/office/parts";
 import { req, type ApiError } from "@/lib/api";
 import { api } from "@/lib/api.browser";
@@ -20,6 +20,9 @@ import { plural } from "@/components/backoffice/register";
 export type { RuleRow };
 
 const ALL_BRANDS = "__all__";
+/** The page's sections, in the order shown. */
+const LISTS: RuleList[] = ["fee", "line", "order"];
+const EMPTY_LIST: Record<RuleList, string> = { fee: "No fees", line: "No item discounts", order: "No whole-order discounts" };
 
 export function describeValue(b: RuleBody): string {
   const unit = (n: number) => (b.calc === "percent" ? formatBps(n) : undefined);
@@ -79,6 +82,11 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
   // The order the person just dropped (the whole list's), shown until the register's answer is read back.
   const [pending, setPending] = useState<{ kind: "fee" | "discount"; list: RuleList; order: string[] } | null>(null);
 
+  // The list a rule is being dragged in: the others fade, since it cannot land there.
+  const [dragging, setDragging] = useState<RuleList | null>(null);
+  // The list whose drag handle the keyboard is on: only then does its heading say which keys move the rule.
+  const [keyboardIn, setKeyboardIn] = useState<RuleList | null>(null);
+
   const versions = useQuery({
     queryKey: keys.pricingRules,
     queryFn: () => req(api.GET("/v1/pricing-rules")).then((r) => r.data),
@@ -113,12 +121,15 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
   };
   const live = (r: RuleRow) => r.current.status !== "archived";
   /** One list's table: its rows can be dragged within it, never into another list, which the register applies apart. */
-  const table = (list: RuleList, title: string) => {
+  const draggableIn = (list: RuleList) => canReorder && rowsOf(list).filter(live).length > 1;
+  const table = (list: RuleList) => {
     const shown = rowsOf(list);
-    const draggable = canReorder && shown.filter(live).length > 1;
+    const draggable = draggableIn(list);
     return (
       <DataTable
-        aria-label={title}
+        aria-label={RULE_LIST_LABEL[list]}
+        // As wide as the headings above it, not out into the page's margins.
+        flush={false}
         columns={columns}
         rows={shown}
         rowKey={(r) => r.rule_key}
@@ -131,6 +142,7 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
           const next = orderAfterDrop(versions.data, moved.rule_key, target.row.rule_key, target.position);
           if (next) reorder.mutate(next);
         } : undefined}
+        onReorderActive={(r) => setDragging(r ? list : null)}
         canReorderRow={live}
         reorderDisabled={reorder.isPending}
         rowLabel={(r) => r.body.name}
@@ -143,10 +155,9 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
       key: "name",
       header: "Name",
       isRowHeader: true,
-      // The Fees and Discounts tables share one set of column widths, so their columns line up; a long name wraps
-      // inside its own column rather than running over the next.
-      width: "30%",
-      className: "whitespace-normal!",
+      // The tables share one set of column widths, so their columns line up. The name takes what the others leave, and a
+      // long one wraps inside its own column rather than running over the next.
+      className: "whitespace-normal! wrap-anywhere",
       // The rows run in the order the register applies them, set by dragging; a status pill shows only when the
       // rule is not simply active, and a version waiting to take over is said under the name (E-N11).
       render: (r) => {
@@ -174,9 +185,9 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
     {
       key: "value",
       header: "Value",
-      width: "20%",
+      width: "clamp(116px, 18vw, 230px)",
       // Left-aligned with the other words: a value is "25%" or "$5.00 per order", not a column of figures.
-      className: "tabular whitespace-nowrap",
+      className: "tabular",
       render: (r) =>
         r.body.calc === "percent" || r.body.value.type === "open" ? (
           <span>{describeValue(r.body)}</span>
@@ -186,15 +197,21 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
           </span>
         ),
     },
-    { key: "scope", header: "Applies to", width: "18%", render: (r) => <span className="text-ink-2">{describeScope(r.body, categories)}</span> },
+    { key: "scope", header: "Applies to", width: "18%", hideBelow: "sm", render: (r) => <span className="text-ink-2">{describeScope(r.body, categories)}</span> },
     {
       key: "application",
       header: "How",
-      width: "17%",
+      width: "20%",
+      hideBelow: "sm",
       render: (r) => (r.body.application === "auto" ? <span className="text-ink-2">Automatic</span> : <span className="text-ink-2">Manual · {label(ROLE_LABEL, r.body.min_role)}+</span>),
     },
-    { key: "report_class", header: "Reports as", hideBelow: "xl", render: (r) => <span className="text-ink-2">{label(REPORT_CLASS_LABEL, r.body.report_class)}</span> },
+    { key: "report_class", header: "Reports as", width: "14%", hideBelow: "xl", render: (r) => <span className="text-ink-2">{label(REPORT_CLASS_LABEL, r.body.report_class)}</span> },
   ];
+
+  // Said once, at the first list of discounts: from there down the page runs in the register's order, and a discount
+  // taken first can block later ones.
+  const orderSaidAt = (["line", "order"] as const).find((l) => rowsOf(l).length > 0);
+  const discountsDraggable = draggableIn("line") || draggableIn("order");
 
   const warnings = validation.data ?? [];
   const blocking = warnings.filter((w) => w.severity === "blocking");
@@ -216,10 +233,10 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
           />
         ) : null}
         <p className="text-ink-2 tabular">
-          {fees} {fees === 1 ? "fee" : "fees"} · {rows.length - fees} {rows.length - fees === 1 ? "discount" : "discounts"}
+          {rows.length ? `${plural(fees, "fee")} · ${plural(rows.length - fees, "discount")}` : null}
           {archivedCount ? (
             <>
-              {" · "}
+              {rows.length ? " · " : null}
               <Button variant="quiet" className="min-h-0 px-1 py-0 text-body text-ink-2 underline underline-offset-4" onPress={() => setShowArchived((v) => !v)}>
                 {showArchived ? "hide" : "show"} {archivedCount} archived
               </Button>
@@ -243,48 +260,34 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
       {/* A Server may read the rules but not run the checks: the panel is left out rather than waiting on a query that never runs (R new 3). */}
       {canValidate ? <ValidationPanel blocking={blocking} advisory={advisory} rows={rows} isPending={validation.isPending} error={validation.error} onOpen={(key) => { const r = rows.find((x) => x.rule_key === key); if (r) setSheet({ mode: "edit", row: r }); }}/> : null}
 
-      {/* Fees and discounts are two lists under their own headings, so no row needs a kind pill. */}
+      {/* Each list the register applies apart has its own heading, so no row needs a kind pill. */}
       {rows.length === 0 ? (
-        <DataTable
-          aria-label="Pricing rules"
-          columns={columns}
-          rows={rows}
-          rowKey={(r) => r.rule_key}
-          emptyState={
-            // A brand filter can hide every rule: that is not a business with no rules.
-            brandId !== null && groupVersions(versions.data).some((r) => showArchived || r.current.status !== "archived") ? (
-              <EmptyState variant="centred" title="No rules for this brand" />
-            ) : (
-              <EmptyState variant="centred" title="No pricing rules" hint="Select Add fee or Add discount. A service charge or a deposit usually comes first." />
-            )
-          }
-        />
+        // A brand filter can hide every rule: that is not a business with no rules.
+        brandId !== null && groupVersions(versions.data).some((r) => showArchived || r.current.status !== "archived") ? (
+          <EmptyState variant="centred" title="No rules for this brand" />
+        ) : (
+          <EmptyState variant="centred" title="No pricing rules" hint="Select Add fee or Add discount. A service charge or a deposit usually comes first." />
+        )
       ) : (
         <div className="flex flex-col gap-8">
-          {(["fee", "discount"] as const).map((kind) => {
-            const lists: RuleList[] = kind === "fee" ? ["fee"] : ["line", "order"];
-            const present = lists.filter((l) => rowsOf(l).length > 0);
-            if (present.length === 0) return null;
-            const title = kind === "fee" ? "Fees" : "Discounts";
-            const draggable = canReorder && present.some((l) => rowsOf(l).filter(live).length > 1);
+          {LISTS.map((list) => {
+            const kind = list === "fee" ? "fee" : "discount";
             return (
-              <section key={kind} className="flex flex-col gap-3">
-                {/* Said once, where the order matters most: discounts taken first can block later ones. */}
-                <SectionHeading title={title} aside={kind === "discount" ? (draggable ? "Applied from the top down. Drag to reorder." : "Applied from the top down.") : undefined} />
-                {kind === "discount" && present.length > 1 ? (
-                  // Discounts on each line are all taken before those on the whole order: two lists, each in its own order.
-                  <div className="flex flex-col gap-6">
-                    {present.map((l) => (
-                      <div key={l} className="flex flex-col gap-1">
-                        <Eyebrow>{LEVEL_LABEL[l as "line" | "order"]}</Eyebrow>
-                        {table(l, `${title}: ${LEVEL_LABEL[l as "line" | "order"]}`)}
-                      </div>
-                    ))}
-                  </div>
+              <section key={list} className="flex flex-col gap-3" onFocus={(e) => setKeyboardIn(keyboardList(e, list))} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setKeyboardIn(null); }}>
+                <SectionHeading title={RULE_LIST_LABEL[list]} aside={keyboardIn === list ? "Press Enter, then the arrow keys." : list === orderSaidAt ? (discountsDraggable ? "Applied from top to bottom. Drag to change the order." : "Applied from top to bottom.") : undefined} />
+                {rowsOf(list).length > 0 ? (
+                  <div className={`transition-opacity duration-[120ms] ${dragging !== null && dragging !== list ? "opacity-40" : ""}`}>{table(list)}</div>
                 ) : (
-                  table(present[0]!, title)
+                  <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 text-ink-2">
+                    <p>{EMPTY_LIST[list]}{brandId !== null ? " for this brand" : ""}</p>
+                    {canCreate.ok && brandId === null ? (
+                      <Button size="sm" variant="quiet" onPress={() => setSheet(list === "fee" ? { mode: "create", kind } : { mode: "create", kind, level: list })}>
+                        {list === "fee" ? "Add fee" : "Add discount"}
+                      </Button>
+                    ) : null}
+                  </div>
                 )}
-                {reorder.error && reorder.variables?.kind === kind ? (
+                {reorder.error && reorder.variables?.list === list ? (
                   reorder.error.code === "version_conflict" ? (
                     <p role="alert" className="text-caption text-status-alert">Someone else changed these rules. The list is up to date; drag again.</p>
                   ) : (
@@ -301,6 +304,15 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
       <RuleSheet state={sheet} onClose={() => setSheet(null)} outlets={outlets} brands={brands} categories={categories} groups={groups} allRules={groupVersions(versions.data)} />
     </>
   );
+}
+
+/**
+ * The list to show the keys for as the focus moves inside it: its own when the keyboard is on a drag handle, none on
+ * a row, and no change (`list` again) on the places a picked-up rule can land.
+ */
+function keyboardList(e: FocusEvent<HTMLElement>, list: RuleList): RuleList | null {
+  if (e.target.closest("[data-reorder-handle]")) return e.target.matches(":focus-visible") ? list : null;
+  return e.target.closest("tr[data-key]") || !e.target.closest("tr") ? null : list;
 }
 
 function ValidationPanel({ blocking, advisory, rows, isPending, error, onOpen }: { blocking: PricingValidationWarning[]; advisory: PricingValidationWarning[]; rows: RuleRow[]; isPending: boolean; error: Error | null; onOpen: (ruleKey: string) => void }) {

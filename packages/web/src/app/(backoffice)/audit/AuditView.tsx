@@ -42,6 +42,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function compact(entry: Pick<AuditEntry, "details" | "target_label" | "value_kind">, money: (cents: number) => string, locale?: string, stamp?: (iso: string) => string): string {
   // Basis points as the viewer's locale writes a percentage ("12.5%", "12,5 %").
   const percent = (bps: number) => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 }).format(bps / 10_000);
+  // One drag moves one rule. When more took a new number, the rest are neighbours that made room and the entry does not
+  // say which was dragged, so it names the list alone.
+  if (typeof entry.details.rule_name === "string" && Array.isArray(entry.details.moved_ids) && entry.details.moved_ids.length > 1) return entry.details.rule_name;
   const parts: string[] = [];
   let nested = 0;
   for (const [k, v] of Object.entries(entry.details)) {

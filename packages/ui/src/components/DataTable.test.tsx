@@ -48,6 +48,12 @@ describe("DataTable rows put in order by dragging", () => {
     expect(found.map((h) => /aria-label="([^"]+)"/.exec(h)?.[1])).toEqual(["Reorder Ada", "Reorder Cy"]);
   });
 
+  it("handles are 44px at every width, and a table made to fit a phone keeps no least width there", () => {
+    for (const h of handles(html({ onReorder: () => {} }))) expect(h).toMatch(/class="[^"]*\bsize-11\b/);
+    expect(html()).toContain("--table-min:8rem");
+    expect(html({ columns: [...cols, { key: "more", header: "More", hideBelow: "sm", render: () => "more" }] })).toContain("--table-min:0");
+  });
+
   it("while a drop saves the handles say they are unavailable but are not disabled, so the focused one keeps the focus", () => {
     const saving = handles(html({ onReorder: () => {}, reorderDisabled: true }));
     expect(saving).toHaveLength(3);
