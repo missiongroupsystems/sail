@@ -484,7 +484,7 @@ test.describe("back office, as an Admin", () => {
     const order = await register<{ data: { id: string } }>("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "takeaway", takeaway_ref: ref, outlet_id: outletId, brand_id: brandId });
     const today = (await register<{ data: { business_date: string } }>("GET", `/v1/outlets/${outletId}/floor`)).data.business_date;
     const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-    // The status tab "All" carries the count of the rows shown.
+    // The status tab "All" carries the register's count of every order that matches, however many rows are shown.
     const statusAll = page.getByRole("group", { name: "Status" }).getByRole("button").first();
     const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
     const listed = (from: string, to: string) => page.waitForRequest((r) => /\/v1\/outlets\/[^/]+\/orders\?/.test(r.url()) && r.url().includes(`business_date_from=${from}`) && r.url().includes(`business_date_to=${to}`));
@@ -552,19 +552,19 @@ test.describe("back office, as an Admin", () => {
       });
       await test.step("a list cut at 200 says so in one line, and a list of exactly 200 does not", async () => {
         // The page asks for one more than it shows; the register answers with that many copies of the order, then with
-        // exactly 200, as it would for a busy range.
+        // exactly 200, and that count, as it would for a busy range. The tab says the count; the table stops at 200.
         let length = 201;
         await page.route(/\/v1\/outlets\/[^/]+\/orders\?/, async (route) => {
           const answer = await route.fetch();
-          const json = (await answer.json()) as { data: { id: string }[]; next_cursor: null };
+          const json = (await answer.json()) as { data: { id: string }[]; next_cursor: null; counts: { orders: number } };
           const one = json.data[0]!;
-          await route.fulfill({ response: answer, json: { ...json, data: Array.from({ length }, (_, i) => ({ ...one, id: `${one.id.slice(0, -3)}${String(i).padStart(3, "0")}` })) } });
+          await route.fulfill({ response: answer, json: { ...json, counts: { ...json.counts, orders: length }, data: Array.from({ length }, (_, i) => ({ ...one, id: `${one.id.slice(0, -3)}${String(i).padStart(3, "0")}` })) } });
         });
         const asked = page.waitForRequest((r) => /\/v1\/outlets\/[^/]+\/orders\?/.test(r.url()) && r.url().includes("limit=201"));
         await page.goto(`${WEB}/orders?range=all&from=${today}&to=${today}`);
         await asked;
         await expect(page.getByText("Showing the newest 200. Narrow the dates to see older orders.")).toBeVisible();
-        await expect(statusAll).toContainText("200");
+        await expect(statusAll).toContainText("201");
         length = 200;
         await page.reload();
         await expect(statusAll).toContainText("200");
