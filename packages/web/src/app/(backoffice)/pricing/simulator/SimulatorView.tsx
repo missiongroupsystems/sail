@@ -5,7 +5,7 @@ import { Badge, Button, Checkbox, CheckboxGroup, EmptyState, Icon, InlineError, 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronRight, Minus, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CHANNELS, CHANNEL_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL, REPORT_CLASS_LABEL, label } from "@/components/backoffice/labels";
+import { CHANNELS, CHANNEL_LABEL, LEVEL_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL, REPORT_CLASS_LABEL, label } from "@/components/backoffice/labels";
 import { ProductSearch } from "@/components/backoffice/ProductSearch";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { req, type ApiError } from "@/lib/api";
@@ -25,7 +25,6 @@ const OUTCOME_TONE = { applied: "paid", skipped: "neutral", info: "seated", froz
 /** The register's words for a result, as a person reads them. */
 const PRICING_STATUS_LABEL: Record<string, string> = { live: "Live", frozen: "Fixed at first payment" };
 const KIND_LABEL: Record<string, string> = { fee: "Fee", discount: "Discount" };
-const LEVEL_LABEL: Record<string, string> = { line: "Per item", order: "Whole order" };
 const OUTCOME_LABEL: Record<string, string> = { applied: "Applied", skipped: "Skipped", info: "Note", frozen: "Fixed" };
 
 /**
@@ -106,17 +105,18 @@ export function SimulatorView({ outlets, brands, groups, activeRules, rulesError
               <Select label="Brand" selectedKey={brandId} onSelectionChange={setBrandId} items={brands.map((b) => ({ id: b.id, label: b.name, leading: brandLeading(b.logo_url) }))} />
               <Select label="Order type" selectedKey={orderType} onSelectionChange={(k) => k && setOrderType(k)} items={ORDER_TYPES.map((t) => ({ id: t, label: ORDER_TYPE_LABEL[t]! }))} />
               <Select label="Channel" selectedKey={channel} onSelectionChange={(k) => k && setChannel(k)} items={CHANNELS.map((c) => ({ id: c, label: CHANNEL_LABEL[c]! }))} />
+              <DateField label="Price as at" type="datetime" size="md" value={at} onChange={setAt} placeholder="Now" />
               <Select
                 label="Tax mode"
+                className="sm:col-span-2"
                 selectedKey={taxMode}
                 onSelectionChange={(k) => k && setTaxMode(k as TaxMode)}
                 items={[
-                  { id: "merchant", label: `Merchant (${merchantTaxMode === "inclusive" ? "included" : "added"})` },
+                  { id: "merchant", label: `Your default (tax ${merchantTaxMode === "inclusive" ? "included in prices" : "added at the bill"})` },
                   { id: "inclusive", label: "Tax included in prices" },
                   { id: "exclusive", label: "Tax added at the bill" },
                 ]}
               />
-              <DateField label="Price as at" type="datetime" size="md" value={at} onChange={setAt} placeholder="Now" />
             </div>
             {groups.length ? (
               <CheckboxGroup label="Customer in groups" value={groupIds} onChange={setGroupIds} columns={2}>
@@ -258,7 +258,7 @@ export function SimulatorView({ outlets, brands, groups, activeRules, rulesError
               </div>
             </Panel>
 
-            <Panel title="Adjustments" body="flush" aside={`${result.adjustments.length}`}>
+            <Panel title="Discounts and fees" body="flush" aside={`${result.adjustments.length}`}>
               {result.adjustments.length === 0 ? (
                 <p className="px-5 py-4 text-ink-2">No fee or discount applied.</p>
               ) : (
@@ -268,7 +268,7 @@ export function SimulatorView({ outlets, brands, groups, activeRules, rulesError
                       <span className="text-ink">{a.rule_name}</span>
                       <Badge tone={kindTone(a.kind)}>{label(KIND_LABEL, a.kind)}</Badge>
                       <span className="text-caption text-ink-2">
-                        {label(LEVEL_LABEL, a.level)} · {label(REPORT_CLASS_LABEL, a.report_class)}
+                        {a.kind === "discount" ? `${label(LEVEL_LABEL, a.level)} · ` : ""}{label(REPORT_CLASS_LABEL, a.report_class)}
                         {a.manual_application_id ? " · Manual" : ""}
                       </span>
                       <span className="ml-auto inline-flex flex-col items-end">

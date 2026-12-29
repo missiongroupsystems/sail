@@ -271,12 +271,12 @@ test.describe("back office, as an Admin", () => {
     }
     try {
       await signIn(page, SG_ADMIN, "/pricing/rules");
-      // Discounts on each line are taken before those on the whole order: each list has its own grid and its own order.
-      const discounts = page.getByRole("grid", { name: "Discounts: Each line" });
-      await expect(page.getByRole("grid", { name: "Discounts: The whole order" })).toBeVisible();
+      // Item discounts are taken before whole-order ones: each list has its own grid and its own order.
+      const discounts = page.getByRole("grid", { name: "Item discounts" });
+      await expect(page.getByRole("grid", { name: "Whole-order discounts" })).toBeVisible();
       const names = async () => (await discounts.getByRole("rowheader").allInnerTexts()).filter((t) => t.includes(tag));
       await expect.poll(names).toEqual([first, second]);
-      await expect(page.getByText("Applied from the top down. Drag to reorder.")).toBeVisible();
+      await expect(page.getByText("Applied from top to bottom. Drag to change the order.")).toBeVisible();
       // The grid hands focus to its own row first; the second focus lands on the handle.
       const handle = discounts.getByRole("button", { name: `Reorder ${second}` });
       const pickUp = async () => {
@@ -290,9 +290,15 @@ test.describe("back office, as an Admin", () => {
       await pickUp();
       for (let i = 0; i < 6; i++) {
         await page.keyboard.press("Tab");
-        expect(await gridOfFocus()).toBe("Discounts: Each line");
+        expect(await gridOfFocus()).toBe("Item discounts");
       }
+      // The keys are said only while the keyboard has a rule; the other lists fade while one is picked up.
+      await expect(page.getByText("Press Enter, then the arrow keys.", { exact: true })).toBeVisible();
+      const wrap = (list: string) => page.getByRole("grid", { name: list, exact: true }).locator("xpath=ancestor::section[1]/div[contains(@class,'transition-opacity')]");
+      await expect(wrap("Whole-order discounts")).toHaveCSS("opacity", "0.4");
+      await expect(wrap("Item discounts")).toHaveCSS("opacity", "1");
       await page.keyboard.press("Escape");
+      await expect(wrap("Whole-order discounts")).toHaveCSS("opacity", "1");
       // The arrow keys walk the places it can land (named in the browser's language); stop on the one just above the
       // first discount: the row after the focused place is that discount.
       const rowAfterPlace = () =>
@@ -341,7 +347,7 @@ test.describe("back office, as an Admin", () => {
     try {
       const page = await ctx.newPage();
       await signIn(page, SG_ADMIN, "/pricing/rules");
-      const handle = page.getByRole("grid", { name: "Discounts: Each line" }).getByRole("button", { name: `Reorder ${names[1]}` });
+      const handle = page.getByRole("grid", { name: "Item discounts" }).getByRole("button", { name: `Reorder ${names[1]}` });
       await expect(handle).toBeVisible();
       // The rule checks load after the list and then replace their "Checking" line (with a panel, or with nothing), which
       // moves both tables: a touch sent at a place measured before that lands beside the handle. Measure once they are in.
@@ -368,6 +374,52 @@ test.describe("back office, as an Admin", () => {
     } finally {
       await ctx.close();
       for (const i of [0, 1]) await register("POST", `/v1/pricing-rules/touch_${i}_${tag}/archive`, {}).catch(() => {});
+    }
+  });
+
+  test("pricing: the lists fit the page without scrolling sideways, and a discount moved to the other list says so before it is saved", async ({ page }) => {
+    test.setTimeout(300_000);
+    const tag = stamp();
+    const name = `Moves list ${tag}`;
+    const waiting = `Wait ${tag}`;
+    const later = { kind: "discount", name: waiting, calc: "percent", value: { type: "fixed", amount: 500 }, scope: { type: "all" }, application: "manual", min_role: "manager", report_class: "promo" };
+    await register("POST", "/v1/pricing-rules", { rule_key: `waits_${tag}`, body: later });
+    await register("POST", "/v1/pricing-rules", { rule_key: `waits_${tag}`, body: later, effective_from: new Date(Date.now() + 7 * 86_400_000).toISOString() });
+    await register("POST", "/v1/pricing-rules", { rule_key: `moves_${tag}`, body: { kind: "discount", name, calc: "percent", value: { type: "fixed", amount: 500 }, scope: { type: "all" }, application: "manual", min_role: "manager", report_class: "promo" } });
+    try {
+      await signIn(page, SG_ADMIN, "/pricing/rules");
+      for (const width of [1024, 640, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        for (const list of ["Fees", "Item discounts", "Whole-order discounts"]) {
+          const over = () => page.getByRole("grid", { name: list, exact: true }).evaluate((g) => g.parentElement!.scrollWidth - g.parentElement!.clientWidth);
+          await expect.poll(over).toBeLessThanOrEqual(0);
+        }
+        const handle = (await page.getByRole("button", { name: `Reorder ${name}`, exact: true }).boundingBox())!;
+        expect(Math.min(handle.width, handle.height)).toBeGreaterThanOrEqual(44);
+        // A version waiting to start is said inside the Name column, never over the value beside it.
+        const waits = page.getByRole("rowheader", { name: new RegExp(`^${waiting}`) });
+        await expect(waits.getByText(/^v2 scheduled from /)).toBeVisible();
+        expect(await waits.evaluate((c) => c.scrollWidth - c.clientWidth)).toBeLessThanOrEqual(0);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const sheet = page.getByRole("dialog", { name, exact: true });
+      await openWith(page.getByRole("rowheader", { name, exact: true }), sheet);
+      const moves = sheet.getByText("Moves this rule to Whole-order discounts when you save.", { exact: true });
+      await expect(moves).toHaveCount(0);
+      await sheet.getByRole("button", { name: /Taken off$/ }).click();
+      await page.getByRole("option", { name: /^The whole order/ }).click();
+      await expect(moves).toBeVisible();
+      // A scheduled version moves the rule when it starts, not when it is saved.
+      await sheet.getByRole("button", { name: /Takes effect$/ }).click();
+      await page.getByRole("option", { name: "At a scheduled time", exact: true }).click();
+      await expect(sheet.getByText("Moves this rule to Whole-order discounts when the new version starts.", { exact: true })).toBeVisible();
+      await sheet.getByRole("button", { name: /Takes effect$/ }).click();
+      await page.getByRole("option", { name: "Now", exact: true }).click();
+      await expect(moves).toBeVisible();
+      await sheet.getByRole("button", { name: "Save as new version, effective now", exact: true }).click();
+      await expect(page.getByRole("grid", { name: "Whole-order discounts", exact: true }).getByRole("rowheader", { name, exact: true })).toBeVisible();
+    } finally {
+      for (const key of [`moves_${tag}`, `waits_${tag}`]) await register("POST", `/v1/pricing-rules/${key}/archive`, {}).catch(() => {});
     }
   });
 
@@ -413,7 +465,7 @@ test.describe("back office, as an Admin", () => {
       await page.getByRole("button", { name: "Done" }).click().catch(() => {});
       await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("All tags: vegan, spicy");
       // A new rule goes last among its list.
-      const mine = async () => (await page.getByRole("grid", { name: "Discounts: Each line" }).getByRole("rowheader").allInnerTexts()).filter((t) => t.includes(tag));
+      const mine = async () => (await page.getByRole("grid", { name: "Item discounts" }).getByRole("rowheader").allInnerTexts()).filter((t) => t.includes(tag));
       await expect.poll(mine).toEqual([before, name]);
     } finally {
       const rules = await register<{ data: { rule_key: string; body: { name: string } }[] }>("GET", "/v1/pricing-rules");

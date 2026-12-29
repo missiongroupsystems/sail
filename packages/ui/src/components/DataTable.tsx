@@ -35,18 +35,24 @@ export type DataTableColumn<RowT> = {
   sortable?: boolean;
   sortValue?: (row: RowT) => SortValue;
   align?: "start" | "end";
-  /** Column width: a pixel number, "20%" or "2fr". */
-  width?: ColumnProps["width"];
+  /** Column width: a pixel number, "20%" or "2fr"; with `steadyColumns` also a `clamp()` that follows the window ("clamp(116px, 18vw, 230px)"). */
+  width?: ColumnProps["width"] | `clamp(${string})`;
   /** Marks the column whose cell names the row for screen readers (default: first column). */
   isRowHeader?: boolean;
   /** Tabular figures and right alignment for numbers. */
   numeric?: boolean;
-  /** A secondary column left out on narrower screens, so the key ones fit without scrolling (`xl`: below 1280px). */
-  hideBelow?: "lg" | "xl";
+  /**
+   * A secondary column left out on narrower screens, so the key ones fit without scrolling (`xl`: below 1280px). A table
+   * with an `sm` column is made to fit a phone with the columns left, so it has no least width there.
+   */
+  hideBelow?: "sm" | "lg" | "xl";
   className?: string;
 };
 
-const HIDE_BELOW = { lg: "max-lg:hidden", xl: "max-xl:hidden" } as const;
+/** The widths a fixed table layout keeps: pixels, percentages and `clamp()`; `fr` widths share the rest. */
+const steadyWidth = (w: DataTableColumn<unknown>["width"]) => (typeof w === "number" || (typeof w === "string" && (w.endsWith("%") || w.startsWith("clamp("))) ? { width: w } : undefined);
+
+const HIDE_BELOW = { sm: "max-sm:hidden", lg: "max-lg:hidden", xl: "max-xl:hidden" } as const;
 
 export type DataTableSort = { column: string; direction: "ascending" | "descending" };
 
@@ -88,6 +94,8 @@ export type DataTableProps<RowT> = {
    * now sits before or after. Leave it out for a list that cannot be reordered: no handles show.
    */
   onReorder?: (moved: RowT, target: { row: RowT; position: "before" | "after" }) => void;
+  /** The row picked up, and null once it is let go wherever that is: a page with several lists can show which of them takes it. */
+  onReorderActive?: (row: RowT | null) => void;
   /** The row's name as plain text, e.g. a rule's name: read out while a row is dragged, and the handle says "Reorder <name>". */
   rowLabel?: (row: RowT) => string;
   /** Whether a row takes part in the order (default: every row). One that does not has no handle and is no place to drop. */
@@ -151,6 +159,7 @@ export function DataTable<RowT>({
   flush = true,
   steadyColumns,
   onReorder,
+  onReorderActive,
   rowLabel,
   canReorderRow,
   reorderDisabled,
@@ -216,9 +225,11 @@ export function DataTable<RowT>({
     getItems: (keys) => [...keys].map((key) => ({ "text/plain": String(key) })),
     onDragStart: (e) => {
       dragged.current = [...e.keys][0] ?? null;
+      onReorderActive?.(byKey.get(String(dragged.current)) ?? null);
     },
     onDragEnd: () => {
       dragged.current = null;
+      onReorderActive?.(null);
     },
     // A row outside the order goes nowhere, and nothing lands next to it.
     getAllowedDropOperations: () => (movable(dragged.current) && !reorderDisabled ? ["move"] : []),
@@ -258,7 +269,7 @@ export function DataTable<RowT>({
           if (row) onRowAction(row);
         } : undefined}
         selectionMode="none"
-        style={{ "--table-min": `${columns.length * 8}rem` } as React.CSSProperties}
+        style={{ "--table-min": columns.some((c) => c.hideBelow === "sm") ? "0" : `${columns.length * 8}rem` } as React.CSSProperties}
         className={cx(
           // On a phone only: each column keeps 8rem and the table scrolls; wider screens lay out as before.
           "w-full border-collapse text-[14px] leading-5 max-sm:min-w-(--table-min)",
@@ -277,8 +288,8 @@ export function DataTable<RowT>({
               id={col.key}
               isRowHeader={col.isRowHeader ?? (!hasRowHeader && i === 0)}
               allowsSorting={col.sortable}
-              width={col.width}
-              style={steadyColumns && (typeof col.width === "number" || (typeof col.width === "string" && col.width.endsWith("%"))) ? { width: col.width } : undefined}
+              width={typeof col.width === "string" && col.width.startsWith("clamp(") ? undefined : (col.width as ColumnProps["width"])}
+              style={steadyColumns ? steadyWidth(col.width) : undefined}
               className={cx(
                 "h-10 max-sm:h-11 border-b border-rule px-3 py-2 text-[14px] leading-5 font-bold text-ink-2 whitespace-nowrap outline-none select-none",
                 col.align === "end" || col.numeric ? "text-right" : "text-left",
@@ -328,7 +339,7 @@ export function DataTable<RowT>({
               )}
             >
               {onReorder ? (
-                <Cell className="h-11 w-11 py-1 pr-0 align-middle outline-none">
+                <Cell className="h-11 w-11 p-0 align-middle outline-none">
                   {/* The menu editor's handle: quiet until the row is hovered or the handle focused. */}
                   {canReorderRow?.(row) ?? true ? (
                     // A mouse drags the row from here. The grid moves focus into the button a frame after a press,
@@ -355,7 +366,7 @@ export function DataTable<RowT>({
                       onKeyDownCapture={reorderDisabled ? ignoreKey : undefined}
                       onKeyUpCapture={reorderDisabled ? ignoreKey : undefined}
                       onClickCapture={reorderDisabled ? ignore : undefined}
-                      className={cx("inline-flex rounded-full", !reorderDisabled && "cursor-grab active:cursor-grabbing")}
+                      className={cx("flex w-11 rounded-full", !reorderDisabled && "cursor-grab active:cursor-grabbing")}
                     >
                       <AriaButton
                         slot="drag"
@@ -366,7 +377,7 @@ export function DataTable<RowT>({
                         // The table gives its drag buttons no pointer events at all; only a mouse should pass through.
                         style={{ pointerEvents: mouse ? "none" : "auto" }}
                         className={cx(
-                          "inline-flex size-9 max-sm:size-11 items-center justify-center rounded-full text-ink-3 outline-none group-data-[hovered]:text-ink data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus",
+                          "inline-flex size-11 items-center justify-center rounded-full text-ink-3 outline-none group-data-[hovered]:text-ink data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-[-2px] data-[focus-visible]:outline-focus",
                           reorderDisabled && "opacity-40",
                         )}
                       >

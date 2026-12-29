@@ -96,8 +96,14 @@ test.describe("controls a role may not use", () => {
     await page.context().clearCookies();
     await signInAs(page, "manager", "/pricing/rules");
     // Only a role that may save rules may set their order: a Manager sees the list without drag handles.
-    await expect(page.getByRole("grid", { name: "Discounts: Each line" })).toBeVisible();
+    await expect(page.getByRole("grid", { name: "Item discounts" })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Reorder / })).toHaveCount(0);
+    // Nor is a Manager told to drag, or which keys do, from a row or from the column headings above it.
+    await expect(page.getByText("Applied from top to bottom.", { exact: true })).toBeVisible();
+    await page.getByRole("grid", { name: "Item discounts", exact: true }).getByRole("row").nth(1).focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(page.getByRole("grid", { name: "Item discounts", exact: true }).getByRole("columnheader", { name: "Name", exact: true })).toBeFocused();
+    await expect(page.getByText("Press Enter, then the arrow keys.", { exact: true })).toHaveCount(0);
     await page.getByRole("navigation", { name: "Pricing sections" }).getByRole("link", { name: "Simulator" }).click();
     await expect(page).toHaveURL(`${WEB}/pricing/simulator`);
     await expect(page.getByRole("heading", { name: "This page needs a higher role" })).toHaveCount(0);
