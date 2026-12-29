@@ -303,14 +303,14 @@ export async function leaveToday(page: Page) {
 
 /**
  * On the close-shift checklist, leave every open item for the next shift once the register has answered each of its
- * reads (until then an item reads "Checking …" and Next: count the cash stays disabled). Each Leave open is found afresh, and each click
+ * reads (until then an item reads "Checking …" and Next: count the cash stays disabled). Each Leave for next shift is found afresh, and each click
  * waits for its button to go: a left item loses its button, so a list of the buttons taken up front points past the end.
  * The checklist has four items, so four clicks at most.
  */
 export async function leaveChecklistOpen(page: Page) {
   await expect(page.getByRole("button", { name: "Next: count the cash" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Before closing" }).getByText(/^Checking /)).toHaveCount(0, { timeout: 30_000 });
-  const leave = page.getByRole("list", { name: "Before closing" }).getByRole("button", { name: "Leave open" });
+  const leave = page.getByRole("list", { name: "Before closing" }).getByRole("button", { name: "Leave for next shift", exact: true });
   for (let i = 0; i < 4; i++) {
     const open = await leave.count();
     if (open === 0) break;

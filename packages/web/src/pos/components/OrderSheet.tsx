@@ -4,8 +4,10 @@ import { ArrowRight, ChevronDown, Pause, Percent, ReceiptText, Utensils } from "
 import { ActionDock, ALLERGY_NOTE_CLASS, Button, cx, GroupHeader, Icon, LineRow, Menu, MenuItem, MenuTrigger, mentionsAllergy, SeatStrip, taxRows, TotalsBlock, type TaxRow, type TotalsRow, useLocale, modifierLabel } from "@sail/ui";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { GuestRound, ManualRule, OrderSnapshot, PrintJob, SnapshotLine } from "../api/types";
-import type { OrderActions } from "../hooks/useOrderActions";
+import { roleAtLeast, type OrderActions } from "../hooks/useOrderActions";
 import { useUiStore } from "../state/ui";
+import { ApprovalNote } from "./ApprovalNote";
+import { OfflineTap } from "./OfflineTap";
 import { usePos } from "./PosContext";
 import { jobsForRound } from "./ReprintSheet";
 import { PANEL } from "./styles";
@@ -182,6 +184,11 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
 
   const canRefund = order.checks.some((c) => c.paid_total > 0 && c.status !== "refunded");
   const managerPlus = ["manager", "finance", "admin"].includes(staff.role);
+  const canPay = roleAtLeast(staff.role, "cashier");
+  // The dock's primary when nothing is left to send: Pay, which a Server's Cashier approves.
+  const payIsPrimary = !closed && order.balance >= 0 && !unpriced && sendable === 0 && live.length > 0 && !(order.balance <= 0 && pendingRounds.length > 0);
+  // Who approves the dock's primary, under it; a discount says so on its own sheet.
+  const approver = offline ? null : (closed || order.balance < 0) && !managerPlus ? "manager" : payIsPrimary && !canPay ? "cashier" : null;
   const empty = live.length === 0 && rounds.length === 0 && pendingRounds.length === 0 && order.paid_total === 0;
 
   // Courses (a dine-in order whose merchant has them, once a line has one): a header per course instead of the sent
@@ -342,6 +349,7 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
                     course={course}
                     courses={byCourse.groups.map((g) => g.course)}
                     late={late}
+                    newBelow={firstNew !== undefined}
                     closed={closed}
                     offline={offline}
                     onSend={() => void actions.sendCourse(course.course_no, course.name)}
@@ -403,19 +411,20 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
           <TotalsBlock rows={rows} pricing={pricing || unpriced} />
         </div>
       )}
+      <OfflineTap button={'button[aria-label^="Pay "]'} className="shrink-0">
       {closed ? (
         <ActionDock
           offline={offline}
-          primary={order.balance < 0 ? { id: "refund", label: `Refund ${money(-order.balance)}`, ariaLabel: `Refund ${money(-order.balance)} owed to the guest`, onPress: onRefund, isDisabled: !canRefund, needsApproval: !managerPlus } : { id: "reopen", label: "Reopen", ariaLabel: "Reopen this order", onPress: onReopen, needsApproval: !managerPlus }}
+          primary={order.balance < 0 ? { id: "refund", label: `Refund ${money(-order.balance)}`, ariaLabel: `Refund ${money(-order.balance)} owed to the guest`, onPress: onRefund, isDisabled: !canRefund } : { id: "reopen", label: "Reopen", ariaLabel: "Reopen this order", onPress: onReopen }}
           // Refund is on each bill of the closed order's summary; the dock does not repeat it (review 4 U7).
-          secondaries={order.balance < 0 ? [{ id: "reopen", label: "Reopen", onPress: onReopen, needsApproval: !managerPlus }] : []}
+          secondaries={order.balance < 0 ? [{ id: "reopen", label: "Reopen", onPress: onReopen }] : []}
         />
       ) : (
         <ActionDock
           offline={offline}
           primary={
             order.balance < 0
-              ? { id: "refund", label: `Refund ${money(-order.balance)}`, ariaLabel: `Refund ${money(-order.balance)} owed to the guest`, onPress: onRefund, isDisabled: !canRefund, needsApproval: !managerPlus }
+              ? { id: "refund", label: `Refund ${money(-order.balance)}`, ariaLabel: `Refund ${money(-order.balance)} owed to the guest`, onPress: onRefund, isDisabled: !canRefund }
               : unpriced
                 ? { id: "send", label: "Send", ariaLabel: "Send to kitchen, updating", onPress: () => undefined, isPending: true, trailingIcon: ArrowRight }
               : sendable > 0
@@ -427,27 +436,19 @@ export function OrderSheet({ order, loaded = true, actions, rules, activeSeat, o
                   ? // Nothing to pay but a QR order waits: the primary accepts it (its lines are in the block above, with Reject),
                     // sends it to the kitchen and stays on the order; payment comes later, from Pay (review 4 U5).
                     { id: "accept", label: "Accept QR order", ariaLabel: "Accept the QR order and send it to the kitchen", onPress: () => onAcceptRound(pendingRounds[0]!), isPending: accepting.has(pendingRounds[0]!.id) }
-                : { id: "pay", label: `Pay ${money(order.balance)}`, ariaLabel: `Pay ${money(order.balance)}`, onPress: onPay, isDisabled: live.length === 0 || (order.balance <= 0 && pendingRounds.length === 0), needsApproval: !["cashier", "manager", "finance", "admin"].includes(staff.role), approvalLabel: "Cashier approval" }
+                : { id: "pay", label: `Pay ${money(order.balance)}`, ariaLabel: `Pay ${money(order.balance)}`, onPress: onPay, isDisabled: live.length === 0 || (order.balance <= 0 && pendingRounds.length === 0) }
           }
           secondaries={[
             // Hold goes with Send: once nothing new is waiting, Pay takes the space so the dock fits the order column.
             ...(sendable > 0 || unpriced ? [{ id: "hold", label: "Hold", isDisabled: unpriced, icon: Pause, onPress: () => void actions.holdAllNew() }] : []),
-            { id: "discount", label: "Discount", icon: Percent, onPress: onDiscount, isDisabled: live.length === 0 || order.pricing_status === "frozen", needsApproval: rules ? rules.every((r) => !roleOk(staff.role, r.min_role)) : false, approvalLabel: rules?.length ? `${lowestRole(rules.map((r) => r.min_role))} approval` : undefined },
+            { id: "discount", label: "Discount", icon: Percent, onPress: onDiscount, isDisabled: live.length === 0 || order.pricing_status === "frozen" },
             { id: "bill", label: "Bill", icon: ReceiptText, onPress: onBill, mutates: false, isDisabled: live.length === 0 },
           ]}
         />
       )}
+      </OfflineTap>
+      {approver ? <ApprovalNote role={approver} className="-mt-2 shrink-0 bg-surface px-4 pb-3 text-right" /> : null}
       <OrderNoteSheet isOpen={editingNote} onClose={() => setEditingNote(false)} order={order} actions={actions} />
     </section>
   );
-}
-
-const RANK: Record<string, number> = { server: 10, cashier: 20, manager: 30, finance: 40, admin: 50 };
-/** The least of the roles, capitalised ("Cashier"), for an approval badge. */
-function lowestRole(roles: string[]): string {
-  const r = [...roles].sort((a, b) => (RANK[a] ?? 0) - (RANK[b] ?? 0))[0] ?? "manager";
-  return `${r.charAt(0).toUpperCase()}${r.slice(1)}`;
-}
-function roleOk(role: string, min: string) {
-  return (RANK[role] ?? 0) >= (RANK[min] ?? 0);
 }

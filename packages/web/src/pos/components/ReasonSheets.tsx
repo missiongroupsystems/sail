@@ -142,7 +142,7 @@ export function RejectRoundSheet({ roundLabel, lines, isOpen, onClose, onReject,
 /** Void a payment taken in error: a reason, then a Manager's PIN for anyone below Manager. A terminal payment is given back on the terminal. */
 export function VoidPaymentSheet({ label, onTerminal = false, isOpen, onClose, onVoid }: { label: string | null; onTerminal?: boolean; isOpen: boolean; onClose: () => void; onVoid: (reason: string) => Promise<unknown> }) {
   const [busy, setBusy] = useState(false);
-  const what = `Voids this payment. The bill goes back to unpaid for that amount.${onTerminal ? " The terminal returns the money to the card." : ""} A Manager must approve.`;
+  const what = `Voids this payment. The bill goes back to unpaid for that amount.${onTerminal ? " The terminal returns the money to the card." : ""} A Manager approves.`;
   return (
     <Sheet labelledClose isOpen={isOpen} onOpenChange={(o) => (!o ? onClose() : undefined)} title="Void payment" description={label ? `${label} · ${what}` : what} isDismissable={!busy}>
       <ReasonPicker

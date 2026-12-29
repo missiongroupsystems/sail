@@ -216,18 +216,18 @@ test("the ⋯ menu holds only what applies: 'Send and hold the rest' on the firs
   const mains = course(2, "Mains", { pending: 2 });
   const desserts = course(3, "Desserts", { held: 1 });
   const all = [starters, mains, desserts];
-  assert.deepEqual(ids(starters, all), ["Send and hold the rest", "Hold"]);
+  assert.deepEqual(ids(starters, all), ["Send and hold the rest", "Hold for later"]);
   // Not the first course to send: no "hold the rest".
-  assert.deepEqual(ids(mains, all), ["Hold"]);
+  assert.deepEqual(ids(mains, all), ["Hold for later"]);
   assert.deepEqual(ids(desserts, all), []);
   // The only course with something to send: nothing later to hold.
-  assert.deepEqual(ids(starters, [starters, course(2, "Mains", { sent: 1 })]), ["Hold"]);
+  assert.deepEqual(ids(starters, [starters, course(2, "Mains", { sent: 1 })]), ["Hold for later"]);
   // A held first course with a later pending one: send it and hold the rest.
   const heldStarters = course(1, "Starters", { held: 2 });
   assert.deepEqual(ids(heldStarters, [heldStarters, mains]), ["Send and hold the rest"]);
   // Pending and held both: Hold.
   const both = course(2, "Mains", { pending: 1, held: 1 });
-  assert.deepEqual(ids(both, [course(1, "Starters", { sent: 1 }), both]), ["Hold"]);
+  assert.deepEqual(ids(both, [course(1, "Starters", { sent: 1 }), both]), ["Hold for later"]);
   // Sent, ready, or a closed order: no menu at all.
   assert.deepEqual(ids(course(1, "Starters", { sent: 2 }), all), []);
   assert.deepEqual(ids(course(1, "Starters", { ready: 2 }), all), []);

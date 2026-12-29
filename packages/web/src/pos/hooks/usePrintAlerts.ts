@@ -22,12 +22,10 @@ export type LateGroup = {
 export type PrintAlerts = {
   late: PrintJob[];
   groups: LateGroup[];
-  /** No relay at the outlet has reported recently: the cause is the print box, not a printer. */
+  /** No relay at the outlet has reported recently: the cause is the print hub, not a printer. */
   relayOffline: boolean;
-  /** No print box is paired at the outlet at all (one case of `relayOffline`). */
+  /** No print hub is paired at the outlet at all (one case of `relayOffline`). */
   relayUnpaired: boolean;
-  /** Set for 5 s after the last late ticket printed: the green "printer is back" banner. */
-  recoveredAt: number | null;
   busy: boolean;
   reroute: (jobs: PrintJob[], printerId?: string | null) => Promise<boolean>;
   retry: (jobs: PrintJob[]) => Promise<boolean>;
@@ -36,8 +34,8 @@ export type PrintAlerts = {
 
 /**
  * The print failure alert: late jobs from the register, grouped by
- * printer, with the backup printer's name for "Send to…", relay status for the
- * offline wording, and the recovery moment. Polling is in `useLateJobs`.
+ * printer, with the backup printer's name for "Print on…" and relay status for the
+ * offline wording. Polling is in `useLateJobs`.
  */
 export function usePrintAlerts(outletId: string | null, now: number): PrintAlerts {
   const api = useApi();
@@ -49,22 +47,11 @@ export function usePrintAlerts(outletId: string | null, now: number): PrintAlert
   const anyLate = (late.data?.length ?? 0) > 0;
   const relays = useRelays(outletId, anyLate);
   const [busy, setBusy] = useState(false);
-  const [recoveredAt, setRecoveredAt] = useState<number | null>(null);
-  const hadLate = useRef(false);
   const receivedAt = useRef<number>(Date.now());
 
   useEffect(() => {
     if (late.data) receivedAt.current = late.dataUpdatedAt || Date.now();
   }, [late.data, late.dataUpdatedAt]);
-
-  useEffect(() => {
-    if (!late.data) return;
-    if (late.data.length > 0) hadLate.current = true;
-    else if (hadLate.current) {
-      hadLate.current = false;
-      setRecoveredAt(Date.now());
-    }
-  }, [late.data]);
 
   const groups = useMemo<LateGroup[]>(() => {
     const byPrinter = new Map<string, PrintJob[]>();
@@ -98,7 +85,7 @@ export function usePrintAlerts(outletId: string | null, now: number): PrintAlert
       setBusy(true);
       try {
         const created = await reg.rerouteJobs(api, jobs.map((j) => j.id), printerId);
-        const label = `Sent ${created.length} ${created.length === 1 ? "ticket" : "tickets"} to ${created[0]?.printer_name ?? "the backup printer"}`;
+        const label = `Moved ${created.length} ${created.length === 1 ? "ticket" : "tickets"} to ${created[0]?.printer_name ?? "another printer"}`;
         const sources = new Set(jobs.map((j) => j.printer_id));
         const [origin] = sources;
         if (created.length && sources.size === 1 && origin) {
@@ -148,5 +135,5 @@ export function usePrintAlerts(outletId: string | null, now: number): PrintAlert
 
   const lateOrderIds = useMemo(() => new Set((late.data ?? []).map((j) => j.order_id).filter((id): id is string => Boolean(id))), [late.data]);
 
-  return { late: late.data ?? [], groups, relayOffline, relayUnpaired, recoveredAt, busy, reroute, retry, lateOrderIds };
+  return { late: late.data ?? [], groups, relayOffline, relayUnpaired, busy, reroute, retry, lateOrderIds };
 }

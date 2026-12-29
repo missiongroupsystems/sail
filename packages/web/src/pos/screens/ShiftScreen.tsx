@@ -17,7 +17,7 @@ export type ShiftTab = "shift" | "zreport" | "soldout" | "printers";
 
 const TABS: { id: ShiftTab; label: string }[] = [
   { id: "shift", label: "Shift" },
-  { id: "zreport", label: "Z-report" },
+  { id: "zreport", label: "End of day report" },
   { id: "soldout", label: "Sold out" },
   { id: "printers", label: "Printers" },
 ];
@@ -57,7 +57,7 @@ export function ShiftScreen() {
   );
 }
 
-/** "Z-report · figures so far" for this station, from the register, four panels in a row on a landscape iPad. */
+/** "End of day report · figures so far" for this station, from the register, four panels in a row on a landscape iPad. */
 export function FiguresSoFar({ blind }: { blind: boolean }) {
   const { station, staff, floor } = usePos();
   // The day the day panel names (last night just after the cutoff), so the figures are those its close stores. A day
@@ -69,7 +69,7 @@ export function FiguresSoFar({ blind }: { blind: boolean }) {
   if (blind) return <BlindNote />;
   return (
     <div className="mt-4">
-      <ZFigures report={report} title="Z-report · figures so far" />
+      <ZFigures report={report} title="End of day report · figures so far" />
     </div>
   );
 }

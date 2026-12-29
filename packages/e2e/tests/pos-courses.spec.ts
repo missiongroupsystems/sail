@@ -196,11 +196,11 @@ test.describe("courses on the POS order screen", () => {
     await test.step("the Starters' ⋯ menu: 'Send and hold the rest' sends the Starters and the drink and holds Mains and Desserts", async () => {
       // Only the first course to send offers it; Mains and Desserts offer Hold alone.
       await more("Mains").click();
-      await expect(menuItems()).toHaveText(["Hold"]);
+      await expect(menuItems()).toHaveText(["Hold for later"]);
       await page.keyboard.press("Escape");
       await shots(page, "menu-first-course", async () => {
         await more("Starters").click();
-        await expect(menuItems()).toHaveText(["Send and hold the rest", "Hold"]);
+        await expect(menuItems()).toHaveText(["Send and hold the rest", "Hold for later"]);
       });
       const fired = page.waitForRequest((r) => r.url().endsWith(`/v1/orders/${orderId}/fire`) && r.method() === "POST");
       await more("Starters").click();
@@ -297,8 +297,8 @@ test.describe("courses on the POS order screen", () => {
       const posted = (path: string) => page.waitForRequest((r) => r.url().endsWith(`/v1/orders/${orderId}/courses/3/${path}`) && r.method() === "POST");
       const req = posted("hold");
       await more("Desserts").click();
-      await expect(menuItems()).toHaveText(["Hold"]);
-      await page.getByRole("menuitem", { name: "Hold" }).click();
+      await expect(menuItems()).toHaveText(["Hold for later"]);
+      await page.getByRole("menuitem", { name: "Hold for later", exact: true }).click();
       await req;
       await expect(course("Desserts")).toContainText("Held");
       await fits(page);
@@ -313,9 +313,10 @@ test.describe("courses on the POS order screen", () => {
       await expect(more("Starters")).toHaveCount(0);
     });
 
-    await test.step("a second Starter added after the Starters went: the course reads Not sent with Send, the new line marked New", async () => {
+    await test.step("a second Starter added after the Starters went: the course offers Send, the new line under To send", async () => {
       await add(PRODUCTS.starter);
-      await expect(course("Starters")).toContainText("Not sent");
+      // The To send header over the new line says it; the course's pill does not repeat it.
+      await expect(course("Starters")).not.toContainText("Not sent");
       await expect(course("Starters").getByRole("button", { name: /Popiah/ })).toHaveCount(2);
       await expect(course("Starters").getByText("To send", { exact: true })).toBeVisible();
       await expect(order.getByRole("button", { name: "Send Starters" })).toBeVisible();

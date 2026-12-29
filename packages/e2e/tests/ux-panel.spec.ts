@@ -106,7 +106,7 @@ test.describe("iPad landscape 1180×820", () => {
       await page.getByRole("button", { name: "Send 2 to kitchen" }).click();
       await expect(order.getByText(/^Sent /)).toBeVisible();
       await expect(page.getByRole("button", { name: /^Pay \$/ })).toBeVisible();
-      await expect(page.getByRole("toolbar", { name: "Order actions" }).getByRole("button", { name: "Hold" })).toHaveCount(0);
+      await expect(page.getByRole("toolbar", { name: "Order actions" }).getByRole("button", { name: "Hold", exact: true })).toHaveCount(0);
       await dockFits(page, 1180);
     });
 
@@ -184,7 +184,7 @@ test.describe("iPad landscape 1180×820", () => {
         await page.getByRole("group", { name: "Tip" }).getByRole("button", { name: "Tip 18%" }).click();
         const take = page.getByRole("button", { name: /^Charge \$[\d.]+ by Card/ });
         await expect(take).toBeEnabled();
-        shown = cents((await pay.getByText(/including a \$[\d.]+ tip/).innerText()).match(/including a (\$[\d.]+) tip/)![1]!);
+        shown = cents((await pay.getByText(/Includes a \$[\d.]+ tip/).innerText()).match(/Includes a (\$[\d.]+) tip/)![1]!);
         expect(shown).toBe(Math.round((preTax * 18) / 100));
         expect(cents(await take.innerText())).toBe(balance + shown);
         await take.click();
@@ -227,7 +227,7 @@ test.describe("iPad landscape 1180×820", () => {
     await addAndSend(page, ["Mee Goreng"]);
     const order = page.getByRole("region", { name: "Order" });
     await page.context().setOffline(true);
-    await expect(page.getByText(/^Offline( · last update .+)?$/)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/^Offline · payments are paused( · last update .+)?$/)).toBeVisible({ timeout: 10_000 });
     await page.getByRole("button", { name: /^Chicken Rice,/ }).click();
     await expect(page.getByText(/^Offline · .* is kept$/)).toBeVisible();
     await expect(order.getByText("pricing")).toBeVisible();

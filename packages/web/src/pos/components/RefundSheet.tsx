@@ -1,13 +1,14 @@
 "use client";
 
 import { AmountPad, Button, Icon, InlineError, Money, QuantityStepper, ReasonPicker, Sheet, taxRows, TextField, type PickedReason, useLocale } from "@sail/ui";
-import { Check, ChevronRight, KeyRound } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { idempotencyKey, toApiError } from "@/lib/api";
 import type { CheckSnapshot, OrderSnapshot, RefundQuote, RefundRequest, RefundResult } from "../api/types";
 import { useVoidReasons } from "../hooks/queries";
 import { roleAtLeast, type OrderActions } from "../hooks/useOrderActions";
+import { ApprovalNote } from "./ApprovalNote";
 import { usePos } from "./PosContext";
 import { GREY_PILL, PANEL } from "./styles";
 
@@ -201,6 +202,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
           </Button>
         ) : null}
         {step === "review" && offline ? <span className="text-caption text-ink-2">Offline</span> : null}
+        {step === "review" && !canRefund ? <ApprovalNote role="manager" /> : null}
         {step === "review" ? (
           <Button
             size="lg"
@@ -210,14 +212,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
             onPress={submit}
             aria-label={canRefund ? undefined : `Refund ${money(total)}, Manager approval`}
           >
-            {/* The amount is the label; a needed approval follows it on the same line as a light key chip, as on the order dock. */}
-            <span>{`Refund ${money(total)}`}</span>
-            {!canRefund ? (
-              <span className="inline-flex items-center gap-1 rounded-chip bg-on-primary/15 px-1.5 text-[12px] leading-[20px] font-medium text-on-primary">
-                <Icon icon={KeyRound} size={12} />
-                Manager
-              </span>
-            ) : null}
+            {`Refund ${money(total)}`}
           </Button>
         ) : (
           <Button size="lg" variant="primary" isDisabled={!next() || busy} onPress={() => setStep(next()!)}>
@@ -320,7 +315,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
                 ) : null}
                 {what === "amount" ? (
                   <div className="flex justify-center">
-                    <AmountPad digits={digits} onChange={setDigits} mode="cents" hint={`Paid ${money(check.paid_total)}${check.refunded_total > 0 ? ` · ${money(check.refunded_total)} already refunded` : ""} · goodwill, spread across the bill`} />
+                    <AmountPad digits={digits} onChange={setDigits} mode="cents" hint={`A discount spread across the whole bill · ${money(check.paid_total)} paid${check.refunded_total > 0 ? ` · ${money(check.refunded_total)} already refunded` : ""}`} />
                   </div>
                 ) : null}
                 {what === "full" ? <p className="text-body text-ink-2">Everything paid on {check.label} goes back, including service charge, tax, cash rounding{hasTip ? " and the tip" : ""}.</p> : hasTip ? <p className="text-body text-ink-2">The tip stays with the bill unless you choose Whole bill.</p> : null}
@@ -339,7 +334,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
                 ) : (
                   <ReasonPicker reasons={reasons} onPick={setReason} />
                 )}
-                <TextField label="Add a note (optional)" value={note} onChange={setNote} inputClassName="min-h-14 text-line" maxLength={Math.max(0, Math.min(160, 200 - (reason?.text.length ?? 0) - 3))} />
+                <TextField label="Add a note" value={note} onChange={setNote} inputClassName="min-h-14 text-line" maxLength={Math.max(0, Math.min(160, 200 - (reason?.text.length ?? 0) - 3))} />
               </div>
             ) : null}
 
@@ -401,7 +396,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
                     Back to suggested
                   </Button>
                 ) : null}
-                {(quote?.tenders ?? []).some((t) => !t.is_cash) ? <TextField label="Terminal reference (optional)" value={reference} onChange={setReference} inputClassName="min-h-14 text-line" className="max-w-[360px]" maxLength={80} mono /> : null}
+                {(quote?.tenders ?? []).some((t) => !t.is_cash) ? <TextField label="Terminal reference" value={reference} onChange={setReference} inputClassName="min-h-14 text-line" className="max-w-[360px]" maxLength={80} mono /> : null}
               </div>
             ) : null}
 
@@ -420,7 +415,7 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
                   ))}
                   {quote.lines.length === 0 ? (
                     <li className="flex items-center justify-between gap-3 py-1.5">
-                      <span className="text-line text-ink">Goodwill amount</span>
+                      <span className="text-line text-ink">Discount on the whole bill</span>
                       <Money cents={-quote.totals.base} size="line" className="text-ink" />
                     </li>
                   ) : null}
@@ -443,7 +438,6 @@ export function RefundSheet({ isOpen, onClose, order, actions, initialCheckId }:
                 </dl>
                 <TenderRows quote={quote} />
                 <p className="text-body text-ink-2">Reason: {reasonText}</p>
-                {!canRefund ? <p className="text-body text-ink-2">Refunds need a Manager. The approval sheet opens with this summary.</p> : null}
               </div>
             ) : null}
           </div>

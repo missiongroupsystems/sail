@@ -58,7 +58,7 @@ test("S-9, R A-N3: while a shift is open the POS shows no expected cash, and the
     const note = page.getByText(/The money figures are hidden while a shift is open/);
     await expect(note).toBeVisible();
     await expect(page.getByText(/expected so far/i)).toHaveCount(0);
-    await page.getByRole("group", { name: "Shift section" }).getByRole("radio", { name: "Z-report" }).or(page.getByRole("button", { name: "Z-report", exact: true })).first().click();
+    await page.getByRole("group", { name: "Shift section" }).getByRole("radio", { name: "End of day report", exact: true }).or(page.getByRole("button", { name: "End of day report", exact: true })).first().click();
     await expect(page.getByText(/The money figures are hidden while a shift is open/)).toBeVisible();
     await expect(page.getByText(/expected so far/i)).toHaveCount(0);
     expect(answers.length).toBeGreaterThan(0);
@@ -74,7 +74,7 @@ test("R new 2: the POS Z-report keeps one basis per block, with the back office'
   // No shift open: the Cashier sees the money figures.
   await pairAndSignIn(page, CASHIER_PIN);
   await page.getByRole("navigation", { name: "Destinations" }).getByRole("button", { name: "Shift", exact: true }).click();
-  const figures = page.getByRole("region", { name: "Z-report · figures so far" });
+  const figures = page.getByRole("region", { name: "End of day report · figures so far" });
   await expect(figures.getByRole("heading", { name: "Sales", exact: true })).toBeVisible();
   // The block's count is in its Refunded row, not again in the heading.
   await expect(figures.getByRole("heading", { name: "Refunds", exact: true })).toBeVisible();

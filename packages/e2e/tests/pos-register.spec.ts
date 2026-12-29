@@ -82,7 +82,7 @@ test("T8 1: a discount whose rule allows no override says who must be signed in,
     await expect(row).not.toContainText("approval");
     await expect(row).toBeDisabled();
     // A rule that does allow an override still offers the approval.
-    await expect(sheet.getByRole("button", { name: /% off bill/ })).toContainText("Manager approval");
+    await expect(sheet.getByRole("button", { name: /% off bill/ })).toContainText("A Manager approves");
     await bothThemes(page, "T8-1-discount-sheet");
     await expect(page.getByRole("dialog", { name: "Manager approval" })).toHaveCount(0);
   } finally {

@@ -63,7 +63,7 @@ test("a tip the register refuses keeps the pay screen open on the tip, with the 
     // What this register says about a $999.99 tip on this bill: refused with its cap, or taken.
     const refused = pay.getByRole("alert").filter({ hasText: /more than the bill/ });
     // The dry run answers one way or the other: the register's refusal, or the tip in the terminal instruction.
-    const taken = pay.getByText(/including a \$999\.99 tip/);
+    const taken = pay.getByText(/Includes a \$999\.99 tip/);
     await expect(refused.or(taken).first()).toBeVisible({ timeout: 15_000 });
     if (await refused.count()) {
       await expect(refused).toContainText(/or less/);

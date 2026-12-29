@@ -17,7 +17,7 @@ import { formatElapsed } from "../../lib/format";
 import { useNavStore } from "../../state/nav";
 import { useUiStore } from "../../state/ui";
 
-/** Printers: status from the relay, waiting tickets with Send to backup and Retry, and Reprint from recent jobs. */
+/** Printers: status from the relay, waiting tickets with Print on another printer and Retry, and Reprint from recent jobs. */
 export function PrintersView() {
   const { clock, dayClock } = useLocale();
   const api = useApi();
@@ -52,13 +52,13 @@ export function PrintersView() {
     <div className="flex w-full flex-col gap-4 px-4 pt-1 pb-4">
       <div>
         <h2 className="font-heading text-[22px] leading-tight font-semibold tracking-[-0.01em] text-ink">Printers</h2>
-        <p className="text-body text-ink-2">Status comes from the print box at this outlet. Tickets that have not printed within 10 seconds are listed first.</p>
+        <p className="text-body text-ink-2">Status comes from the print hub, the device that passes tickets to the printers. Tickets that have not printed within 10 seconds are listed first.</p>
       </div>
 
       <section className="rounded-panel border border-rule bg-surface px-5 pb-4">
-        <h2 className="-mx-5 mb-2 border-b border-rule px-5 py-3.5 font-heading text-[16px] font-semibold text-ink">Print box</h2>
+        <h2 className="-mx-5 mb-2 border-b border-rule px-5 py-3.5 font-heading text-[16px] font-semibold text-ink">Print hub</h2>
         {relays.isLoading && !relays.data ? <Skeleton lines={2} /> : null}
-        {relays.data && relays.data.length === 0 ? <p className="py-2 text-body text-ink-2">No print box is paired at this outlet. Tickets queue until one is paired in the back office.</p> : null}
+        {relays.data && relays.data.length === 0 ? <p className="py-2 text-body text-ink-2">No print hub is paired at this outlet. Nothing prints until one is paired in the back office.</p> : null}
         <ul>
           {(relays.data ?? []).map((r) => (
             <li key={r.id} className="flex min-h-10 items-center justify-between gap-3">
@@ -88,15 +88,15 @@ export function PrintersView() {
                     <Badge tone="neutral">{p.role === "kitchen" ? (p.is_default_kitchen ? "kitchen · default" : "kitchen") : "receipts"}</Badge>
                   </span>
                   <span className="block pl-5 text-caption text-ink-2">
-                    {waiting ? `${waiting.jobs.length} waiting · ${formatElapsed(waiting.oldestSeconds)}` : status ? (status.ok ? `ok · checked ${clock(status.checked_at)}` : status.error ?? "error") : anyRelayOnline ? "no status yet" : "print box offline"}
-                    {backup ? ` · backup ${backup.name}` : ""}
+                    {waiting ? `${waiting.jobs.length} waiting · ${formatElapsed(waiting.oldestSeconds)}` : status ? (status.ok ? `ok · checked ${clock(status.checked_at)}` : status.error ?? "error") : anyRelayOnline ? "no status yet" : "print hub offline"}
+                    {backup ? ` · can print on ${backup.name} instead` : ""}
                   </span>
                 </span>
                 {waiting ? (
                   <span className="flex gap-2">
                     {backup ? (
                       <Button size="md" variant="primary" isDisabled={offline || alerts.busy} onPress={() => void alerts.reroute(waiting.jobs)}>
-                        Send to {backup.name}
+                        Print on {backup.name}
                       </Button>
                     ) : null}
                     <Button size="md" variant="quiet" className={GREY_PILL} isDisabled={offline || alerts.busy} onPress={() => void alerts.retry(waiting.jobs)}>

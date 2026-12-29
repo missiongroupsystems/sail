@@ -34,6 +34,12 @@ export function needsSignedIn(role: string): string {
   return `Needs ${/^[AEIOU]/.test(name) ? "an" : "a"} ${name} or above signed in`;
 }
 
+/** "A Manager approves": who approves an action above the signed-in role, in the same words on every screen. */
+export function approves(role: string): string {
+  const name = ROLE_LABEL[role] ?? role;
+  return `${/^[AEIOU]/.test(name) ? "An" : "A"} ${name} approves`;
+}
+
 /** "10%", "1–50%", "$0.01–$1,000.00": the rule's value or range, for the Discount list. */
 export function describeRuleValue(rule: ManualRule, money: LocaleFormat["money"]): string {
   if (rule.value.type === "fixed") {

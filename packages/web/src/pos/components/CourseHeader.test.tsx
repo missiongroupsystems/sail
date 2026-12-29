@@ -42,8 +42,8 @@ test("the ⋯ menu holds only what applies to each course", async () => {
   const desserts = course({ held: 1 }, "Desserts", 3);
   const all = [starters, mains, desserts];
   for (const [c, items] of [
-    [starters, ["Send and hold the rest", "Hold"]],
-    [mains, ["Hold"]],
+    [starters, ["Send and hold the rest", "Hold for later"]],
+    [mains, ["Hold for later"]],
   ] as const) {
     const { view } = await render(c, { courses: all });
     assert.deepEqual(await menuItems(view.container, c.name), items, c.name);
@@ -57,7 +57,7 @@ test("the ⋯ menu holds only what applies to each course", async () => {
   // Pending and held: Hold.
   const both = course({ pending: 1, held: 1 }, "Mains", 2);
   const r = await render(both, { courses: [course({ sent: 1 }), both] });
-  assert.deepEqual(await menuItems(r.view.container, "Mains"), ["Hold"]);
+  assert.deepEqual(await menuItems(r.view.container, "Mains"), ["Hold for later"]);
 });
 
 test("a menu item sends what it says", async () => {
