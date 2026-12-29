@@ -54,4 +54,29 @@ describe("audit labels", () => {
     // Nothing reads as an id fragment where a name exists.
     for (const a of audit.filter((x) => ["order", "product", "menu", "table"].includes(x.target_kind))) expect(a.target_label, a.action).toBeTruthy();
   });
+
+  it("names what was moved, renamed or switched when the entry records only that change", async () => {
+    const t = A.admin.token;
+    const made = async (path: string, body: Record<string, unknown>) => {
+      const r = await call<{ data: { id: string } }>("POST", path, { token: t, body });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      return r.body.data.id;
+    };
+    const targets = [
+      ["report_category", "/v1/categories", { name: "Noodles", sort: 1 }, { sort: 5 }],
+      ["tender_type", "/v1/tender-types", { name: "Voucher" }, { archived: true }],
+      ["void_reason", "/v1/void-reasons", { name: "Dropped", sort: 1 }, { sort: 5 }],
+      ["area", "/v1/areas", { outlet_id: A.outletId, name: "Terrace", sort: 1 }, { sort: 5 }],
+      ["relay", "/v1/relays", { outlet_id: A.outletId, name: "Back room" }, { archived: true }],
+      ["customer_group", "/v1/customer-groups", { name: "Regulars" }, { archived: true }],
+    ] as const;
+    for (const [kind, path, body, change] of targets) {
+      const id = await made(path, body);
+      const saved = await call("PATCH", `${path}/${id}`, { token: t, body: change });
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      const entry = (await call<{ data: Entry[] }>("GET", "/v1/audit?limit=5", { token: t })).body.data.find((a) => a.target_id === id && a.action.endsWith(".update"))!;
+      expect(entry.details, kind).toEqual(change);
+      expect(entry.target_label, kind).toBe(body.name);
+    }
+  });
 });

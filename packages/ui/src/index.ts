@@ -37,6 +37,7 @@ export { soldOutText } from "./lib/sold-out";
 export { fromPrice, type FromPriceGroup } from "./lib/from-price";
 export { modifierLabel } from "./lib/modifier-label";
 export { outletOwnName } from "./lib/outlet-name";
+export { useEdgeFade } from "./lib/use-edge-fade";
 export { FieldText } from "./components/FieldText";
 export { mentionsAllergy, ALLERGY_NOTE_CLASS } from "./lib/allergy";
 export { ALLERGEN_OPTIONS, containsText } from "./lib/allergens";

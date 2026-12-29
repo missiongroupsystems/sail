@@ -177,10 +177,11 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
   // One more than is shown, so the cap line says so only when there is an older order.
   const list = shownOrders(orders.data, range === "today" || rangeValid, LIMIT);
   const shown = list?.rows ?? [];
-  // Counts of the checks among the rows on screen; no amount is worked out here. An empty or cancelled order is listed but
-  // not counted (`countsAsCheck`, the rule the reports count by): its row shows no items.
+  // Counts of the rows on screen; no amount is worked out here. Open is every open order, one with no items too, as Today
+  // counts it: each holds back the day's close. Completed and Guests count checks (`countsAsCheck`, the rule the reports
+  // count by), so an empty or cancelled order is listed but not counted there.
+  const openCount = shown.filter((o) => OPEN_STATUSES.has(o.status)).length;
   const checks = shown.filter(countsAsCheck);
-  const openCount = checks.filter((o) => OPEN_STATUSES.has(o.status)).length;
   const completedCount = checks.filter((o) => o.status === "completed").length;
   const covers = checks.reduce((n, o) => n + (o.pax ?? 0), 0);
 

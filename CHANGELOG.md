@@ -4,6 +4,9 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Back office: open orders, one-outlet rules and phone widths
+The Open tile on Orders counts every open order, one with no items too, as Today's "Open now" does; Completed and Guests still leave empty orders out. In Pricing > Rules, "Applies to" also says where a rule applies when that is not everywhere ("Everything at Harbour · Pier"); on a phone this follows the rule's name. A change to a category, payment method, void reason, floor area, print hub or customer group is named in Activity even when only its place in the list changed, older entries included. A long row of outlet names scrolls inside itself, fades where there are more and shows the chosen one, instead of widening Printing, Floor and Stations on a phone, and a long button label stays inside its button while the request is sent. What is stored and how rules apply are unchanged. **API:** `audit.list` fills `target_label` for those six kinds.
+
 ### Deploy the demo from GitHub Actions
 `.github/workflows/deploy.yml`, started by hand, deploys `main`'s newest commit to the setup in `examples/preview`: the API and its migrations on Fly.io, then the back office and the guest app on Vercel. It refuses a commit CI has not passed, and one with new migrations until they are named as read, and it fails if `/health` does not report the new version or a web address does not serve it. Its credentials belong in a GitHub environment that allows `main` only, which it checks. A failed migration now ends its log with one line that names the migration, the error's code and the table or constraint, and never data. CI's own token can only read the code. Set-up is in [examples/preview](examples/preview/README.md#deploy-from-github-actions). No API or database change.
 
