@@ -68,6 +68,7 @@ describe("audit labels", () => {
       ["void_reason", "/v1/void-reasons", { name: "Dropped", sort: 1 }, { sort: 5 }],
       ["area", "/v1/areas", { outlet_id: A.outletId, name: "Terrace", sort: 1 }, { sort: 5 }],
       ["relay", "/v1/relays", { outlet_id: A.outletId, name: "Back room" }, { archived: true }],
+      ["display_destination", "/v1/display-destinations", { outlet_id: A.outletId, name: "Pass" }, { archived: true }],
       ["customer_group", "/v1/customer-groups", { name: "Regulars" }, { archived: true }],
     ] as const;
     for (const [kind, path, body, change] of targets) {
@@ -78,5 +79,9 @@ describe("audit labels", () => {
       expect(entry.details, kind).toEqual(change);
       expect(entry.target_label, kind).toBe(body.name);
     }
+    const bar = await made("/v1/decor", { outlet_id: A.outletId, area_id: ids.area, kind: "bar", label: "Long bar", x: 0, y: 0, w: 2, h: 1 });
+    expect((await call("PATCH", `/v1/decor/${bar}`, { token: t, body: { x: 3 } })).status).toBe(200);
+    const moved = (await call<{ data: Entry[] }>("GET", "/v1/audit?limit=5", { token: t })).body.data.find((a) => a.target_id === bar && a.action === "decor.update")!;
+    expect(moved.target_label).toBe("Long bar");
   });
 });

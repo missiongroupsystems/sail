@@ -56,11 +56,12 @@ export function OutletChoice({ outlets, scope: rendered, outletId, onChange }: {
   const brandName = useSession().brands.find((b) => b.id === scope.brandId)?.name;
   const live = choosableOutlets(outlets, outletId, scope.brandId);
   const { ref, onScroll, fadeClass } = useEdgeFade<HTMLElement>([live.length]);
-  // As the section tabs do: the chosen outlet is brought into view, clear of the faded edge.
+  // As the section tabs do, the chosen outlet is brought to the middle; one too long for that shows its start, clear of
+  // the 28px fade.
   useEffect(() => {
     const el = ref.current;
     const chosen = el?.querySelector<HTMLElement>('[aria-current="true"]');
-    if (el && chosen && el.scrollWidth > el.clientWidth) el.scrollLeft = Math.max(0, chosen.offsetLeft - (el.clientWidth - chosen.offsetWidth) / 2);
+    if (el && chosen && el.scrollWidth > el.clientWidth) el.scrollLeft = Math.max(0, chosen.offsetLeft - Math.max(28, (el.clientWidth - chosen.offsetWidth) / 2));
     onScroll();
   }, [outletId, live.length, ref, onScroll]);
   if (live.length < 2) return null;

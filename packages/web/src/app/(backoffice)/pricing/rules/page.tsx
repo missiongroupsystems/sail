@@ -8,7 +8,7 @@ export const metadata = { title: "Pricing rules" };
 export default async function RulesPage() {
   const api = await requireApi();
   const [rules, outlets, brands, categories, groups] = await orSignIn(
-    Promise.all([req(api.GET("/v1/pricing-rules")), req(api.GET("/v1/outlets")), req(api.GET("/v1/brands")), req(api.GET("/v1/categories")), req(api.GET("/v1/customer-groups"))]),
+    Promise.all([req(api.GET("/v1/pricing-rules")), /* Archived ones too: a rule can still name one. */ req(api.GET("/v1/outlets", { params: { query: { include_archived: "true" } } })), req(api.GET("/v1/brands", { params: { query: { include_archived: "true" } } })), req(api.GET("/v1/categories")), req(api.GET("/v1/customer-groups"))]),
   );
   return (
     <>

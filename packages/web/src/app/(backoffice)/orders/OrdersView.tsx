@@ -20,7 +20,7 @@ import { OrderDrawer } from "./OrderDrawer";
 import { balanceParts } from "@/lib/format";
 import { useUrlState } from "@/lib/url-state";
 import { DateRangeFields } from "../reports/ReportRange";
-import { rangeValid as isRangeValid, shownOrders } from "./orders-range";
+import { rangeValid as isRangeValid, shownOrders, withStillOpen } from "./orders-range";
 
 const OPEN_STATUSES = new Set(["open", "fired", "ready", "out_for_delivery"]);
 
@@ -124,8 +124,14 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
 
   const orders = useQuery({
     queryKey: keys.orders(outletId ?? "", filters),
-    queryFn: () =>
-      req(api.GET("/v1/outlets/{id}/orders", { params: { path: { id: outletId! }, query: { ...filters, order_type: filters.order_type as (typeof ORDER_TYPES)[number] | undefined, limit: LIMIT + 1 } } })).then((r) => r.data as unknown as OrderSnapshot[]),
+    queryFn: async () => {
+      const list = (extra: { open_only?: "true"; business_date?: undefined }) =>
+        req(api.GET("/v1/outlets/{id}/orders", { params: { path: { id: outletId! }, query: { ...filters, order_type: filters.order_type as (typeof ORDER_TYPES)[number] | undefined, limit: LIMIT + 1, ...extra } } })).then((r) => r.data as unknown as OrderSnapshot[]);
+      // Today also lists the orders still open from an earlier day, as the till does; nothing completed or cancelled is one.
+      if (range !== "today" || statusTab === "completed" || statusTab === "cancelled") return list({});
+      const [day, open] = await Promise.all([list({}), list({ open_only: "true", business_date: undefined })]);
+      return withStillOpen(day, open, today!);
+    },
     enabled: outletId !== null && (range === "today" ? today !== null : rangeValid && (to !== "" || today !== null)),
     placeholderData: keepWithinOutlet(outletId),
     refetchInterval: range === "today" ? 15_000 : false,
@@ -141,7 +147,7 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
 
   const columns: DataTableColumn<OrderSnapshot>[] = [
     { key: "order_no", header: "Order", isRowHeader: true, render: (o) => <span className="font-medium text-ink">{o.order_no}</span> },
-    { key: "opened_at", header: "Opened", sortable: true, render: (o) => <span className="tabular whitespace-nowrap" title={dayClock(o.opened_at)}>{range === "today" ? clock(o.opened_at) : dayClock(o.opened_at)}</span> },
+    { key: "opened_at", header: "Opened", sortable: true, render: (o) => <span className="tabular whitespace-nowrap" title={dayClock(o.opened_at)}>{range === "today" && o.business_date === today ? clock(o.opened_at) : dayClock(o.opened_at)}</span> },
     // Below 1280px Type and Items step aside so the row fits without a sideways scroll (F-N2).
     { key: "order_type", header: "Type", sortable: true, hideBelow: "xl", render: (o) => label(ORDER_TYPE_LABEL, o.order_type) },
     { key: "status", header: "Status", sortable: true, render: (o) => <Badge tone={statusTone(o.status)} icon={statusIcon(o.status)}>{label(ORDER_STATUS_LABEL, o.status)}</Badge> },
@@ -177,11 +183,12 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
   // One more than is shown, so the cap line says so only when there is an older order.
   const list = shownOrders(orders.data, range === "today" || rangeValid, LIMIT);
   const shown = list?.rows ?? [];
-  // Counts of the rows on screen; no amount is worked out here. Open is every open order, one with no items too, as Today
-  // counts it: each holds back the day's close. Completed and Guests count checks (`countsAsCheck`, the rule the reports
-  // count by), so an empty or cancelled order is listed but not counted there.
+  // Counts of the rows on screen; no amount is worked out here. Open is every open order, one with no items or
+  // from an earlier day too, as Today's "Open now" counts it: each holds back its day's close. Completed and Guests count
+  // checks (`countsAsCheck`, the rule the reports count by), so an empty or cancelled order is listed but not counted
+  // there; on Today they are the day's own.
   const openCount = shown.filter((o) => OPEN_STATUSES.has(o.status)).length;
-  const checks = shown.filter(countsAsCheck);
+  const checks = shown.filter((o) => countsAsCheck(o) && (range === "all" || o.business_date === today));
   const completedCount = checks.filter((o) => o.status === "completed").length;
   const covers = checks.reduce((n, o) => n + (o.pax ?? 0), 0);
 

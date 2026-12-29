@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { db } from "../db/client.js";
-import { areas, availabilityRules, brands, checks, customerGroups, customers, menuSections, menus, modifierGroups, orders, outlets, payments, pricingRules, printers, printRelays, products, reportCategories, staff, stations, tables, taxClasses, tenderTypes, voidReasons } from "../db/schema/index.js";
+import { areas, availabilityRules, brands, checks, customerGroups, customers, displayDestinations, floorDecor, menuSections, menus, modifierGroups, orders, outlets, payments, pricingRules, printers, printRelays, products, reportCategories, staff, stations, tables, taxClasses, tenderTypes, voidReasons } from "../db/schema/index.js";
 
 type AuditRow = { id: string; targetKind: string; targetId: string | null; action: string; details: Record<string, unknown> };
 
@@ -44,7 +44,7 @@ export async function auditLabels(merchantId: string, rows: AuditRow[]): Promise
   const sectionIds = availOf("section").filter(isUuid);
   const sectionName = new Map((sectionIds.length ? await db().select({ id: menuSections.id, name: menuSections.name }).from(menuSections).where(and(eq(menuSections.merchantId, merchantId), inArray(menuSections.id, sectionIds))) : []).map((x) => [x.id, x.name]));
   const orderIds = [...of("order"), ...rows.map(detailOrder).filter((x): x is string => !!x), ...billOf.map((b) => b.orderId), ...payOf.map((p) => p.orderId)];
-  const [orderNo, product, menu, group, person, station, outlet, brand, table, taxClass, customer, printer, category, tender, voidReason, area, relay, customerGroup] = await Promise.all([
+  const [orderNo, product, menu, group, person, station, outlet, brand, table, taxClass, customer, printer, category, tender, voidReason, area, relay, customerGroup, display, decor] = await Promise.all([
     names(merchantId, orders, orders.orderNo, orderIds),
     names(merchantId, products, products.name, [...of("product"), ...availOf("product")]),
     names(merchantId, menus, menus.name, of("menu")),
@@ -64,6 +64,9 @@ export async function auditLabels(merchantId: string, rows: AuditRow[]): Promise
     names(merchantId, areas, areas.name, of("area")),
     names(merchantId, printRelays, printRelays.name, of("relay")),
     names(merchantId, customerGroups, customerGroups.name, of("customer_group")),
+    names(merchantId, displayDestinations, displayDestinations.name, of("display_destination")),
+    // Decor's words are optional: a wall with none has no name to give.
+    names(merchantId, floorDecor, floorDecor.label, of("decor")),
   ]);
   const ruleKeys = [...new Set([...of("pricing_rule"), ...rows.map((r) => str(r.details.rule_key)).filter((x): x is string => !!x)])];
   const ruleRows = ruleKeys.length ? await db().select({ key: pricingRules.ruleKey, version: pricingRules.version, body: pricingRules.body }).from(pricingRules).where(and(eq(pricingRules.merchantId, merchantId), inArray(pricingRules.ruleKey, ruleKeys))) : [];
@@ -130,6 +133,10 @@ export async function auditLabels(merchantId: string, rows: AuditRow[]): Promise
         return relay.get(id) ?? str(r.details.name);
       case "customer_group":
         return customerGroup.get(id) ?? str(r.details.name);
+      case "display_destination":
+        return display.get(id) ?? str(r.details.name);
+      case "decor":
+        return decor.get(id) ?? str(r.details.label);
       case "availability_rule": {
         const t = availTarget(r);
         return t ? ((t.kind === "section" ? sectionName.get(t.target) : product.get(t.target)) ?? null) : null;

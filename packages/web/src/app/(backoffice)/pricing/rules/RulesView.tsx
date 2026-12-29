@@ -312,7 +312,7 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
       )}
       <InlineError error={versions.error} className="mt-4" />
 
-      <RuleSheet state={sheet} onClose={() => setSheet(null)} outlets={outlets} brands={brands} categories={categories} groups={groups} allRules={groupVersions(versions.data)} />
+      <RuleSheet state={sheet} onClose={() => setSheet(null)} outlets={outlets.filter((o) => !o.archived)} brands={liveBrands} categories={categories} groups={groups} allRules={groupVersions(versions.data)} />
     </>
   );
 }
