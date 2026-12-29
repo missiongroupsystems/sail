@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, ConnectionIndicator, deviceLocale, deviceTimeZone, Eyebrow, Icon, InlineError, LocaleProvider, Pill, SegmentedControl, useLocale, type ConnectionStatus, type LocaleSettings } from "@sail/ui";
+import { Button, ConnectionIndicator, cx, deviceLocale, deviceTimeZone, Eyebrow, Icon, InlineError, LocaleProvider, Pill, SegmentedControl, useLocale, type ConnectionStatus, type LocaleSettings } from "@sail/ui";
 import { Check, ChefHat, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject, type ReactNode, type Ref } from "react";
@@ -18,6 +18,7 @@ import { PairingScreen } from "@/pos/screens/PairingScreen";
 import { useThemeStore, type ThemeMode } from "@/pos/state/ui";
 import { boardChange, boardRefresher, coursesOn, heldOwners } from "./courses";
 import { pageWords } from "./paging";
+import { plainError } from "./plain-error";
 import { registerUnreachable, retryDelay, unpairedBy } from "./recovery";
 import { kdsApi } from "./api";
 import { useDisplayStore } from "./state";
@@ -120,24 +121,26 @@ function NotReached({ station, error, retrying, onRetry }: { station: Station; e
         </Button>
       </div>
       {/* Pairing again stops this screen showing tickets until a manager enters a new code, so one tap only asks (as on
-          the lock screen), and it sits apart from Try again as a quiet text action. */}
-      {outage ? null : confirmUnpair ? (
-        <div className="mt-6 flex flex-col gap-3 rounded-tile border border-rule bg-surface p-4" role="group" aria-label="Pair this screen again">
-          <p className="text-body text-ink wrap-anywhere">This screen stops showing {station.name} until it is paired again with a new code from the back office.</p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="destructive" size="lg" onPress={unpair}>
-              Unpair this screen
-            </Button>
-            <Button variant="quiet" size="lg" onPress={() => setConfirmUnpair(false)} className={GREY_PILL}>
-              Cancel
+          the lock screen), and it sits apart from Try again as a quiet text action. The two share one place, as tall as
+          the question from the start, so asking moves nothing on this centred screen. */}
+      {outage ? null : (
+        <div className="mt-6 grid items-start *:col-start-1 *:row-start-1">
+          <div className={confirmUnpair ? "invisible" : undefined}>
+            <Button variant="quiet" size="md" onPress={() => setConfirmUnpair(true)} className="px-0! font-normal text-ink-2 underline underline-offset-4 data-[hovered]:bg-transparent data-[pressed]:bg-transparent">
+              Pair again
             </Button>
           </div>
-        </div>
-      ) : (
-        <div className="mt-6">
-          <Button variant="quiet" size="md" onPress={() => setConfirmUnpair(true)} className="px-0! font-normal text-ink-2 underline underline-offset-4 data-[hovered]:bg-transparent data-[pressed]:bg-transparent">
-            Pair again
-          </Button>
+          <div className={cx("flex flex-col gap-3 rounded-tile border border-rule bg-surface p-4", !confirmUnpair && "invisible")} role="group" aria-label="Pair this screen again">
+            <p className="text-body text-ink wrap-anywhere">This screen stops showing {station.name} until it is paired again with a new code from the back office.</p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="destructive" size="lg" onPress={unpair}>
+                Unpair this screen
+              </Button>
+              <Button variant="quiet" size="lg" onPress={() => setConfirmUnpair(false)} className={GREY_PILL}>
+                Cancel
+              </Button>
+            </div>
+          </div>
         </div>
       )}
     </section>
@@ -328,7 +331,7 @@ function Tickets({ station, warn, late }: { station: Station; warn: number; late
         {/* The gutter sits outside the scrolling box, so a column paged away is clipped at the board's edge: nothing of it
             shows in the gutter or takes a tap (final2 B-6). */}
         <section aria-label="Tickets" className="flex min-h-0 min-w-0 flex-1 flex-col p-4">
-          <InlineError error={tickets.error ?? act.error} className="mb-4" />
+          <InlineError error={plainError(tickets.error, "read") ?? plainError(act.error, "tap")} className="mb-4" />
           {tickets.data && open.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
               <Icon icon={doneView ? Check : ChefHat} size={22} className="text-ink-2" />

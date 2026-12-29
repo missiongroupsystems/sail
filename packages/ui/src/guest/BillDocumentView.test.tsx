@@ -29,7 +29,7 @@ describe("BillDocumentView: the seller's legal name", () => {
     expect(html.indexOf("Harbour Quay Pte. Ltd.")).toBeLessThan(html.indexOf("UEN"));
   });
 
-  it("adds nothing when it has none: the receipt is the stored golden markup, rendered before the name existed", () => {
+  it("adds nothing when it has none: the receipt is the stored golden markup", () => {
     expect(render(doc) + "\n").toBe(readFileSync(new URL("./golden/BillDocumentView.receipt.html", import.meta.url), "utf8"));
   });
 });
@@ -41,4 +41,19 @@ describe("BillDocumentView: the row for what a tender paid", () => {
     expect(html).toContain("Charged");
   });
 
+});
+
+describe("BillDocumentView: which bill it is", () => {
+  it("is just Receipt for an order with one bill", () => {
+    const html = render(doc);
+    expect(html).toContain('aria-label="Receipt"');
+    expect(html).not.toContain("Bill 1");
+  });
+
+  it("names the bill when the order was split", () => {
+    expect(render({ ...doc, check_label: "Bill 1 of 3" })).toContain("Receipt · Bill 1 of 3");
+    expect(render({ ...doc, check_label: "Bill 2 of 3" })).toContain("Receipt · Bill 2 of 3");
+    // The numbers have a gap (an empty bill was dropped), so the register sends no count.
+    expect(render({ ...doc, check_label: "Bill 3" })).toContain("Receipt · Bill 3");
+  });
 });

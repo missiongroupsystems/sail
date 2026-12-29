@@ -4,6 +4,9 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Guest app and kitchen display: a shorter review page and plainer notices
+On the guest's review page each item is shorter (choices run on one line, 44px controls), so five fit on a phone. While Send is off, the line above it says why (ordering not open, an item to remove, a wait) and the button keeps its label; the banner that repeated it at the top of that page is gone. A digital receipt for an order with one bill is headed "Receipt"; a split one still says "Receipt · Bill 2 of 3". A failure on the phone says what happened and what to do, never a status code, a record id or the server's own message; an order or a staff request that got no clear answer "may not have gone through", with where to check before ordering again. On the kitchen display, a failed read or tap does the same, and asking before un-pairing a screen no longer moves the page. In `@sail/ui`, `GuestStepper` takes `compact` for 44px keys. No API changed.
+
 ### Shift and station reports: payments are found by order through an index
 A shift's or a station's report finds each order's last payment by its order, which read the whole `payments` table once per order; it now uses an index, as do checkout and reopening an order. No figure changes. Migration 0080 adds `payments_order_idx` on `payments (order_id)` with `CREATE INDEX IF NOT EXISTS`, which holds back new payments while it builds, until the migrations commit. On a large `payments` table, build it first with `CREATE INDEX CONCURRENTLY` ([self-hosting](docs/self-hosting.md#indexes-on-large-tables)); the migration then skips it.
 
