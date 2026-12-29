@@ -271,7 +271,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
                   label="Taken off"
                   isDisabled={calc !== "percent"}
                   // Each list of discounts is its own on the page: an edit that moves the rule to the other says so before it is saved.
-                  description={row && level !== listOf(row.body) ? `Moves this rule to ${RULE_LIST_LABEL[level]} when you save.` : calc === "percent" ? undefined : "Set by the calculation."}
+                  description={row && level !== listOf(row.body) ? `Moves this rule to ${RULE_LIST_LABEL[level]} ${effective === "at" ? "when the new version starts" : "when you save"}.` : calc === "percent" ? undefined : "Set by the calculation."}
                   items={[
                     { id: "line", label: LEVEL_LABEL.line },
                     { id: "order", label: LEVEL_LABEL.order, description: "Spread across the items it applies to." },
@@ -384,10 +384,10 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
                 <RhfSelect
                   control={form.control}
                   name="stacking"
-                  label="Can it combine with other discounts?"
+                  label="Can discounts below it also apply?"
                   items={[
                     { id: "stackable", label: "Yes" },
-                    { id: "exclusive", label: "No", description: "Discounts listed below it skip the same items." },
+                    { id: "exclusive", label: "No", description: "Not on the same items." },
                   ]}
                 />
               )}

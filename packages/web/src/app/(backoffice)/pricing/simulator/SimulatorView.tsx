@@ -105,17 +105,18 @@ export function SimulatorView({ outlets, brands, groups, activeRules, rulesError
               <Select label="Brand" selectedKey={brandId} onSelectionChange={setBrandId} items={brands.map((b) => ({ id: b.id, label: b.name, leading: brandLeading(b.logo_url) }))} />
               <Select label="Order type" selectedKey={orderType} onSelectionChange={(k) => k && setOrderType(k)} items={ORDER_TYPES.map((t) => ({ id: t, label: ORDER_TYPE_LABEL[t]! }))} />
               <Select label="Channel" selectedKey={channel} onSelectionChange={(k) => k && setChannel(k)} items={CHANNELS.map((c) => ({ id: c, label: CHANNEL_LABEL[c]! }))} />
+              <DateField label="Price as at" type="datetime" size="md" value={at} onChange={setAt} placeholder="Now" />
               <Select
                 label="Tax mode"
+                className="sm:col-span-2"
                 selectedKey={taxMode}
                 onSelectionChange={(k) => k && setTaxMode(k as TaxMode)}
                 items={[
-                  { id: "merchant", label: "Your default", description: merchantTaxMode === "inclusive" ? "Tax included in prices." : "Tax added at the bill." },
+                  { id: "merchant", label: `Your default (tax ${merchantTaxMode === "inclusive" ? "included in prices" : "added at the bill"})` },
                   { id: "inclusive", label: "Tax included in prices" },
                   { id: "exclusive", label: "Tax added at the bill" },
                 ]}
               />
-              <DateField label="Price as at" type="datetime" size="md" value={at} onChange={setAt} placeholder="Now" />
             </div>
             {groups.length ? (
               <CheckboxGroup label="Customer in groups" value={groupIds} onChange={setGroupIds} columns={2}>

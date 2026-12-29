@@ -169,12 +169,12 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
               {statusBadge(r.current)}
             </span>
             {r.current.status === "scheduled" ? (
-              <span className="text-[12.5px] leading-4 whitespace-nowrap text-ink-2 tabular" title={stamp(r.current.effective_from)}>
+              <span className="text-[12.5px] leading-4 text-ink-2 tabular" title={stamp(r.current.effective_from)}>
                 from {businessDay(isoDate(new Date(r.current.effective_from)))}
               </span>
             ) : null}
             {later.map((v) => (
-              <span key={v.version} className="text-[12.5px] leading-4 whitespace-nowrap text-status-sent tabular" title={stamp(v.effective_from)}>
+              <span key={v.version} className="text-[12.5px] leading-4 text-status-sent tabular" title={stamp(v.effective_from)}>
                 v{v.version} scheduled from {businessDay(isoDate(new Date(v.effective_from)))}
               </span>
             ))}
@@ -211,7 +211,12 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
   // Said once, at the first list of discounts: from there down the page runs in the register's order, and a discount
   // taken first can block later ones.
   const orderSaidAt = (["line", "order"] as const).find((l) => rowsOf(l).length > 0);
-  const discountsDraggable = draggableIn("line") || draggableIn("order");
+  // Beside handles only: the first list of discounts that has them.
+  const dragSaidAt = (["line", "order"] as const).find(draggableIn);
+  const asideOf = (list: RuleList) => {
+    if (keyboardIn === list) return "Press Enter, then the arrow keys.";
+    return [list === orderSaidAt ? "Applied from top to bottom." : null, list === dragSaidAt ? "Drag to change the order." : null].filter(Boolean).join(" ") || undefined;
+  };
 
   const warnings = validation.data ?? [];
   const blocking = warnings.filter((w) => w.severity === "blocking");
@@ -273,8 +278,8 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
           {LISTS.map((list) => {
             const kind = list === "fee" ? "fee" : "discount";
             return (
-              <section key={list} className="flex flex-col gap-3" onFocus={(e) => setKeyboardIn(keyboardList(e, list))} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setKeyboardIn(null); }}>
-                <SectionHeading title={RULE_LIST_LABEL[list]} aside={keyboardIn === list ? "Press Enter, then the arrow keys." : list === orderSaidAt ? (discountsDraggable ? "Applied from top to bottom. Drag to change the order." : "Applied from top to bottom.") : undefined} />
+              <section key={list} className="flex flex-col gap-3" onFocus={(e) => setKeyboardIn(draggableIn(list) ? keyboardList(e, list) : null)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setKeyboardIn(null); }}>
+                <SectionHeading title={RULE_LIST_LABEL[list]} aside={asideOf(list)} />
                 {rowsOf(list).length > 0 ? (
                   <div className={`transition-opacity duration-[120ms] ${dragging !== null && dragging !== list ? "opacity-40" : ""}`}>{table(list)}</div>
                 ) : (
@@ -308,11 +313,11 @@ export function RulesView({ initialVersions, outlets, brands, categories, groups
 
 /**
  * The list to show the keys for as the focus moves inside it: its own when the keyboard is on a drag handle, none on
- * a row, and no change (`list` again) on the places a picked-up rule can land.
+ * a row or a column heading, and its own again on the places a picked-up rule can land.
  */
 function keyboardList(e: FocusEvent<HTMLElement>, list: RuleList): RuleList | null {
   if (e.target.closest("[data-reorder-handle]")) return e.target.matches(":focus-visible") ? list : null;
-  return e.target.closest("tr[data-key]") || !e.target.closest("tr") ? null : list;
+  return e.target.closest("thead, tr[data-key]") || !e.target.closest("tr") ? null : list;
 }
 
 function ValidationPanel({ blocking, advisory, rows, isPending, error, onOpen }: { blocking: PricingValidationWarning[]; advisory: PricingValidationWarning[]; rows: RuleRow[]; isPending: boolean; error: Error | null; onOpen: (ruleKey: string) => void }) {

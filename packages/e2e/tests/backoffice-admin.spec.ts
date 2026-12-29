@@ -381,10 +381,14 @@ test.describe("back office, as an Admin", () => {
     test.setTimeout(300_000);
     const tag = stamp();
     const name = `Moves list ${tag}`;
+    const waiting = `Wait ${tag}`;
+    const later = { kind: "discount", name: waiting, calc: "percent", value: { type: "fixed", amount: 500 }, scope: { type: "all" }, application: "manual", min_role: "manager", report_class: "promo" };
+    await register("POST", "/v1/pricing-rules", { rule_key: `waits_${tag}`, body: later });
+    await register("POST", "/v1/pricing-rules", { rule_key: `waits_${tag}`, body: later, effective_from: new Date(Date.now() + 7 * 86_400_000).toISOString() });
     await register("POST", "/v1/pricing-rules", { rule_key: `moves_${tag}`, body: { kind: "discount", name, calc: "percent", value: { type: "fixed", amount: 500 }, scope: { type: "all" }, application: "manual", min_role: "manager", report_class: "promo" } });
     try {
       await signIn(page, SG_ADMIN, "/pricing/rules");
-      for (const width of [1024, 390]) {
+      for (const width of [1024, 640, 390]) {
         await page.setViewportSize({ width, height: 844 });
         for (const list of ["Fees", "Item discounts", "Whole-order discounts"]) {
           const over = () => page.getByRole("grid", { name: list, exact: true }).evaluate((g) => g.parentElement!.scrollWidth - g.parentElement!.clientWidth);
@@ -392,6 +396,10 @@ test.describe("back office, as an Admin", () => {
         }
         const handle = (await page.getByRole("button", { name: `Reorder ${name}`, exact: true }).boundingBox())!;
         expect(Math.min(handle.width, handle.height)).toBeGreaterThanOrEqual(44);
+        // A version waiting to start is said inside the Name column, never over the value beside it.
+        const waits = page.getByRole("rowheader", { name: new RegExp(`^${waiting}`) });
+        await expect(waits.getByText(/^v2 scheduled from /)).toBeVisible();
+        expect(await waits.evaluate((c) => c.scrollWidth - c.clientWidth)).toBeLessThanOrEqual(0);
       }
       await page.setViewportSize({ width: 1440, height: 900 });
       const sheet = page.getByRole("dialog", { name, exact: true });
@@ -401,10 +409,17 @@ test.describe("back office, as an Admin", () => {
       await sheet.getByRole("button", { name: /Taken off$/ }).click();
       await page.getByRole("option", { name: /^The whole order/ }).click();
       await expect(moves).toBeVisible();
+      // A scheduled version moves the rule when it starts, not when it is saved.
+      await sheet.getByRole("button", { name: /Takes effect$/ }).click();
+      await page.getByRole("option", { name: "At a scheduled time", exact: true }).click();
+      await expect(sheet.getByText("Moves this rule to Whole-order discounts when the new version starts.", { exact: true })).toBeVisible();
+      await sheet.getByRole("button", { name: /Takes effect$/ }).click();
+      await page.getByRole("option", { name: "Now", exact: true }).click();
+      await expect(moves).toBeVisible();
       await sheet.getByRole("button", { name: "Save as new version, effective now", exact: true }).click();
       await expect(page.getByRole("grid", { name: "Whole-order discounts", exact: true }).getByRole("rowheader", { name, exact: true })).toBeVisible();
     } finally {
-      await register("POST", `/v1/pricing-rules/moves_${tag}/archive`, {}).catch(() => {});
+      for (const key of [`moves_${tag}`, `waits_${tag}`]) await register("POST", `/v1/pricing-rules/${key}/archive`, {}).catch(() => {});
     }
   });
 
