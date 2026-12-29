@@ -106,8 +106,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Install Chromium and WebKit
-        run: pnpm --filter @sail/e2e exec playwright install --with-deps chromium webkit
+      - name: Install the browsers this shard uses
+        uses: ./.github/actions/install-browsers
+        with:
+          test-args: --shard=${{ matrix.shard }}/4
       # Production builds served by next start: the three development servers compiled every page the suite visited and
       # kept it, the back office's alone grew to 8.8 GB, and the runner (16 GB, no swap) lost contact mid-suite. Each job
       # builds its own (about 3 minutes, alongside the other shards'): no artefact to pass between jobs, and the build
@@ -159,8 +161,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Install Chromium and WebKit
-        run: pnpm --filter @sail/e2e exec playwright install --with-deps chromium webkit
+      - name: Install the browsers the extension tests use
+        uses: ./.github/actions/install-browsers
+        with:
+          test-args: -c extension.config.ts
       - name: Extension pages in a browser
         run: pnpm --filter @sail/e2e test:e2e:extension
       - uses: actions/upload-artifact@v4
