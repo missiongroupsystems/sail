@@ -8,13 +8,13 @@ import { PREFS_MAX_AGE_SECONDS, SCOPE_COOKIE, SESSION_COOKIE, THEME_COOKIE } fro
 export const dynamic = "force-dynamic";
 
 const Prefs = z.object({
-  theme: z.enum(["day", "service"]).optional(),
+  theme: z.enum(["day", "service", "system"]).optional(),
   /** `at`: when it was chosen (`choiceStamp`), kept with it so a server render says how old its scope is. */
   scope: z.object({ brandId: z.string().nullable(), outletId: z.string().nullable(), at: z.number().int().nonnegative().optional() }).optional(),
 });
 
 /**
- * POST { theme?, scope? } -> remembers the Day/Service theme for this browser, and the Brand ▸ Outlet scope for this
+ * POST { theme?, scope? } -> remembers the Light, Dark or System theme for this browser, and the Brand ▸ Outlet scope for this
  * browser and, on the register, for the person signed in, so their next sign-in anywhere opens on it. A scope the
  * register refuses (an outlet out of their reach) is answered with its error; this browser still shows it until the
  * page checks it again.

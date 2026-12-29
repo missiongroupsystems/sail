@@ -112,7 +112,7 @@ export function paymentIntentRoutes(app: OpenAPIHono<AppEnv>) {
       const events: AppendedEvent[] = [];
       if (intent) {
         // A terminal payment: the money goes back at the provider first. Until it confirms, the payment stands.
-        if (!paymentProvider(intent.provider)) throw AppError.invariant("provider_unknown", `The payment provider "${intent.provider}" is not available on this register`, "Refund it in the register and give it back on the terminal by hand.");
+        if (!paymentProvider(intent.provider)) throw AppError.invariant("provider_unknown", `The payment provider "${intent.provider}" is not available`, "Record a refund, then give the money back on the terminal by hand.");
         // A dry run says what would happen and writes nothing (agents may not write intents at all).
         if (b.dry_run) return c.json({ data: { ...(await loadSnapshot(order.id)) }, void: { payment_id: id, status: "pending_provider" as const }, events, warnings: [] }, 200);
         await requestProviderVoid(intent, { reason: b.reason, requested_by: p.id, requested_by_name: "name" in p ? p.name : null, approver_id: approval?.id ?? null, approver_name: approval?.name ?? null, override_id: b.override_id ?? null, actor: actorOf(p) as EventActor });

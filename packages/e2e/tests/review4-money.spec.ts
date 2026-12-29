@@ -105,7 +105,7 @@ test("T2: one click on Reopen order sends one reopen; the sheet's check is a dry
 });
 
 for (const merchant of ["sg", "eu"] as const) {
-  test(`T3 (${merchant}): the back-office Z-report and Sales read top to bottom; a reversed payment is not under a net`, async ({ page }) => {
+  test(`T3 (${merchant}): the back-office end of day report and Sales read top to bottom; a reversed payment is not under a net`, async ({ page }) => {
     test.setTimeout(300_000);
     const admin = merchant === "eu" ? EU_ADMIN : SG_ADMIN;
     await dayWithRefundAndReversal(admin, merchant === "eu" ? ["Kaffee", "Apfelstrudel"] : ["Kopi"]);

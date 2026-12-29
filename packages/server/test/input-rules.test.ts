@@ -255,7 +255,7 @@ describe("what staff are told when something is refused", () => {
     expect(name.status).toBe(400);
     expect(name.body.message).toBe("Takeaway ref can have at most 40 characters");
     const price = await admin("POST", "/v1/products", { name: "Gold leaf", price: 10 ** 13 });
-    expect(price.body.message).toBe("Price is more than the largest amount the register accepts");
+    expect(price.body.message).toBe("Price is more than the largest amount allowed");
   });
 
   it("a sold-out item offers the restore remedy only to someone who may restore it", async () => {

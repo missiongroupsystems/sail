@@ -69,12 +69,12 @@ export function buildApp() {
     if (pg.code === "23503") return c.json({ code: "validation", message: field ? `${field} does not name a record of this business` : "A referenced record does not exist", remedy: "Check the id, and that it belongs to this business.", ...(field && { details: { field } }) }, 400);
     // SL400: a trigger's refusal written for people. Other trigger errors (P0001) name internal checks and amounts.
     if (pg.code === "SL400") return c.json({ code: "validation", message: pg.message ?? "This change is not allowed", remedy: "Change the values and try again." }, 400);
-    if (pg.code === "23514" || pg.code === "P0001") return c.json({ code: "invariant_violation", message: "The change would break a rule the register keeps", remedy: "Check the values and try again." }, 422);
+    if (pg.code === "23514" || pg.code === "P0001") return c.json({ code: "invariant_violation", message: "This change is not allowed", remedy: "Check the values and try again." }, 422);
     // A lock held too long elsewhere (lock_timeout) or a statement past statement_timeout (db/client.ts boundWaits): the
     // transaction was rolled back, so the same request with the same Idempotency-Key can be sent again.
     if (pg.code === "55P03" || pg.code === "57014") {
       logger.warn({ requestId, code: pg.code, path: c.req.path, message: pg.message }, "database wait cut short");
-      return c.json({ code: "overloaded", message: "The register is busy and could not finish this in time", remedy: "Nothing was changed. Try again in a moment." }, 503);
+      return c.json({ code: "overloaded", message: "This took too long, so nothing was changed", remedy: "Try again in a moment." }, 503);
     }
     if (pg.code === "42501") {
       logger.warn({ err: pg, requestId, path: c.req.path }, "database refused the statement for this principal");

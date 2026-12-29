@@ -238,7 +238,7 @@ async function bulkChanges(merchantId: string, ids: string[], change: PriceChang
     }
   }
   const within = (was: number, n: number) => {
-    if (n > MAX_AMOUNT) throw AppError.validation("A new price would be above the largest the register accepts", { remedy: "Choose a smaller change.", limit: MAX_AMOUNT });
+    if (n > MAX_AMOUNT) throw AppError.validation("A new price would be above the largest amount allowed", { remedy: "Choose a smaller change.", limit: MAX_AMOUNT });
     // A percentage cannot make a price free: that is a decision to take product by product, by setting the price.
     if (change.kind === "percent" && was > 0 && n <= 0) throw AppError.validation("This change would make a price zero", { remedy: "To make something free, set its price directly." });
     return n;

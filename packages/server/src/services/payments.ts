@@ -311,7 +311,7 @@ export async function assertReopenable(order: typeof orders.$inferSelect, now = 
   for (const payment of await db().select().from(payments).where(and(eq(payments.orderId, order.id), eq(payments.status, "recorded")))) await assertReversible(payment);
   // Reopening reverses payments in the register only. A terminal payment would stay charged while the order is paid again.
   const [onTerminal] = await db().select({ id: payments.id }).from(payments).innerJoin(paymentIntents, eq(paymentIntents.paymentId, payments.id)).where(and(eq(payments.orderId, order.id), eq(payments.status, "recorded"))).limit(1);
-  if (onTerminal) throw AppError.invariant("terminal_payment", "This order was paid on a card terminal, so it cannot be reopened", "Void the terminal payment (it is given back at the provider), or refund it in the register and give it back on the terminal by hand.");
+  if (onTerminal) throw AppError.invariant("terminal_payment", "This order was paid on a card terminal, so it cannot be reopened", "Void the terminal payment (it is given back at the provider), or record a refund and give the money back on the terminal by hand.");
 }
 
 /** Reopen a completed order on the same business day: payments reversed, checks unlocked, pricing unfrozen, order back to fired/open. */

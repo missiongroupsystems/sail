@@ -76,14 +76,14 @@ export function RerouteDialog({ jobs, printers, isOpen, onClose, onReroute, isPe
     <Dialog
       isOpen={isOpen}
       onOpenChange={(open) => !open && onClose()}
-      title={`Send ${plural(jobs.length, "ticket")} to another printer`}
+      title={`Print ${plural(jobs.length, "ticket")} on another printer`}
       footer={
         <>
           <Button variant="quiet" onPress={onClose} isDisabled={isPending}>
             Cancel
           </Button>
           <Button variant="primary" isDisabled={!chosen} isPending={isPending} onPress={() => onReroute(chosen)}>
-            {chosenPrinter ? `Send to ${chosenPrinter.name}` : "Send"}
+            {chosenPrinter ? `Print on ${chosenPrinter.name}` : "Print"}
           </Button>
         </>
       }
@@ -143,7 +143,7 @@ export function JobRowActions({ job, printers, onDone, compact }: { job: PrintJo
       </Button>
       {isWaiting(job) ? (
         <Button variant="quiet" className={cls} onPress={() => setRerouting(true)}>
-          Print elsewhere
+          Print on another printer
         </Button>
       ) : null}
       {rerouting ? (

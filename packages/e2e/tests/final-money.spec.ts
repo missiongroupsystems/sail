@@ -116,7 +116,7 @@ test("M2, M16, M20: the POS Z-report gives each tender's net and how the payment
   await bothThemes(page, "M2-pos-z-report");
 });
 
-test("M2, M3, M11: the back office Z-report, Today and the order drawer", async ({ page }) => {
+test("M2, M3, M11: the back office end of day report, Today and the order drawer", async ({ page }) => {
   test.setTimeout(300_000);
   await page.goto(`${WEB}/login`);
   await expect(async () => {
@@ -146,8 +146,8 @@ test("M2, M3, M11: the back office Z-report, Today and the order drawer", async 
   await expect(drawer.getByText("Totals")).toBeVisible();
   await page.waitForTimeout(500);
   await shot(page, out("M11-drawer.png"));
-  await drawer.getByText("Activity", { exact: true }).scrollIntoViewIfNeeded();
-  await shot(page, out("M11-drawer-audit.png"));
+  await drawer.getByText("Order history", { exact: true }).scrollIntoViewIfNeeded();
+  await shot(page, out("M11-drawer-history.png"));
 });
 
 test("M10: a paid table thanks the guest; the menu banner follows the round's real state", async ({ browser }) => {

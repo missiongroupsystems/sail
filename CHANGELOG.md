@@ -4,6 +4,9 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Reports and orders: plainer names, less repetition
+In the back office the Z-report is now "End of day report" (its CSV is `end-of-day-report-<date>.csv`), a waiting ticket has "Print on another printer", Print health's "Rerouted" is "Moved", and the relay is the "Print hub" on Today and Activity. Orders show a balance under the total instead of in a column, and the order drawer has one history, with approvers. Shifts drop the Status column (the CSV keeps it); a shift report names its own station, and its unfinished orders read "Left open after a payment". Activity details are shown in full. The user menu offers Light, Dark and System. **API:** error messages no longer say "the register"; codes and `details` are unchanged.
+
 ### Pricing rules: a quieter page in plainer words
 Pricing > Rules now has three headings, Fees, Item discounts and Whole-order discounts (were Fees, and Discounts with "Each line" and "The whole order" under it), with one line about order: "Applied from top to bottom. Drag to change the order." A list with no rules keeps its heading, with one line and its add button; from Whole-order discounts, Add discount opens set to the whole order. While a rule is dragged, the lists it cannot go to fade. With the keyboard on a drag handle, its heading says which keys move the rule. Drag handles are 44px at every size, with rows as tall as before. The tables are as wide as their headings and no longer scroll sideways on a phone, where Applies to and How are left out (both are in the rule's sheet).
 

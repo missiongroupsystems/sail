@@ -82,8 +82,8 @@ export function compact(entry: Pick<AuditEntry, "details" | "target_label" | "va
     parts.push(k === "rule_name" ? shown : `${words}: ${shown}`);
   }
   if (nested) parts.push(`and ${nested} more`);
-  const text = parts.join(" · ");
-  return text.length > 96 ? `${text.slice(0, 95)}…` : text || "—";
+  // Never cut short: the cell wraps, and there is nowhere else to read the rest.
+  return parts.join(" · ") || "—";
 }
 
 /** The action in words; archiving or restoring through an update says so ("Archived menu"). */
@@ -123,7 +123,7 @@ function Who({ entry: a }: { entry: AuditEntry }) {
 function who(a: AuditEntry, set?: string) {
   if (a.actor_type === "agent") return <AttributionChip who={{ kind: "assistant", forName: a.on_behalf_of ?? undefined }} />;
   if (a.actor_type === "guest") return <AttributionChip who={{ kind: "guest" }} />;
-  if (a.actor_type === "station" || a.actor_type === "relay") return <AttributionChip who={{ kind: "system", label: a.actor_type === "station" ? "Station" : "Print relay" }} />;
+  if (a.actor_type === "station" || a.actor_type === "relay") return <AttributionChip who={{ kind: "system", label: a.actor_type === "station" ? "Station" : "Print hub" }} />;
   return <AttributionChip who={{ kind: "person", initials: set ?? initialsOf(a.actor_name) }} />;
 }
 

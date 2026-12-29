@@ -27,7 +27,7 @@ const columns: DataTableColumn<PrintHealthRow>[] = [
   { key: "printed", header: "Printed", numeric: true, sortable: true, render: (r) => r.printed },
   { key: "failed", header: "Failed", numeric: true, sortable: true, render: (r) => <span className={r.failed > 0 ? "text-status-alert" : undefined}>{r.failed}</span> },
   { key: "late", header: "Late", numeric: true, sortable: true, render: (r) => <span className={r.late > 0 ? "text-status-sent" : undefined}>{r.late}</span> },
-  { key: "rerouted", header: "Rerouted", numeric: true, sortable: true, render: (r) => r.rerouted },
+  { key: "rerouted", header: "Moved", numeric: true, sortable: true, render: (r) => r.rerouted },
   // Never printed in time (PRINT_JOB_MAX_AGE_HOURS): not a printer fault, so apart from Failed.
   { key: "expired", header: "Expired", numeric: true, sortable: true, render: (r) => r.expired },
   { key: "reprints", header: "Reprints", numeric: true, sortable: true, render: (r) => r.reprints },

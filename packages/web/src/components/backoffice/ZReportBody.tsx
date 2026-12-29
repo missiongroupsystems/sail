@@ -15,7 +15,7 @@ export function blockRows(rows: ReportRow[]) {
 
 /**
  * A cash difference (counted less expected) that says its own sign: "$5.00 short" or "$5.00 over"; zero stays "$0.00".
- * Green at zero, the alert colour otherwise. Used by the Z-report and Shifts. The outer element carries the signed
+ * Green at zero, the alert colour otherwise. Used by the end of day report and Shifts. The outer element carries the signed
  * difference as `data-cents`, so a CSV export (report-csv's cellText stops there) writes "-5.00", a number a spreadsheet
  * can add, while the screen reads "$5.00 short".
  */
@@ -30,9 +30,9 @@ export function CashDifference({ cents }: { cents: number }) {
 }
 
 /**
- * The Z-report as the register computed it (services/shifts.ts): figures first,
+ * The end of day report as the register computed it (services/shifts.ts): figures first,
  * then sales, tenders, cash, adjustments, voids and refunds, each in a panel of label/value rows.
- * Used by the Z-report page and the stored summary on a closed shift. Nothing here is computed.
+ * Used by the end of day report page and the stored summary on a closed shift. Nothing here is computed.
  */
 export function ZReportBody({ report, stationName }: { report: ZReport; stationName?: (id: string | null) => string }) {
   const { stamp } = useLocale();
@@ -41,6 +41,9 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
   // A merchant without tips sees no tips row, unless a tip was taken anyway (F notes).
   const tipsShown = Boolean(useSession().merchant.settings.tips_enabled);
   const tax = taxRows(r.sales.taxes, taxMode);
+  // A shift's count is of orders it took a payment on that were not finished when it closed, not of every open order.
+  // One stored before shifts had their own sales counted every open order, and has voids: it keeps "Still open".
+  const openLabel = r.scope.shift_id && r.voids === null ? "Left open after a payment" : "Still open";
   const types = Object.entries(r.orders.by_type);
   const blocks = refundBlocks(r.sales, r.refunds, taxMode, r.tax_due);
   const reconciliation = reconciliationRows(r.reconciliation);
@@ -53,7 +56,7 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
           className="mt-1.5 border-t border-rule-subtle pt-1.5"
           rows={[
             { label: "Orders completed", value: r.orders.count },
-            ...(r.orders.open_count ? [{ label: "Still open", value: r.orders.open_count }] : []),
+            ...(r.orders.open_count ? [{ label: openLabel, value: r.orders.open_count }] : []),
             { label: "Guests", value: r.orders.covers },
           ]}
         />
@@ -80,7 +83,7 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
           { label: "Total billed", value: <Money cents={r.sales.total} />, strong: true },
           ...tax.after.map((t) => ({ key: t.key, label: t.label, value: <Money cents={t.amount} /> })),
           { label: "Orders completed", value: r.orders.count },
-          ...(r.orders.open_count ? [{ label: "Still open", value: r.orders.open_count }] : []),
+          ...(r.orders.open_count ? [{ label: openLabel, value: r.orders.open_count }] : []),
           { label: "Guests", value: r.orders.covers },
         ]}
       />
@@ -173,7 +176,7 @@ export function ZReportBody({ report, stationName }: { report: ZReport; stationN
       {/* On screen the filters above say all this; on paper it is the report's footer. */}
       <p className="hidden text-caption text-ink-2 tabular print:block">
         Business day <BusinessDay value={r.scope.business_date} />
-        {r.scope.station_id ? ` · ${stationName ? stationName(r.scope.station_id) : "one station"}` : " · all stations"} · generated {stamp(r.generated_at)}
+        {r.scope.station_id ? ` · ${stationName ? stationName(r.scope.station_id) : "one station"}` : r.scope.shift_id ? "" : " · all stations"} · generated {stamp(r.generated_at)}
       </p>
     </div>
   );

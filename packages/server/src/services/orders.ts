@@ -495,10 +495,10 @@ function assertWithinMaxAmount(orderType: string, live: (typeof orderLines.$infe
   let subtotal = sumCents(locked.map((l) => l.baseAmount));
   for (const l of live) {
     const base = (resolveUnitPrice(l, orderType) + sumCents(l.modifiers.map((m) => m.price * m.quantity))) * l.quantity;
-    if (base > MAX_AMOUNT) throw AppError.validation(`${l.name} comes to more than the largest amount the register accepts`, { remedy: "Lower the quantity or the price.", limit: MAX_AMOUNT });
+    if (base > MAX_AMOUNT) throw AppError.validation(`${l.name} comes to more than the largest amount allowed`, { remedy: "Lower the quantity or the price.", limit: MAX_AMOUNT });
     subtotal += base;
   }
-  if (subtotal > MAX_AMOUNT) throw AppError.validation("The order comes to more than the largest amount the register accepts", { remedy: "Split it into more than one order.", limit: MAX_AMOUNT });
+  if (subtotal > MAX_AMOUNT) throw AppError.validation("The order comes to more than the largest amount allowed", { remedy: "Split it into more than one order.", limit: MAX_AMOUNT });
 }
 
 /** A stored line as the pricing engine sees it (the catalogue snapshot taken when the line was added). */

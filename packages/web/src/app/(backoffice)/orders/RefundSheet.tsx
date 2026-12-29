@@ -257,7 +257,7 @@ export function RefundSheet({ order, checks, initialCheckId, isOpen, onClose }: 
               <div role="radiogroup" aria-label="What to refund" className="grid gap-2 sm:grid-cols-3">
                 {(
                   [
-                    ["full", "Whole bill", `Everything still refundable on ${check.label}; the register works out the amount.`],
+                    ["full", "Whole bill", `Everything still refundable on ${check.label}.`],
                     ["lines", "Some items", "Pick lines and quantities; modifiers follow their item."],
                     ["amount", "An amount", "Goodwill: spread across the bill's items."],
                   ] as const
@@ -309,7 +309,7 @@ export function RefundSheet({ order, checks, initialCheckId, isOpen, onClose }: 
               ) : null}
               {what === "amount" ? (
                 <>
-                  <MoneyField label="Amount to refund" value={amount} onChange={setAmount} description={`${check.label} ${paidSoFar(check)}. The register spreads it across the bill's items and payments, and refuses more than was paid.`} autoFocus className="max-w-[240px]" />
+                  <MoneyField label="Amount to refund" value={amount} onChange={setAmount} description={`${check.label} ${paidSoFar(check)}. It is spread across the bill's items and payments, and cannot be more than was paid.`} autoFocus className="max-w-[240px]" />
                   {request ? <InlineError error={quote.error} /> : null}
                 </>
               ) : null}

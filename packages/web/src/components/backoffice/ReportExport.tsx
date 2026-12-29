@@ -16,7 +16,7 @@ function exponentOf(currency: string, exponent: number | null | undefined): numb
 }
 
 export type ReportExportProps = {
-  /** The report's name, the first line of the file: "Sales", "Z-report". */
+  /** The report's name, the first line of the file: "Sales", "End of day report". */
   title: string;
   /** What the figures cover, as label/value lines under the title: outlet, dates, station. ISO dates. */
   scope: [string, string][];

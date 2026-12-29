@@ -17,7 +17,7 @@ import { useSession } from "@/lib/session-context";
 import { statusIcon, statusTone, whoFor } from "./OrdersView";
 import { RefundSheet, refundableChecks } from "./RefundSheet";
 import { useFreshErrors } from "@/lib/fresh-errors";
-import { auditActionLabel, balanceParts, eventLabel } from "@/lib/format";
+import { balanceParts, eventLabel } from "@/lib/format";
 import { lineCourseName } from "@/components/backoffice/courses";
 import { useCourseNames } from "@/components/backoffice/use-course-names";
 
@@ -34,7 +34,7 @@ function kitchenSends(n: number): string | null {
 
 /**
  * The order drawer: lines, adjustments, bills, refunds,
- * tickets, events and audit, read-only for Servers. Other roles get the actions
+ * tickets and history, read-only for Servers. Other roles get the actions
  * their role allows; the register enforces every one of them again.
  */
 export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId: string | null; outletId: string | null; tableName: (id: string | null) => string; onClose: () => void }) {
@@ -47,8 +47,6 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
   const canInvoice = !readOnly && can(me, "documents.issue_invoice");
   const canPrint = !readOnly && can(me, "receipts.print");
   const canReprint = !readOnly && can(me, "print_jobs.reprint");
-  // The audit trail is a Manager's (audit.list), as the Activity page is: below, the section is left out and never read.
-  const canAudit = can(me, "audit.list");
 
   const [refund, setRefund] = useState<{ checkId: string | null } | null>(null);
   const [reopen, setReopen] = useState(false);
@@ -66,12 +64,6 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
     queryKey: [...keys.outletEvents(outletId ?? ""), orderId],
     queryFn: () => req(api.GET("/v1/outlets/{id}/events", { params: { path: { id: outletId! }, query: { aggregate_id: orderId!, limit: 1000 } } })).then((r) => r.data),
     enabled: orderId !== null && outletId !== null,
-  });
-  const audit = useQuery({
-    // Everything about the order, its lines (a void is audited on the line) and its bills included.
-    queryKey: keys.audit({ order_id: orderId ?? undefined }),
-    queryFn: () => req(api.GET("/v1/audit", { params: { query: { order_id: orderId!, limit: 100 } } })).then((r) => r.data),
-    enabled: orderId !== null && canAudit,
   });
   const refunds = useQuery({
     queryKey: boKeys.orderRefunds(orderId ?? ""),
@@ -530,10 +522,11 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
                         {dayClock(e.occurred_at)}
                       </span>
                       <span className="text-caption text-ink">{eventLabel(e.type, e.payload)}</span>
-                      {/* Who, then why: the dot only between two of them, never before the first. */}
+                      {/* Who, who approved it, then why: the dot only between two of them, never before the first. */}
                       <span className="text-caption text-ink-2">
                         {[
                           typeof e.actor === "object" && e.actor && "name" in e.actor && e.actor.name ? String(e.actor.name) : "",
+                          e.approval && typeof e.approval === "object" && "approver_name" in e.approval && e.approval.approver_name ? `approved by ${String(e.approval.approver_name)}` : "",
                           e.reason && typeof e.reason === "object" && "text" in e.reason && e.reason.text ? String(e.reason.text) : "",
                         ]
                           .filter(Boolean)
@@ -545,34 +538,6 @@ export function OrderDrawer({ orderId, outletId, tableName, onClose }: { orderId
               </Group>
             ) : null}
           </SheetSection>
-
-          {canAudit ? (
-            <SheetSection label="Activity" aside={<span className="text-caption text-ink-3 tabular">{audit.data ? `${audit.data.length}` : "loading"}</span>}>
-              {audit.isPending ? <Skeleton lines={3} /> : null}
-              <InlineError error={audit.error} />
-              {audit.data && audit.data.length === 0 ? <p className="text-ink-2">Nothing recorded yet.</p> : null}
-              {(audit.data ?? []).length ? (
-                <Group>
-                  <ol className="flex flex-col divide-y divide-rule-subtle">
-                    {(audit.data ?? []).map((a) => (
-                      <li key={a.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5">
-                        <span className="tabular whitespace-nowrap text-ink-2" title={fullStamp(a.occurred_at)}>
-                          {dayClock(a.occurred_at)}
-                        </span>
-                        <span className="text-caption text-ink">{auditActionLabel(a.action)}</span>
-                        <span className="text-caption text-ink-2">
-                          {/* The name alone, as Order history above says it. */}
-                          {a.actor_name ?? a.actor_type}
-                          {a.approver_name ? ` · approved by ${a.approver_name}` : ""}
-                          {a.reason ? ` · ${a.reason}` : ""}
-                        </span>
-                      </li>
-                    ))}
-                  </ol>
-                </Group>
-              ) : null}
-            </SheetSection>
-          ) : null}
         </div>
       ) : null}
       {o ? <RefundSheet order={o} checks={checks} initialCheckId={refund?.checkId ?? null} isOpen={refund !== null} onClose={() => setRefund(null)} /> : null}

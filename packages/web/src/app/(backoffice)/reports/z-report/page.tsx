@@ -2,7 +2,7 @@ import { getScope, orSignIn, registerToday, requireApi, scopedOutlets } from "@/
 import { dateParam, param, reportOutlet, type PageSearchParams } from "@/lib/url-params";
 import { ZReportView } from "./ZReportView";
 
-export const metadata = { title: "Z-report" };
+export const metadata = { title: "End of day report" };
 
 export default async function ZReportPage({ searchParams }: { searchParams: PageSearchParams }) {
   const params = await searchParams;

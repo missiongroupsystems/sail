@@ -67,7 +67,7 @@ export function drawerCap(denominations: readonly number[]): number {
   return denominations.length ? MAX_PIECES * denominations.reduce((s, d) => s + d, 0) : MAX_AMOUNT;
 }
 /** A non-negative amount a request may carry: at most `MAX_AMOUNT`, refused with a validation error above it. */
-export const AmountSchema = z.number().int().min(0).max(MAX_AMOUNT, `amount is above the largest the register accepts (${MAX_AMOUNT} minor units)`);
+export const AmountSchema = z.number().int().min(0).max(MAX_AMOUNT, `amount is above the largest allowed (${MAX_AMOUNT} minor units)`);
 
 /** Business date as YYYY-MM-DD. */
 export const BusinessDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);

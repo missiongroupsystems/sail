@@ -188,7 +188,7 @@ export function floorRoutes(app: OpenAPIHono<AppEnv>) {
   const TenderSchema = z.object({ id: z.string(), name: z.string(), is_cash: z.boolean(), opens_drawer: z.boolean(), is_terminal: z.boolean(), requires_approval: z.boolean(), requires_reference: z.boolean(), provider: z.string().nullable(), terminal_id: z.string().nullable(), sort: z.number().int(), legacy_id: z.string().nullable(), archived: z.boolean() });
   // requires_approval defaults to on for a tender that is neither cash nor a card terminal (a house account).
   // `provider` and `terminal_id` go together: payments with this tender are sent to that terminal instead of recorded by hand.
-  const providerName = z.string().refine((n) => paymentProvider(n) != null, { message: "not a payment provider this register has" });
+  const providerName = z.string().refine((n) => paymentProvider(n) != null, { message: "not an available payment provider" });
   const TenderCreate = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1), is_cash: z.boolean().optional(), opens_drawer: z.boolean().optional(), is_terminal: z.boolean().optional(), requires_approval: z.boolean().optional(), requires_reference: z.boolean().optional(), provider: providerName.nullable().optional(), terminal_id: z.string().min(1).max(80).nullable().optional(), sort: z.number().int().min(0).max(1_000_000).optional().describe("The method's place among the live methods, 0 first. A save renumbers the live methods 0..n-1; a place beyond the last is the last."), legacy_id: z.string().nullable().optional() });
   defineCrud(app, {
     group: "tender_types",

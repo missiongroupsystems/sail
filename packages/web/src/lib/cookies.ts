@@ -3,13 +3,14 @@ export const SESSION_COOKIE = "sail_session";
 export const THEME_COOKIE = "sail_theme";
 export const SCOPE_COOKIE = "sail_scope";
 
-export type Theme = "day" | "service";
+/** The back office's theme: Light ("day", the default), Dark ("service"), or "system", which follows the device. */
+export type Theme = "day" | "service" | "system";
 export type Scope = { brandId: string | null; outletId: string | null };
 
 export const EMPTY_SCOPE: Scope = { brandId: null, outletId: null };
 
 export function parseTheme(value: string | undefined): Theme {
-  return value === "service" ? "service" : "day";
+  return value === "service" || value === "system" ? value : "day";
 }
 
 export function parseScope(value: string | undefined): Scope {

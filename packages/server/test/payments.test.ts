@@ -361,7 +361,7 @@ describe("checks and payments", () => {
       const refused = await call<{ code: string; details: Record<string, unknown> }>("POST", `/v1/shifts/${shift.body.data.id}/close`, { token: cashierPin, body });
       expect(refused.status, JSON.stringify(refused.body)).toBe(400);
       expect(refused.body.details).toEqual({ counted: 1301, variance_threshold: 300, withheld: true });
-      expect((refused.body as { message?: string }).message).toBe("The count is further from what the register expects than the $3.00 allowed without a reason");
+      expect((refused.body as { message?: string }).message).toBe("The count is off by more than the $3.00 allowed without a reason");
     }
     expect((await call("POST", `/v1/shifts/${shift.body.data.id}/close`, { token: cashierPin, body: { ...over, dry_run: true } })).status).toBe(403);
     const closed = await call<{ data: { variance_cents: number; variance_reason: string } }>("POST", `/v1/shifts/${shift.body.data.id}/close`, { token: cashierPin, body: { ...over, variance_reason: "Float was not counted at open" } });

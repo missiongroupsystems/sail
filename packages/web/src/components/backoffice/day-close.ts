@@ -1,5 +1,5 @@
 /**
- * When the business day on the Z-report was closed, or null while it is open: the close this page just made, else what
+ * When the business day on the end of day report was closed, or null while it is open: the close this page just made, else what
  * the register's report says. A report kept on screen while another day loads (a placeholder) says nothing about the
  * day now chosen, so only a report for that day counts.
  */

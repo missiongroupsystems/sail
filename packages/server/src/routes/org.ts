@@ -288,7 +288,7 @@ function stationBrandIsOutlets() {
 /** A station's auto-lock is at most the register's idle limit: a longer one would only meet the session's own expiry. */
 function assertAutoLock(seconds: number | null | undefined) {
   const max = config().PIN_SESSION_IDLE_SECONDS;
-  if (seconds != null && seconds > max) throw AppError.validation(`Lock after (auto_lock_seconds) is at most the register's idle limit of ${plural(max, "second")}`, { remedy: "Pick a shorter time, or leave it empty for the register's idle limit.", details: { field: "auto_lock_seconds" } });
+  if (seconds != null && seconds > max) throw AppError.validation(`Lock after can be at most ${plural(max, "second")}`, { remedy: "Pick a shorter time, or leave it empty for the longest allowed.", details: { field: "auto_lock_seconds" } });
 }
 
 /** Locks an outlet's stations, then the outlet, and reads its brand again. */

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { getTheme } from "@/lib/api.server";
 import { fontClassNames } from "@/lib/fonts";
 import { PRODUCT_ICON, PRODUCT_NAME } from "@/lib/brand";
+import { SystemThemeScript } from "@/components/SystemThemeScript";
 import { StationThemeScript } from "@/pos/lib/StationThemeScript";
 import "./globals.css";
 
@@ -26,8 +27,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // The browser's language until a signed-in surface knows the merchant's (LocaleProvider then sets it).
   const lang = localeFromAcceptLanguage(requestHeaders.get("accept-language")) ?? "en";
   return (
-    <html lang={lang} data-theme={theme === "service" ? "service" : undefined} className={fontClassNames} suppressHydrationWarning>
+    <html lang={lang} data-theme={theme === "service" ? "service" : undefined} data-theme-choice={theme === "system" ? "system" : undefined} className={fontClassNames} suppressHydrationWarning>
       <head>
+        {/* Before the station's script, which puts a POS or kitchen display back on its own theme. */}
+        <SystemThemeScript />
         <StationThemeScript />
       </head>
       <body className="bg-bg font-sans text-ink antialiased">{children}</body>
