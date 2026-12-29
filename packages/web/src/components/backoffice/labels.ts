@@ -31,8 +31,10 @@ export const WEEKDAYS = [
   { id: 0, label: "Sun" },
 ] as const;
 
-/** Where a discount is taken: the rule sheet's "Applied at", and the two lists of discounts, in the order the register takes them. */
-export const LEVEL_LABEL: Record<"line" | "order", string> = { line: "Each line", order: "The whole order" };
+/** What a discount is taken off: the rule sheet's "Taken off", and the simulator's results. */
+export const LEVEL_LABEL: Record<"line" | "order", string> = { line: "Each item", order: "The whole order" };
+/** The three lists of pricing rules. The register takes the item discounts first, then the whole-order ones, then adds the fees. */
+export const RULE_LIST_LABEL: Record<"fee" | "line" | "order", string> = { fee: "Fees", line: "Item discounts", order: "Whole-order discounts" };
 
 export const REPORT_CLASS_LABEL: Record<string, string> = {
   service_charge: "Service charge",

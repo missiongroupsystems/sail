@@ -40,7 +40,7 @@ export type SectionHeadingProps = { title: ReactNode; aside?: ReactNode; classNa
 /** A heading for a block within a page. Nouns only. */
 export function SectionHeading({ title, aside, className }: SectionHeadingProps) {
   return (
-    <div className={cx("flex items-baseline justify-between gap-4 border-b border-rule-subtle pb-2", className)}>
+    <div className={cx("flex items-baseline justify-between gap-4 border-b border-rule-subtle pb-2 max-sm:flex-col max-sm:items-start max-sm:gap-1", className)}>
       <h2 className="font-heading text-[16px] leading-[1.35] font-semibold tracking-[-0.01em] text-ink">{title}</h2>
       {aside ? <div className="text-caption text-ink-3">{aside}</div> : null}
     </div>

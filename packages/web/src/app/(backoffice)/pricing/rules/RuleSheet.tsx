@@ -7,7 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { CHANNELS, CHANNEL_LABEL, LEVEL_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL, REPORT_CLASSES, REPORT_CLASS_LABEL, ROLES, ROLE_LABEL, slugKey } from "@/components/backoffice/labels";
+import { CHANNELS, CHANNEL_LABEL, LEVEL_LABEL, RULE_LIST_LABEL, ORDER_TYPES, ORDER_TYPE_LABEL, REPORT_CLASSES, REPORT_CLASS_LABEL, ROLES, ROLE_LABEL, slugKey } from "@/components/backoffice/labels";
 import { ProductSearch } from "@/components/backoffice/ProductSearch";
 import { Warnings } from "@/components/backoffice/Warnings";
 import { brandLeading, greyPillAlert } from "@/components/office/parts";
@@ -19,13 +19,14 @@ import { api } from "@/lib/api.browser";
 import type { Brand, Category, CustomerGroup, Outlet, PricingRuleVersion } from "@/lib/api/types";
 import { keys } from "@/lib/query";
 import type { RuleRow } from "./RulesView";
+import { listOf } from "./rule-order";
 import { ofSeverity } from "./rule-warnings";
 import { emptyForm, formFrom, NONE, RuleFormSchema, toBody, type RuleForm } from "./rule-form";
 import { useFreshErrors } from "@/lib/fresh-errors";
 import { useCan } from "@/lib/can";
 import { useRecheckErrors } from "@/lib/recheck-errors";
 
-export type RuleSheetState = { mode: "create"; kind: "fee" | "discount" } | { mode: "edit"; row: RuleRow } | null;
+export type RuleSheetState = { mode: "create"; kind: "fee" | "discount"; /** The list of discounts it was added from. */ level?: "line" | "order" } | { mode: "edit"; row: RuleRow } | null;
 
 const STATUS_LABEL: Record<PricingRuleVersion["status"], string> = { active: "Active", scheduled: "Scheduled", superseded: "Superseded", archived: "Archived" };
 
@@ -47,7 +48,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
   const reset = form.reset;
   useEffect(() => {
     if (!state) return;
-    reset(state.mode === "edit" ? formFrom(state.row.current, timeZone) : emptyForm(state.kind));
+    reset(state.mode === "edit" ? formFrom(state.row.current, timeZone) : { ...emptyForm(state.kind), ...(state.level ? { level: state.level } : {}) });
     setSaved(null);
     setArchiving(false);
     setReason("");
@@ -56,6 +57,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
 
   const kind = useWatch({ control: form.control, name: "kind" });
   const calc = useWatch({ control: form.control, name: "calc" });
+  const level = useWatch({ control: form.control, name: "level" });
   const valueType = useWatch({ control: form.control, name: "value_type" });
   const scopeType = useWatch({ control: form.control, name: "scope_type" });
   const formTaxClassId = useWatch({ control: form.control, name: "tax_class_id" });
@@ -153,7 +155,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
           </Button>
         ) : archiving ? (
           <>
-            <TextField aria-label="Reason for archiving" placeholder="Reason (shown in the audit log)" value={reason} onChange={setReason} className="mr-auto min-w-[260px] flex-1" />
+            <TextField aria-label="Reason for archiving" placeholder="Reason (shown in Activity)" value={reason} onChange={setReason} className="mr-auto min-w-[260px] flex-1" />
             <Button variant="quiet" onPress={() => setArchiving(false)} isDisabled={busy}>
               Keep rule
             </Button>
@@ -266,12 +268,13 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
                 <RhfSelect
                   control={form.control}
                   name="level"
-                  label="Applied at"
+                  label="Taken off"
                   isDisabled={calc !== "percent"}
-                  description={calc === "percent" ? undefined : "Set by the calculation."}
+                  // Each list of discounts is its own on the page: an edit that moves the rule to the other says so before it is saved.
+                  description={row && level !== listOf(row.body) ? `Moves this rule to ${RULE_LIST_LABEL[level]} ${effective === "at" ? "when the new version starts" : "when you save"}.` : calc === "percent" ? undefined : "Set by the calculation."}
                   items={[
-                    { id: "line", label: LEVEL_LABEL.line, description: "Each eligible line." },
-                    { id: "order", label: LEVEL_LABEL.order, description: "The eligible subtotal, spread across lines." },
+                    { id: "line", label: LEVEL_LABEL.line },
+                    { id: "order", label: LEVEL_LABEL.order, description: "Spread across the items it applies to." },
                   ]}
                 />
               ) : null}
@@ -381,10 +384,10 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
                 <RhfSelect
                   control={form.control}
                   name="stacking"
-                  label="Stacking"
+                  label="Can discounts below it also apply?"
                   items={[
-                    { id: "stackable", label: "Stacks with other discounts" },
-                    { id: "exclusive", label: "Exclusive", description: "No later discount on the same lines." },
+                    { id: "stackable", label: "Yes" },
+                    { id: "exclusive", label: "No", description: "Not on the same items." },
                   ]}
                 />
               )}
@@ -398,7 +401,7 @@ export function RuleSheet({ state, onClose, outlets, brands, categories, groups,
                   <RhfSwitch control={form.control} name="override_allowed" description="A lower role may apply it with manager approval.">
                     Manager approval can unlock it
                   </RhfSwitch>
-                  <RhfSwitch control={form.control} name="reason_required" description="Staff must give a reason, kept in the audit log.">
+                  <RhfSwitch control={form.control} name="reason_required" description="Staff must give a reason, shown in Activity.">
                     Reason required
                   </RhfSwitch>
                 </div>
