@@ -160,6 +160,12 @@ If `refunds` is large, build migration `0065_refunds_order_index.sql`'s index th
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "refunds_order_idx" ON "refunds" USING btree ("order_id");
 ```
 
+If `payments` is large, build migration `0080_payments_order_index.sql`'s index the same way first (a plain build holds back every payment until the migrations commit):
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "payments_order_idx" ON "payments" USING btree ("order_id");
+```
+
 The migration then finds them and skips them. A concurrent build that fails leaves an invalid index of that name, which the migration would also skip: drop it (`DROP INDEX CONCURRENTLY ...`) and build it again.
 
 ## Sign-in
