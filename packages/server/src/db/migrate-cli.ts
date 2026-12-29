@@ -18,7 +18,7 @@ runMigrations(url, { log: console.log, sets: migrationSetsFromEnv() })
   })
   .catch((e) => {
     // The whole error can quote rows, so it belongs in the server's own log. The last line is safe in a public one, and
-    // is all of it that .github/workflows/deploy.yml shows.
+    // is all of it that scripts/deploy-fly.sh shows.
     console.error(e);
     console.error(failureLine(e, [migrationsFolder(), ...migrationSetsFromEnv().map((s) => s.folder)]));
     process.exit(1);

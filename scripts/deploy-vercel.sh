@@ -9,8 +9,16 @@ set -euo pipefail
 
 stop() { echo "::error::$1"; exit 1; }
 
-# The logs are public. Anything with a slash or a Vercel address in it can name the team, so it is left out.
-quiet() { NO_COLOR=1 "$@" </dev/null 2>&1 | sed -uE 's#[^[:space:]"]*(/|vercel\.)[^[:space:]"]*#<left out>#g'; }
+# The logs are public, and the tool can name the team in any line. So none of its output is shown, only which of these
+# known errors was in it.
+quiet() {
+  local log
+  log=$(mktemp)
+  if NO_COLOR=1 "$@" </dev/null >"$log" 2>&1; then rm -f "$log"; return 0; fi
+  grep -oE 'Could not retrieve Project Settings|Project not found|Not authorized|The specified token is not valid|You must re-authenticate|Resource is limited|Command "[a-z ]+" exited with [0-9]+' "$log" | sort -u | sed 's/^/Vercel says: /' || true
+  rm -f "$log"
+  return 1
+}
 
 # The deployment the live address serves. The token goes in through a pipe, so it is in no process's arguments.
 serving() {
@@ -21,12 +29,13 @@ serving() {
 
 case ${1:-} in
   ready)
-    output=$(quiet vercel deploy --prod --yes --dry) || { echo "$output"; stop "Vercel does not let this token look its project up. Nothing was deployed."; }
+    quiet vercel deploy --prod --yes --dry || stop "Vercel does not let this token look its project up. Nothing was deployed."
     [ -n "$(serving | jq -r '.id // empty')" ] || stop "Vercel does not let this token read what the live address serves. Nothing was deployed."
     echo "The token works."
     ;;
   deploy)
     quiet vercel deploy --prod --yes --meta "sha=$GITHUB_SHA" || stop "The Vercel deploy failed. Its build log is in Vercel's dashboard."
+    echo "Vercel has built and deployed it."
     ;;
   live)
     # Asked of Vercel, not of the page: a project that was rolled back builds a deployment without putting it live, and

@@ -280,7 +280,7 @@ Then walk through [How a tester gets in](#how-a-tester-gets-in) once yourself: a
 
 Once the steps above have been done, later releases need no laptop: `.github/workflows/deploy.yml` makes the same two deploys (steps 7 and 6, the API first). It is started by hand, never by a push or a pull request, and never seeds or empties the database.
 
-It refuses to deploy unless the commit is `main`'s newest, CI passed on it, every migration that is new since the live version is named (so somebody has read it), and the Vercel tokens work. It fails if `/health` does not report the new version, or if a web address does not serve the new commit. One deploy runs at a time, and the run's summary says what is live, also after a failure. The logs of a public repository are public, so they leave out what the app itself prints: read that with `fly logs`.
+It refuses to deploy unless the commit is `main`'s newest, CI passed on it, every migration that is new since the live version is named (so somebody has read it), and the Vercel tokens work. It fails if `/health` does not report the new version, or if a web address does not serve the new commit. One deploy runs at a time, and the run's summary says what is live, also after a failure. The logs of a public repository are public, so they show nothing Fly or Vercel print while deploying, only the result, the migration counts and a few known errors.
 
 ### Set it up once
 
@@ -311,7 +311,13 @@ gh workflow run deploy.yml --ref main -f sha="$(gh api repos/<owner>/sail/commit
 
 If there are new migrations, the run stops, prints their SQL and names them. Read them, then start again with the names in `migrations`. Fly runs them once, before it replaces the machine; if they fail, the version that was live stays live.
 
-If the API deploys and a web app does not, choose **Re-run failed jobs**. If `main` has been deployed again since, that is refused: deploy its newest commit instead. If a migration fails, the log gives the migration, the database's error code and the table or constraint, but not the message, which can quote data: that is in `fly logs`. There is no automatic rollback: revert the change on `main` and deploy that, but keep its migrations and the schema they match. A migration that is live cannot be taken back, and the deploy refuses a commit that removes one; undo it with a new migration.
+When a deploy fails:
+
+- **The API.** The whole reason is in Fly's dashboard, under the app's **Logs**, or in `fly logs` signed in as yourself (the deploy token may not be allowed to read them). If a migration failed, the run names it, with the database's error code and the table or constraint. Then start a new run rather than **Re-run failed jobs**, which would skip the check of the Vercel tokens.
+- **A web app.** Its build log is in Vercel's dashboard. The API is already on the new commit, so choose **Re-run failed jobs**. If `main` has been deployed again since, that is refused: deploy its newest commit instead.
+- **A token has expired.** Make a new one the same way and replace the secret. Tokens made for 90 days need this four times a year.
+
+There is no automatic rollback: revert the change on `main` and deploy that, but keep its migrations and the schema they match. A migration that is live cannot be taken back, and the deploy refuses a commit that removes one; undo it with a new migration.
 
 Do not cancel a run while it deploys the API, and do not deploy from a laptop at the same time: the migrations take no lock, and Fly may go on running them after a cancel. A new run refuses to start while they are.
 
