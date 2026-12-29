@@ -82,8 +82,9 @@ export function RerouteDialog({ jobs, printers, isOpen, onClose, onReroute, isPe
           <Button variant="quiet" onPress={onClose} isDisabled={isPending}>
             Cancel
           </Button>
-          <Button variant="primary" isDisabled={!chosen} isPending={isPending} onPress={() => onReroute(chosen)}>
-            {chosenPrinter ? `Print on ${chosenPrinter.name}` : "Print"}
+          <Button variant="primary" className="min-w-0 max-w-full" isDisabled={!chosen} isPending={isPending} onPress={() => onReroute(chosen)}>
+            {/* A long printer name is cut at its end, never the start of the label. */}
+            <span className="block min-w-0 truncate">{chosenPrinter ? `Print on ${chosenPrinter.name}` : "Print"}</span>
           </Button>
         </>
       }

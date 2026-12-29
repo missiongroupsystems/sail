@@ -4,6 +4,9 @@ Notable changes to Sail, newest first. Field and operation names are as in `pack
 
 ## Unreleased
 
+### Reports and orders: plainer names, less repetition
+In the back office the Z-report is now "End of day report" (its CSV is `end-of-day-report-<date>.csv`), a waiting ticket has "Print on another printer", Print health's "Rerouted" is "Moved", and the relay is the "Print hub" on Today and Activity. Orders show a balance under the total instead of in a column, and the order drawer has one history, with approvers and requests turned down. An open sheet, such as a shift report, prints whole, over as many pages as it needs. Shifts drop the Status column (the CSV keeps it); a shift report names its own station, and its unfinished orders read "Left open after a payment". Activity details are shown in full. The user menu offers Light, Dark and System. **API:** error messages no longer say "the register"; codes and `details` are unchanged.
+
 ### Back office set-up: one name per thing, plainer labels
 One name each across the set-up screens: "Print hub" (was Relay), "Kitchen display" (was also Kitchen view and Kitchen screen), "Options" and "Option groups" (was Modifier groups), and "QR ordering" (was Scan to order). Labels for option limits, tax rounding, the default kitchen printer and backup printers say what they do; routing and rounding are as before. Lists fit a phone, print jobs show no raw IDs, and time zone and language suggest matches as you type, and a language needs its place (`en-GB`, not `en`). Menu > Import names fields in words (`legacy_id` is "Old system ID"; files keep their headers), as do the reasons a row is refused, and a product already archived counts as unchanged. `imports.get` gains `refused_renames`, the renames that refused an apply; the error message is unchanged.
 

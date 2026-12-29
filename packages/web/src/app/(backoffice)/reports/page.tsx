@@ -2,11 +2,11 @@ import { Icon } from "@sail/ui";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 const REPORTS = [
-  { href: "/reports/z-report", title: "Z-report", detail: "Sales, payments, cash, voids and refunds for an outlet, date and station. Close the business day from here." },
+  { href: "/reports/z-report", title: "End of day report", detail: "Sales, payments, cash, voids and refunds for an outlet, date and station. Close the business day from here." },
   { href: "/reports/sales", title: "Sales", detail: "Totals, days, payment methods and categories for an outlet over a range of business dates." },
   { href: "/reports/items", title: "Items", detail: "What sold, by item, category or staff member, with each one's share of net sales." },
   { href: "/reports/shifts", title: "Shifts", detail: "Each shift's float, expected and counted cash, and any difference, with its totals once closed." },
-  { href: "/reports/print-health", title: "Print health", detail: "Jobs, failures, reroutes, reprints and late tickets by printer, with time to print." },
+  { href: "/reports/print-health", title: "Print health", detail: "Jobs, failures, reprints and late or moved tickets by printer, with time to print." },
 ];
 
 /** Reports: every report the register serves, one card each. Never a gap or a 404. */

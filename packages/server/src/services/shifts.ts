@@ -316,13 +316,13 @@ export async function closeShift(principal: Principal, shiftId: string, input: {
   const variance = report.cash.variance ?? 0;
   if (Math.abs(variance) > settings.threshold && !input.varianceReason?.trim() && input.blind)
     // The person who counted may count again: the refusal gives no figure the expected cash could be worked out from.
-    throw AppError.validation(`The count is further from what the register expects than the ${formatMoney(settings.threshold, settings)} allowed without a reason`, {
-      remedy: "Count again, or close with a variance reason.",
+    throw AppError.validation(`The count is off by more than the ${formatMoney(settings.threshold, settings)} allowed without a reason`, {
+      remedy: "Count again, or give a reason for the difference.",
       details: { counted: input.countedCashCents, variance_threshold: settings.threshold, withheld: true },
     });
   if (Math.abs(variance) > settings.threshold && !input.varianceReason?.trim())
     throw AppError.validation(`The drawer is ${formatMoney(Math.abs(variance), settings)} ${variance < 0 ? "short" : "over"}, more than the ${formatMoney(settings.threshold, settings)} allowed without a reason`, {
-      remedy: "Count again, or close with a variance reason.",
+      remedy: "Count again, or give a reason for the difference.",
       details: { expected: report.cash.expected, counted: input.countedCashCents, variance, variance_threshold: settings.threshold },
     });
   const now = new Date();
@@ -347,7 +347,7 @@ export async function closeBusinessDay(principal: Principal, outletId: string, b
   if (openShift) throw AppError.invariant("open_shifts", `Every shift of business day ${businessDate} must be closed before the day`, "Close the open shifts first.");
   // A day closes once, with nothing left to change it: an order still open would add its sale after the report was stored.
   const [already] = await db().select({ id: businessDayCloses.id }).from(businessDayCloses).where(and(eq(businessDayCloses.outletId, outletId), eq(businessDayCloses.businessDate, businessDate))).limit(1);
-  if (already) throw AppError.state(`Business day ${businessDate} is already closed`, [], "Its Z-report was stored at the close; read it from the business day.");
+  if (already) throw AppError.state(`Business day ${businessDate} is already closed`, [], "Its end of day report was saved when it closed.");
   const [stillOpen] = await db().select({ n: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.outletId, outletId), eq(orders.businessDate, businessDate), sql`${orders.status} not in ('completed','cancelled')`));
   if ((stillOpen?.n ?? 0) > 0) throw AppError.invariant("open_orders", `${stillOpen!.n} order${stillOpen!.n === 1 ? " is" : "s are"} still open on business day ${businessDate}`, "Settle or cancel the open orders first.");
   const closed = await db().select().from(shifts).where(and(eq(shifts.outletId, outletId), eq(shifts.businessDate, businessDate), eq(shifts.status, "closed")));

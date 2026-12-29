@@ -107,7 +107,7 @@ export function plainIssue(i: Issue): string {
       const max = Number(i.maximum);
       if (i.origin === "string") return `${field} can have at most ${plural(max, "character")}`;
       if (i.origin === "array" || i.origin === "set") return `${field} can have at most ${plural(max, "item")}`;
-      if (max === MAX_AMOUNT) return `${field} is more than the largest amount the register accepts`;
+      if (max === MAX_AMOUNT) return `${field} is more than the largest amount allowed`;
       return `${field} can be at most ${max}`;
     }
     case "invalid_type":

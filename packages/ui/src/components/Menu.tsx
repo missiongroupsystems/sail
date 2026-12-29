@@ -1,9 +1,12 @@
 "use client";
 
+import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 import {
+  Header,
   Menu as AriaMenu,
   MenuItem as AriaMenuItem,
+  MenuSection,
   MenuTrigger,
   Popover,
   Separator,
@@ -12,6 +15,7 @@ import {
   type PopoverProps,
 } from "react-aria-components";
 import { cx } from "../lib/cx";
+import { Icon } from "./Icon";
 import { listItemClass } from "./Select";
 
 export { MenuTrigger };
@@ -56,4 +60,33 @@ export function MenuItem({ children, detail, tone = "default", className, ...res
 
 export function MenuSeparator() {
   return <Separator className="-mx-1 my-1 hairline-t" />;
+}
+
+export type MenuChoiceProps<K extends string> = { label: string; options: { id: K; label: string }[]; selectedId: K; onSelect: (id: K) => void };
+
+/** One setting inside a menu: its name, then its options with a tick on the one in use. */
+export function MenuChoice<K extends string>({ label, options, selectedId, onSelect }: MenuChoiceProps<K>) {
+  return (
+    <MenuSection
+      selectionMode="single"
+      disallowEmptySelection
+      selectedKeys={[selectedId]}
+      onSelectionChange={(keys) => {
+        const next = options.find((o) => keys !== "all" && keys.has(o.id));
+        if (next && next.id !== selectedId) onSelect(next.id);
+      }}
+    >
+      <Header className="px-2.5 pt-2 pb-1 text-caption text-ink-2">{label}</Header>
+      {options.map((o) => (
+        <AriaMenuItem key={o.id} id={o.id} textValue={o.label} className={listItemClass}>
+          {({ isSelected }) => (
+            <>
+              <span className="min-w-0 truncate">{o.label}</span>
+              {isSelected ? <Icon icon={Check} size={16} /> : null}
+            </>
+          )}
+        </AriaMenuItem>
+      ))}
+    </MenuSection>
+  );
 }

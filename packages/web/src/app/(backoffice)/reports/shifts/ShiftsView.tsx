@@ -1,6 +1,6 @@
 "use client";
 
-import { BusinessDay, Badge, DataTable, DescriptionList, EmptyState, FilterTabs, Group, InlineError, Money, Sheet, type DataTableColumn, useLocale, DateField } from "@sail/ui";
+import { BusinessDay, DataTable, DescriptionList, EmptyState, FilterTabs, Group, InlineError, Money, Sheet, type DataTableColumn, useLocale, DateField } from "@sail/ui";
 import { useQuery } from "@tanstack/react-query";
 import { keepWithinOutlet } from "@/lib/outlet-placeholder";
 import { useMemo, useRef, useState } from "react";
@@ -62,14 +62,14 @@ export function ShiftsView({ outlets, scope, initialOutletId, initialStatus, ini
     { key: "opened_at", header: "Opened", sortable: true, isRowHeader: true, render: (s) => <time dateTime={localIso(s.opened_at, timeZone)} className="tabular whitespace-nowrap text-ink">{dayClock(s.opened_at)}</time> },
     { key: "business_date", header: "Business date", sortable: true, render: (s) => <span className="whitespace-nowrap text-ink-2"><BusinessDay value={s.business_date} /></span> },
     { key: "name", header: "Shift", sortValue: (s) => s.name ?? stationName(s.station_id), render: (s) => <span className="text-ink">{s.name ?? stationName(s.station_id)}{s.name && s.station_id ? <span className="text-caption text-ink-2"> · {stationName(s.station_id)}</span> : null}</span> },
-    { key: "opened_by", header: "Opened by", sortable: true, render: (s) => <span className="text-ink-2">{s.opened_by ?? "—"}</span> },
-    { key: "status", header: "Status", sortable: true, render: (s) => <Badge tone={s.status === "open" ? "seated" : "neutral"}>{s.status === "open" ? "Open" : "Closed"}</Badge> },
+    // The CSV keeps its Status column. On screen the Closed column says it: a time, or "Open".
+    { key: "opened_by", header: <span data-export-columns="Opened by|Status">Opened by</span>, sortable: true, render: (s) => <span className="text-ink-2"><span data-export-part>{s.opened_by ?? "—"}</span><span data-export-part hidden>{s.status === "open" ? "Open" : "Closed"}</span></span> },
     { key: "float_cents", header: "Float", numeric: true, sortable: true, render: (s) => <Money cents={s.float_cents} /> },
     { key: "expected_cash_cents", header: "Expected", numeric: true, sortable: true, render: (s) => (s.expected_cash_cents === null ? <span className="text-ink-2">—</span> : <Money cents={s.expected_cash_cents} />) },
     { key: "counted_cash_cents", header: "Counted", numeric: true, sortable: true, render: (s) => (s.counted_cash_cents === null ? <span className="text-ink-2">—</span> : <Money cents={s.counted_cash_cents} />) },
     { key: "variance_cents", header: "Cash difference", numeric: true, sortable: true, render: variance },
     // Two lines on screen, two columns in the CSV (Closed, Closed by), as Opened and Opened by.
-    { key: "closed_at", header: <span data-export-columns="Closed|Closed by">Closed</span>, sortable: true, render: (s) => (s.closed_at ? <span className="flex flex-col leading-5"><time data-export-part dateTime={localIso(s.closed_at, timeZone)} className="tabular whitespace-nowrap text-ink-2" title={dayClock(s.closed_at)}>{clock(s.closed_at)}</time>{s.closed_by ? <span data-export-part className="text-[12.5px] leading-4 text-ink-3">{s.closed_by}</span> : null}</span> : <span className="text-ink-2">—</span>) },
+    { key: "closed_at", header: <span data-export-columns="Closed|Closed by">Closed</span>, sortable: true, render: (s) => (s.closed_at ? <span className="flex flex-col leading-5"><time data-export-part dateTime={localIso(s.closed_at, timeZone)} className="tabular whitespace-nowrap text-ink-2" title={dayClock(s.closed_at)}>{clock(s.closed_at)}</time>{s.closed_by ? <span data-export-part className="text-[12.5px] leading-4 text-ink-3">{s.closed_by}</span> : null}</span> : <span data-export="skip" className="text-ink-2">Open</span>) },
   ];
 
   return (

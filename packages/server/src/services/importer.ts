@@ -30,7 +30,7 @@ export function rowRefusal(e: unknown): string {
   if (pg.code === "23503") return "A referenced record does not exist";
   if (pg.code === "23502") return "A required value is missing";
   if (pg.code.startsWith("22")) return "A value is not valid or is too large";
-  return "The row would break a rule the register keeps";
+  return "This row is not allowed. Check its values.";
 }
 
 /**
@@ -279,7 +279,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
   const amountCell = (field: string, value: string) => {
     const c = minorUnits(value, exponent);
     if (c == null) throw new Error(/^\s*[-−]/.test(value) ? `${importFieldInText(field)} "${value}" cannot be negative` : `${importFieldInText(field)} "${value}" is not an amount: write it like 4.50`);
-    if (c > MAX_AMOUNT) throw new Error(`${importFieldInText(field)} "${value}" is above the largest amount the register accepts`);
+    if (c > MAX_AMOUNT) throw new Error(`${importFieldInText(field)} "${value}" is above the largest amount allowed`);
     return c;
   };
   /** A product's `course` cell: a course name (any case) or its number. Courses are positions, so the number is stored. */
@@ -498,7 +498,7 @@ export async function importInto(t: RequestTx, merchantId: string, mapping: Impo
                 if (live.length !== 1) throw new Error(live.length === 0 ? "brand's old system ID is required: the merchant has no brand yet (import brands first)" : "brand's old system ID is required: the merchant has more than one brand");
                 brandId = live[0]!.id;
               }
-              const upserted = await upsert("outlets", lid, { brand_id: brandId, name, ...Object.fromEntries(["address", "phone", "business_registration_no", "tax_registration_no", "business_day_cutoff"].map((f) => [f, opt(row, f, (v) => v, null)])), legal_name: opt(row, "legal_name", (v) => { if (v.length > 200) throw new Error("legal_name is longer than 200 characters"); return v; }, null) });
+              const upserted = await upsert("outlets", lid, { brand_id: brandId, name, ...Object.fromEntries(["address", "phone", "business_registration_no", "tax_registration_no", "business_day_cutoff"].map((f) => [f, opt(row, f, (v) => v, null)])), legal_name: opt(row, "legal_name", (v) => { if (v.length > 200) throw new Error(`${importFieldInText("legal_name")} is longer than 200 characters`); return v; }, null) });
               remember("outlets", lid, upserted);
               break;
             }

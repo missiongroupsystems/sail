@@ -100,14 +100,14 @@ test.describe("O1 (A P3): every report downloads as CSV with the screen's figure
     await page.emulateMedia({ media: "screen" });
   });
 
-  test("Z-report, Items, Shifts and Print health each export their figures", async ({ page }) => {
+  test("End of day report, Items, Shifts and Print health each export their figures", async ({ page }) => {
     test.setTimeout(300_000);
     await signIn(page);
     await page.goto(`${WEB}/reports/z-report`);
     await expect(page.getByRole("heading", { name: "Cash drawer" })).toBeVisible();
     const expected = await page.locator("dl > div", { has: page.locator("dt", { hasText: /^Expected in the drawer$/ }) }).locator("dd").innerText();
     let csv = await downloadCsv(page);
-    expect(csv.rows[0]).toEqual(["Z-report"]);
+    expect(csv.rows[0]).toEqual(["End of day report"]);
     expect(csv.rows).toContainEqual(["Cash drawer"]);
     expect(csv.rows).toContainEqual(["Expected in the drawer", plain(expected)]);
     await expect(page).toHaveURL(/date=\d{4}-\d{2}-\d{2}/);

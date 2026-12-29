@@ -19,7 +19,7 @@ export { FieldsLocked, useFieldsLocked } from "./components/FieldsLocked";
 export { Checkbox, CheckboxGroup, type CheckboxProps, type CheckboxGroupProps } from "./components/Checkbox";
 export { Sheet, type SheetProps } from "./components/Sheet";
 export { Dialog, type DialogProps } from "./components/Dialog";
-export { Menu, MenuItem, MenuSeparator, MenuTrigger, type MenuProps, type MenuItemProps } from "./components/Menu";
+export { Menu, MenuChoice, MenuItem, MenuSeparator, MenuTrigger, type MenuChoiceProps, type MenuProps, type MenuItemProps } from "./components/Menu";
 export { DataTable, type DataTableProps, type DataTableColumn, type DataTableSort, type SortValue } from "./components/DataTable";
 export { BrandLogo } from "./components/BrandLogo";
 export { ProductPhoto, type ProductPhotoProps } from "./components/ProductPhoto";

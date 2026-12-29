@@ -12,12 +12,12 @@ export default function BackofficeError({ error, reset }: { error: Error & { dig
   const fromRegister = Boolean(error.digest) || error instanceof ApiError;
   return (
     <>
-      <PageHeader title={fromRegister ? "The register did not reply" : "This page stopped working"} />
+      <PageHeader title={fromRegister ? "This page could not be loaded" : "This page stopped working"} />
       <div className="flex max-w-[560px] flex-col items-start gap-4">
         <InlineError
           error={{
-            message: process.env.NODE_ENV === "development" ? error.message : fromRegister ? "This page could not be loaded from the register." : "Something on this page failed in the browser.",
-            remedy: fromRegister ? "Check that the API is running at the configured address, then try again." : "Try again. If it happens again, reload the page.",
+            message: process.env.NODE_ENV === "development" ? error.message : fromRegister ? "The server could not be reached, or it replied with an error." : "Something on this page failed in the browser.",
+            remedy: fromRegister ? "Try again. If it happens again, check that the server is running." : "Try again. If it happens again, reload the page.",
           }}
         />
         <Button variant="primary" onPress={reset}>

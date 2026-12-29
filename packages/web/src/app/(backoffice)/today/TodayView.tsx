@@ -253,8 +253,9 @@ export function TodayView({ outlets, scope, initialOutletId, initialDescription 
               body="flush"
               aside={
                   lateJobs.length > 1 ? (
-                    <Button variant="quiet" className="min-h-9 max-sm:min-h-11 px-2.5 text-caption" onPress={() => setRerouteLate(true)}>
-                      Reroute all {lateJobs.length}
+                    <Button variant="quiet" className="-mx-4 min-h-9 max-sm:min-h-11 text-caption" onPress={() => setRerouteLate(true)}>
+                      {/* Counted: an expired ticket is listed too, but can only be reprinted. */}
+                      {`Print ${lateJobs.length} on another printer`}
                     </Button>
                   ) : late.data ? (
                     `${notPrinted.length}`
@@ -286,12 +287,12 @@ export function TodayView({ outlets, scope, initialOutletId, initialDescription 
               </ul>
             </Panel>
 
-            <Panel title="Relays" body="flush" aside={relays.data ? `${relays.data.filter((r) => !r.archived).length}` : "loading"}>
+            <Panel title="Print hub" body="flush" aside={relays.data ? `${relays.data.filter((r) => !r.archived).length}` : "loading"}>
               {relays.data && relays.data.filter((r) => !r.archived).length === 0 ? (
                 <EmptyState
                   variant="quiet"
                   className="px-5 py-4"
-                  title="No relay at this outlet"
+                  title="No print hub at this outlet"
                   hint={
                     <>
                       Nothing will print until one is paired in{" "}
@@ -303,7 +304,7 @@ export function TodayView({ outlets, scope, initialOutletId, initialDescription 
                   }
                 />
               ) : null}
-              {relays.data && offline.length === 0 && unpaired.length === 0 && relays.data.filter((r) => !r.archived).length > 0 ? <EmptyState variant="quiet" className="px-5 py-4" title="Nothing waiting" hint={`${plural(relays.data.filter((r) => !r.archived).length, "relay")} online.`} /> : null}
+              {relays.data && offline.length === 0 && unpaired.length === 0 && relays.data.filter((r) => !r.archived).length > 0 ? <EmptyState variant="quiet" className="px-5 py-4" title="Nothing waiting" hint={`${plural(relays.data.filter((r) => !r.archived).length, "print hub")} online.`} /> : null}
               <ul className="flex flex-col divide-y divide-rule-subtle">
                 {[...offline, ...unpaired].map((r) => (
                   <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-5 py-3">
@@ -315,7 +316,7 @@ export function TodayView({ outlets, scope, initialOutletId, initialDescription 
                   </li>
                 ))}
               </ul>
-              {offline.length ? <p className="border-t border-rule-subtle px-5 py-3 text-caption text-ink-2">Check the relay is powered and on the network. Tickets stay queued until it returns.</p> : null}
+              {offline.length ? <p className="border-t border-rule-subtle px-5 py-3 text-caption text-ink-2">Check the print hub is powered and on the network. Tickets stay queued until it returns.</p> : null}
             </Panel>
 
             <Panel
@@ -373,7 +374,7 @@ export function TodayView({ outlets, scope, initialOutletId, initialDescription 
                   {canReports ? (
                     <p className="text-caption">
                       <Link href="/reports/z-report" className="text-ink underline underline-offset-4 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
-                        Z-report
+                        End of day report
                       </Link>
                     </p>
                   ) : null}

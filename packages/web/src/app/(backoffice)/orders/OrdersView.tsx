@@ -71,6 +71,24 @@ export function whoFor(o: OrderSnapshot, tableName: (id: string | null) => strin
   return ref?.name || ref?.mobile || "—";
 }
 
+/** Under an order's total: "Unpaid" until something is paid, then what is still owed. Nothing for a settled or cancelled order. */
+export function Owing({ order: o }: { order: Pick<OrderSnapshot, "status" | "paid_total" | "balance"> }) {
+  if (o.status === "cancelled" || o.balance === 0) return null;
+  const { owed, cents } = balanceParts(o.balance);
+  // The outer element keeps the register's signed balance.
+  return (
+    <span className="whitespace-nowrap text-[12.5px] leading-4 text-ink-2" data-cents={o.balance}>
+      {!owed && o.paid_total === 0 ? (
+        "Unpaid"
+      ) : (
+        <>
+          <Money cents={cents} size="caption" /> {owed ? "owed to the guest" : "still to pay"}
+        </>
+      )}
+    </span>
+  );
+}
+
 /** Orders: today and all, per outlet, with a read-only detail drawer. Amounts are the register's. */
 export function OrdersView({ outlets, scope, initialOutletId, initial }: { outlets: Outlet[]; scope: Scope; initialOutletId: string | null; initial?: { orderId: string | null; range: Range | null; from: string | null; to: string | null } }) {
   const { clock, dayClock } = useLocale();
@@ -124,7 +142,7 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
   const columns: DataTableColumn<OrderSnapshot>[] = [
     { key: "order_no", header: "Order", isRowHeader: true, render: (o) => <span className="font-medium text-ink">{o.order_no}</span> },
     { key: "opened_at", header: "Opened", sortable: true, render: (o) => <span className="tabular whitespace-nowrap" title={dayClock(o.opened_at)}>{range === "today" ? clock(o.opened_at) : dayClock(o.opened_at)}</span> },
-    // Below 1280px Type and Items step aside so Total and Balance fit without a sideways scroll (F-N2).
+    // Below 1280px Type and Items step aside so the row fits without a sideways scroll (F-N2).
     { key: "order_type", header: "Type", sortable: true, hideBelow: "xl", render: (o) => label(ORDER_TYPE_LABEL, o.order_type) },
     { key: "status", header: "Status", sortable: true, render: (o) => <Badge tone={statusTone(o.status)} icon={statusIcon(o.status)}>{label(ORDER_STATUS_LABEL, o.status)}</Badge> },
     {
@@ -141,15 +159,19 @@ export function OrdersView({ outlets, scope, initialOutletId, initial }: { outle
       ),
     },
     { key: "lines", header: "Items", numeric: true, hideBelow: "xl", render: itemCount },
-    { key: "total", header: "Total", numeric: true, sortable: true, sortValue: (o) => o.totals.total, render: (o) => <Money cents={o.totals.total} /> },
-        // "Paid" only for money that was paid: a cancelled order, or one with nothing on it yet, has no balance to settle (C-8, E-L12).
-    { key: "balance", header: "Still to pay", numeric: true, render: (o) => (o.status === "cancelled" ? <span className="text-ink-2">Cancelled</span> : o.balance < 0 ? (
-          // Taken beyond the total: owed to the guest, never a negative sum still to pay. The outer element keeps the
-          // register's signed balance.
-          <span className="whitespace-nowrap text-ink" data-cents={o.balance}>
-            <Money cents={balanceParts(o.balance).cents} /> owed to the guest
-          </span>
-        ) : o.balance !== 0 ? <Money cents={o.balance} className="font-medium text-status-sent" /> : o.paid_total > 0 ? <span className="text-ink-2">Paid</span> : <span className="text-ink-2">—</span>) },
+    {
+      key: "total",
+      header: "Total",
+      numeric: true,
+      sortable: true,
+      sortValue: (o) => o.totals.total,
+      render: (o) => (
+        <span className="flex flex-col items-end leading-5">
+          <Money cents={o.totals.total} />
+          <Owing order={o} />
+        </span>
+      ),
+    },
   ];
 
   // One more than is shown, so the cap line says so only when there is an older order.

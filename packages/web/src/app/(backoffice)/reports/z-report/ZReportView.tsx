@@ -90,15 +90,15 @@ export function ZReportView({ outlets, scope, initialOutletId, today, initialDat
     <>
       {/* Filters and actions share the top line, as on Sales and Items; the caption hangs below the actions. */}
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3 print:hidden">
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-wrap items-end gap-3 max-sm:w-full">
           <OutletChoice outlets={outlets} scope={scope} outletId={outletId} onChange={setOutletId} />
-          <DateField aria-label="Business date" value={date} onChange={setDate} placeholder="Choose a day" className="w-[200px]" />
-          {/* Tills only: a kitchen display takes no payments, so it has no Z-report of its own (final2 A P-A8). */}
-          <Select aria-label="Station" variant="toolbar" size="sm" selectedKey={stationId ?? ALL} onSelectionChange={(k) => setStationId(k === ALL ? null : k)} items={[{ id: ALL, label: "All stations" }, ...(stations.data ?? []).filter((s) => (!s.archived && s.kind !== "display") || s.id === stationId).map((s) => ({ id: s.id, label: s.name }))]} />
+          <DateField aria-label="Business date" value={date} onChange={setDate} placeholder="Choose a day" className="w-[200px] max-sm:w-full" />
+          {/* Tills only: a kitchen display takes no payments, so it has no report of its own (final2 A P-A8). */}
+          <Select aria-label="Station" variant="toolbar" size="sm" className="max-sm:w-full" selectedKey={stationId ?? ALL} onSelectionChange={(k) => setStationId(k === ALL ? null : k)} items={[{ id: ALL, label: "All stations" }, ...(stations.data ?? []).filter((s) => (!s.archived && s.kind !== "display") || s.id === stationId).map((s) => ({ id: s.id, label: s.name }))]} />
         </div>
         <div className="flex max-w-full flex-col items-end gap-1 max-sm:w-full max-sm:items-stretch">
-          <div className="flex max-w-full items-center justify-end gap-2">
-            <ReportExport title="Z-report" scope={exportScope} fileName={`z-report-${date}${stationId ? `-${fileSlug(stationName(stationId))}` : ""}`} target={figures} isDisabled={!report.data || report.isPlaceholderData} />
+          <div className="flex max-w-full items-center justify-end gap-2 max-sm:flex-wrap">
+            <ReportExport title="End of day report" scope={exportScope} fileName={`end-of-day-report-${date}${stationId ? `-${fileSlug(stationName(stationId))}` : ""}`} target={figures} isDisabled={!report.data || report.isPlaceholderData} />
           <CloseDayButton state={closeState} blocked={!canClose || !outletId || !validDate || stationId !== null || notStarted} onPress={() => setConfirming(true)} />
         </div>
           <p className="text-caption text-ink-2">{closedAt ? null : !canClose ? rolesFor("business_days.close") : notStarted ? "That business day has not started yet" : stationId ? "Choose All stations to close the day" : "Close the day once every shift and order is closed"}</p>
@@ -157,12 +157,12 @@ export function ZReportView({ outlets, scope, initialOutletId, today, initialDat
           {closedToday ? <Pill size="sm" tone="paid">Closed</Pill> : <Pill size="sm" tone="seated">Day still open</Pill>}
         </p>
       ) : null}
-      {outlets.length === 0 ? <EmptyState title="No outlets yet" hint="A Z-report belongs to an outlet." /> : null}
+      {outlets.length === 0 ? <EmptyState title="No outlets yet" hint="An end of day report belongs to an outlet." /> : null}
       {report.isPending && outletId ? <Skeleton lines={6} /> : null}
       <InlineError error={report.error} />
       {report.data ? (
         <div ref={figures} className={report.isPlaceholderData ? "opacity-60" : undefined}>
-          <ReportPrintHead title="Z-report" scope={exportScope} />
+          <ReportPrintHead title="End of day report" scope={exportScope} />
           <ZReportBody report={report.data} stationName={stationName} />
         </div>
       ) : null}

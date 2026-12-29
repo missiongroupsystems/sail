@@ -189,6 +189,25 @@ describe("cash needs an open shift, and a day closes only with no open orders", 
   });
 });
 
+describe("an assistant's request turned down", () => {
+  it("is found by its order with the reason, whether it was about the order or one of its bills", async () => {
+    const s = (await h.orderWith(w.pins.server, [{ product_id: w.ids.laksa }, { product_id: w.ids.wine }])) as Snap & { balance: number };
+    const tok = await agent({ role: "manager", toolsets: ["pos.order", "pos.read", "pos.refund"] });
+    const reject = (id: string, reason: string) => call("POST", `/v1/proposals/${id}/reject`, { token: w.pins.manager, body: { reason } });
+    const onOrder = await voidLine(tok, s.id, s.lines[1]!.id);
+    expect(onOrder.status, JSON.stringify(onOrder.body)).toBe(202);
+    expect((await reject(onOrder.body.data.id, "Guest already ate it")).status).toBe(200);
+    const [card] = await db.sql<{ id: string }[]>`select id from tender_types where merchant_id = ${w.m.merchantId} and name = 'Card'`;
+    const paid = await call("POST", `/v1/checks/${s.checks[0]!.id}/payments`, { token: w.pins.manager, body: { payment_id: randomUUID(), tender_type_id: card!.id, amount: s.balance } });
+    expect(paid.status, JSON.stringify(paid.body)).toBe(200);
+    const onBill = await call<{ data: Proposal }>("POST", `/v1/checks/${s.checks[0]!.id}/refunds`, { token: tok, body: { refund_id: randomUUID(), request: { kind: "full" }, reason: "Cold" } });
+    expect(onBill.status, JSON.stringify(onBill.body)).toBe(202);
+    expect((await reject(onBill.body.data.id, "Ask me first")).status).toBe(200);
+    const audit = await call<{ data: { action: string; reason: string | null }[] }>("GET", `/v1/audit?order_id=${s.id}`, { token: w.m.manager.token });
+    expect(audit.body.data.filter((a) => a.action === "proposals.reject").map((a) => a.reason)).toEqual(["Ask me first", "Guest already ate it"]);
+  });
+});
+
 describe("a brand-scoped agent's report figures", () => {
   it("cover its brand only, and still reconcile: net + refunds + fees + tax = total, and the tenders to the sales", async () => {
     // The reports hold the sales of the day's orders beside the tenders of the day's drawer: both on one business day.

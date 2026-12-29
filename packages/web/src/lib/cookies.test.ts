@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clearSignedOutCookies, EMPTY_SCOPE, followLink, keepShownOutlet, parseScope, parseScopeChosenAt, resolveScope, SCOPE_COOKIE, scopeChanged, SESSION_COOKIE, signInScope, THEME_COOKIE } from "./cookies";
+import { clearSignedOutCookies, EMPTY_SCOPE, followLink, keepShownOutlet, parseScope, parseScopeChosenAt, parseTheme, resolveScope, SCOPE_COOKIE, scopeChanged, SESSION_COOKIE, signInScope, THEME_COOKIE } from "./cookies";
 
 const alpha = { id: "b-alpha", name: "Alpha" };
 const zest = { id: "b-zest", name: "Zest" };
@@ -110,4 +110,11 @@ test("the remembered scope says when it was chosen; a cookie without the time, o
   assert.equal(parseScopeChosenAt(JSON.stringify({ brandId: "b", outletId: null, at: "soon" })), 0);
   assert.equal(parseScopeChosenAt("{not json"), 0);
   assert.equal(parseScopeChosenAt(undefined), 0);
+});
+
+test("the theme is Light unless Dark or System was chosen", () => {
+  assert.equal(parseTheme(undefined), "day");
+  assert.equal(parseTheme("night"), "day");
+  assert.equal(parseTheme("service"), "service");
+  assert.equal(parseTheme("system"), "system");
 });

@@ -104,10 +104,10 @@ export const PRINTING_TABS = [
   { href: "/printing/jobs", label: "Print jobs" },
 ] as const;
 
-/** Reports section tabs: the Z-report and shifts arrive now; the rest in a later phase. */
+/** Reports section tabs: the end of day report and shifts arrive now; the rest in a later phase. */
 export const REPORTS_TABS = [
   { href: "/reports", label: "Overview", match: "exact" },
-  { href: "/reports/z-report", label: "Z-report" },
+  { href: "/reports/z-report", label: "End of day report" },
   { href: "/reports/sales", label: "Sales" },
   { href: "/reports/items", label: "Items" },
   { href: "/reports/shifts", label: "Shifts" },

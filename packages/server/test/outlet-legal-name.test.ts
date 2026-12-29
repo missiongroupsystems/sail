@@ -246,6 +246,6 @@ describe("the importer's outlets file", () => {
   it("refuses a row whose legal name is longer than 200 characters", async () => {
     const r = await run({ legacy_id: "ID", name: "Name", legal_name: "Company" }, `ID,Name,Company\nIMP4,Fourth,${"y".repeat(201)}\n`);
     expect(r.creates).toBe(0);
-    expect(r.rejected[0]!.reason).toMatch(/legal_name is longer than 200 characters/);
+    expect(r.rejected[0]!.reason).toBe("legal name is longer than 200 characters");
   });
 });

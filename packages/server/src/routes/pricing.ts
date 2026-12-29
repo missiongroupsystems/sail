@@ -134,7 +134,7 @@ export function pricingRoutes(app: OpenAPIHono<AppEnv>) {
     for (const l of lines) {
       const base = ((l.open_price ?? l.prices.by_order_type?.[b.order_type] ?? l.prices.base) + sumCents(l.modifiers.map((m) => m.price * m.quantity))) * l.quantity;
       subtotal += base;
-      if (base > MAX_AMOUNT || subtotal > MAX_AMOUNT) throw AppError.validation("The lines come to more than the largest amount the register accepts", { remedy: "Lower the quantity or the price.", limit: MAX_AMOUNT });
+      if (base > MAX_AMOUNT || subtotal > MAX_AMOUNT) throw AppError.validation("The lines come to more than the largest amount allowed", { remedy: "Lower the quantity or the price.", limit: MAX_AMOUNT });
     }
     const result = price(
       { order_type: b.order_type, channel: b.channel, outlet_id: b.outlet_id, brand_id: b.brand_id, customer_group_ids: b.customer_group_ids, lines, manual_applications: b.manual_applications },

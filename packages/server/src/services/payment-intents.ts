@@ -91,7 +91,7 @@ export async function startIntent(order: Awaited<ReturnType<typeof lockOrder>>, 
   const [tender] = await db().select().from(tenderTypes).where(and(eq(tenderTypes.id, input.tenderTypeId), eq(tenderTypes.merchantId, order.merchantId))).limit(1);
   if (!tender || tender.archivedAt) throw AppError.notFound("payment method", input.tenderTypeId);
   if (!tender.provider || !tender.terminalId) throw AppError.validation(`${tender.name} is recorded by hand, not sent to a terminal`, { remedy: "Record the payment with payments.record instead.", details: { tender_type_id: tender.id } });
-  if (!paymentProvider(tender.provider)) throw AppError.invariant("provider_unknown", `${tender.name} names the payment provider "${tender.provider}", which this register does not have`, "Ask an Admin to correct the payment method.");
+  if (!paymentProvider(tender.provider)) throw AppError.invariant("provider_unknown", `${tender.name} uses the payment provider "${tender.provider}", which is not available`, "Ask an Admin to correct the payment method.");
   const [account] = await db().select({ provider: paymentProviderAccounts.provider }).from(paymentProviderAccounts).where(and(eq(paymentProviderAccounts.merchantId, order.merchantId), eq(paymentProviderAccounts.provider, tender.provider))).limit(1);
   if (!account) throw AppError.invariant("provider_not_configured", `The ${tender.provider} provider is not set up for this merchant`, "Ask an Admin to configure the provider's webhook secret (payment_providers.configure).");
   if (!Number.isInteger(input.amount) || input.amount <= 0) throw AppError.validation("amount must be a positive number of minor units");

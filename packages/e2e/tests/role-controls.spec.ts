@@ -60,7 +60,7 @@ test.describe("controls a role may not use", () => {
     expect(res.headers()["content-type"]).toContain("text/csv");
   });
 
-  test("Orders: the drawer leaves out Activity below Manager, with no refused read; a Manager sees it", async ({ page }) => {
+  test("Orders: the drawer has one history for every role, with no refused read", async ({ page }) => {
     const { outletId, brandId } = devLocal();
     const order = await register<{ data: { id: string; version: number } }>("POST", "/v1/orders", { order_id: crypto.randomUUID(), order_type: "takeaway", outlet_id: outletId, brand_id: brandId });
     try {
@@ -71,15 +71,15 @@ test.describe("controls a role may not use", () => {
         await expect(drawer.getByText("Order history", { exact: true })).toBeVisible();
         await page.waitForLoadState("networkidle").catch(() => undefined);
         await shot(page, shotPath(`order-drawer-${role}`));
-        await expect(drawer.getByText("Activity", { exact: true })).toHaveCount(0);
         await expect(drawer.getByRole("alert")).toHaveCount(0);
         // A Server is told why the drawer has no refund, reopen or print buttons; a Cashier has them and no such line.
         await expect(drawer.getByText(/^View only\. A Cashier or above can/)).toHaveCount(role === "server" ? 1 : 0);
       }
       await page.context().clearCookies();
       await openOrderAs(page, "manager", order.data.id);
-      await expect(page.getByRole("dialog").getByText("Activity", { exact: true })).toBeVisible();
-      await expect(page.getByRole("dialog").getByText(/Opened order/).first()).toBeVisible();
+      await expect(page.getByRole("dialog").getByText("Order history", { exact: true })).toBeVisible();
+      await expect(page.getByRole("dialog").getByText("Order opened", { exact: true })).toHaveCount(1);
+      await expect(page.getByRole("dialog").getByText("Activity", { exact: true })).toHaveCount(0);
     } finally {
       await register("POST", `/v1/orders/${order.data.id}/cancel`, { reason: "Test over" }).catch(() => undefined);
     }

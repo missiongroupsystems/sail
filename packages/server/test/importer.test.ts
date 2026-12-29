@@ -242,7 +242,7 @@ describe("money review: importer amounts", () => {
     const e = job.body.data.report!.entities;
     expect(e.modifier_options!.creates).toBe(0);
     expect(e.modifier_options!.rejected.map((x) => x.reason)).toEqual(['price override "0,50" is not an amount: write it like 4.50']);
-    expect(e.products!.rejected.map((x) => x.reason)).toEqual(['price "99999999999999999999" is above the largest amount the register accepts']);
+    expect(e.products!.rejected.map((x) => x.reason)).toEqual(['price "99999999999999999999" is above the largest amount allowed']);
   });
 
   it("a refused row's reason says the fields in words, and the row's own values as they were typed", async () => {

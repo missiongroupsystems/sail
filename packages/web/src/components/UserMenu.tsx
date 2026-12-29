@@ -1,9 +1,9 @@
 "use client";
 
-import { cx, Icon, initialsOf, Menu, MenuItem, MenuSeparator, MenuTrigger, sideNavLabelClass, sideNavRowClass, useHydrated } from "@sail/ui";
+import { cx, Icon, initialsOf, Menu, MenuChoice, MenuItem, MenuSeparator, MenuTrigger, sideNavLabelClass, sideNavRowClass, useHydrated } from "@sail/ui";
 import { ChevronsUpDown, LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { browserRequests } from "@/lib/api.browser";
 import { unsavedChanges } from "@/lib/unsaved";
@@ -12,17 +12,44 @@ import type { Theme } from "@/lib/cookies";
 
 const ROLE_LABEL: Record<string, string> = { server: "Server", cashier: "Cashier", manager: "Manager", finance: "Finance", admin: "Admin" };
 
+const THEMES: { id: Theme; label: string }[] = [
+  { id: "day", label: "Light" },
+  { id: "service", label: "Dark" },
+  { id: "system", label: "System" },
+];
+
+/** The server renders this menu too, where a layout effect only warns. */
+const useBrowserLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+function paint(dark: boolean) {
+  if (dark) document.documentElement.dataset.theme = "service";
+  else delete document.documentElement.dataset.theme;
+}
+
+/** Keeps the page on the chosen theme; System follows the device, now and when it changes. */
+function useTheme(initial: Theme) {
+  const [theme, setTheme] = useState<Theme>(initial);
+  useEffect(() => setTheme(initial), [initial]);
+  // Also when the server's choice arrives (`initial`): that render may have taken the theme off <html>.
+  useBrowserLayoutEffect(() => {
+    if (theme !== "system") return paint(theme === "service");
+    const device = window.matchMedia("(prefers-color-scheme: dark)");
+    const follow = () => paint(device.matches);
+    follow();
+    device.addEventListener("change", follow);
+    return () => device.removeEventListener("change", follow);
+  }, [theme, initial]);
+  return [theme, setTheme] as const;
+}
+
 export function UserMenu({ me, theme: initialTheme }: { me: Me; theme: Theme }) {
   const router = useRouter();
-  const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [theme, setTheme] = useTheme(initialTheme);
   const name = me.name ?? "Signed in";
   const hydrated = useHydrated();
 
-  const switchTheme = async () => {
-    const next: Theme = theme === "day" ? "service" : "day";
+  const chooseTheme = async (next: Theme) => {
     setTheme(next);
-    if (next === "service") document.documentElement.dataset.theme = "service";
-    else delete document.documentElement.dataset.theme;
     await fetch("/api/prefs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ theme: next }) });
   };
 
@@ -68,10 +95,9 @@ export function UserMenu({ me, theme: initialTheme }: { me: Me; theme: Theme }) 
         <span className={cx("min-w-0 flex-1 truncate text-[14px] leading-tight text-ink", sideNavLabelClass())}>{name}</span>
         <Icon icon={ChevronsUpDown} size={14} className={cx("shrink-0 text-ink-3", sideNavLabelClass())} />
       </AriaButton>
-      <Menu minWidth={240} placement="top start" onAction={(key) => (key === "theme" ? void switchTheme() : key === "password" ? router.push("/account/password") : key === "signout" ? void signOut() : undefined)}>
-        <MenuItem id="theme" detail={theme === "day" ? "Light" : "Dark"}>
-          {theme === "day" ? "Switch to Dark theme" : "Switch to Light theme"}
-        </MenuItem>
+      <Menu minWidth={240} placement="top start" onAction={(key) => (key === "password" ? router.push("/account/password") : key === "signout" ? void signOut() : undefined)}>
+        <MenuChoice label="Theme" options={THEMES} selectedId={theme} onSelect={(next) => void chooseTheme(next)} />
+        <MenuSeparator />
         <MenuItem id="password">Change password</MenuItem>
         <MenuSeparator />
         <MenuItem id="signout">Sign out</MenuItem>
