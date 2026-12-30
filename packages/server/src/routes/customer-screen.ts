@@ -14,7 +14,7 @@ import { serveStream } from "../sse/stream.js";
 const op = (o: Partial<OperationSpec> & Pick<OperationSpec, "op" | "summary" | "description">): OperationSpec => ({ tier: "T0", minRole: null, overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["station"], emits: [], mcp: { expose: false, toolsets: [] }, ...o });
 
 registerOperations({
-  "customer_screen.show": op({ op: "customer_screen.show", summary: "Show an order on the customer display", description: "The POS calls it as the cashier opens an order, goes to pay a bill, chooses a payment method, or leaves: the customer displays that show this station follow. It changes nothing on the order and is no event. A locked station (no PIN session) can only clear the screen.", tier: "T1", principals: ["staff", "station"] }),
+  "customer_screen.show": op({ op: "customer_screen.show", summary: "Show an order on the customer display", description: "The POS calls it as the cashier opens an order, goes to pay a bill, chooses a payment method, or leaves: the customer displays that show this station follow. It changes nothing on the order and is no event. While it stays there the POS says so again every 30 seconds (`still`); an order it has not spoken for in 2 minutes leaves the screen. Takes no Idempotency-Key. A locked station (no PIN session) can only clear the screen.", principals: ["staff", "station"] }),
   "customer_screen.get": op({ op: "customer_screen.get", summary: "The customer display's screen", description: "What a customer display shows now: `waiting`, the `order` being keyed in, the bill to `pay`, or `paid`, with the register's own amounts. Never staff names, customer details or notes. Only a customer display's station token reads it.", customerDisplay: true }),
   "customer_screen.settings": op({ op: "customer_screen.settings", summary: "The customer display's brand, menu and payment image", description: "The brand it is drawn in, the menu it shows between customers and the image it shows for one payment method. Only a customer display's station token reads it.", customerDisplay: true }),
   "customer_screen.stream": op({ op: "customer_screen.stream", summary: "Customer display live updates (SSE)", description: "Signals a customer display that its screen changed; it then reads customer_screen.get again.", customerDisplay: true }),
@@ -61,10 +61,11 @@ const ShowSchema = z.object({
   order_id: z.uuid().nullable().describe("The order open on the POS; null when none is."),
   check_id: z.uuid().nullable().optional().describe("The bill being paid, while the POS is on Pay."),
   tender_type_id: z.uuid().nullable().optional().describe("The payment method chosen on Pay."),
+  still: z.boolean().optional().describe("The same is still open, said again. It is taken only while that is what is shown; it never replaces what was opened since."),
 });
 
-/** Changes in the back office that a customer display draws: its look, its menu and its payment image. */
-const SETTINGS_KINDS = new Set(["brand", "menu", "product", "outlet", "merchant", "tender_type", "availability_rule", "channel_link"]);
+/** Changes in the back office that a customer display draws: its look, its menu and its payment image. `catalogue` is many products at once. */
+const SETTINGS_KINDS = new Set(["brand", "menu", "product", "catalogue", "outlet", "merchant", "tender_type", "availability_rule", "channel_link"]);
 
 export function customerScreenRoutes(app: OpenAPIHono<AppEnv>) {
   defineOp(app, { op: "customer_screen.show", method: "post", path: "/v1/customer-screen", tags: ["customer display"], request: { body: jsonBody(ShowSchema) }, responses: { 200: jsonResponse(mutationResponse(z.object({ displays: z.number().int().describe("Customer displays that show this station.") }))), ...errorResponses } }, async (c) => {
@@ -73,7 +74,7 @@ export function customerScreenRoutes(app: OpenAPIHono<AppEnv>) {
     const pos = (p.type === "station" || p.type === "staff") && p.stationId && p.outletId ? { id: p.stationId, merchantId: p.merchantId, outletId: p.outletId } : null;
     if (!pos) throw AppError.validation("Only a POS station has an order open", { remedy: "Sign in on a paired POS station." });
     if (p.type === "station" && b.order_id) throw new AppError("permission_denied", "A locked station has no order open", { remedy: "Sign in with a PIN, then open the order." });
-    const displays = await showOnCustomerDisplays(pos, { orderId: b.order_id, checkId: b.check_id ?? null, tenderTypeId: b.tender_type_id ?? null });
+    const displays = await showOnCustomerDisplays(pos, { orderId: b.order_id, checkId: b.check_id ?? null, tenderTypeId: b.tender_type_id ?? null }, b.still ?? false);
     return c.json({ data: { displays }, events: [], warnings: [] }, 200);
   });
 

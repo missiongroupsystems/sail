@@ -37,7 +37,7 @@ On Settings > Stations, add a station of kind **Customer display** and choose:
 
 - **Shows the order on**: the POS station at that counter. Add one customer display for each counter.
 - **Between customers**: the logo and a welcome alone, or with the menu one of the outlet's channels sells. Items outside their hours are left out, and sold-out ones are marked.
-- **Code to scan** (optional): a payment method and an image of its payment QR code. The customer sees the image, with the amount, while the cashier has that method chosen on Pay. The image is fixed, so the customer types the amount; use a code that does not carry one, and check that it is your own before you save it. The register does not know whether a payment by such a code arrived: the cashier confirms it as before.
+- **Code to scan** (optional): a payment method and an image of its payment QR code. The customer sees the image, with the amount, while the cashier has that method chosen on Pay. The image is fixed, so the customer types the amount; use a code that does not carry one, and check that it is your own before you save it. Changes records each image set or removed with a short fingerprint, so a code swapped for another can be told from the same one saved again. The register does not know whether a payment by such a code arrived: the cashier confirms it as before.
 
 Then pair the screen: open `/customer` on it and enter the code from Pair a device. The logo and the colours are the brand's, from Settings > Brands: the accent fills the panel with the total, and the background is the page. Without them the panel is black on a light page, under the brand's name.
 

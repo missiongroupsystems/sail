@@ -8,7 +8,6 @@ import { merchantLocale } from "@/lib/locale";
 import { PosShell } from "./components/PosShell";
 import { useMerchant } from "./hooks/queries";
 import { customerScreen } from "./hooks/useCustomerDisplay";
-import { NOTHING_OPEN } from "./lib/customer-screen";
 import { forgetOwnVersions } from "./hooks/useOrderActions";
 import { LockScreen } from "./screens/LockScreen";
 import { PairingScreen } from "./screens/PairingScreen";
@@ -42,10 +41,10 @@ export default function PosApp() {
   const sessionToken = useSessionStore((s) => s.token);
   useStayOnPos();
   useEffect(() => customerScreen.forget(), [stationToken]);
-  // Nobody signed in (a lock, a sign-out, the page opened afresh): a customer display showing this station's order clears.
+  // Nobody signed in (a lock, a sign-out): a customer display showing this station's order clears.
   const locked = Boolean(stationToken) && !sessionToken;
   useEffect(() => {
-    if (locked) customerScreen.show(NOTHING_OPEN);
+    if (locked) customerScreen.clear();
   }, [locked]);
   // A change the register may or may not have made (its answer was lost twice): show the register's state again.
   useEffect(() => onOutcomeUnknown(() => void client.invalidateQueries()), [client]);

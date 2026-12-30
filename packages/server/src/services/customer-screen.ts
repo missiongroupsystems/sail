@@ -1,4 +1,5 @@
-import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { roundCash } from "@sail/shared";
 import { db } from "../db/client.js";
 import { brands, channelLinks, checkAllocations, checks, customerScreens, merchantSettings, orderAdjustments, orderLines, orders, outlets, payments, stations, tenderTypes } from "../db/schema/index.js";
@@ -18,6 +19,12 @@ import { waitingLineIds } from "./open-orders.js";
 /** How long after an order is paid opening it again on the POS still shows it as paid: later, it is someone looking an old order up. */
 export const PAID_SHOWN_MS = 10 * 60_000;
 
+/**
+ * How long the display shows an order the POS no longer speaks for: an iPad that died or a page that was closed says
+ * nothing more. An open POS repeats itself every 30 s (web, `STILL_OPEN_MS`), so a few lost calls do not clear the screen.
+ */
+const SPOKEN_FOR_MS = 2 * 60_000;
+
 /** The station a customer display is paired to, or a refusal for anyone else. */
 export async function customerDisplayOf(p: Principal): Promise<typeof stations.$inferSelect> {
   const [st] = p.type === "station" && p.kind === "customer" ? await db().select().from(stations).where(and(eq(stations.id, p.stationId), eq(stations.merchantId, p.merchantId))).limit(1) : [];
@@ -33,10 +40,26 @@ async function displaysShowing(stationId: string): Promise<number> {
 
 export type ShownOnPos = { orderId: string | null; checkId: string | null; tenderTypeId: string | null };
 
-/** Record what a POS station has open. Returns how many customer displays show it; with none, nothing is kept. */
-export async function showOnCustomerDisplays(station: { id: string; merchantId: string; outletId: string }, shown: ShownOnPos): Promise<number> {
+/**
+ * Record what a POS station has open. Returns how many customer displays show it; with none, nothing is kept, not even
+ * what was said while one did, or it would be on the screen when a display is next set to this station.
+ * `still`: the POS repeats that this is open. It only counts while that is what is shown, so a tab left on an order does
+ * not take the screen back from what another tab of the station opened since.
+ */
+export async function showOnCustomerDisplays(station: { id: string; merchantId: string; outletId: string }, shown: ShownOnPos, still: boolean): Promise<number> {
   const displays = await displaysShowing(station.id);
-  if (displays === 0) return 0;
+  if (displays === 0) {
+    await db().delete(customerScreens).where(eq(customerScreens.stationId, station.id));
+    return 0;
+  }
+  if (still) {
+    const same = (column: AnyPgColumn, value: string | null) => (value === null ? isNull(column) : eq(column, value));
+    await db()
+      .update(customerScreens)
+      .set({ updatedAt: new Date() })
+      .where(and(eq(customerScreens.stationId, station.id), same(customerScreens.orderId, shown.orderId), same(customerScreens.checkId, shown.checkId), same(customerScreens.tenderTypeId, shown.tenderTypeId)));
+    return displays;
+  }
   if (shown.orderId) {
     const [order] = await db().select({ id: orders.id }).from(orders).where(and(eq(orders.id, shown.orderId), eq(orders.outletId, station.outletId))).limit(1);
     if (!order) throw AppError.notFound("order", shown.orderId);
@@ -57,14 +80,14 @@ export async function showOnCustomerDisplays(station: { id: string; merchantId: 
   return displays;
 }
 
-/** What the display's POS station has open, or null: nothing is, it shows no station, or that station is out of use. */
+/** What the display's POS station has open, or null: nothing is, it has gone quiet, the display shows no station, or that station is out of use. */
 export async function shownFor(display: typeof stations.$inferSelect): Promise<(ShownOnPos & { orderId: string }) | null> {
   if (!display.showsStationId) return null;
   const [row] = await db()
     .select({ orderId: customerScreens.orderId, checkId: customerScreens.checkId, tenderTypeId: customerScreens.tenderTypeId })
     .from(customerScreens)
     .innerJoin(stations, eq(stations.id, customerScreens.stationId))
-    .where(and(eq(customerScreens.stationId, display.showsStationId), eq(customerScreens.outletId, display.outletId), isNull(stations.archivedAt), sql`${stations.tokenHash} is not null`))
+    .where(and(eq(customerScreens.stationId, display.showsStationId), eq(customerScreens.outletId, display.outletId), gt(customerScreens.updatedAt, new Date(Date.now() - SPOKEN_FOR_MS)), isNull(stations.archivedAt), sql`${stations.tokenHash} is not null`))
     .limit(1);
   return row?.orderId ? { ...row, orderId: row.orderId } : null;
 }
@@ -80,10 +103,14 @@ export async function customerScreen(display: typeof stations.$inferSelect) {
   const bills = await db().select().from(checks).where(eq(checks.orderId, order.id)).orderBy(asc(checks.index));
   const bill = bills.find((b) => b.id === shown.checkId) ?? null;
 
+  // Refunded since. A POS on the order or bill screen names no bill, and the order itself does not say it was refunded.
+  // One with a bill still to pay goes on showing.
+  const concerned = bill ? [bill] : bills;
+  if (concerned.every((b) => b.status !== "open") && concerned.some((b) => b.status !== "paid")) return WAITING;
+
   const settled = bill ? bill.status !== "open" : order.status === "completed";
   if (settled) {
     const paidAt = bill ? bill.paidAt : order.completedAt;
-    if (bill && bill.status !== "paid") return WAITING; // refunded since
     if (!paidAt || Date.now() - paidAt.getTime() > PAID_SHOWN_MS) return WAITING;
   }
   // A split bill shows its own share of the order; otherwise the bill is the order.

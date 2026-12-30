@@ -9,8 +9,13 @@ import { secretFieldsOf } from "../lib/secrets.js";
 import { keyedDigest } from "../auth/tokens.js";
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-/** The request body holds passwords, and the stored request hash is a fast unsalted SHA-256 of it. Retrying is safe: the old password no longer matches. */
-const NO_KEY = [/^\/v1\/auth\/password$/];
+/**
+ * Mutations that take no key and leave no record. A password change: the request body holds passwords, and the stored
+ * request hash is a fast unsalted SHA-256 of it; retrying is safe, as the old password no longer matches. What a POS has
+ * open for its customer display: it replaces what was said before, so saying it twice changes nothing, and it is said
+ * every half minute.
+ */
+const NO_KEY = [/^\/v1\/auth\/password$/, /^\/v1\/customer-screen$/];
 
 /**
  * Idempotency-Key on every mutation. The key is scoped to

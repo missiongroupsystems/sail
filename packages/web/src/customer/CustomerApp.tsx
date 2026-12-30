@@ -18,6 +18,11 @@ const DEVICE_LOCALE: LocaleSettings = { currency: null, currencyExponent: null, 
 const keys = { screen: ["customer", "screen"] as const, settings: ["customer", "settings"] as const };
 /** A blip shorter than this keeps the order on screen; past it the customer is sent to the cashier. */
 const LOST_AFTER_MS = 4_000;
+/**
+ * The screen is read again this often even when nothing is signalled: a connection can die without saying so, and then the
+ * read that fails is what tells. It also catches a signal that was missed.
+ */
+const SCREEN_EVERY_MS = 10_000;
 /** Dishes come on and go off sale by the clock, which no event says. */
 const SETTINGS_EVERY_MS = 10 * 60_000;
 /** A save in the back office can be several events: one read for the burst. */
@@ -59,10 +64,12 @@ const againWhenUnreachable = (q: { state: { status: string; error: unknown; erro
 
 function Display({ name }: { name: string }) {
   useWakeLock(true);
-  const connected = useScreenStream();
-  const screen = useQuery({ queryKey: keys.screen, queryFn: () => getCustomerScreen(customerApi()), refetchInterval: againWhenUnreachable, refetchIntervalInBackground: true });
+  const connectedAt = useScreenStream();
+  const screen = useQuery({ queryKey: keys.screen, queryFn: () => getCustomerScreen(customerApi()), refetchInterval: (q) => againWhenUnreachable(q) || SCREEN_EVERY_MS, refetchIntervalInBackground: true });
   const settings = useQuery({ queryKey: keys.settings, queryFn: () => getScreenSettings(customerApi()), refetchInterval: (q) => againWhenUnreachable(q) || SETTINGS_EVERY_MS, refetchIntervalInBackground: true });
-  const lost = useLasting(!connected || screen.isError || (settings.isError && !settings.data), LOST_AFTER_MS);
+  // What was read before the connection came back may be the last customer's order: it counts again once read since.
+  const current = connectedAt !== null && screen.dataUpdatedAt >= connectedAt;
+  const lost = useLasting(!current || screen.isError || (settings.isError && !settings.data), LOST_AFTER_MS);
   if (lost) return <OfflineScreen settings={settings.data ?? null} />;
   if (!screen.data || !settings.data) return null;
   return (
@@ -103,10 +110,13 @@ function Shown({ screen: read, settings, name }: { screen: CustomerScreen; setti
   return <WaitingScreen settings={settings} />;
 }
 
-/** Live updates: the register signals that the order or the display's settings changed, and each is read again. */
-function useScreenStream(): boolean {
+/**
+ * Live updates: the register signals that the order or the display's settings changed, and each is read again. Returns
+ * when the connection now up was made, or null while there is none.
+ */
+function useScreenStream(): number | null {
   const qc = useQueryClient();
-  const [connected, setConnected] = useState(false);
+  const [connectedAt, setConnectedAt] = useState<number | null>(null);
   useEffect(() => {
     let settling: ReturnType<typeof setTimeout> | null = null;
     const readSettings = () => {
@@ -126,10 +136,14 @@ function useScreenStream(): boolean {
       onChange: (change) => {
         if (change.aggregate_kind && change.aggregate_kind !== "order") readSettings();
       },
-      onStatus: (status) => setConnected(status === "online"),
+      onStatus: (status) => {
+        if (status !== "online") setConnectedAt(null);
+      },
       // Each connection starts from what the register says now: something may have changed while there was none.
       onConnected: () => {
-        void qc.refetchQueries({ queryKey: keys.screen });
+        setConnectedAt(Date.now());
+        // A read already on its way was asked before this connection: it is dropped, not waited for.
+        void qc.cancelQueries({ queryKey: keys.screen }).then(() => qc.refetchQueries({ queryKey: keys.screen }));
         readSettings();
       },
     });
@@ -139,7 +153,7 @@ function useScreenStream(): boolean {
       if (settling) clearTimeout(settling);
     };
   }, [qc]);
-  return connected;
+  return connectedAt;
 }
 
 /** Whether `on` has been true for `ms` without a break. */

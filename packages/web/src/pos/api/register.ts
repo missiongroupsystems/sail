@@ -82,8 +82,9 @@ export async function pairStation(api: PosApi, code: string, deviceLabel: string
 }
 
 /** What this station has open, for the customer displays that show it (lib/customer-screen.ts). */
-export async function showOnCustomerDisplay(api: PosApi, shown: { order_id: string | null; check_id: string | null; tender_type_id: string | null }): Promise<void> {
-  await req(api.POST("/v1/customer-screen", { body: shown, headers: headers() }));
+export async function showOnCustomerDisplay(api: PosApi, shown: { order_id: string | null; check_id: string | null; tender_type_id: string | null }, still: boolean): Promise<void> {
+  // The key is the client's sign that each call is its own: without one, going back at once to the order just left is taken for a double click.
+  await req(api.POST("/v1/customer-screen", { body: { ...shown, still }, headers: headers() }));
 }
 
 /**

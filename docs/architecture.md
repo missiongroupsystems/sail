@@ -89,7 +89,9 @@ A customer display is a station of kind `customer`, paired like the others and o
 
 The register does not otherwise know what is on a cashier's screen, so the POS says so. While a customer display shows its station, it calls `customer_screen.show` with the order open, the bill being paid and the payment method chosen, or nothing when it leaves the order or locks (`pos/lib/customer-screen.ts`: one call at a time, always the latest, so two quick moves cannot arrive the wrong way round). That is the state of a screen, not a fact about the sale, so it is one row per POS station in `customer_screens`, not an event: a trigger sends a `customer_screen` notification when it changes, on the same `sail_events` channel. The display's stream passes on that notice, the events of the one order it shows and changes to its brand and menu; on each the display reads `customer_screen.get` again. Every amount is one the register stored, cash rounding included, and the display adds nothing up.
 
-An order paid more than 10 minutes ago reads as nothing open, so looking up an old order on the POS does not put it in front of the next customer.
+Nothing old may stay in front of the next customer. While an order stays open the POS says so again every 30 seconds, and one it has not spoken for in 2 minutes reads as nothing open, so an iPad that dies does not leave its order up. The display reads its screen every 10 seconds as well as on a signal, so a connection that dies in silence is noticed; after a break it shows no order until it has read the screen again. These calls take no Idempotency-Key and never make the POS read everything again when they go unanswered.
+
+An order paid more than 10 minutes ago, or refunded since, reads as nothing open, so looking up an old order on the POS does not put it in front of the next customer.
 
 ## Kitchen display
 

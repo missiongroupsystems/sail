@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { randomUUID } from "node:crypto";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -90,10 +91,14 @@ function assertPaymentImage(url: string | null | undefined) {
   const problem = url ? logoUrlProblem(url) : null;
   if (problem) throw AppError.validation(problem, { remedy: LOGO_HINT, details: { field: "payment_image_url", max_bytes: LOGO_MAX_BYTES } });
 }
-/** A station as an event or an audit entry records it: that an image was set or removed, never its bytes. */
-function withoutImageBytes<T extends { payment_image_url?: string | null }>(s: T): Omit<T, "payment_image_url"> & { payment_image?: "set" | "removed" } {
+/**
+ * A station as an event or an audit entry records it: that an image was set or removed, never its bytes. The fingerprint
+ * tells one image from another: customers pay by this code, so one swapped for another must not read as the same one saved again.
+ */
+function withoutImageBytes<T extends { payment_image_url?: string | null }>(s: T): Omit<T, "payment_image_url"> & { payment_image?: "set" | "removed"; payment_image_fingerprint?: string } {
   const { payment_image_url, ...rest } = s;
-  return payment_image_url === undefined ? rest : { ...rest, payment_image: payment_image_url ? "set" : "removed" };
+  if (payment_image_url === undefined) return rest;
+  return payment_image_url ? { ...rest, payment_image: "set", payment_image_fingerprint: createHash("sha256").update(payment_image_url).digest("hex").slice(0, 8) } : { ...rest, payment_image: "removed" };
 }
 
 /** A logo the register can keep in the brand's row (shared/logo.ts): refused under the field otherwise. */
@@ -644,8 +649,8 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
       .returning();
     await assertDestinations(row!);
     await assertCustomerDisplay(row!);
-    const ev = await appendEvent({ merchantId: p.merchantId, outletId: body.outlet_id, type: "station.created", aggregate: { kind: "station", id: row!.id }, operationId: "stations.create", payload: withoutImageBytes(toStation(row!)), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: await businessDayInputs(p.merchantId, body.outlet_id) }, p);
-    await recordAudit(p, { action: "stations.create", targetKind: "station", targetId: row!.id, outletId: body.outlet_id, details: { name: row!.name } });
+    const ev = await appendEvent({ merchantId: p.merchantId, outletId: body.outlet_id, type: "station.created", aggregate: { kind: "station", id: row!.id }, operationId: "stations.create", payload: withoutImageBytes({ ...toStation(row!), payment_image_url: row!.paymentImageUrl ?? undefined }), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: await businessDayInputs(p.merchantId, body.outlet_id) }, p);
+    await recordAudit(p, { action: "stations.create", targetKind: "station", targetId: row!.id, outletId: body.outlet_id, details: withoutImageBytes({ name: row!.name, payment_image_url: row!.paymentImageUrl ?? undefined }) });
     return c.json({ data: toStation(row!, p), events: [ev], warnings: [] }, 201);
   });
 

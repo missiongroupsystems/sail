@@ -29,7 +29,7 @@ const MONEY_KEY = /(^|_)(amount|total|price|tip|tips|float|change|rounding|cents
 type Filters = { action?: string; actor_id?: string; target_kind?: string; from?: string; to?: string };
 
 /** Keys an owner has no use for: ids and internal keys (the target column already names what changed, and the action how a proposal ended). */
-const HIDDEN_KEY = /(^|_)(id|ids|key)$|^(order_no|archived|seeded|rule_kind|logo_bytes|outcome)$/;
+const HIDDEN_KEY = /(^|_)(id|ids|key)$|^(order_no|archived|seeded|rule_kind|logo_bytes|payment_image_fingerprint|outcome)$/;
 /** Words for the keys whose own name reads poorly. */
 const KEY_WORDS: Record<string, string> = { ip: "IP address", is_default_kitchen: "Default kitchen printer", code_page_cjk: "Chinese, Japanese, Korean names", action: "For", rule_name: "Rule", entered_value: "Value", order_type: "Type", invoice_no: "Invoice", refund_receipt_no: "Receipt", reversed_payments: "Payments reversed", tip_cents: "Tip", rounding_cents: "Rounding", pin_changed: "PIN changed", provider_ref: "Provider reference", takeaway_ref: "Takeaway reference", sections_replaced: "Menu sections changed", variance: "Cash difference", variance_reason: "Reason" };
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -60,6 +60,12 @@ export function compact(entry: Pick<AuditEntry, "details" | "target_label" | "va
     // A brand's logo is recorded as the fact, never the image: "Logo set", "Logo removed".
     if (k === "logo" && (v === "set" || v === "removed")) {
       parts.push(`Logo ${v}`);
+      continue;
+    }
+    // A customer display's payment code: which one, as a swapped code is money going elsewhere.
+    if (k === "payment_image" && (v === "set" || v === "removed")) {
+      const mark = entry.details.payment_image_fingerprint;
+      parts.push(`Payment image ${v}${typeof mark === "string" ? ` (fingerprint ${mark})` : ""}`);
       continue;
     }
     if (v === true) {

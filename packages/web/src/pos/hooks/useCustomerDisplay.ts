@@ -10,7 +10,7 @@ import { useUiStore } from "../state/ui";
 import { posApi } from "./useApi";
 
 /** One for the page: what it told the register last outlives a lock and the next sign-in. */
-export const customerScreen = createCustomerScreen((shown) => showOnCustomerDisplay(posApi(), shown), registerUnreachable);
+export const customerScreen = createCustomerScreen((shown, still) => showOnCustomerDisplay(posApi(), shown, still), registerUnreachable);
 
 /** While a customer display shows this station, the register is told which order, bill and payment method it has open. */
 export function useCustomerDisplay(stations: Station[] | undefined, stationId: string) {
@@ -19,5 +19,6 @@ export function useCustomerDisplay(stations: Station[] | undefined, stationId: s
   const payTenderId = useUiStore((s) => s.payTenderId);
   useEffect(() => {
     if (linked) customerScreen.show(shownFor(screen, payTenderId));
+    else customerScreen.clear();
   }, [linked, screen, payTenderId]);
 }

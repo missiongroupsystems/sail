@@ -20,6 +20,8 @@ export const hasCustomerDisplay = (stations: Pick<Station, "kind" | "archived" |
  * read that it was paid: the paid bill stays up this long, and the display keeps it a while from there.
  */
 export const AFTER_PAY_MS = 3_000;
+/** How often an order that stays open is said again: the register takes one not spoken for in 2 minutes off the display. */
+export const STILL_OPEN_MS = 30_000;
 const RETRY_MS = [1_000, 3_000, 10_000, 30_000];
 
 const same = (a: Shown | null, b: Shown) => a !== null && a.order_id === b.order_id && a.check_id === b.check_id && a.tender_type_id === b.tender_type_id;
@@ -27,34 +29,47 @@ const same = (a: Shown | null, b: Shown) => a !== null && a.order_id === b.order
 /**
  * Tells the register what the station has open: one call at a time and always the latest, so two quick moves cannot
  * arrive the wrong way round and leave an old order in front of the next customer. A call the register could not answer
- * is made again; one it refused is not, and never reaches the cashier, whose work does not depend on it.
+ * is made again; one it refused is not, and never reaches the cashier, whose work does not depend on it. While an order
+ * stays open it is said again, so that a station that dies does not leave it in front of the next customer.
  */
-export function createCustomerScreen(send: (shown: Shown) => Promise<void>, retriable: (e: unknown) => boolean) {
+export function createCustomerScreen(send: (shown: Shown, still: boolean) => Promise<void>, retriable: (e: unknown) => boolean) {
   let wanted: Shown | null = null;
   /** What the register last took; null when it is not known, as when the page opens. */
   let told: Shown | null = null;
   let sending = false;
+  /** Goes up when the device is paired again: an answer about the station before says nothing of the one it is now. */
+  let pairing = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let beat: ReturnType<typeof setTimeout> | null = null;
   let failures = 0;
 
-  const later = (ms: number) => {
+  const later = (ms: number, still = false) => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = null;
-      void flush();
+      void flush(still);
     }, ms);
   };
-  const flush = async () => {
-    if (sending || timer || !wanted || same(told, wanted)) return;
+  const flush = async (still = false) => {
+    if (sending || timer || !wanted || (!still && same(told, wanted))) return;
+    if (beat) clearTimeout(beat);
+    beat = null;
     sending = true;
     const now = wanted;
+    const on = pairing;
+    const again = still && same(told, now);
     try {
-      await send(now);
-      told = now;
+      await send(now, again);
       failures = 0;
+      if (on === pairing) {
+        told = now;
+        if (now.order_id) beat = setTimeout(() => void flush(true), STILL_OPEN_MS);
+      }
     } catch (e) {
-      if (retriable(e)) later(RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]!);
-      else told = now;
+      if (on === pairing) {
+        if (retriable(e)) later(RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]!, again);
+        else told = now;
+      }
     } finally {
       sending = false;
     }
@@ -64,6 +79,16 @@ export function createCustomerScreen(send: (shown: Shown) => Promise<void>, retr
     /** The device is paired to another station: what was said of the last one says nothing of this one. */
     forget() {
       told = wanted = null;
+      pairing++;
+      for (const t of [timer, beat]) if (t) clearTimeout(t);
+      timer = beat = null;
+    },
+    /**
+     * Nothing is open here any more. A page that has said nothing has nothing to take back: with no customer display
+     * there is no call, and a second tab opened on its lock screen leaves the first one's order alone.
+     */
+    clear() {
+      if (wanted) this.show(NOTHING_OPEN);
     },
     show(shown: Shown) {
       const leavingPay = shown.order_id === null && (wanted ?? told)?.check_id != null;

@@ -4155,7 +4155,7 @@ export interface paths {
         put?: never;
         /**
          * Show an order on the customer display
-         * @description The POS calls it as the cashier opens an order, goes to pay a bill, chooses a payment method, or leaves: the customer displays that show this station follow. It changes nothing on the order and is no event. A locked station (no PIN session) can only clear the screen.
+         * @description The POS calls it as the cashier opens an order, goes to pay a bill, chooses a payment method, or leaves: the customer displays that show this station follow. It changes nothing on the order and is no event. While it stays there the POS says so again every 30 seconds (`still`); an order it has not spoken for in 2 minutes leaves the screen. Takes no Idempotency-Key. A locked station (no PIN session) can only clear the screen.
          */
         post: operations["customer_screen.show"];
         delete?: never;
@@ -41164,6 +41164,8 @@ export interface operations {
                      * @description The payment method chosen on Pay.
                      */
                     tender_type_id?: string | null;
+                    /** @description The same is still open, said again. It is taken only while that is what is shown; it never replaces what was opened since. */
+                    still?: boolean;
                 };
             };
         };
