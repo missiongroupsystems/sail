@@ -137,7 +137,7 @@ describe("setting up a customer display", () => {
     expect(log!.n).toBe(0);
   });
 
-  it("records which payment image was set, so one swapped for another shows in Changes", async () => {
+  it("records which payment image was set, so one swapped for another shows in Activity", async () => {
     type Logged = { payment_image?: string; payment_image_fingerprint?: string };
     const OTHER = PNG.replace("mNk", "mNg");
     const st = await create({ payment_tender_type_id: ids.qr, payment_image_url: PNG });
