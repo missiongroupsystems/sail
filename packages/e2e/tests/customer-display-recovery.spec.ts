@@ -196,6 +196,30 @@ test("customer display: an order closed while the display showed another counter
   }
 });
 
+test("customer display: a quantity of two digits stands clear of the name beside it", async ({ browser, page, watch }) => {
+  test.setTimeout(300_000);
+  const c = await counter(browser, page, watch);
+  try {
+    await keyInOne(c);
+    for (let i = 1; i < 12; i++) await c.pos.getByRole("button", { name: /^Mee Goreng,/ }).click();
+    await expect(c.screen.getByText("12 items", { exact: true })).toBeVisible();
+    for (const size of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }, { width: 390, height: 844 }]) {
+      await c.screen.setViewportSize(size);
+      const edges = async (text: string) =>
+        c.screen.getByText(text, { exact: true }).evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const { left, right, height } = range.getBoundingClientRect();
+          return { left, right, height };
+        });
+      const [quantity, name] = [await edges("12"), await edges("Mee Goreng")];
+      expect(name.left - quantity.right, `gap at ${size.width} wide`).toBeGreaterThan(quantity.height / 6);
+    }
+  } finally {
+    await c.close();
+  }
+});
+
 test("customer display: prices changed in bulk are on the menu between customers at once", async ({ browser, page, watch }) => {
   test.setTimeout(300_000);
   const links = await register<{ data: { id: string; channel: string; outlet_id?: string }[] }>("GET", `/v1/channel-links?outlet_id=${devLocal().outletId}`);
