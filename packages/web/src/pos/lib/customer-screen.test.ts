@@ -91,3 +91,46 @@ test("a call with no answer is made again with what is open by then; a refused o
   await settle();
   assert.deepEqual(refused, ["a"]);
 });
+
+test("a station that has shown the customer nothing has nothing to clear", async () => {
+  const sent: Shown[] = [];
+  const screen = createCustomerScreen(async (s) => void sent.push(s), () => false);
+  screen.clear(); // the page opens on the lock screen: no display, or another tab's order on it
+  await settle();
+  assert.deepEqual(sent, []);
+  screen.show(order("a"));
+  await settle();
+  screen.clear();
+  await settle();
+  assert.deepEqual(sent, [order("a"), NOTHING_OPEN]);
+  screen.clear();
+  await settle();
+  assert.equal(sent.length, 2);
+});
+
+test("while an order stays open the register hears so every 30 seconds, and no longer once it is left", async () => {
+  const sent: [string | null, boolean][] = [];
+  const screen = createCustomerScreen(async (s, still) => void sent.push([s.order_id, still]), () => false);
+  const pass = async (ms: number) => {
+    mock.timers.tick(ms);
+    await settle();
+  };
+  screen.show(order("a"));
+  await settle();
+  await pass(30_000);
+  await pass(30_000);
+  assert.deepEqual(sent, [["a", false], ["a", true], ["a", true]]);
+  screen.show(order("b"));
+  await settle();
+  await pass(29_000);
+  assert.deepEqual(sent.slice(3), [["b", false]]);
+  screen.show(NOTHING_OPEN);
+  await settle();
+  await pass(120_000);
+  assert.deepEqual(sent.slice(4), [[null, false]]);
+  screen.show(order("c"));
+  await settle();
+  screen.forget(); // paired to another station
+  await pass(120_000);
+  assert.deepEqual(sent.slice(5), [["c", false]]);
+});

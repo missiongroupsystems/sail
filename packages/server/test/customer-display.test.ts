@@ -43,6 +43,8 @@ const pair = async (stationId: string, adminToken: string) => {
   return (await call<{ data: { station_token: string } }>("POST", "/v1/stations/pair", { body: { code: code.data.code, device_label: "Counter screen" }, idempotencyKey: null })).body.data.station_token;
 };
 const show = (token: string, orderId: string | null, more: { check_id?: string; tender_type_id?: string } = {}) => call<{ data: { displays: number }; code?: string }>("POST", "/v1/customer-screen", { token, body: { order_id: orderId, ...more } });
+/** What the POS says every half minute while the same order stays open on it. */
+const still = (token: string, orderId: string) => call("POST", "/v1/customer-screen", { token, body: { order_id: orderId, still: true } });
 const screen = async (token = tokens.screen) => (await must<{ data: Screen }>("GET", "/v1/customer-screen", token)).data;
 const orderOf = async (id: string) => (await must<{ data: Order }>("GET", `/v1/orders/${id}`, tokens.cashier)).data;
 const openOrder = async (token = tokens.cashier, opened: Record<string, unknown> = { order_type: "takeaway" }) => (await must<{ data: Order }>("POST", "/v1/orders", token, { order_id: randomUUID(), ...opened })).data;
@@ -133,6 +135,28 @@ describe("setting up a customer display", () => {
     await must("PATCH", `/v1/stations/${ids.screen}`, A.admin.token, { payment_image_url: PNG });
     const [log] = await db.sql<{ n: number }[]>`select (select count(*) from events where payload::text like '%base64%')::int + (select count(*) from audit_log where details::text like '%base64%')::int as n`;
     expect(log!.n).toBe(0);
+  });
+
+  it("records which payment image was set, so one swapped for another shows in Changes", async () => {
+    type Logged = { payment_image?: string; payment_image_fingerprint?: string };
+    const OTHER = PNG.replace("mNk", "mNg");
+    const st = await create({ payment_tender_type_id: ids.qr, payment_image_url: PNG });
+    const id = st.body.data["id"] as string;
+    const events = async (stationId: string) => (await db.sql<{ payload: Logged }[]>`select payload from events where aggregate_id = ${stationId} order by seq`).map((e) => e.payload);
+    const audits = async () => (await db.sql<{ details: Logged }[]>`select details from audit_log where target_id = ${id} order by occurred_at, id`).map((e) => e.details);
+    for (const payment_image_url of [PNG, OTHER, null]) await must("PATCH", `/v1/stations/${id}`, A.admin.token, { payment_image_url });
+    for (const logged of [await events(id), await audits()]) {
+      expect(logged.map((l) => l.payment_image)).toEqual(["set", "set", "set", "removed"]);
+      const [created, same, swapped, removed] = logged.map((l) => l.payment_image_fingerprint);
+      expect(created).toMatch(/^[0-9a-f]{8}$/);
+      expect(same).toBe(created);
+      expect(swapped).toMatch(/^[0-9a-f]{8}$/);
+      expect(swapped).not.toBe(created);
+      expect(removed).toBeUndefined();
+    }
+    // A station made without one says nothing of an image.
+    expect((await events(ids.pos))[0]).not.toHaveProperty("payment_image");
+    await must("PATCH", `/v1/stations/${id}`, A.admin.token, { archived: true });
   });
 
   it("a code for a customer display does not pair a POS, and says where it goes", async () => {
@@ -235,6 +259,17 @@ describe("the order on the screen", () => {
     expect((await screen()).state).toBe("waiting");
   });
 
+  it("does not show an order refunded since as paid, with its bill open on the POS or not", async () => {
+    await addLine(orderId, { product_id: ids.toast });
+    await pay(orderId, ids.qr);
+    const check_id = (await orderOf(orderId)).checks[0]!.id;
+    await must("POST", `/v1/checks/${check_id}/refunds`, A.admin.token, { refund_id: randomUUID(), request: { kind: "full" }, reason: "Guest complaint", print: false });
+    await show(tokens.cashier, orderId, { check_id });
+    expect((await screen()).state).toBe("waiting");
+    await show(tokens.cashier, orderId);
+    expect((await screen()).state).toBe("waiting");
+  });
+
   it("shows only its own bill of a split order", async () => {
     await addLine(orderId, { product_id: ids.toast, quantity: 2 });
     await must("POST", `/v1/orders/${orderId}/checks/split-even`, tokens.cashier, { n: 2 });
@@ -276,6 +311,66 @@ describe("what the POS may put on the screen", () => {
     expect((await show(tokens.pos, o.id)).status).toBe(403);
     expect((await show(tokens.pos, null)).status).toBe(200);
     expect((await screen()).state).toBe("waiting");
+  });
+
+  it("an order closed while no display showed the station does not come back when one is linked again", async () => {
+    const o = await openOrder();
+    await addLine(o.id, { product_id: ids.toast });
+    await show(tokens.cashier, o.id);
+    expect((await screen()).state).toBe("order");
+    await must("PATCH", `/v1/stations/${ids.screen}`, A.admin.token, { shows_station_id: ids.pos2 });
+    await show(tokens.cashier, null);
+    await must("PATCH", `/v1/stations/${ids.screen}`, A.admin.token, { shows_station_id: ids.pos });
+    expect((await screen()).state).toBe("waiting");
+  });
+
+  it("an order the POS has stopped speaking for leaves the screen after two minutes; a POS still on it keeps it there", async () => {
+    const o = await openOrder();
+    await addLine(o.id, { product_id: ids.toast });
+    await show(tokens.cashier, o.id);
+    const later = (seconds: number) => db.sql`update customer_screens set updated_at = updated_at - make_interval(secs => ${seconds}) where station_id = ${ids.pos}`;
+    await later(110);
+    expect((await screen()).state).toBe("order");
+    await still(tokens.cashier, o.id);
+    await later(110);
+    expect((await screen()).state).toBe("order");
+    await later(11);
+    expect((await screen()).state).toBe("waiting");
+  });
+
+  it("a POS saying its order is still open does not take the screen from what was opened since", async () => {
+    const [first, second] = [await openOrder(), await openOrder()];
+    for (const o of [first, second]) await addLine(o.id, { product_id: ids.toast });
+    await show(tokens.cashier, first.id);
+    await show(tokens.cashier, second.id); // another tab of the same station
+    expect((await still(tokens.cashier, first.id)).status).toBe(200);
+    expect((await screen()).order?.id).toBe(second.id);
+    await show(tokens.cashier, null);
+    await still(tokens.cashier, first.id);
+    expect((await screen()).state).toBe("waiting");
+  });
+
+  it("needs no Idempotency-Key and leaves no record: it is said again and again", async () => {
+    const o = await openOrder();
+    const keys = async () => (await db.sql<{ n: number }[]>`select count(*)::int as n from idempotency_keys`)[0]!.n;
+    const before = await keys();
+    expect((await call("POST", "/v1/customer-screen", { token: tokens.cashier, body: { order_id: o.id }, idempotencyKey: null })).status).toBe(200);
+    expect(await keys()).toBe(before);
+  });
+
+  it("a cashier held to the lowest risk ceiling moves the screen without asking a manager", async () => {
+    const o = await openOrder();
+    await addLine(o.id, { product_id: ids.toast });
+    const proposals = async () => (await db.sql<{ n: number }[]>`select count(*)::int as n from proposals`)[0]!.n;
+    const before = await proposals();
+    await db.sql`update staff set risk_ceiling = 'T0' where merchant_id = ${A.merchantId}`;
+    try {
+      expect((await show(tokens.cashier, o.id)).status).toBe(200);
+      expect((await screen()).order?.id).toBe(o.id);
+      expect(await proposals()).toBe(before);
+    } finally {
+      await db.sql`update staff set risk_ceiling = null where merchant_id = ${A.merchantId}`;
+    }
   });
 
   it("keeps nothing for a station no display shows", async () => {
@@ -324,6 +419,16 @@ describe("live updates", () => {
     ac.abort();
     // The item added and the order priced again, then the two changes of screen.
     expect(got.map((e) => [e.event, (e.data as { aggregate_id?: string }).aggregate_id])).toEqual([["hello", undefined], ["change", shown.id], ["change", shown.id], ["change", undefined], ["change", undefined]]);
+  });
+
+  it("signals a change to many prices at once, as it does one", async () => {
+    const ac = new AbortController();
+    const reading = readSse(await open(ac), 2, 3000);
+    await settle();
+    await must("POST", "/v1/products/bulk-price", A.admin.token, { changes: [{ product_id: ids.eggs, price: 280 }] });
+    const got = await reading;
+    ac.abort();
+    expect(got.map((e) => [e.event, (e.data as { type?: string }).type])).toEqual([["hello", undefined], ["change", "product.updated"]]);
   });
 
   it("ends when the display is set to another station, and when it is unpaired", async () => {

@@ -20,6 +20,11 @@ test("a brand's logo reads as the fact, never its bytes or size", () => {
   assert.equal(compact({ details: { logo: "removed" }, target_label: "Juniper", value_kind: null }, money), "Logo removed");
 });
 
+test("a payment image says which one was set, so a swapped code can be told from one saved again", () => {
+  assert.equal(compact({ details: { payment_image: "set", payment_image_fingerprint: "3f2a9c1b" }, target_label: "Screen", value_kind: null }, money), "Payment image set (fingerprint 3f2a9c1b)");
+  assert.equal(compact({ details: { payment_image: "removed" }, target_label: "Screen", value_kind: null }, money), "Payment image removed");
+});
+
 test("nested details are counted in words, never as +3 more", () => {
   const text = compact({ details: { a: { x: 1 }, b: [1], c: { y: 2 }, port: 9100 }, target_label: null, value_kind: null }, money);
   assert.equal(text, "Port: 9100 · and 3 more");
