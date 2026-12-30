@@ -268,6 +268,8 @@ With `ONEMAP_EMAIL` and `ONEMAP_PASSWORD` set, the address fields suggest Singap
 
 **Kitchen displays.** A station of kind Kitchen display pairs the same way, with the code entered at `/kds` on the screen. It needs no PIN and no back-office sign-in, and shows only the tickets of its display destinations ([configuration.md](configuration.md#kitchen-display)). `/pos` refuses a kitchen display's code and `/kds` a POS station's, before the code is used.
 
+**Customer displays.** A station of kind Customer display pairs the same way, with the code entered at `/customer` on the screen facing the customer. It needs no PIN and no back-office sign-in, and shows only the order open on the POS station chosen for it ([configuration.md](configuration.md#customer-display)).
+
 **Print relays.** One per outlet, paired with a code from Printing > Print hubs. Install, printers, replacement and troubleshooting: [runbooks/relay.md](runbooks/relay.md).
 
 ## Security settings to change
@@ -285,6 +287,6 @@ With `ONEMAP_EMAIL` and `ONEMAP_PASSWORD` set, the address fields suggest Singap
 ## Operating
 
 - **Card payments recorded by hand** need checking: compare each card tender's total on the Z-report with the terminal's end-of-day total before closing the shift. A payment taken but not recorded: record it with the terminal reference. Recorded but declined, or the wrong tender: void it (`payments.void`, a Manager) while the shift is open, then record the right tender; after the shift closes, refund it by amount with a reason. Anything left over goes in the shift's variance reason. Tenders linked to a provider are recorded by the register from the provider's answer; a void of one is given back at the provider before the payment is reversed.
-- **Releases.** Run migrations before the new API starts. Because migrations only add, the previous API image still runs against the newer schema, so rolling back the API is a redeploy of the old image. Never edit an applied migration; write a new one that reverses it. Deploy the web apps after the API whose spec they were generated from. Restoring a database backup rewinds sales, so treat it as a last resort.
+- **Releases.** Run migrations before the new API starts. Because migrations only add, the previous API image still runs against the newer schema, so rolling back the API is a redeploy of the old image. Before going back to a release without customer displays, archive every customer display station (Settings > Stations): that release does not know the limits on their tokens and would let them read what a POS station can. Never edit an applied migration; write a new one that reverses it. Deploy the web apps after the API whose spec they were generated from. Restoring a database backup rewinds sales, so treat it as a last resort.
 
 There is no offline mode: if the API is unreachable, stations stop. Agree a paper fallback with each outlet, and alert on `/health`, 503 responses, late print jobs (`GET /v1/outlets/{id}/print-jobs?late=true`) and relays shown offline.

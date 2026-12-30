@@ -11,6 +11,7 @@ import { logger } from "../logger.js";
 export type Notification =
   | { kind: "event"; merchant_id: string; outlet_id: string | null; seq: number; type: string; aggregate_kind: string; aggregate_id: string }
   | { kind: "print_job"; merchant_id: string; outlet_id: string; job_id: string; status: string; printer_id: string | null; relay_hint: string | null }
+  | { kind: "customer_screen"; merchant_id: string; outlet_id: string; station_id: string; order_id: string | null }
   | { kind: "resync" };
 
 type Subscriber = (n: Notification) => void;
@@ -23,6 +24,7 @@ let connectCount = 0;
 export function channelKeys(n: Notification): string[] {
   if (n.kind === "resync") return [...subscribers.keys()];
   if (n.kind === "print_job") return [`relay:${n.outlet_id}`, `outlet:${n.outlet_id}`];
+  if (n.kind === "customer_screen") return [`customer_screen:${n.station_id}`];
   const keys = [`merchant:${n.merchant_id}`];
   if (n.outlet_id) keys.push(`outlet:${n.outlet_id}`);
   if (n.aggregate_kind === "order") keys.push(`order:${n.aggregate_id}`);

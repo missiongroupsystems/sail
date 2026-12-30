@@ -256,6 +256,10 @@ function enforce(c: { get(k: "principal"): AppEnv["Variables"]["principal"] | un
       details: { action: spec.op, principal_type: principal.type },
     });
   }
+  // A customer display faces the public, so its token reads the order it shows and nothing else of the outlet.
+  if (principal.type === "station" && principal.kind === "customer" && !spec.customerDisplay) {
+    throw new AppError("permission_denied", "A customer display only shows the order", { remedy: "Pair this device to a POS station to work on it.", details: { action: spec.op } });
+  }
   // An agent's toolsets bound what it may do, not only which tools it is shown.
   if (principal.type === "agent" && !spec.mcp.toolsets.some((t) => principal.toolsets.includes(t))) {
     throw new AppError("permission_denied", `${spec.op} is outside this agent's toolsets`, { remedy: "An Admin can widen the identity's toolsets.", details: { action: spec.op, toolsets: spec.mcp.toolsets } });

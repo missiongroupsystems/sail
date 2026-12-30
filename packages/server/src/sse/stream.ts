@@ -72,6 +72,8 @@ export function serveStream(c: AppContext, keys: string[], hello: Record<string,
         return;
       }
       if (n.kind === "resync") return void (await send("resync", {}));
+      // What the POS has open changed: the display reads its screen again. It has no sequence, as it is no event.
+      if (n.kind === "customer_screen") return void (await send("change", {}));
       await send("change", { seq: n.seq, type: n.type, outlet_id: n.outlet_id, aggregate_kind: n.aggregate_kind, aggregate_id: n.aggregate_id });
     };
     release();

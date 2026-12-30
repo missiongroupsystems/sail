@@ -2,8 +2,9 @@
 
 import { useConfirm } from "@/components/backoffice/Confirm";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { accentOnBackground, BACKGROUND_PROBLEM, backgroundAllowed, brandBackground, BrandLogo, Button, DataTable, EmptyState, fieldDescription, fieldError, fieldLabel, fieldWrap, InlineError, Sheet, StatusDot, Switch, type DataTableColumn, Pill, FieldsLocked } from "@sail/ui";
-import { LOGO_HINT, LOGO_TYPES, logoFileProblem, logoUrlProblem } from "@sail/shared";
+import { accentOnBackground, BACKGROUND_PROBLEM, backgroundAllowed, brandBackground, Button, DataTable, EmptyState, InlineError, Sheet, StatusDot, Switch, type DataTableColumn, Pill, FieldsLocked } from "@sail/ui";
+import { logoUrlProblem } from "@sail/shared";
+import { ImageField } from "@/components/forms/ImageField";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -80,60 +81,17 @@ function ColourField({ form, name, label, picker, isDisabled }: { form: UseFormR
   );
 }
 
-/**
- * The logo: chosen from a file, which is checked (type and size) before it is read, then kept in the form as a data URL.
- * Shown at a fixed size, with Remove beside it.
- */
 function LogoField({ form, isDisabled }: { form: UseFormReturn<Values>; isDisabled: boolean }) {
-  const input = useRef<HTMLInputElement>(null);
-  const logo = form.watch("logo_url");
-  const error = form.formState.errors.logo_url?.message;
-  const set = (value: string) => form.setValue("logo_url", value, { shouldDirty: true, shouldValidate: true });
-  const pick = (file: File | undefined) => {
-    if (!file) return;
-    const problem = logoFileProblem(file);
-    if (problem) return form.setError("logo_url", { type: "file", message: problem });
-    const reader = new FileReader();
-    reader.onload = () => set(String(reader.result));
-    reader.readAsDataURL(file);
-  };
   return (
-    <div role="group" aria-labelledby="brand-logo-label" className={fieldWrap}>
-      <span id="brand-logo-label" className={fieldLabel}>
-        Logo
-      </span>
-      <div className="flex flex-wrap items-center gap-3">
-        {logo ? <BrandLogo src={logo} size={44} /> : null}
-        <Button isDisabled={isDisabled} onPress={() => input.current?.click()}>
-          {logo ? "Replace logo" : "Choose image"}
-        </Button>
-        {logo ? (
-          <Button variant="quiet" isDisabled={isDisabled} onPress={() => set("")}>
-            Remove logo
-          </Button>
-        ) : null}
-      </div>
-      <input
-        ref={input}
-        type="file"
-        accept={LOGO_TYPES.join(",")}
-        hidden
-        disabled={isDisabled}
-        aria-label="Logo file"
-        onChange={(e) => {
-          pick(e.target.files?.[0]);
-          // The same file chosen again after a refusal is a new choice.
-          e.target.value = "";
-        }}
-      />
-      {error ? (
-        <p role="alert" className={fieldError}>
-          {error}
-        </p>
-      ) : (
-        <p className={fieldDescription}>{LOGO_HINT}</p>
-      )}
-    </div>
+    <ImageField
+      label="Logo"
+      noun="logo"
+      value={form.watch("logo_url")}
+      onChange={(value) => form.setValue("logo_url", value, { shouldDirty: true, shouldValidate: true })}
+      onProblem={(message) => form.setError("logo_url", { type: "file", message })}
+      error={form.formState.errors.logo_url?.message}
+      isDisabled={isDisabled}
+    />
   );
 }
 

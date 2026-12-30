@@ -88,9 +88,11 @@ const noAnswer = (processing = false): ApiError => {
 };
 /**
  * Mutations the register keeps no answer for (they run outside its idempotency store: sign-in, set-up, pairing with a
- * one-time code). Asking again would do them a second time, so a lost answer there is reported as it is.
+ * one-time code). Asking again would do them a second time, so a lost answer there is reported as it is. What the POS has
+ * open for its customer display is said again by its own sender, and changes nothing the POS shows: a lost answer there is
+ * no reason to read everything again.
  */
-const NO_STORED_ANSWER = [/\/v1\/auth\//, /\/v1\/setup$/, /\/v1\/stations\/pair$/, /\/v1\/relays\/pair$/, /\/v1\/guest\/sessions$/, /\/v1\/agent-sessions$/];
+const NO_STORED_ANSWER = [/\/v1\/auth\//, /\/v1\/setup$/, /\/v1\/stations\/pair$/, /\/v1\/relays\/pair$/, /\/v1\/guest\/sessions$/, /\/v1\/agent-sessions$/, /\/v1\/customer-screen$/];
 /** How long the second ask of a lost mutation waits: the register only has to replay the stored answer, or do it now. */
 const REPLAY_TIMEOUT_MS = 8_000;
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);

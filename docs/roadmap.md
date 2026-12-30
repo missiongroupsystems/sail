@@ -11,6 +11,7 @@ What is built, what comes next and what Sail will not do. There are no dates. Th
 - Shifts with blind cash counts, business days with a cutoff, Z-reports, sales, product mix, exceptions and print-health reports with CSV export.
 - Kitchen and receipt printing through a relay, with routing, a durable queue, alerts, reprint and reroute.
 - A kitchen display with the same routing as the printers, tickets that record voids and cancels, bump, recall and an all-day count.
+- A customer display that shows the order as it is keyed in, the amount to pay and the number to collect with.
 - QR ordering at the table, without payment.
 - Back office, iPad POS and guest app, with an end-to-end browser suite.
 - Agent identities, risk tiers, proposals and an MCP adapter generated from the API spec.
@@ -57,7 +58,7 @@ What is built, what comes next and what Sail will not do. There are no dates. Th
 - Merging and splitting tables; uneven splits within one line; refunds that restore stock caps.
 - E-invoicing, delivery-app integrations, menu translations, deeper modifier nesting.
 - A native iOS client on the same API.
-- Cash-drawer kick, USB and Bluetooth printers, label printers, customer displays.
+- Cash-drawer kick, USB and Bluetooth printers, label printers.
 
 ## Not planned
 

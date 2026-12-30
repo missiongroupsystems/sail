@@ -41,9 +41,9 @@ function locked(retry: number, what: string): AppError {
  */
 export async function takePinAttempt(merchantId: string, scope: string, limits: AttemptLimits = PIN_LIMITS): Promise<{ lockedNow: boolean }> {
   const r = await withOwnTransaction(async (sql) => {
-    // Make sure the row exists and lock it, so concurrent attempts are counted one after another.
-    await sql`insert into pin_attempts (merchant_id, scope) values (${merchantId}, ${scope}) on conflict do nothing`;
-    const [row] = await sql<{ failures: number; retry: number | null; idle: number }[]>`select failures, case when locked_until > now() then ceil(extract(epoch from locked_until - now()))::int end as retry, extract(epoch from now() - updated_at)::int as idle from pin_attempts where merchant_id = ${merchantId} and scope = ${scope} for update`;
+    // Create the row or lock the one there, in one statement: concurrent attempts are counted one after another, and a
+    // sign-in that clears the count at this moment cannot take the row away before it is read.
+    const [row] = await sql<{ failures: number; retry: number | null; idle: number }[]>`insert into pin_attempts as a (merchant_id, scope) values (${merchantId}, ${scope}) on conflict (merchant_id, scope) do update set failures = a.failures returning failures, case when locked_until > now() then ceil(extract(epoch from locked_until - now()))::int end as retry, extract(epoch from now() - updated_at)::int as idle`;
     if (row!.retry != null) return { retry: row!.retry, lockedNow: false };
     // With `forgetAfterSeconds`, a quiet spell clears the count, so old failures never add up to a lock.
     const n = (limits.forgetAfterSeconds && row!.idle > limits.forgetAfterSeconds ? 0 : row!.failures) + 1;

@@ -57,6 +57,23 @@ describe("PIN lockout is shared by every API machine", () => {
     await db.sql`delete from pin_attempts where merchant_id = ${w.m.merchantId}`;
   });
 
+  it("a sign-in that comes as another one clears the count is let in, and still counted", async () => {
+    const scope = `station:${w.ids.station2}`;
+    for (const [pin, status, after] of [["333333", 201, []], ["850000", 401, [{ failures: 1, locked: false }]]] as const) {
+      await db.sql`insert into pin_attempts (merchant_id, scope, failures) values (${w.m.merchantId}, ${scope}, 0)`;
+      let second!: ReturnType<typeof signIn>;
+      await db.sql.begin(async (first) => {
+        await first`select 1 from pin_attempts where merchant_id = ${w.m.merchantId} and scope = ${scope} for update`;
+        second = signIn(w.station2Token, pin);
+        await expect.poll(async () => (await db.sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like '%pin_attempts%'`).length, { timeout: 5_000 }).toBe(1);
+        await first`delete from pin_attempts where merchant_id = ${w.m.merchantId} and scope = ${scope}`; // the first one's PIN was right
+      });
+      expect((await second).status).toBe(status);
+      expect(await lockRow(w.ids.station2)).toEqual(after);
+      await db.sql`delete from pin_attempts where merchant_id = ${w.m.merchantId}`;
+    }
+  });
+
   it("a burst of concurrent guesses gets five tries, not one per request", async () => {
     const tries = await Promise.all(Array.from({ length: 12 }, (_, i) => signIn(w.station2Token, String(840000 + i))));
     expect(tries.filter((t) => t.status === 401).length).toBeLessThanOrEqual(5);

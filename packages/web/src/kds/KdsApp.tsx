@@ -165,7 +165,7 @@ function useTicketStream(outletId: string, board: RefObject<BoardOrders>): Conne
     });
     const stream = new OutletStream({
       baseUrl: POS_API_URL,
-      outletId,
+      path: `/v1/outlets/${outletId}/stream`,
       getToken: () => useDisplayStore.getState().token,
       fetchEvents: (after) => listEvents(api, outletId, after),
       // Tickets keep the order as it was sent, so ticket events and a move (the table) change the board, and while

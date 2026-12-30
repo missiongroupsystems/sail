@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { pairingCopy } from "./pairing-copy";
 
 test("the button names no device, for a till or a kitchen display, paired or not", () => {
-  for (const kind of ["pos", "display"]) {
+  for (const kind of ["pos", "display", "customer"]) {
     for (const paired of [false, true]) {
       const { button } = pairingCopy({ kind, paired });
       assert.equal(button, "Pair a device");
@@ -20,5 +20,6 @@ test("a paired station says that pairing a new device signs the current one out"
 
 test("each kind of station is opened at its own address", () => {
   assert.equal(pairingCopy({ kind: "display", paired: false }).address, "/kds");
+  assert.equal(pairingCopy({ kind: "customer", paired: false }).address, "/customer");
   assert.equal(pairingCopy({ kind: "pos", paired: false }).address, "/pos");
 });

@@ -104,6 +104,9 @@ type UiState = {
   /** A card payment is on the terminal for the guest: the station neither idles out nor locks after the order meanwhile. */
   terminalWaiting: boolean;
   setTerminalWaiting: (waiting: boolean) => void;
+  /** The payment method chosen on Pay, for the customer display; null off that screen. */
+  payTenderId: string | null;
+  setPayTenderId: (id: string | null) => void;
   showUndo: (label: string, undo: UndoEntry["undo"], opts?: { screen?: boolean }) => void;
   clearUndo: () => void;
   notify: (n: Omit<Notice, "id">, ttlMs?: number) => void;
@@ -131,6 +134,8 @@ export const useUiStore = create<UiState>()((set, get) => ({
   setLeaveGuard: (leaveGuard) => set({ leaveGuard }),
   terminalWaiting: false,
   setTerminalWaiting: (terminalWaiting) => set({ terminalWaiting }),
+  payTenderId: null,
+  setPayTenderId: (payTenderId) => set({ payTenderId }),
   showUndo: (label, undo, opts) => set({ undo: { id: ++seq, label, undo, screen: opts?.screen } }),
   clearUndo: () => set({ undo: null }),
   notify: (n, ttlMs = 6000) => {

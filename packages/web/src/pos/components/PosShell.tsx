@@ -9,6 +9,7 @@ import { openOrder } from "../api/register";
 import type { OrderSnapshot } from "../api/types";
 import { posKeys, useApplySnapshot, useChannelLink, useFloor, useLayout, useMenu, useMerchant, useOutlet, useStations } from "../hooks/queries";
 import { useApi } from "../hooks/useApi";
+import { useCustomerDisplay } from "../hooks/useCustomerDisplay";
 import { useOutletStream } from "../hooks/useOutletStream";
 import { idleWarns } from "../lib/auto-lock";
 import { useStationIdleLock, useWakeLock } from "../lib/device";
@@ -88,6 +89,7 @@ function SignedInShell() {
   }, [freshBrand, freshLock, freshLayout, station]);
 
   useOutletStream(station.outlet_id, true, stationNames);
+  useCustomerDisplay(stations.data, station.id);
   // The outlet's schedule is kept on the station, so the lock screen (which cannot read the outlet) follows it too.
   const keptServiceFrom = useThemeStore((s) => s.serviceFrom);
   const serviceFrom = outlet.data ? outlet.data.service_theme_from : keptServiceFrom;

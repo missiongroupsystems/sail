@@ -11,7 +11,7 @@ import { useStationStore } from "../state/station";
 import { useSessionStore } from "../state/session";
 
 export type PairingScreenProps = {
-  /** What is being paired, in the copy: "iPad", or "screen" for a kitchen display. */
+  /** What is being paired, in the copy: "iPad", or "screen" for a kitchen or customer display. */
   device?: string;
   hint?: string;
   /** The station kind this device must pair with; the register refuses another kind before using the code. */
@@ -29,20 +29,21 @@ const digitsOf = (text: string) => text.replace(/\D/g, "").slice(0, 6);
  * On the iPad the code goes into a text field of its own, not the PIN pad: the next screen asks for a staff PIN on
  * that pad, and two six-digit pads one after the other read as one PIN asked twice. The field takes a pasted code.
  * Pairing waits for the button or Enter, so the device is named first: at the sixth digit it would pair under the
- * default name. A kitchen display keeps the on-screen keys (a wall screen may have no keyboard), and takes a pasted
+ * default name. A kitchen or customer display keeps the on-screen keys (a wall screen may have no keyboard), and takes a pasted
  * code too.
  */
 export function PairingScreen({ device = "iPad", hint = "In the back office, open Settings › Stations, choose the station and select “Pair a device”. Enter the 6 digits here.", kind, onPaired }: PairingScreenProps = {}) {
   const api = useApi();
   const setPaired = useStationStore((s) => s.setPaired);
+  // A screen that is only looked at may have no keyboard: it gets the on-screen keys.
+  const keys = kind === "display" || kind === "customer";
   const [code, setCode] = useState("");
-  const defaultName = kind === "display" ? "Kitchen display" : device;
+  const defaultName = kind === "display" ? "Kitchen display" : kind === "customer" ? "Customer display" : device;
   const [label, setLabel] = useState(defaultName);
   const [error, setError] = useState<ApiError | null>(null);
   const [pending, setPending] = useState(false);
   // Why this iPad is here again, when the register ended its pairing.
-  const notPaired = useSessionStore((s) => (kind !== "display" && s.lockNote === NOT_PAIRED ? s.lockNote : null));
-  const keys = kind === "display";
+  const notPaired = useSessionStore((s) => (!keys && s.lockNote === NOT_PAIRED ? s.lockNote : null));
 
   // One request at a time: Enter and a tap on the button a moment later are one pairing, not two.
   const busy = useRef(false);
