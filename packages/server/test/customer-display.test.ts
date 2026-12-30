@@ -281,6 +281,17 @@ describe("the order on the screen", () => {
     expect(s.order!.subtotal + s.order!.adjustments.reduce((n, a) => n + a.amount, 0) + s.order!.taxes.reduce((n, a) => n + a.amount, 0)).toBe(s.order!.total);
   });
 
+  it("still shows an order with a bill left to pay when another of its bills was refunded", async () => {
+    await addLine(orderId, { product_id: ids.toast });
+    await addLine(orderId, { product_id: ids.eggs });
+    await must("POST", `/v1/orders/${orderId}/checks/split-even`, tokens.cashier, { n: 2 });
+    const [first] = (await orderOf(orderId)).checks;
+    await pay(orderId, ids.qr);
+    await must("POST", `/v1/checks/${first!.id}/refunds`, A.admin.token, { refund_id: randomUUID(), request: { kind: "full" }, reason: "Guest complaint", print: false });
+    await show(tokens.cashier, orderId);
+    expect((await screen()).state).toBe("order");
+  });
+
   it("leaves out a QR round staff have not taken", async () => {
     const table = (await openOrder(tokens.cashier, { order_type: "dine_in", table_id: ids.table, pax: 2 })).id;
     await addLine(table, { product_id: ids.toast });

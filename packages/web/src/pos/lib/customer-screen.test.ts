@@ -134,3 +134,36 @@ test("while an order stays open the register hears so every 30 seconds, and no l
   await pass(120_000);
   assert.deepEqual(sent.slice(5), [["c", false]]);
 });
+
+test("an open order the register could not hear about again is still said again after", async () => {
+  const sent: [string | null, boolean][] = [];
+  let down = false;
+  const screen = createCustomerScreen(async (s, still) => {
+    sent.push([s.order_id, still]);
+    if (down) throw new Error("down");
+  }, () => true);
+  const pass = async (ms: number) => {
+    mock.timers.tick(ms);
+    await settle();
+  };
+  screen.show(order("a"));
+  await settle();
+  down = true;
+  await pass(30_000);
+  down = false;
+  await pass(1_000);
+  await pass(30_000);
+  assert.deepEqual(sent, [["a", false], ["a", true], ["a", true], ["a", true]]);
+});
+
+test("an answer about the station paired before says nothing of the one paired since", async () => {
+  const sent: (string | null)[] = [];
+  let answer: () => void = () => {};
+  const screen = createCustomerScreen((s) => (sent.push(s.order_id), new Promise<void>((r) => (answer = r))), () => false);
+  screen.show(order("a"));
+  screen.forget();
+  screen.show(order("a"));
+  answer();
+  await settle();
+  assert.deepEqual(sent, ["a", "a"]);
+});
