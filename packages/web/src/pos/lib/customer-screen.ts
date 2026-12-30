@@ -32,10 +32,12 @@ const same = (a: Shown | null, b: Shown) => a !== null && a.order_id === b.order
  * is made again; one it refused is not, and never reaches the cashier, whose work does not depend on it. While an order
  * stays open it is said again, so that a station that dies does not leave it in front of the next customer.
  */
-export function createCustomerScreen(send: (shown: Shown, still: boolean) => Promise<void>, retriable: (e: unknown) => boolean) {
+export function createCustomerScreen(send: (shown: Shown, still: boolean) => Promise<number | void>, retriable: (e: unknown) => boolean) {
   let wanted: Shown | null = null;
-  /** What the register last took; null when it is not known, as when the page opens. */
+  /** What the register last took; null when it is not known: the page opens, or an answer was lost. */
   let told: Shown | null = null;
+  /** The register keeps what it was told: it did not refuse it, and a display shows this station. */
+  let kept = false;
   let sending = false;
   /** Goes up when the device is paired again: an answer about the station before says nothing of the one it is now. */
   let pairing = 0;
@@ -50,25 +52,44 @@ export function createCustomerScreen(send: (shown: Shown, still: boolean) => Pro
       void flush(still);
     }, ms);
   };
+  const repeat = () => {
+    beat ??= setTimeout(() => {
+      beat = null;
+      void flush(true);
+    }, STILL_OPEN_MS);
+  };
   const flush = async (still = false) => {
-    if (sending || timer || !wanted || (!still && same(told, wanted))) return;
+    if (sending || timer || !wanted) return;
+    if (!still && same(told, wanted)) {
+      // Back where it was before a repeat fell due: it goes on being said.
+      if (wanted.order_id && kept) repeat();
+      return;
+    }
     if (beat) clearTimeout(beat);
     beat = null;
     sending = true;
     const now = wanted;
     const on = pairing;
-    const again = still && same(told, now);
+    // Said again in full when the register kept nothing of it: a repeat only refreshes what is there.
+    const again = still && kept && same(told, now);
     try {
-      await send(now, again);
+      const displays = await send(now, again);
       failures = 0;
       if (on === pairing) {
         told = now;
-        if (now.order_id) beat = setTimeout(() => void flush(true), STILL_OPEN_MS);
+        kept = displays !== 0;
+        if (now.order_id) repeat();
       }
     } catch (e) {
       if (on === pairing) {
-        if (retriable(e)) later(RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]!, again);
-        else told = now;
+        if (retriable(e)) {
+          // It may have been taken, so what was told before no longer says what is on the display.
+          if (!again) told = null;
+          later(RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]!, again);
+        } else {
+          told = now;
+          kept = false;
+        }
       }
     } finally {
       sending = false;

@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { AmountSchema, BACKGROUND_PROBLEM, backgroundAllowed, currencyExponent, LOGO_HINT, LOGO_MAX_BYTES, logoUrlProblem, MAX_COURSES, plural, TaxModeSchema, TaxRoundingSchema } from "@sail/shared";
@@ -98,7 +97,7 @@ function assertPaymentImage(url: string | null | undefined) {
 function withoutImageBytes<T extends { payment_image_url?: string | null }>(s: T): Omit<T, "payment_image_url"> & { payment_image?: "set" | "removed"; payment_image_fingerprint?: string } {
   const { payment_image_url, ...rest } = s;
   if (payment_image_url === undefined) return rest;
-  return payment_image_url ? { ...rest, payment_image: "set", payment_image_fingerprint: createHash("sha256").update(payment_image_url).digest("hex").slice(0, 8) } : { ...rest, payment_image: "removed" };
+  return payment_image_url ? { ...rest, payment_image: "set", payment_image_fingerprint: createHash("sha256").update(payment_image_url).digest("hex").slice(0, 16) } : { ...rest, payment_image: "removed" };
 }
 
 /** A logo the register can keep in the brand's row (shared/logo.ts): refused under the field otherwise. */

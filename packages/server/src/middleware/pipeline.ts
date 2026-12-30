@@ -25,6 +25,8 @@ export function resetGateForTests() {
 
 /** Requests a client makes on its own (polling, streams) rather than because a person did something. */
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+/** Said by the POS by itself, with nobody there: it does not keep a PIN session from idling out. */
+const UNATTENDED = [/^\/v1\/customer-screen$/];
 
 class RollbackSignal extends Error {
   constructor(readonly response: Response) {
@@ -68,7 +70,7 @@ export const requestPipeline: MiddlewareHandler<AppEnv> = async (c, next) => {
     const started = performance.now();
     // A nested replay runs inside the outer request, whose deadline covers it.
     await (nested ? withTransaction : withRequestTransaction)(async (t) => {
-      const principal = await resolvePrincipal(bearer, t, { activity: !READ_METHODS.has(c.req.method) });
+      const principal = await resolvePrincipal(bearer, t, { activity: !READ_METHODS.has(c.req.method) && !UNATTENDED.some((r) => r.test(path)) });
       c.set("principal", principal);
       await applyRls(t, principal);
       t.principal = { type: principal.type, id: principal.id, merchantId: principal.merchantId };

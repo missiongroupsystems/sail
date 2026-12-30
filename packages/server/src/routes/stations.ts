@@ -2,7 +2,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { AmountSchema, PERMISSIONS, RoleSchema, registerOperations, type Role } from "@sail/shared";
 import { db, withTransaction } from "../db/client.js";
-import { auditLog, orderManualApplications, staff, staffSessions, stationPairingCodes, stations } from "../db/schema/index.js";
+import { customerScreens, auditLog, orderManualApplications, staff, staffSessions, stationPairingCodes, stations } from "../db/schema/index.js";
 import { AppError } from "../lib/errors.js";
 import type { AppEnv } from "../lib/context.js";
 import { dataResponse, defineOp, errorResponses, jsonBody, jsonResponse, mutationResponse, z, untrusted, secret } from "../lib/openapi.js";
@@ -120,6 +120,8 @@ export function stationRoutes(app: OpenAPIHono<AppEnv>) {
       // also refuses any session that started before this pairing). clock_timestamp: later than any session already open.
       const [st] = await t.db.update(stations).set({ tokenHash: sha256(token), pairedAt: sql`clock_timestamp()`, deviceLabel: device_label }).where(eq(stations.id, match.stationId)).returning();
       if (!st) throw pairingCodeSpent();
+      // What the old device had open is not open on this one.
+      await t.db.delete(customerScreens).where(eq(customerScreens.stationId, st.id));
       await t.db.update(staffSessions).set({ endedAt: new Date() }).where(and(eq(staffSessions.stationId, st.id), isNull(staffSessions.endedAt)));
       await appendEvent({ merchantId: st!.merchantId, outletId: st!.outletId, type: "station.paired", aggregate: { kind: "station", id: st!.id }, operationId: "stations.pair", payload: { device_label }, actor: { principal_type: "station", principal_id: st!.id, role: null }, correlationId: c.get("correlationId") });
       await t.db.insert(auditLog).values({ merchantId: st!.merchantId, outletId: st!.outletId, actorType: "station", actorId: st!.id, action: "stations.pair", targetKind: "station", targetId: st!.id, details: { device_label } });

@@ -15,6 +15,8 @@ const WAITING = { state: "waiting", order: null, payment: null, paid: null } as 
 const SETTINGS = { outlet_name: "Outlet", brand: { name: "Brand", logo_url: null, accent_color: null, background_color: null }, shows_station: true, menu: [], payment_image: null, locale: { currency: "SGD", currency_exponent: 2, locale: "en-SG", timezone: "Asia/Singapore" } };
 
 const register = { up: true, reads: true, now: OPEN, answersIn: 0, drop: () => {} };
+/** How far the device's clock has been put back. Its timers run on regardless, as on a real device. */
+let clockBack = 0;
 const json = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200, headers: { "content-type": "application/json" } });
 const hang = (signal?: AbortSignal | null) => new Promise<never>((_, no) => signal?.addEventListener("abort", () => no(signal.reason)));
 
@@ -33,6 +35,9 @@ const onScreen = (name: string, now: CustomerScreen, body: (container: HTMLEleme
 
 function startRegister(now: CustomerScreen) {
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.parse("2026-12-30T04:00:00Z") });
+  const time = Date.now;
+  Date.now = () => time() - clockBack;
+  clockBack = 0;
   Object.assign(register, { up: true, reads: true, now, answersIn: 0 });
   globalThis.fetch = (async (input: Request | string, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input.url;
@@ -98,12 +103,12 @@ onScreen("a connection that dies without saying so takes the amount off the scre
 
 onScreen("a device clock put back does not cut the screen off, nor let an old order through", OPEN, async (container) => {
   await pass(container, 1_000);
-  mock.timers.setTime(Date.now() - 3_600_000);
+  clockBack += 3_600_000;
   for (const s of await pass(container, 15_000)) assert.match(s, OLD_ORDER);
   register.up = false;
   register.drop();
   await pass(container, 6_000);
-  mock.timers.setTime(Date.now() - 3_600_000);
+  clockBack += 3_600_000;
   Object.assign(register, { up: true, now: WAITING, answersIn: 2_000 });
   const seen = await pass(container, 12_000);
   assert.deepEqual(seen.filter((s) => OLD_ORDER.test(s)), []);

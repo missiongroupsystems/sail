@@ -64,11 +64,13 @@ const againWhenUnreachable = (q: { state: { status: string; error: unknown; erro
 
 function Display({ name }: { name: string }) {
   useWakeLock(true);
-  const connectedAt = useScreenStream();
-  const screen = useQuery({ queryKey: keys.screen, queryFn: () => getCustomerScreen(customerApi()), refetchInterval: (q) => againWhenUnreachable(q) || SCREEN_EVERY_MS, refetchIntervalInBackground: true });
+  const qc = useQueryClient();
+  const readsBefore = useScreenStream();
+  const screen = useQuery({ queryKey: keys.screen, queryFn: () => getCustomerScreen(customerApi()), refetchInterval: (q) => againWhenUnreachable(q) || SCREEN_EVERY_MS, refetchIntervalInBackground: true, notifyOnChangeProps: "all" });
   const settings = useQuery({ queryKey: keys.settings, queryFn: () => getScreenSettings(customerApi()), refetchInterval: (q) => againWhenUnreachable(q) || SETTINGS_EVERY_MS, refetchIntervalInBackground: true });
   // What was read before the connection came back may be the last customer's order: it counts again once read since.
-  const current = connectedAt !== null && screen.dataUpdatedAt >= connectedAt;
+  // Reads are counted, not timed: a tablet's clock can be put back.
+  const current = readsBefore !== null && screenReads(qc) > readsBefore;
   const lost = useLasting(!current || screen.isError || (settings.isError && !settings.data), LOST_AFTER_MS);
   if (lost) return <OfflineScreen settings={settings.data ?? null} />;
   if (!screen.data || !settings.data) return null;
@@ -110,14 +112,18 @@ function Shown({ screen: read, settings, name }: { screen: CustomerScreen; setti
   return <WaitingScreen settings={settings} />;
 }
 
+/** How many times the screen has been read. */
+const screenReads = (qc: QueryClient): number => qc.getQueryState(keys.screen)?.dataUpdateCount ?? 0;
+
 /**
  * Live updates: the register signals that the order or the display's settings changed, and each is read again. Returns
- * when the connection now up was made, or null while there is none.
+ * how many reads of the screen there had been when the connection now up was made, or null while there is none.
  */
 function useScreenStream(): number | null {
   const qc = useQueryClient();
-  const [connectedAt, setConnectedAt] = useState<number | null>(null);
+  const [readsBefore, setReadsBefore] = useState<number | null>(null);
   useEffect(() => {
+    let connection = 0;
     let settling: ReturnType<typeof setTimeout> | null = null;
     const readSettings = () => {
       if (settling) clearTimeout(settling);
@@ -137,23 +143,30 @@ function useScreenStream(): number | null {
         if (change.aggregate_kind && change.aggregate_kind !== "order") readSettings();
       },
       onStatus: (status) => {
-        if (status !== "online") setConnectedAt(null);
+        if (status === "online") return;
+        connection++;
+        setReadsBefore(null);
       },
       // Each connection starts from what the register says now: something may have changed while there was none.
       onConnected: () => {
-        setConnectedAt(Date.now());
+        const mine = ++connection;
         // A read already on its way was asked before this connection: it is dropped, not waited for.
-        void qc.cancelQueries({ queryKey: keys.screen }).then(() => qc.refetchQueries({ queryKey: keys.screen }));
+        void qc.cancelQueries({ queryKey: keys.screen }).then(() => {
+          if (mine !== connection) return;
+          setReadsBefore(screenReads(qc));
+          void qc.refetchQueries({ queryKey: keys.screen });
+        });
         readSettings();
       },
     });
     stream.start();
     return () => {
+      connection++;
       stream.stop();
       if (settling) clearTimeout(settling);
     };
   }, [qc]);
-  return connectedAt;
+  return readsBefore;
 }
 
 /** Whether `on` has been true for `ms` without a break. */
