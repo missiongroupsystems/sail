@@ -95,3 +95,17 @@ onScreen("a connection that dies without saying so takes the amount off the scre
   assert.match(seen.at(-1)!, /check your order with the cashier/);
   assert.doesNotMatch(seen.at(-1)!, OLD_ORDER);
 });
+
+onScreen("a device clock put back does not cut the screen off, nor let an old order through", OPEN, async (container) => {
+  await pass(container, 1_000);
+  mock.timers.setTime(Date.now() - 3_600_000);
+  for (const s of await pass(container, 15_000)) assert.match(s, OLD_ORDER);
+  register.up = false;
+  register.drop();
+  await pass(container, 6_000);
+  mock.timers.setTime(Date.now() - 3_600_000);
+  Object.assign(register, { up: true, now: WAITING, answersIn: 2_000 });
+  const seen = await pass(container, 12_000);
+  assert.deepEqual(seen.filter((s) => OLD_ORDER.test(s)), []);
+  assert.match(seen.at(-1)!, /Good to see you/);
+});

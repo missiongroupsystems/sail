@@ -21,7 +21,7 @@ test("a brand's logo reads as the fact, never its bytes or size", () => {
 });
 
 test("a payment image says which one was set, so a swapped code can be told from one saved again", () => {
-  assert.equal(compact({ details: { payment_image: "set", payment_image_fingerprint: "3f2a9c1b" }, target_label: "Screen", value_kind: null }, money), "Payment image set (fingerprint 3f2a9c1b)");
+  assert.equal(compact({ details: { payment_image: "set", payment_image_fingerprint: "3f2a9c1b5d6e7f80" }, target_label: "Screen", value_kind: null }, money), "Payment image set (fingerprint 3f2a9c1b5d6e7f80)");
   assert.equal(compact({ details: { payment_image: "removed" }, target_label: "Screen", value_kind: null }, money), "Payment image removed");
 });
 

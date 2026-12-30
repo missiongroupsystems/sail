@@ -148,9 +148,9 @@ describe("setting up a customer display", () => {
     for (const logged of [await events(id), await audits()]) {
       expect(logged.map((l) => l.payment_image)).toEqual(["set", "set", "set", "removed"]);
       const [created, same, swapped, removed] = logged.map((l) => l.payment_image_fingerprint);
-      expect(created).toMatch(/^[0-9a-f]{8}$/);
+      expect(created).toMatch(/^[0-9a-f]{16}$/);
       expect(same).toBe(created);
-      expect(swapped).toMatch(/^[0-9a-f]{8}$/);
+      expect(swapped).toMatch(/^[0-9a-f]{16}$/);
       expect(swapped).not.toBe(created);
       expect(removed).toBeUndefined();
     }
@@ -367,6 +367,31 @@ describe("what the POS may put on the screen", () => {
     const before = await keys();
     expect((await call("POST", "/v1/customer-screen", { token: tokens.cashier, body: { order_id: o.id }, idempotencyKey: null })).status).toBe(200);
     expect(await keys()).toBe(before);
+  });
+
+  it("does not keep a PIN session signed in: no one need be at the POS for it to be said", async () => {
+    const o = await openOrder();
+    const seen = async () => (await db.sql<{ t: Date }[]>`select max(last_seen_at) as t from staff_sessions where station_id = ${ids.pos} and ended_at is null`)[0]!.t.getTime();
+    await db.sql`update staff_sessions set last_seen_at = now() - interval '10 minutes' where station_id = ${ids.pos}`;
+    const before = await seen();
+    expect((await show(tokens.cashier, o.id)).status).toBe(200);
+    expect((await still(tokens.cashier, o.id)).status).toBe(200);
+    expect(await seen()).toBe(before);
+  });
+
+  it("a POS paired to another device starts with nothing on the screen", async () => {
+    await must("PATCH", `/v1/stations/${ids.screen}`, A.admin.token, { shows_station_id: ids.pos2 });
+    try {
+      const o = await openOrder(tokens.cashier2);
+      await addLine(o.id, { product_id: ids.toast });
+      await show(tokens.cashier2, o.id);
+      expect((await screen()).state).toBe("order");
+      tokens.pos2 = await pair(ids.pos2, A.admin.token);
+      expect((await screen()).state).toBe("waiting");
+      tokens.cashier2 = (await call<{ data: { session_token: string } }>("POST", "/v1/stations/sessions", { token: tokens.pos2, body: { pin: "222222" } })).body.data.session_token;
+    } finally {
+      await must("PATCH", `/v1/stations/${ids.screen}`, A.admin.token, { shows_station_id: ids.pos });
+    }
   });
 
   it("a cashier held to the lowest risk ceiling moves the screen without asking a manager", async () => {

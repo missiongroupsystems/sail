@@ -167,3 +167,71 @@ test("an answer about the station paired before says nothing of the one paired s
   await settle();
   assert.deepEqual(sent, ["a", "a"]);
 });
+
+/** A register that answers, or takes the call and loses the answer. */
+function lossy() {
+  const sent: [string | null, string | null, boolean][] = [];
+  const line = { down: false, displays: 1 };
+  const screen = createCustomerScreen(async (s, still) => {
+    sent.push([s.order_id, s.check_id, still]);
+    if (line.down) throw new Error("no answer");
+    return line.displays;
+  }, () => true);
+  const pass = async (ms: number) => {
+    mock.timers.tick(ms);
+    await settle();
+  };
+  return { sent, line, screen, pass };
+}
+
+test("an order whose answer was lost may be on the display: leaving it is said, though nothing was open before", async () => {
+  const { sent, line, screen, pass } = lossy();
+  screen.show(NOTHING_OPEN);
+  await settle();
+  line.down = true;
+  screen.show(order("a"));
+  await settle();
+  line.down = false;
+  screen.show(NOTHING_OPEN);
+  await pass(0);
+  assert.deepEqual(sent.at(-1), [null, null, false]);
+});
+
+test("back on an order after Pay went unanswered, it is said again and goes on being said", async () => {
+  const { sent, line, screen, pass } = lossy();
+  screen.show(order("a"));
+  await settle();
+  line.down = true;
+  screen.show(paying("a"));
+  await settle();
+  line.down = false;
+  screen.show(order("a"));
+  await settle();
+  await pass(30_000);
+  assert.deepEqual(sent.slice(2), [["a", null, false], ["a", null, true]]);
+});
+
+test("a bill left and opened again at once goes on being said", async () => {
+  const { sent, screen, pass } = lossy();
+  screen.show(paying("a"));
+  await settle();
+  await pass(29_000);
+  screen.show(NOTHING_OPEN);
+  await pass(2_000); // the repeat falls due while the paid bill is kept up
+  screen.show(paying("a"));
+  await settle();
+  await pass(30_000);
+  assert.deepEqual(sent, [["a", "bill-a", false], ["a", "bill-a", true]]);
+});
+
+test("an order the register keeps nothing of, as no display showed it, is said in full the next time", async () => {
+  const { sent, line, screen, pass } = lossy();
+  screen.show(order("a"));
+  await settle();
+  line.displays = 0;
+  await pass(30_000);
+  line.displays = 1;
+  await pass(30_000);
+  await pass(30_000);
+  assert.deepEqual(sent.map(([, , still]) => still), [false, true, false, true]);
+});
