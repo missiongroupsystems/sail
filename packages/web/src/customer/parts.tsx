@@ -125,7 +125,7 @@ export function Newest({ focus }: { focus: Focus }) {
   return (
     <div key={`${line.id}:${line.quantity}:${removed}`} className="pos-line-in mt-[calc(14*var(--u))] shrink-0 border-t border-rule-strong pt-[calc(26*var(--u))]">
       <div className={cx("flex items-baseline font-heading leading-[1.12] font-semibold tracking-[-0.025em]", line.name.length > 20 ? "text-[calc(44*var(--u))]" : "text-[calc(50*var(--u))]", removed && "text-ink-2 line-through decoration-[calc(3*var(--u))]")}>
-        <span className="w-[calc(56*var(--u))] shrink-0">{line.quantity}</span>
+        <span className="min-w-[calc(56*var(--u))] shrink-0 pr-[calc(16*var(--u))]">{line.quantity}</span>
         <span className="line-clamp-2 min-w-0 flex-1 text-balance [overflow-wrap:anywhere]">{line.name}</span>
         <span className="shrink-0 pl-[calc(16*var(--u))]">{money(line.amount)}</span>
       </div>
