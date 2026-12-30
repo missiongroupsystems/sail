@@ -421,7 +421,7 @@ export interface paths {
         };
         /**
          * List stations
-         * @description POS stations of an outlet with their settings and pairing state.
+         * @description Stations of an outlet (POS, kitchen display, customer display) with their settings and pairing state.
          */
         get: operations["stations.list"];
         put?: never;
@@ -467,7 +467,7 @@ export interface paths {
         head?: never;
         /**
          * Update a station
-         * @description Changes a station's layout, printers, pay-before-firing or seat settings.
+         * @description Changes a station's layout, printers, pay-before-firing or seat settings, or what a kitchen or customer display shows.
          */
         patch: operations["stations.update"];
         trace?: never;
@@ -4140,6 +4140,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/customer-screen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The customer display's screen
+         * @description What a customer display shows now: `waiting`, the `order` being keyed in, the bill to `pay`, or `paid`, with the register's own amounts. Never staff names, customer details or notes. Only a customer display's station token reads it.
+         */
+        get: operations["customer_screen.get"];
+        put?: never;
+        /**
+         * Show an order on the customer display
+         * @description The POS calls it as the cashier opens an order, goes to pay a bill, chooses a payment method, or leaves: the customer displays that show this station follow. It changes nothing on the order and is no event. A locked station (no PIN session) can only clear the screen.
+         */
+        post: operations["customer_screen.show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/customer-screen/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The customer display's brand, menu and payment image
+         * @description The brand it is drawn in, the menu it shows between customers and the image it shows for one payment method. Only a customer display's station token reads it.
+         */
+        get: operations["customer_screen.settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/customer-screen/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Customer display live updates (SSE)
+         * @description Signals a customer display that its screen changed; it then reads customer_screen.get again.
+         */
+        get: operations["customer_screen.stream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -7408,8 +7472,14 @@ export interface operations {
                             text_size: string;
                             auto_lock_seconds: number | null;
                             /** @enum {string} */
-                            kind: "pos" | "display";
+                            kind: "pos" | "display" | "customer";
                             display_destination_ids: string[];
+                            shows_station_id: string | null;
+                            waiting_channel_link_id: string | null;
+                            payment_tender_type_id: string | null;
+                            /** @description The payment image (a payment QR code, say): a data URL or an https address. Only a person signed in to the back office is given it; has_payment_image says whether there is one. */
+                            payment_image_url: string | null;
+                            has_payment_image: boolean;
                             paired: boolean;
                             paired_at: string | null;
                             device_label: string | null;
@@ -7554,8 +7624,25 @@ export interface operations {
                     /** @description Seconds without a touch before the POS locks, 0 to lock after each order (after Send, a completed payment, or leaving an order with nothing unsent), null for the register's idle limit. At most the register's idle limit, which stays the ceiling. */
                     auto_lock_seconds?: number | null;
                     /** @enum {string} */
-                    kind?: "pos" | "display";
+                    kind?: "pos" | "display" | "customer";
                     display_destination_ids?: string[];
+                    /**
+                     * Format: uuid
+                     * @description Customer display: the POS station, of the same outlet, whose open order it shows.
+                     */
+                    shows_station_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Customer display: the outlet's channel link whose menu it shows while no order is open; null shows the brand alone.
+                     */
+                    waiting_channel_link_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Customer display: the payment method payment_image_url shows with.
+                     */
+                    payment_tender_type_id?: string | null;
+                    /** @description Customer display: an image shown while the cashier has that payment method chosen, a payment QR code say. A data URL up to 100 KB or an https address. */
+                    payment_image_url?: string | null;
                 };
             };
         };
@@ -7581,8 +7668,14 @@ export interface operations {
                             text_size: string;
                             auto_lock_seconds: number | null;
                             /** @enum {string} */
-                            kind: "pos" | "display";
+                            kind: "pos" | "display" | "customer";
                             display_destination_ids: string[];
+                            shows_station_id: string | null;
+                            waiting_channel_link_id: string | null;
+                            payment_tender_type_id: string | null;
+                            /** @description The payment image (a payment QR code, say): a data URL or an https address. Only a person signed in to the back office is given it; has_payment_image says whether there is one. */
+                            payment_image_url: string | null;
+                            has_payment_image: boolean;
                             paired: boolean;
                             paired_at: string | null;
                             device_label: string | null;
@@ -7732,6 +7825,23 @@ export interface operations {
                     /** @description Seconds without a touch before the POS locks, 0 to lock after each order (after Send, a completed payment, or leaving an order with nothing unsent), null for the register's idle limit. At most the register's idle limit, which stays the ceiling. */
                     auto_lock_seconds?: number | null;
                     display_destination_ids?: string[];
+                    /**
+                     * Format: uuid
+                     * @description Customer display: the POS station, of the same outlet, whose open order it shows.
+                     */
+                    shows_station_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Customer display: the outlet's channel link whose menu it shows while no order is open; null shows the brand alone.
+                     */
+                    waiting_channel_link_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Customer display: the payment method payment_image_url shows with.
+                     */
+                    payment_tender_type_id?: string | null;
+                    /** @description Customer display: an image shown while the cashier has that payment method chosen, a payment QR code say. A data URL up to 100 KB or an https address. */
+                    payment_image_url?: string | null;
                     archived?: boolean;
                 };
             };
@@ -7758,8 +7868,14 @@ export interface operations {
                             text_size: string;
                             auto_lock_seconds: number | null;
                             /** @enum {string} */
-                            kind: "pos" | "display";
+                            kind: "pos" | "display" | "customer";
                             display_destination_ids: string[];
+                            shows_station_id: string | null;
+                            waiting_channel_link_id: string | null;
+                            payment_tender_type_id: string | null;
+                            /** @description The payment image (a payment QR code, say): a data URL or an https address. Only a person signed in to the back office is given it; has_payment_image says whether there is one. */
+                            payment_image_url: string | null;
+                            has_payment_image: boolean;
                             paired: boolean;
                             paired_at: string | null;
                             device_label: string | null;
@@ -22427,7 +22543,7 @@ export interface operations {
                      * @description The kind of station this device expects (the kitchen display sends display). Another kind is refused before the code is used, so the station's current device stays paired.
                      * @enum {string}
                      */
-                    kind?: "pos" | "display";
+                    kind?: "pos" | "display" | "customer";
                 };
             };
         };
@@ -40741,6 +40857,614 @@ export interface operations {
                         }[];
                         warnings: string[];
                     };
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Conflict (state, version or idempotency) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Invariant violation or unavailable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "customer_screen.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @enum {string} */
+                            state: "waiting" | "order" | "pay" | "paid";
+                            order: {
+                                id: string;
+                                order_no: string;
+                                order_type: string;
+                                /** @description Which bill of a split order this is. */
+                                bill_label: string | null;
+                                item_count: number;
+                                lines: {
+                                    id: string;
+                                    name: string;
+                                    quantity: number;
+                                    /** @description The part of the line on this bill ("1/2") when the bill is split; null for all of it. */
+                                    share: string | null;
+                                    modifiers: {
+                                        name: string;
+                                        /** @description What it adds to one of the item; included in the line's amount. */
+                                        price: number;
+                                    }[];
+                                    /** @description Before discounts, fees and tax added on top. */
+                                    amount: number;
+                                }[];
+                                subtotal: number;
+                                adjustments: {
+                                    name: string;
+                                    amount: number;
+                                }[];
+                                /** @enum {string} */
+                                tax_mode: "inclusive" | "exclusive";
+                                taxes: {
+                                    name: string;
+                                    amount: number;
+                                }[];
+                                total: number;
+                                /** @description Left to pay, rounded for cash while a cash payment is chosen. 0 once paid. */
+                                due: number;
+                            } | null;
+                            /** @description The payment method chosen on the POS. */
+                            payment: {
+                                tender_type_id: string;
+                                tender: string;
+                            } | null;
+                            paid: {
+                                payments: {
+                                    tender: string;
+                                    amount: number;
+                                }[];
+                                change: number;
+                            } | null;
+                        };
+                    };
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Conflict (state, version or idempotency) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Invariant violation or unavailable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "customer_screen.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Request body */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description The order open on the POS; null when none is.
+                     */
+                    order_id: string | null;
+                    /**
+                     * Format: uuid
+                     * @description The bill being paid, while the POS is on Pay.
+                     */
+                    check_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description The payment method chosen on Pay.
+                     */
+                    tender_type_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description Customer displays that show this station. */
+                            displays: number;
+                        };
+                        events: {
+                            id: string;
+                            seq: number;
+                            type: string;
+                            occurredAt: string;
+                            businessDate: string;
+                        }[];
+                        warnings: string[];
+                    };
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Conflict (state, version or idempotency) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Invariant violation or unavailable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "customer_screen.settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            outlet_name: string;
+                            locale: {
+                                currency: string;
+                                currency_exponent: number;
+                                locale: string;
+                                timezone: string;
+                            };
+                            brand: {
+                                name: string;
+                                logo_url: string | null;
+                                accent_color: string | null;
+                                background_color: string | null;
+                            };
+                            /** @description False: no POS station is chosen for this display yet. */
+                            shows_station: boolean;
+                            menu: {
+                                id: string;
+                                name: string;
+                                items: {
+                                    id: string;
+                                    name: string;
+                                    /** @description Null: the price is set at the counter. */
+                                    price: number | null;
+                                    sold_out: boolean;
+                                }[];
+                            }[];
+                            payment_image: {
+                                tender_type_id: string;
+                                image_url: string;
+                            } | null;
+                        };
+                    };
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Conflict (state, version or idempotency) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Invariant violation or unavailable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "validation" | "not_found" | "unauthenticated" | "version_conflict" | "idempotency_conflict" | "permission_denied" | "requires_confirmation" | "invariant_violation" | "state_conflict" | "unavailable" | "rate_limited" | "budget_exceeded" | "overloaded" | "internal";
+                        message: string;
+                        remedy?: string;
+                        details?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "customer_screen.stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description text/event-stream: hello, change, resync; ended (then the stream closes) when the device is unpaired or the display is set to show another station */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
                 };
             };
             /** @description Validation error */

@@ -13,6 +13,7 @@ import { appendEvent } from "../lib/events.js";
 import { recordAudit } from "../lib/audit.js";
 import { brandScopeFor, outletScopeFor, outletVisible, type Principal } from "../auth/principal.js";
 import { logoFor } from "../lib/agent-logo.js";
+import { assertCustomerDisplay } from "../services/customer-screen.js";
 import { assertCanShorten, validCourseNames } from "../services/courses.js";
 import { addressLookup } from "../services/addresses.js";
 import { isCashRoundingIncrement, isValidLocale, isValidTimeZone, validDenominations } from "../lib/locale.js";
@@ -84,6 +85,17 @@ export const BrandSchema = z.object({
 });
 const BrandInput = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1), accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(), background_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional().describe("The guest app's page background (#rrggbb); null for the default white. Stored upper-cased. Refused when the guest page could not keep its text hierarchy on it (mid tones and many saturated colours); on update only when it differs from the stored one."), display_font: z.string().nullable().optional(), logo_url: z.string().nullable().optional().describe("The brand's logo: a base64 data URL of a PNG, JPEG, WebP or SVG image of at most 100 KB, or an https address of at most 2048 characters. Null removes it."), legacy_id: z.string().nullable().optional() });
 const BrandPatch = BrandInput.omit({ id: true }).partial().extend({ archived: z.boolean().optional() });
+/** A customer display's payment image is kept in the station's row by the same rules as a logo. */
+function assertPaymentImage(url: string | null | undefined) {
+  const problem = url ? logoUrlProblem(url) : null;
+  if (problem) throw AppError.validation(problem, { remedy: LOGO_HINT, details: { field: "payment_image_url", max_bytes: LOGO_MAX_BYTES } });
+}
+/** A station as an event or an audit entry records it: that an image was set or removed, never its bytes. */
+function withoutImageBytes<T extends { payment_image_url?: string | null }>(s: T): Omit<T, "payment_image_url"> & { payment_image?: "set" | "removed" } {
+  const { payment_image_url, ...rest } = s;
+  return payment_image_url === undefined ? rest : { ...rest, payment_image: payment_image_url ? "set" : "removed" };
+}
+
 /** A logo the register can keep in the brand's row (shared/logo.ts): refused under the field otherwise. */
 function assertLogo(url: string | null | undefined, was?: string | null) {
   // A stored value sent back unchanged is not a change: an old one that would no longer pass stays as it was.
@@ -153,6 +165,7 @@ const OutletInput = z.object({
 });
 const OutletPatch = OutletInput.omit({ id: true }).partial().extend({ archived: z.boolean().optional() });
 
+export const StationKindSchema = z.enum(["pos", "display", "customer"]);
 export const StationSchema = z.object({
   id: z.string(),
   outlet_id: z.string(),
@@ -166,10 +179,18 @@ export const StationSchema = z.object({
   text_size: z.string(),
   /** Seconds without a touch before the POS locks; 0 locks after each order; null follows the register's idle limit. */
   auto_lock_seconds: z.number().int().nullable(),
-  /** `display`: a kitchen display, which shows and bumps tickets without a PIN. */
-  kind: z.enum(["pos", "display"]),
+  /** `display`: a kitchen display, which shows and bumps tickets without a PIN. `customer`: a customer display, which shows a POS station's open order. */
+  kind: StationKindSchema,
   /** The kitchen display destinations a display station shows. */
   display_destination_ids: z.array(z.string()),
+  /** Customer display: the POS station whose open order it shows. */
+  shows_station_id: z.string().nullable(),
+  /** Customer display: the channel link whose menu it shows between customers. */
+  waiting_channel_link_id: z.string().nullable(),
+  /** Customer display: the payment method its payment image shows with. */
+  payment_tender_type_id: z.string().nullable(),
+  payment_image_url: z.string().nullable().describe("The payment image (a payment QR code, say): a data URL or an https address. Only a person signed in to the back office is given it; has_payment_image says whether there is one."),
+  has_payment_image: z.boolean(),
   paired: z.boolean(),
   /** When a device last paired with the station; it stays after an unpair. */
   paired_at: z.string().nullable(),
@@ -195,9 +216,14 @@ const StationInput = z.object({
     .nullable()
     .optional()
     .describe("Seconds without a touch before the POS locks, 0 to lock after each order (after Send, a completed payment, or leaving an order with nothing unsent), null for the register's idle limit. At most the register's idle limit, which stays the ceiling."),
-  kind: z.enum(["pos", "display"]).optional(),
+  kind: StationKindSchema.optional(),
   display_destination_ids: z.array(z.uuid()).max(20).optional(),
+  shows_station_id: z.uuid().nullable().optional().describe("Customer display: the POS station, of the same outlet, whose open order it shows."),
+  waiting_channel_link_id: z.uuid().nullable().optional().describe("Customer display: the outlet's channel link whose menu it shows while no order is open; null shows the brand alone."),
+  payment_tender_type_id: z.uuid().nullable().optional().describe("Customer display: the payment method payment_image_url shows with."),
+  payment_image_url: z.string().nullable().optional().describe("Customer display: an image shown while the cashier has that payment method chosen, a payment QR code say. A data URL up to 100 KB or an https address."),
 });
+const CUSTOMER_DISPLAY_FIELDS = ["shows_station_id", "waiting_channel_link_id", "payment_tender_type_id", "payment_image_url"] as const;
 const StationPatch = StationInput.omit({ id: true, outlet_id: true, kind: true }).partial().extend({ archived: z.boolean().optional() });
 
 /* ---- Mappers ------------------------------------------------------------ */
@@ -225,7 +251,8 @@ export const toOutlet = (o: typeof outlets.$inferSelect) => ({
   legacy_id: o.legacyId,
   archived: o.archivedAt != null,
 });
-export const toStation = (s: typeof stations.$inferSelect) => ({
+/** The payment image is up to 100 KB, so only the back office, which edits it, is given it: pass who is asking. */
+export const toStation = (s: typeof stations.$inferSelect, p?: Principal) => ({
   id: s.id,
   outlet_id: s.outletId,
   name: s.name,
@@ -239,6 +266,11 @@ export const toStation = (s: typeof stations.$inferSelect) => ({
   auto_lock_seconds: s.autoLockSeconds,
   kind: s.kind,
   display_destination_ids: s.displayDestinationIds,
+  shows_station_id: s.showsStationId,
+  waiting_channel_link_id: s.waitingChannelLinkId,
+  payment_tender_type_id: s.paymentTenderTypeId,
+  payment_image_url: p?.type === "staff" && !p.stationId ? noEmptyLogo(s.paymentImageUrl) : null,
+  has_payment_image: !!s.paymentImageUrl,
   paired: s.tokenHash != null,
   paired_at: s.pairedAt?.toISOString() ?? null,
   device_label: s.deviceLabel,
@@ -594,7 +626,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     const q = c.req.valid("query");
     if (!(await outletVisible(p, id))) throw AppError.notFound("outlet", id);
     const rows = await db().select().from(stations).where(q.include_archived === "true" ? eq(stations.outletId, id) : and(eq(stations.outletId, id), isNull(stations.archivedAt))).orderBy(asc(stations.name));
-    return c.json({ data: rows.map(toStation), next_cursor: null }, 200);
+    return c.json({ data: rows.map((s) => toStation(s, p)), next_cursor: null }, 200);
   });
 
   defineOp(app, { op: "stations.create", method: "post", path: "/v1/stations", tags: ["organisation"], request: { body: jsonBody(StationInput) }, responses: { 201: jsonResponse(mutationResponse(StationSchema)), ...errorResponses } }, async (c) => {
@@ -605,14 +637,16 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     // A station is on its outlet's brand, whatever its kind. brand_id may be left out; another brand is refused.
     if (body.brand_id && body.brand_id !== outlet.brandId) throw stationBrandIsOutlets();
     assertAutoLock(body.auto_lock_seconds);
+    assertPaymentImage(body.payment_image_url);
     const [row] = await db()
       .insert(stations)
-      .values({ id: body.id, merchantId: p.merchantId, outletId: body.outlet_id, name: body.name, brandId: outlet.brandId, layoutId: body.layout_id ?? null, payBeforeFiring: body.pay_before_firing ?? false, seatsEnabled: body.seats_enabled ?? false, home: body.home ?? "floor", receiptPrinterId: body.receipt_printer_id ?? null, textSize: body.text_size ?? "standard", autoLockSeconds: body.auto_lock_seconds ?? null, kind: body.kind ?? "pos", displayDestinationIds: body.display_destination_ids ?? [] })
+      .values({ id: body.id, merchantId: p.merchantId, outletId: body.outlet_id, name: body.name, brandId: outlet.brandId, layoutId: body.layout_id ?? null, payBeforeFiring: body.pay_before_firing ?? false, seatsEnabled: body.seats_enabled ?? false, home: body.home ?? "floor", receiptPrinterId: body.receipt_printer_id ?? null, textSize: body.text_size ?? "standard", autoLockSeconds: body.auto_lock_seconds ?? null, kind: body.kind ?? "pos", displayDestinationIds: body.display_destination_ids ?? [], showsStationId: body.shows_station_id ?? null, waitingChannelLinkId: body.waiting_channel_link_id ?? null, paymentTenderTypeId: body.payment_tender_type_id ?? null, paymentImageUrl: body.payment_image_url || null })
       .returning();
     await assertDestinations(row!);
-    const ev = await appendEvent({ merchantId: p.merchantId, outletId: body.outlet_id, type: "station.created", aggregate: { kind: "station", id: row!.id }, operationId: "stations.create", payload: toStation(row!), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: await businessDayInputs(p.merchantId, body.outlet_id) }, p);
+    await assertCustomerDisplay(row!);
+    const ev = await appendEvent({ merchantId: p.merchantId, outletId: body.outlet_id, type: "station.created", aggregate: { kind: "station", id: row!.id }, operationId: "stations.create", payload: withoutImageBytes(toStation(row!)), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: await businessDayInputs(p.merchantId, body.outlet_id) }, p);
     await recordAudit(p, { action: "stations.create", targetKind: "station", targetId: row!.id, outletId: body.outlet_id, details: { name: row!.name } });
-    return c.json({ data: toStation(row!), events: [ev], warnings: [] }, 201);
+    return c.json({ data: toStation(row!, p), events: [ev], warnings: [] }, 201);
   });
 
   defineOp(app, { op: "stations.update", method: "patch", path: "/v1/stations/{id}", tags: ["organisation"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(StationPatch) }, responses: { 200: jsonResponse(mutationResponse(StationSchema)), ...errorResponses } }, async (c) => {
@@ -624,6 +658,7 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
     if (body.brand_id === undefined) delete body.brand_id;
     if (Object.keys(body).length === 0) throw AppError.validation("Nothing to update");
     assertAutoLock(body.auto_lock_seconds);
+    assertPaymentImage(body.payment_image_url);
     // A station's brand is its outlet's: it changes with the outlet (outlets.update), never on its own.
     if (body.brand_id !== undefined) {
       const [current] = await db().select({ outletBrand: outlets.brandId }).from(stations).innerJoin(outlets, eq(outlets.id, stations.outletId)).where(and(eq(stations.id, id), eq(stations.merchantId, p.merchantId))).limit(1);
@@ -643,6 +678,10 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
         ...(body.text_size !== undefined && { textSize: body.text_size }),
         ...(body.auto_lock_seconds !== undefined && { autoLockSeconds: body.auto_lock_seconds }),
         ...(body.display_destination_ids !== undefined && { displayDestinationIds: body.display_destination_ids }),
+        ...(body.shows_station_id !== undefined && { showsStationId: body.shows_station_id }),
+        ...(body.waiting_channel_link_id !== undefined && { waitingChannelLinkId: body.waiting_channel_link_id }),
+        ...(body.payment_tender_type_id !== undefined && { paymentTenderTypeId: body.payment_tender_type_id }),
+        ...(body.payment_image_url !== undefined && { paymentImageUrl: body.payment_image_url || null }),
         ...(body.archived !== undefined && { archivedAt: body.archived ? new Date() : null }),
         ...(body.archived === true && { tokenHash: null }),
       })
@@ -650,13 +689,14 @@ export function orgRoutes(app: OpenAPIHono<AppEnv>) {
       .returning();
     if (!row) throw AppError.notFound("station", id);
     if (body.display_destination_ids !== undefined) await assertDestinations(row);
+    if (CUSTOMER_DISPLAY_FIELDS.some((f) => body[f] !== undefined)) await assertCustomerDisplay(row);
     // Archiving unpairs the device and ends its PIN sessions and unused codes; restoring it needs a new pairing.
     if (body.archived === true) {
       await db().update(staffSessions).set({ endedAt: new Date() }).where(and(eq(staffSessions.stationId, id), isNull(staffSessions.endedAt)));
       await db().update(stationPairingCodes).set({ expiresAt: sql`now()` }).where(and(eq(stationPairingCodes.stationId, id), isNull(stationPairingCodes.usedAt)));
     }
-    const ev = await appendEvent({ merchantId: p.merchantId, outletId: row.outletId, type: "station.updated", aggregate: { kind: "station", id }, operationId: "stations.update", payload: body, correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: await businessDayInputs(p.merchantId, row.outletId) }, p);
-    await recordAudit(p, { action: "stations.update", targetKind: "station", targetId: id, outletId: row.outletId, details: body });
-    return c.json({ data: toStation(row), events: [ev], warnings: [] }, 200);
+    const ev = await appendEvent({ merchantId: p.merchantId, outletId: row.outletId, type: "station.updated", aggregate: { kind: "station", id }, operationId: "stations.update", payload: withoutImageBytes(body), correlationId: c.get("correlationId"), idempotencyKey: c.get("idempotencyKey"), businessDay: await businessDayInputs(p.merchantId, row.outletId) }, p);
+    await recordAudit(p, { action: "stations.update", targetKind: "station", targetId: id, outletId: row.outletId, details: withoutImageBytes(body) });
+    return c.json({ data: toStation(row, p), events: [ev], warnings: [] }, 200);
   });
 }

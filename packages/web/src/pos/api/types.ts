@@ -27,9 +27,11 @@ export type Station = {
   text_size: string;
   /** Seconds without a touch before the station locks; 0 locks after each order; null follows the register's limit. */
   auto_lock_seconds: number | null;
-  /** `display`: a kitchen display (the /kds screen), not a POS. */
-  kind: "pos" | "display";
+  /** `display`: a kitchen display (the /kds screen); `customer`: a customer display (/customer). Neither is a POS. */
+  kind: "pos" | "display" | "customer";
   display_destination_ids: string[];
+  /** The POS station a customer display shows. */
+  shows_station_id: string | null;
   paired: boolean;
   device_label: string | null;
   archived: boolean;

@@ -649,6 +649,18 @@
     transform: translateY(0);
   }
 }
+/* The customer display's total: a change passes over it once, in the panel's own ink. */
+@keyframes customer-flash {
+  from {
+    background-color: color-mix(in srgb, currentColor 28%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+.customer-flash {
+  animation: customer-flash var(--dur-highlight) var(--ease-leave);
+}
 .pos-shake {
   animation: pos-shake 320ms var(--ease-enter);
 }

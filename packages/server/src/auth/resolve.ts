@@ -28,7 +28,7 @@ export async function resolvePrincipal(token: string, t: RequestTx, opts: Resolv
     const [st] = await t.db.select().from(stations).where(eq(stations.id, claims.station_id!)).limit(1).for("share");
     // Pairing again replaces the stored hash, so an older token (lost or stolen iPad) stops working.
     if (!st || st.archivedAt || !st.tokenHash || st.tokenHash !== sha256(token)) throw new AppError("unauthenticated", "This station is no longer paired", { remedy: "Pair the device again from the back office.", details: { reason: "station_unpaired" } });
-    return { type: "station", id: st.id, merchantId: st.merchantId, outletId: st.outletId, stationId: st.id };
+    return { type: "station", id: st.id, merchantId: st.merchantId, outletId: st.outletId, stationId: st.id, kind: st.kind };
   }
 
   if (typ === "pin") {

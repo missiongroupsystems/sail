@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, mock, test } from "node:test";
+import { AFTER_PAY_MS, createCustomerScreen, hasCustomerDisplay, NOTHING_OPEN, shownFor, type Shown } from "./customer-screen";
+
+const order = (id: string): Shown => ({ ...NOTHING_OPEN, order_id: id });
+const paying = (id: string, tender: string | null = null): Shown => ({ order_id: id, check_id: `bill-${id}`, tender_type_id: tender });
+const settle = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
+
+beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
+afterEach(() => mock.timers.reset());
+
+test("the customer sees the order on the order, bill and pay screens, and nothing elsewhere", () => {
+  assert.deepEqual(shownFor({ kind: "order", orderId: "a", from: "orders" }, null), order("a"));
+  assert.deepEqual(shownFor({ kind: "bill", orderId: "a", from: "orders" }, null), order("a"));
+  assert.deepEqual(shownFor({ kind: "pay", orderId: "a", checkId: "bill-a", from: "orders", returnTo: "order" }, "card"), paying("a", "card"));
+  for (const kind of ["floor", "orders", "shift"] as const) assert.deepEqual(shownFor({ kind }, "card"), NOTHING_OPEN);
+});
+
+test("only a live customer display of this station counts", () => {
+  const s = (over: object) => ({ kind: "customer" as const, archived: false, shows_station_id: "pos1", ...over });
+  assert.equal(hasCustomerDisplay([s({})], "pos1"), true);
+  for (const other of [s({ archived: true }), s({ shows_station_id: "pos2" }), s({ shows_station_id: null }), s({ kind: "pos" })]) assert.equal(hasCustomerDisplay([other], "pos1"), false);
+  assert.equal(hasCustomerDisplay(undefined, "pos1"), false);
+});
+
+test("quick moves are sent one at a time, and only the latest of those that waited", async () => {
+  const sent: (string | null)[] = [];
+  let answer: () => void = () => {};
+  const screen = createCustomerScreen((s) => (sent.push(s.order_id), new Promise<void>((r) => (answer = r))), () => false);
+  screen.show(order("a"));
+  screen.show(order("b"));
+  screen.show(order("c"));
+  assert.deepEqual(sent, ["a"]);
+  answer();
+  await settle();
+  assert.deepEqual(sent, ["a", "c"]);
+  answer();
+  await settle();
+  screen.show(order("c")); // said already
+  assert.deepEqual(sent, ["a", "c"]);
+});
+
+test("the paid bill stays up a moment when the cashier leaves Pay or the station locks; the next order replaces it at once", async () => {
+  const sent: Shown[] = [];
+  const screen = createCustomerScreen(async (s) => void sent.push(s), () => false);
+  screen.show(paying("a", "card"));
+  await settle();
+  screen.show(NOTHING_OPEN);
+  screen.show(NOTHING_OPEN); // the floor, then the lock
+  await settle();
+  assert.equal(sent.length, 1);
+  mock.timers.tick(AFTER_PAY_MS);
+  await settle();
+  assert.deepEqual(sent.at(-1), NOTHING_OPEN);
+
+  screen.show(paying("b"));
+  await settle();
+  screen.show(NOTHING_OPEN);
+  screen.show(order("c"));
+  await settle();
+  assert.deepEqual(sent.at(-1), order("c"));
+  mock.timers.tick(AFTER_PAY_MS);
+  await settle();
+  assert.deepEqual(sent.at(-1), order("c"));
+});
+
+test("a call with no answer is made again with what is open by then; a refused one is not", async () => {
+  const sent: (string | null)[] = [];
+  let down = true;
+  const screen = createCustomerScreen(async (s) => {
+    sent.push(s.order_id);
+    if (down) throw new Error("down");
+  }, () => true);
+  screen.show(order("a"));
+  await settle();
+  down = false;
+  mock.timers.tick(1_000);
+  await settle();
+  assert.deepEqual(sent, ["a", "a"]);
+
+  const refused: (string | null)[] = [];
+  const other = createCustomerScreen(async (s) => {
+    refused.push(s.order_id);
+    throw new Error("403");
+  }, () => false);
+  other.show(order("a"));
+  await settle();
+  mock.timers.tick(60_000);
+  await settle();
+  assert.deepEqual(refused, ["a"]);
+});

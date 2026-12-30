@@ -33,7 +33,7 @@ Every request goes through `packages/server/src/middleware/pipeline.ts` (steps 1
 
 Responses use one envelope: `{ data }` for reads, `{ data, next_cursor }` for lists and `{ data, events, warnings }` for mutations. Errors are `{ code, message, remedy, details }`; the codes are in `packages/shared/src/errors.ts`. Orders carry a `version`; edits pass `expected_version` and get `version_conflict` if someone else moved first. 38 operations accept `dry_run: true`.
 
-A few routes run without the per-request transaction: `/health`, `/openapi.json`, the development token, the public pairing and session-start endpoints and digital receipts (`db/rls-opt-out.ts`, covered by a test). The three SSE streams check access in a short transaction and then stream outside it.
+A few routes run without the per-request transaction: `/health`, `/openapi.json`, the development token, the public pairing and session-start endpoints and digital receipts (`db/rls-opt-out.ts`, covered by a test). The four SSE streams check access in a short transaction and then stream outside it.
 
 ## Tenancy and row-level security
 
@@ -73,7 +73,7 @@ Tax is a set of tax classes per merchant, each with one or more rates scoped by 
 
 Every state change appends an event (`events` table) in the same transaction, with a per-outlet sequence number, the actor, any approver and a correlation id. The audit log (`audit_log`) is written alongside.
 
-A trigger calls `pg_notify('sail_events', ...)` on commit. Each API process holds one `LISTEN` connection (`sse/listener.ts`, on `LISTEN_DATABASE_URL`) and fans notifications out to SSE streams: `GET /v1/outlets/{id}/stream` for stations, `GET /v1/relays/{id}/stream` for relays and `GET /v1/guest/stream` for guests. The stream only says that something changed. Clients catch up from `GET /v1/outlets/{id}/events?after={seq}` on connect, on a gap, when the page becomes visible and on a `resync` event, which the server sends after its `LISTEN` connection recovers (`pg_notify` is not durable). A comment line every 20 s keeps proxies from closing idle streams.
+A trigger calls `pg_notify('sail_events', ...)` on commit. Each API process holds one `LISTEN` connection (`sse/listener.ts`, on `LISTEN_DATABASE_URL`) and fans notifications out to SSE streams: `GET /v1/outlets/{id}/stream` for stations, `GET /v1/relays/{id}/stream` for relays, `GET /v1/guest/stream` for guests and `GET /v1/customer-screen/stream` for customer displays. The stream only says that something changed. Clients catch up from `GET /v1/outlets/{id}/events?after={seq}` on connect, on a gap, when the page becomes visible and on a `resync` event, which the server sends after its `LISTEN` connection recovers (`pg_notify` is not durable). A comment line every 20 s keeps proxies from closing idle streams.
 
 ## Printing and the relay
 
@@ -82,6 +82,14 @@ The server renders ESC/POS bytes from templates in `packages/shared/src/escpos` 
 Jobs live in a durable queue (`print_jobs`): queued, claimed, printed, failed, rerouted or expired. A job not printed within 10 s shows an alert on the POS, where staff can reprint or reroute to a backup printer. The worker re-queues stale claims, and marks a job still queued `PRINT_JOB_MAX_AGE_HOURS` (12) after it was made expired: relays are never handed it, so a relay offline overnight does not print yesterday's tickets during service. Ages are read on the database's clock, the same for the relay's check and the worker. The worker takes at most 500 jobs per transaction, oldest first and skipping rows another transaction holds, and 20 transactions per run, so a backlog drains over a few minutes without holding the outlet's event sequence for long; each batch appends one `print_job.expired` event per outlet with the count and the first 50 job ids. A reason already on the job is kept, with the expiry after it. A failed job never expires: it stays failed until someone reprints or reroutes it. The back office's Tickets not printed (`print_jobs.list` with `late=true&with_expired=true`) keeps a job that expired since the business day began, marked "Expired, not printed", until it is reprinted or the day closes; the POS alert leaves it out, since it cannot be rerouted. Print health counts expired jobs apart from failed ones. A reprint is a new job and prints whatever the age of the one it copies.
 
 The relay (`packages/relay`) is a small Node service on the outlet network. It pairs once with a 6-digit code, keeps an SSE stream to the API, fetches outstanding jobs on every reconnect, sends raw bytes to printers on TCP port 9100 (checking paper and cover with DLE EOT where the printer supports it), acknowledges each job and sends a heartbeat every 30 s. It holds no business logic and needs outbound HTTPS only.
+
+## Customer display
+
+A customer display is a station of kind `customer`, paired like the others and opened at `/customer`. It faces the public, so it is the least trusted device at an outlet: `enforce` (`lib/openapi.ts`) refuses its token every operation not marked `customerDisplay` in the manifest, and what those return is written for the customer (`services/customer-screen.ts`): items, choices, amounts and the order number, never a name, a note, a voided item or a guest round staff have not taken.
+
+The register does not otherwise know what is on a cashier's screen, so the POS says so. While a customer display shows its station, it calls `customer_screen.show` with the order open, the bill being paid and the payment method chosen, or nothing when it leaves the order or locks (`pos/lib/customer-screen.ts`: one call at a time, always the latest, so two quick moves cannot arrive the wrong way round). That is the state of a screen, not a fact about the sale, so it is one row per POS station in `customer_screens`, not an event: a trigger sends a `customer_screen` notification when it changes, on the same `sail_events` channel. The display's stream passes on that notice, the events of the one order it shows and changes to its brand and menu; on each the display reads `customer_screen.get` again. Every amount is one the register stored, cash rounding included, and the display adds nothing up.
+
+An order paid more than 10 minutes ago reads as nothing open, so looking up an old order on the POS does not put it in front of the next customer.
 
 ## Kitchen display
 

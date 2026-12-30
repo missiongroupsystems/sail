@@ -81,6 +81,11 @@ export async function pairStation(api: PosApi, code: string, deviceLabel: string
   return { station_token: res.data.station_token, station: res.data.station as unknown as Station };
 }
 
+/** What this station has open, for the customer displays that show it (lib/customer-screen.ts). */
+export async function showOnCustomerDisplay(api: PosApi, shown: { order_id: string | null; check_id: string | null; tender_type_id: string | null }): Promise<void> {
+  await req(api.POST("/v1/customer-screen", { body: shown, headers: headers() }));
+}
+
 /**
  * The PIN sign-in waits at most this long: a sign-in that cannot be answered says so and the pad is ready again, instead
  * of "Checking…" for the client's whole 15 s (final review B-P15).

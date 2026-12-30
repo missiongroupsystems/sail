@@ -11,4 +11,4 @@ export const RLS_OPT_OUT: RegExp[] = [/^\/health$/, /^\/openapi\.json$/, /^\/v1\
  * Long-lived stream routes, and the address search, which waits on OneMap. They still authenticate and check access
  * under RLS, but in a short transaction, because the stream or the wait must not hold one.
  */
-export const SHORT_TX_ROUTES: RegExp[] = [/^\/v1\/outlets\/[^/]+\/stream$/, /^\/v1\/relays\/[^/]+\/stream$/, /^\/v1\/guest\/stream$/, /^\/v1\/addresses\/search$/];
+export const SHORT_TX_ROUTES: RegExp[] = [/^\/v1\/outlets\/[^/]+\/stream$/, /^\/v1\/relays\/[^/]+\/stream$/, /^\/v1\/guest\/stream$/, /^\/v1\/customer-screen\/stream$/, /^\/v1\/addresses\/search$/];

@@ -32,6 +32,8 @@ export type OperationSpec = {
   mcp: { expose: boolean; toolsets: Toolset[] };
   /** When the role check comes from a permission key in the fixed matrix. */
   permission?: PermissionKey;
+  /** A customer display's station token may call it. Every other operation refuses that token: the screen faces the public. */
+  customerDisplay?: true;
   /** At most this many calls an hour by one agent identity: for cheap operations a loop could turn into a stoppage (sold out, silenced requests). */
   agentPerHour?: number;
 };
@@ -68,6 +70,7 @@ export const OPERATIONS: Record<string, OperationSpec> = {
     dryRun: false,
     principals: ["staff", "station", "guest", "relay", "agent"],
     emits: [],
+    customerDisplay: true,
     mcp: { expose: true, toolsets: [...TOOLSETS] },
   },
   "auth.remember_scope": {
@@ -114,9 +117,9 @@ export const OPERATIONS: Record<string, OperationSpec> = {
   "outlets.list": { op: "outlets.list", summary: "List outlets", description: "Outlets the caller can see (their outlet scope).", tier: "T0", minRole: "server", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: STAFF_AND_STATION.concat("agent"), emits: [], mcp: { expose: true, toolsets: ["pos.read", "config.author", "reports"] } },
   "outlets.create": { op: "outlets.create", summary: "Create an outlet", description: "Creates an outlet with its hours, business and tax registration numbers, an optional legal name (the registered company name its documents print as the seller instead of the merchant's), and an optional business-day cutoff override.", tier: "T3", ...fromPermission("config.edit"), reasonRequired: false, dryRun: false, principals: STAFF, emits: ["outlet.created"], mcp: { expose: false, toolsets: [] } },
   "outlets.update": { op: "outlets.update", summary: "Update an outlet", description: "Changes an outlet's details, hours, legal name, registration numbers or its business-day cutoff override.", tier: "T3", ...fromPermission("config.edit"), reasonRequired: false, dryRun: false, principals: STAFF, emits: ["outlet.updated"], mcp: { expose: false, toolsets: [] } },
-  "stations.list": { op: "stations.list", summary: "List stations", description: "POS stations of an outlet with their settings and pairing state.", tier: "T0", minRole: "server", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: STAFF_AND_STATION, emits: [], mcp: { expose: false, toolsets: [] } },
+  "stations.list": { op: "stations.list", summary: "List stations", description: "Stations of an outlet (POS, kitchen display, customer display) with their settings and pairing state.", tier: "T0", minRole: "server", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: STAFF_AND_STATION, emits: [], mcp: { expose: false, toolsets: [] } },
   "stations.create": { op: "stations.create", summary: "Create a station", description: "Creates a station record for an outlet. Pair a device to it with stations.pair.", tier: "T3", ...fromPermission("config.edit"), reasonRequired: false, dryRun: false, principals: STAFF, emits: ["station.created"], mcp: { expose: false, toolsets: [] } },
-  "stations.update": { op: "stations.update", summary: "Update a station", description: "Changes a station's layout, printers, pay-before-firing or seat settings.", tier: "T3", ...fromPermission("config.edit"), reasonRequired: false, dryRun: false, principals: STAFF, emits: ["station.updated"], mcp: { expose: false, toolsets: [] } },
+  "stations.update": { op: "stations.update", summary: "Update a station", description: "Changes a station's layout, printers, pay-before-firing or seat settings, or what a kitchen or customer display shows.", tier: "T3", ...fromPermission("config.edit"), reasonRequired: false, dryRun: false, principals: STAFF, emits: ["station.updated"], mcp: { expose: false, toolsets: [] } },
   "staff.list": { op: "staff.list", summary: "List staff", description: "Staff of the merchant with role and outlet scope. PINs are never returned.", tier: "T0", minRole: "manager", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff"], emits: [], mcp: { expose: false, toolsets: [] } },
   "staff.create": { op: "staff.create", summary: "Add a staff member", description: "Adds a staff member with a role, outlet and brand scope, optional back-office email and POS PIN.", tier: "T3", ...fromPermission("staff.edit"), reasonRequired: false, dryRun: false, principals: STAFF, emits: ["staff.created"], mcp: { expose: false, toolsets: [] } },
   "staff.update": { op: "staff.update", summary: "Update a staff member", description: "Changes role, scope, PIN or active state.", tier: "T3", ...fromPermission("staff.edit"), reasonRequired: false, dryRun: false, principals: STAFF, emits: ["staff.updated"], mcp: { expose: false, toolsets: [] } },

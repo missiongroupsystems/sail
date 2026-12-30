@@ -37,6 +37,8 @@ export type Principal =
       merchantId: string;
       outletId: string;
       stationId: string;
+      /** A customer display faces the public: its token reaches only the operations marked `customerDisplay`. */
+      kind: "pos" | "display" | "customer";
     }
   | {
       type: "guest";

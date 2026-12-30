@@ -136,7 +136,7 @@ export function useOutletStream(outletId: string | null, enabled: boolean, stati
 
     const stream = new OutletStream({
       baseUrl: POS_API_URL,
-      outletId,
+      path: `/v1/outlets/${outletId}/stream`,
       getToken: currentToken,
       fetchEvents: (after) => listEvents(api, outletId, after),
       onEvents: apply,

@@ -148,6 +148,12 @@ export function PayScreen({ orderId, checkId }: { orderId: string; checkId: stri
   useEffect(() => {
     if (!tenderId && list[0]) setTenderId(list[0].id);
   }, [list, tenderId]);
+  // The customer display shows what to do for the method chosen (a code to scan, say).
+  const shownTenderId = tender?.id ?? null;
+  useEffect(() => {
+    useUiStore.getState().setPayTenderId(shownTenderId);
+    return () => useUiStore.getState().setPayTenderId(null);
+  }, [shownTenderId]);
   // Adopt that payment: its method is shown with "Waiting for the terminal", and its outcome (an expiry included) is
   // still reported here once it is no longer pending.
   const pendingTenderId = pending?.tender_type_id ?? null;

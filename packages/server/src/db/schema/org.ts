@@ -103,8 +103,8 @@ export const outlets = pgTable(
 );
 
 export const stationHomeEnum = pgEnum("station_home", ["floor", "takeaway"]);
-/** A POS iPad, or a kitchen display that shows and bumps tickets without a PIN. */
-export const stationKindEnum = pgEnum("station_kind", ["pos", "display"]);
+/** A POS iPad; a kitchen display, which shows and bumps tickets without a PIN; or a customer display, which shows a POS station's open order to the customer. */
+export const stationKindEnum = pgEnum("station_kind", ["pos", "display", "customer"]);
 
 export const stations = pgTable(
   "stations",
@@ -120,6 +120,13 @@ export const stations = pgTable(
     kind: stationKindEnum("kind").notNull().default("pos"),
     /** A display station shows the tickets of these display destinations (same outlet). */
     displayDestinationIds: uuid("display_destination_ids").array().notNull().default([]),
+    /** A customer display shows the order open on this POS station (same outlet). Null: it shows its waiting screen. */
+    showsStationId: uuid("shows_station_id"),
+    /** The menu a customer display shows while no order is open, by the outlet's channel link that sells it. Null: none. */
+    waitingChannelLinkId: uuid("waiting_channel_link_id"),
+    /** A customer display shows `paymentImageUrl` (a payment QR code, say) while the POS has this payment method chosen. */
+    paymentTenderTypeId: uuid("payment_tender_type_id"),
+    paymentImageUrl: text("payment_image_url"),
     /** POS layout (per brand); set in v0.4 when layouts exist. */
     layoutId: uuid("layout_id"),
     brandId: uuid("brand_id").references(() => brands.id),

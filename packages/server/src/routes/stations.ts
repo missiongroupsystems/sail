@@ -15,13 +15,13 @@ import { activeRules, ruleOrLastVersion } from "../services/pricing-rules.js";
 import { quote, refundableFor } from "../services/refunds.js";
 import { RefundRequestSchema, TenderSplit } from "./splits-refunds.js";
 import { clearPinFailures, pinScope, takePinAttempt } from "../services/pin-attempts.js";
-import { businessDayInputs, toStation } from "./org.js";
+import { businessDayInputs, StationKindSchema, toStation } from "./org.js";
 import { config } from "../config.js";
 
 registerOperations({
   "stations.pairing_code": { op: "stations.pairing_code", summary: "Issue a one-time pairing code for a station", description: "Admin only. The 6-digit code is shown once and expires in 10 minutes. The device enters it in stations.pair. A new code replaces any the station still has unused; send `replace: false` to be refused instead (state_conflict, with the live code's `issued_at` and `expires_at`), so a code someone is typing is not ended by accident.", tier: "T3", minRole: "admin", overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff"], emits: ["station.pairing_code_issued"], mcp: { expose: false, toolsets: [] } },
   "stations.pair": { op: "stations.pair", summary: "Pair a device to a station", description: "Exchanges a one-time pairing code for a long-lived station token. No authentication; the code is single-use. Pairing again replaces the previous token.", tier: "T3", minRole: null, overrideAllowed: false, reasonRequired: false, dryRun: false, principals: [], emits: ["station.paired"], mcp: { expose: false, toolsets: [] } },
-  "stations.unpair": { op: "stations.unpair", summary: "Unpair this device from its station", description: "Called by the paired device itself (its station token). Ends the pairing: the token stops working, the PIN sessions on the device end, and the back office shows the station as not paired until it is paired again with a new code.", tier: "T1", minRole: null, overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["station"], emits: ["station.unpaired"], mcp: { expose: false, toolsets: [] } },
+  "stations.unpair": { op: "stations.unpair", summary: "Unpair this device from its station", description: "Called by the paired device itself (its station token). Ends the pairing: the token stops working, the PIN sessions on the device end, and the back office shows the station as not paired until it is paired again with a new code.", tier: "T1", minRole: null, overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["station"], customerDisplay: true, emits: ["station.unpaired"], mcp: { expose: false, toolsets: [] } },
   "staff_sessions.start": { op: "staff_sessions.start", summary: "Sign in on a station with a PIN", description: "Station token plus 6-digit PIN → a short-lived PIN session token for the staff member. Lockout after repeated failures. The session ends after inactivity.", tier: "T0", minRole: null, overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["station"], emits: ["staff_session.started"], mcp: { expose: false, toolsets: [] } },
   "staff_sessions.end": { op: "staff_sessions.end", summary: "Sign out of a station", description: "Ends the current PIN session.", tier: "T1", minRole: null, overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff"], emits: ["staff_session.ended"], mcp: { expose: false, toolsets: [] } },
   "overrides.grant": { op: "overrides.grant", summary: "Manager override: approve one restricted action", description: "A Manager+ (or, for a manual pricing rule, a user of the rule's own minimum role) enters their PIN to authorise one action for the signed-in staff member, without switching users. Send the action, its target and `args`: the arguments the approver is shown (the void quantity, the open-price lines, the rule, entered value and lines, the payment, the refund request and its total, nothing for a reopen, nothing for `layouts.edit` on the requester's own station's menu buttons, refused for any other station). For a refund, `args.total` is the quoted total shown to the approver; the register refuses the grant when its own quote differs. Returns a single-use grant valid for 2 minutes, bound to all of that and to the requesting PIN session and station. Pass it as `override_id` on the protected request, whose arguments must match exactly. The grant id is returned only here: it is not on the event log or the audit trail. Wrong PINs count towards the station's sign-in lockout (5 wrong PINs, sign-in and approval together, lock the station for 30 seconds).", tier: "T0", minRole: null, overrideAllowed: false, reasonRequired: false, dryRun: false, principals: ["staff"], emits: ["override.granted"], mcp: { expose: true, toolsets: ["pos.order"] } },
@@ -49,6 +49,17 @@ function pairingCodeSpent() {
   return new AppError("unauthenticated", "This code has expired or was replaced", { remedy: "Get a new one in the back office: Settings › Stations.", details: { reason: "pairing_code_expired" } });
 }
 
+/** A code for another kind of station than the screen it was typed on: what it is for, and where to go. */
+const STATION_KINDS = {
+  pos: { name: "POS", path: "/pos on the iPad" },
+  display: { name: "kitchen display", path: "/kds on the screen" },
+  customer: { name: "customer display", path: "/customer on the screen" },
+} as const satisfies Record<z.infer<typeof StationKindSchema>, { name: string; path: string }>;
+function wrongStationKind(target: keyof typeof STATION_KINDS, asked: keyof typeof STATION_KINDS) {
+  const { name, path } = STATION_KINDS[target];
+  return AppError.validation(`This code is for a ${name} station`, { remedy: target === "pos" ? `Use a code from a ${STATION_KINDS[asked].name} station, or open ${path}.` : `Open ${path} and enter the code there.` });
+}
+
 export function stationRoutes(app: OpenAPIHono<AppEnv>) {
   defineOp(app, { op: "stations.pairing_code", method: "post", path: "/v1/stations/{id}/pairing-code", tags: ["stations"], request: { params: z.object({ id: z.uuid() }), body: jsonBody(z.object({ replace: z.boolean().optional().describe("false: refuse while the station has an unused code that has not expired. Left out or true: the new code replaces it.") }).passthrough()) }, responses: { 201: jsonResponse(mutationResponse(z.object({ code: secret(z.string()), expires_at: z.string() }))), ...errorResponses } }, async (c) => {
     const p = c.get("principal");
@@ -73,7 +84,7 @@ export function stationRoutes(app: OpenAPIHono<AppEnv>) {
     return c.json({ data: { code, expires_at: expiresAt.toISOString() }, events: [ev], warnings: [] }, 201);
   });
 
-  defineOp(app, { op: "stations.pair", method: "post", path: "/v1/stations/pair", tags: ["stations"], request: { body: jsonBody(z.object({ code: secret(z.string().regex(/^\d{6}$/)), device_label: untrusted(z.string().min(1).max(80)), kind: z.enum(["pos", "display"]).optional().describe("The kind of station this device expects (the kitchen display sends display). Another kind is refused before the code is used, so the station's current device stays paired.") })) }, responses: { 200: jsonResponse(dataResponse(z.object({ station_token: secret(z.string()), station: z.record(z.string(), z.unknown()) }))), ...errorResponses } }, async (c) => {
+  defineOp(app, { op: "stations.pair", method: "post", path: "/v1/stations/pair", tags: ["stations"], request: { body: jsonBody(z.object({ code: secret(z.string().regex(/^\d{6}$/)), device_label: untrusted(z.string().min(1).max(80)), kind: StationKindSchema.optional().describe("The kind of station this device expects (the kitchen display sends display). Another kind is refused before the code is used, so the station's current device stays paired.") })) }, responses: { 200: jsonResponse(dataResponse(z.object({ station_token: secret(z.string()), station: z.record(z.string(), z.unknown()) }))), ...errorResponses } }, async (c) => {
     const { code, device_label, kind } = c.req.valid("json");
     // Public route, outside the admission gate: it runs its own short transactions as the connection owner (no
     // principal yet), and the hashing, about 30 ms a code, is done between them, on the thread pool, holding no
@@ -100,7 +111,7 @@ export function stationRoutes(app: OpenAPIHono<AppEnv>) {
       // at the same moment waits rather than deadlocks.
       const [target] = await t.db.select({ kind: stations.kind }).from(stations).where(and(eq(stations.id, match.stationId), isNull(stations.archivedAt))).limit(1).for("update");
       if (!target) throw pairingCodeSpent();
-      if (kind && target.kind !== kind) throw AppError.validation(`This code is for a ${target.kind === "display" ? "kitchen display" : "POS"} station`, { remedy: target.kind === "display" ? "Open /kds on the screen and enter the code there." : "Use a code from a kitchen display station, or open /pos on the iPad." });
+      if (kind && target.kind !== kind) throw wrongStationKind(target.kind, kind);
       // Still live now, under the lock: a code replaced, used by another device or run out since it was read cannot pair.
       const used = await t.db.update(stationPairingCodes).set({ usedAt: new Date() }).where(and(eq(stationPairingCodes.id, match.id), isNull(stationPairingCodes.usedAt), gt(stationPairingCodes.expiresAt, sql`now()`))).returning({ id: stationPairingCodes.id });
       if (used.length === 0) throw pairingCodeSpent();
